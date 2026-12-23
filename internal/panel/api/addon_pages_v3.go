@@ -156,8 +156,8 @@ func (h *handlers) openAddonPage(ctx context.Context, iid, page string) (v3auth.
 
 // openAddonPages is the installation iid with the manifest of the build whose grant is in force,
 // which has pages, for whoever may open them: 404 without such an installation or pages, 403
-// support_denied for an operator they are closed to. The grant and the manifest are read anew each
-// time, so what narrows or widens the grant holds from the next request.
+// support_denied for an operator they are closed to. The grant is read anew each time, so what
+// narrows or widens it holds from the next request.
 func (h *handlers) openAddonPages(ctx context.Context, iid string) (v3auth.Install, *manifest.Manifest, error) {
 	if h.d.AddonPages == nil {
 		return v3auth.Install{}, nil, errNoAddonPages()
@@ -175,7 +175,7 @@ func (h *handlers) openAddonPages(ctx context.Context, iid string) (v3auth.Insta
 	if inst.Grant.UIBundle == "" {
 		return v3auth.Install{}, nil, errNoAddonPages()
 	}
-	m, err := h.addonManifest(ctx, inst.Grant.ManifestSHA256)
+	m, err := h.addonManifest(ctx, iid, inst.Grant.ManifestSHA256)
 	if err != nil {
 		return v3auth.Install{}, nil, err
 	}
@@ -185,19 +185,36 @@ func (h *handlers) openAddonPages(ctx context.Context, iid string) (v3auth.Insta
 	return inst, m, nil
 }
 
-// addonManifest reads the manifest a grant names. One an earlier panel approved may be refused by
-// the rules of this one: the admin reads the code of the refusal.
-func (h *handlers) addonManifest(ctx context.Context, sha256 string) (*manifest.Manifest, error) {
-	body, err := h.d.Store.Q.GetAddonGrantManifest(ctx, sha256)
+// readManifest is what manifest.Parse makes of a manifest: the manifest or its refusal.
+type readManifest struct {
+	manifest *manifest.Manifest
+	refused  *manifest.Error
+}
+
+// addonManifest is the manifest the grant of iid names, to be read alone. It is parsed once: that
+// takes up to a tenth of a second of a processor, and a page calls its addon as often as it likes.
+// One an earlier panel approved may be refused by the rules of this one: the admin reads the code
+// of the refusal.
+func (h *handlers) addonManifest(ctx context.Context, iid, sha256 string) (*manifest.Manifest, error) {
+	read, err := h.pageManifests.Get(ctx, iid, sha256, func(ctx context.Context) (readManifest, error) {
+		body, err := h.d.Store.Q.GetAddonGrantManifest(ctx, sha256)
+		if err != nil {
+			return readManifest{}, fmt.Errorf("the manifest %s of an addon's grant: %w", sha256, err)
+		}
+		m, err := manifest.Parse(body)
+		var refused *manifest.Error
+		if errors.As(err, &refused) {
+			return readManifest{refused: refused}, nil
+		}
+		return readManifest{manifest: m}, err
+	})
 	if err != nil {
-		return nil, fmt.Errorf("the manifest %s of an addon's grant: %w", sha256, err)
+		return nil, err
 	}
-	m, err := manifest.Parse(body)
-	var refused *manifest.Error
-	if errors.As(err, &refused) {
-		return nil, answerRefusal(spec.ParseRefusal(refused))
+	if read.refused != nil {
+		return nil, answerRefusal(spec.ParseRefusal(read.refused))
 	}
-	return m, err
+	return read.manifest, nil
 }
 
 // linkHosts are the hosts of contributes.bot.links, never nil.

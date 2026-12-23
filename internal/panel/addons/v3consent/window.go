@@ -12,7 +12,7 @@ import (
 // manifest and the installation's grant alone: a request names a version and what the admin chose.
 type WindowInput struct {
 	// Version is the version the admin looks at: its chain of trust holds (v3trust.Link,
-	// v3trust.LinkLocal) and no document speaks against it (v3trust.Verdict).
+	// v3trust.LinkLocal) and no document speaks against it (v3trust.InstallVerdict).
 	Version v3trust.Verified
 	// DevUntil is the end of the developer mode of the admin who looks, zero while it is off (§2.8).
 	DevUntil time.Time
@@ -120,7 +120,7 @@ type ConsentScope struct {
 	Lists     []ConsentList     `json:"lists,omitempty"`
 	Ranges    []ConsentRange    `json:"ranges,omitempty"`
 
-	Needs []string `json:"needs,omitempty" doc:"Чего не хватает праву: segment — без условий его не одобрить; имя списка или диапазона — без выбора не заработает"`
+	Needs []string `json:"needs,omitempty" doc:"Чего не хватает праву: segment — без условий его не одобрить; имя списка или диапазона — без выбора не заработает; область — без неё право не выдаётся"`
 	Note  string   `json:"note,omitempty" doc:"То же словами"`
 }
 

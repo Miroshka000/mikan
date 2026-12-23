@@ -4,20 +4,22 @@
 //! items. ufw's doors for them are with the rest of ufw (firewall.rs).
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::net::SocketAddrV4;
 use std::path::Path;
 use std::process::Command;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-use super::ruleset::Ruleset;
+use super::ruleset::{Refusal, Ruleset};
 use super::{Item, capture};
+use crate::addon::Door;
 use crate::addon::r#gen::{HEALTH_STALE_MINS, Health, StateInstall};
 use crate::addon::v3::bridge::{self, Attached, Found};
 use crate::addon::v3::engine::container_name;
 use crate::addon::v3::nft::TABLES;
 use crate::addon::v3::{self, Net, health, state, support};
 use crate::docker::{self, ASK_LIMIT, Service};
-use crate::host::addon_units::ENABLED;
+use crate::host::addon_units::{self, ENABLED};
 use crate::ops::Install;
 use crate::{DIR, clock, system};
 
@@ -50,15 +52,16 @@ pub(super) fn addons(install: &Install, engine: bool, services: Option<&[Service
     if engine {
         items.extend(docker_items(&net));
     }
+    items.push(users_item(support::users(&net).map_err(|e| format!("{e:#}"))));
     items.extend(nft_items(&net, ask(&["nft", "-s", "-t", "list", "ruleset"])));
     let sockets = ask(&["ss", "-Hltnp"]);
     items.push(listener_item(&net, &sockets));
     if let Some(services) = services {
         items.extend(egress_item(&net, services, &sockets, |id| ask(&["docker", "inspect", "--format", "{{.Config.User}}", id])));
     }
-    let mut is_active = Command::new("systemctl");
-    is_active.arg("is-active").args(ENABLED);
-    items.push(units_item(&capture(is_active, ASK_LIMIT).unwrap_or_default()));
+    let mut show = Command::new("systemctl");
+    show.args(["show", "--property", UNIT_PROPERTIES]).args(addon_units::NAMES);
+    items.push(units_item(&capture(show, ASK_LIMIT).unwrap_or_default(), uptime()));
     let now = u64::try_from(clock::unix(SystemTime::now())).unwrap_or_default() * 1000;
     items.push(health_item(health::last(Path::new(DIR)).map_err(|e| format!("{e:#}")), now));
     items
@@ -66,6 +69,13 @@ pub(super) fn addons(install: &Install, engine: bool, services: Option<&[Service
 
 fn ask(command: &[&str]) -> Answer {
     system::ask(command, ASK_LIMIT).map_err(|e| format!("{e:#}"))
+}
+
+/// How long this server runs, by the clock systemd dates its units with; none when it is not told.
+fn uptime() -> Duration {
+    let text = fs::read_to_string("/proc/uptime").unwrap_or_default();
+    let secs = text.split_whitespace().next().and_then(|secs| secs.parse().ok());
+    secs.and_then(|secs| Duration::try_from_secs_f64(secs).ok()).unwrap_or_default()
 }
 
 fn docker_items(net: &Net) -> Vec<Item> {
@@ -94,6 +104,18 @@ fn seccomp_item(options: Answer) -> Item {
             "take seccomp-profile out of /etc/docker/daemon.json and restart docker; on a kernel without seccomp addons cannot run",
         ),
         Err(e) => Item::warn(LABEL, format!("cannot tell whether Docker uses it: {e}"), "docker info"),
+    }
+}
+
+fn users_item(users: Result<(), String>) -> Item {
+    const LABEL: &str = "Addons users";
+    match users {
+        Ok(()) => Item::ok(LABEL, "this server has the users of the containers"),
+        Err(e) => Item::error(
+            LABEL,
+            format!("{e}: no addon can run in a container"),
+            "on the host, let the container have 65536 ids: lxc.idmap = u 0 100000 65536 and lxc.idmap = g 0 100000 65536",
+        ),
     }
 }
 
@@ -150,6 +172,7 @@ fn nft_items(net: &Net, ruleset: Answer) -> Vec<Item> {
         let detail = format!("not in place: {}; what they forbid is open", missing.join(", "));
         Item::error(LABEL, detail, "mikan addon net up --tables; journalctl -u mikan-addons-watch -n 20")
     }];
+    items.extend(ruleset.refusals(net).iter().map(|refusal| refusal_item(net, refusal)));
     let foreign = ruleset.foreign(net);
     if !foreign.is_empty() {
         let detail = format!("rules of other programs are for the addons' bridge: {}", named(&foreign));
@@ -160,6 +183,62 @@ fn nft_items(net: &Net, ruleset: Answer) -> Vec<Item> {
         ));
     }
     items
+}
+
+/// Fails, with the command that lets them in, where rules of this server's own keep addons from the
+/// panel and the proxy: asked before addons v3 are switched on, when the bridge is not there yet. ufw:
+/// its doors are opened with them, so what it refuses now is no obstacle.
+pub fn shut_out(net: &Net, ufw: bool) -> anyhow::Result<()> {
+    let text = system::ask(&["nft", "-s", "-t", "list", "ruleset"], ASK_LIMIT)?;
+    shut_out_by(&Ruleset::parse(&text), net, ufw)
+}
+
+fn shut_out_by(ruleset: &Ruleset, net: &Net, ufw: bool) -> anyhow::Result<()> {
+    let refusals = ruleset.refusals(net);
+    let Some(refusal) = refusals.iter().find(|refusal| refusal.sure && !(ufw && refusal.by_ufw)) else { return Ok(()) };
+    anyhow::bail!("rules of this server would keep addons from the panel: {}; let them in first: {}", refusal.by, way_in(net, refusal))
+}
+
+/// Rules of the server's own that shut the bridge out of the two ports of its gateway.
+fn refusal_item(net: &Net, refusal: &Refusal) -> Item {
+    const LABEL: &str = "Addons firewall";
+    let at: Vec<String> = refusal.ports.iter().map(|port| format!("{}:{port}", net.gateway)).collect();
+    let (at, by) = (at.join(" and "), &refusal.by);
+    if refusal.sure {
+        return Item::error(LABEL, format!("rules of this server keep addons from {at}, and none works: {by}"), way_in(net, refusal));
+    }
+    Item::warn(LABEL, format!("rules of this server may keep addons from {at}: {by}"), way_in(net, refusal))
+}
+
+/// What an admin types to let the bridge in past a refusal, with what keeps the rules there.
+fn way_in(net: &Net, refusal: &Refusal) -> String {
+    let Net { iface, gateway, .. } = net;
+    let Refusal { table, chain, ports, .. } = refusal;
+    let ports: Vec<String> = ports.iter().map(u16::to_string).collect();
+    if refusal.by_ufw {
+        let doors = net.doors().into_iter().filter(|door| refusal.ports.contains(&door.port));
+        return doors.map(Door::raise_command).collect::<Vec<_>>().join("; ");
+    }
+    if table == "inet firewalld" {
+        let zone = "firewall-cmd --permanent --zone=mikan-addons";
+        let opened: String = ports.iter().map(|port| format!("{zone} --add-port={port}/tcp; ")).collect();
+        return format!(
+            "firewall-cmd --permanent --new-zone=mikan-addons; {zone} --change-interface={iface}; {opened}firewall-cmd --reload"
+        );
+    }
+    // Its chains have the names of iptables, whose rules a boot loads from a file of its own.
+    if let Some(table) = table.strip_prefix("ip ").filter(|_| matches!(chain.as_str(), "INPUT" | "PREROUTING")) {
+        let ports = ports.join(",");
+        return format!(
+            "iptables -t {table} -I {chain} -i {iface} -d {gateway} -p tcp -m multiport --dports {ports} -j ACCEPT, \
+             and save it with the other rules (netfilter-persistent save)"
+        );
+    }
+    format!(
+        "nft insert rule {table} {chain} iifname {iface} ip daddr {gateway} tcp dport '{{ {} }}' accept, \
+         and put it into the file the rules are loaded from (/etc/nftables.conf)",
+        ports.join(", ")
+    )
 }
 
 fn listener_item(net: &Net, sockets: &Answer) -> Item {
@@ -206,19 +285,72 @@ fn listens(sockets: &Answer, at: SocketAddrV4, program: &str) -> Result<(), Stri
     system::listens(text, at, program)
 }
 
-/// states is what `systemctl is-active` prints of ENABLED, a line for each.
-fn units_item(states: &str) -> Item {
+/// What `systemctl show` is asked of a unit.
+const UNIT_PROPERTIES: &str = "Id,ActiveState,SubState,Result,NRestarts,ActiveEnterTimestampMonotonic";
+
+/// A watch that systemd has started again runs for so long before it counts as up: one that fails
+/// at its start is found running between two tries.
+const WATCH_SETTLES: Duration = Duration::from_secs(10);
+
+/// A unit as `systemctl show` tells of it: a line <property>=<value> for each.
+#[derive(Clone, Copy)]
+struct Unit<'a>(&'a str);
+
+impl<'a> Unit<'a> {
+    fn get(self, property: &str) -> &'a str {
+        self.0.lines().find_map(|line| line.strip_prefix(property)?.strip_prefix('=')).unwrap_or_default()
+    }
+
+    fn is_active(self) -> bool {
+        matches!(self.get("ActiveState"), "active" | "reloading")
+    }
+
+    /// Whether systemd starts it over and over: it waits for the next try, or began one just now.
+    fn keeps_falling(self, uptime: Duration) -> bool {
+        let since = self.get("ActiveEnterTimestampMonotonic").parse().map(Duration::from_micros).unwrap_or_default();
+        let is_new = uptime.saturating_sub(since) < WATCH_SETTLES;
+        self.get("SubState") == "auto-restart" || (self.is_active() && self.get("NRestarts") != "0" && is_new)
+    }
+}
+
+/// shown is what `systemctl show` prints of the units, with an empty line between two.
+fn units_item(shown: &str, uptime: Duration) -> Item {
     const LABEL: &str = "Addons units";
-    let states: Vec<&str> = states.lines().map(str::trim).collect();
-    if states.len() != ENABLED.len() {
+    let units: BTreeMap<&str, Unit> = shown.split("\n\n").map(Unit).map(|unit| (unit.get("Id"), unit)).collect();
+    if !addon_units::NAMES.iter().all(|name| units.contains_key(name)) {
         return Item::warn(LABEL, "cannot tell whether they are active", format!("systemctl status {}", ENABLED.join(" ")));
     }
-    let up = |state: &str| matches!(state, "active" | "activating" | "reloading");
-    let down: Vec<&str> = ENABLED.into_iter().zip(states).filter(|(_, state)| !up(state)).map(|(unit, _)| unit).collect();
-    if down.is_empty() {
+    let (mut faults, mut fixes) = (Vec::new(), Vec::new());
+    let falls = units[addon_units::WATCH].keeps_falling(uptime);
+    let is_up = |name: &str| match name {
+        // Said on its own: to start it again changes nothing.
+        addon_units::WATCH if falls => true,
+        // It is bringing the addons up.
+        addon_units::NET => units[name].is_active() || units[name].get("ActiveState") == "activating",
+        _ => units[name].is_active(),
+    };
+    let down: Vec<&str> = ENABLED.into_iter().filter(|name| !is_up(name)).collect();
+    if !down.is_empty() {
+        faults.push(format!("not active: {}", down.join(", ")));
+        fixes.push(format!("systemctl enable --now {}", down.join(" ")));
+    }
+    let mut fails = |name: &str, detail: String| {
+        faults.push(detail);
+        fixes.push(format!("journalctl -u {name} -n 20"));
+    };
+    if falls {
+        let restarts = units[addon_units::WATCH].get("NRestarts");
+        fails(addon_units::WATCH, format!("the watch over the tables does not stay up, systemd has started it again {restarts} times"));
+    }
+    for (name, what) in [(addon_units::STOP_SERVICE, "the emergency stop"), (addon_units::HEALTH_SERVICE, "the health check")] {
+        if units[name].get("ActiveState") == "failed" {
+            fails(name, format!("{what} failed when it last ran ({})", units[name].get("Result")));
+        }
+    }
+    if faults.is_empty() {
         return Item::ok(LABEL, "the watch over the tables, the emergency stop and the health check are active");
     }
-    Item::error(LABEL, format!("not active: {}", down.join(", ")), format!("systemctl enable --now {}", down.join(" ")))
+    Item::error(LABEL, faults.join("; "), fixes.join("; "))
 }
 
 /// What the host's own check of every minute found; now is in unix milliseconds.
@@ -231,7 +363,10 @@ fn health_item(health: Result<Option<Health>, String>, now: u64) -> Item {
         Ok(None) => return late("no check has run yet: one runs every minute".to_owned()),
         Ok(Some(health)) => health,
     };
-    let age = now.saturating_sub(health.at);
+    // It says nothing of when the check was, and would pass for a fresh one until the clock is there.
+    let Some(age) = now.checked_sub(health.at) else {
+        return late("cannot tell when the last check was: it is dated in the future, and this server's clock was set back".to_owned());
+    };
     if age > HEALTH_STALE_MINS * MINUTE {
         return late(format!("the last check was {} min ago: one runs every minute", age / MINUTE));
     }
@@ -253,6 +388,8 @@ fn named(list: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use serde_json::{Value, json};
 
     use super::super::fixture::RULESET;
@@ -278,7 +415,7 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
     }
 
     fn found(bridge: &str) -> Found {
-        Found::read(&format!("{bridge}\n{OTHERS}"), ROUTES).unwrap()
+        Found::read(&format!("{bridge}\n{OTHERS}"), ROUTES, &BTreeSet::new()).unwrap()
     }
 
     /// The bridge of a sound server with these containers on it, by name and address.
@@ -292,7 +429,7 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
 
     /// The installations of the state: an addon at each address.
     fn installs(addons: &[(&str, &str)]) -> BTreeMap<String, StateInstall> {
-        addons.iter().map(|(iid, addr)| ((*iid).to_owned(), container(Place { addr: addr.parse().unwrap(), uid: 70002 }, 1))).collect()
+        addons.iter().map(|(iid, addr)| ((*iid).to_owned(), container(Place { addr: addr.parse().unwrap(), uid: 60902 }, 1))).collect()
     }
 
     fn services(state: &str) -> Vec<Service> {
@@ -311,16 +448,35 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
         serde_json::from_value(json!({"format": 1, "at": at, "net": {"ok": ok, "error": error}, "installs": {}})).unwrap()
     }
 
+    const UPTIME: Duration = Duration::from_secs(5000);
+
+    /// What `systemctl show` prints of a server where all is well, but for these units: the name,
+    /// ActiveState, SubState, Result, NRestarts and when it was started, in seconds after the boot.
+    fn units(others: &[(&str, &str, &str, &str, &str, &str)]) -> String {
+        let shown = addon_units::NAMES.map(|name| {
+            let sound = if ENABLED.contains(&name) { ("active", "running") } else { ("inactive", "dead") };
+            let (_, active, sub, result, restarts, since) =
+                others.iter().find(|other| other.0 == name).copied().unwrap_or((name, sound.0, sound.1, "success", "0", "12"));
+            // a timer and a path have no NRestarts
+            let restarts = if name.ends_with(".service") { format!("NRestarts={restarts}\n") } else { String::new() };
+            format!(
+                "Result={result}\n{restarts}Id={name}\nActiveState={active}\nSubState={sub}\nActiveEnterTimestampMonotonic={since}000000\n"
+            )
+        });
+        shown.join("\n")
+    }
+
     /// Every item of a server where all is well.
     fn sound() -> Vec<Item> {
         let sockets = Ok(SOCKETS.to_owned());
         let mut items = bridge_items(&net(), &found(INSPECTED));
         items.extend(strangers_item(&net(), &found(INSPECTED), &installs(&[("crm", "172.30.0.2")])));
         items.push(seccomp_item(Ok(r#"["name=apparmor","name=seccomp,profile=builtin"]"#.into())));
+        items.push(users_item(Ok(())));
         items.extend(nft_items(&net(), Ok(RULESET.to_owned())));
         items.push(listener_item(&net(), &sockets));
         items.extend(egress(&services("running"), SOCKETS, "65533:65533"));
-        items.push(units_item("active\nactive\nactive\nactive\nactive\n"));
+        items.push(units_item(&units(&[]), UPTIME));
         items.push(health_item(Ok(Some(health(AT, true, ""))), AT + 1000));
         items
     }
@@ -329,15 +485,23 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
     fn a_sound_server_has_a_line_for_each_check() {
         let items = sound();
         let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
-        let want =
-            ["Addons bridge", "Addons seccomp", "Addons nftables", "Addons listener", "Addons egress", "Addons units", "Addons health"];
+        let want = [
+            "Addons bridge",
+            "Addons seccomp",
+            "Addons users",
+            "Addons nftables",
+            "Addons listener",
+            "Addons egress",
+            "Addons units",
+            "Addons health",
+        ];
         assert_eq!(labels, want);
         for item in &items {
             assert_eq!((item.level, &item.fix), (Level::Ok, &None), "{item:?}");
             assert!(item.label.len() <= 16, "the details stand in one column: {}", item.label);
         }
         assert_eq!(items[0].detail, "mikan-addons-v3, 172.30.0.0/24: no way out and no traffic between addons");
-        assert_eq!(items[4].detail, "runs as the user 65533 and answers addons at 172.30.0.1:41991");
+        assert_eq!(items[5].detail, "runs as the user 65533 and answers addons at 172.30.0.1:41991");
     }
 
     // No server has these items before addons v3 are switched on, whatever else its settings hold.
@@ -359,7 +523,7 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
 
     #[test]
     fn the_bridge_has_to_be_there_and_mikans() {
-        let none = bridge_items(&net(), &Found::read(OTHERS, ROUTES).unwrap());
+        let none = bridge_items(&net(), &Found::read(OTHERS, ROUTES, &BTreeSet::new()).unwrap());
         assert_eq!((none.len(), none[0].level, none[0].fix.as_deref()), (1, Level::Error, Some("mikan addon net up")));
         assert!(none[0].detail.contains("there is no network mikan-addons-v3"), "{}", none[0].detail);
         let other =
@@ -374,7 +538,7 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
 
     #[test]
     fn something_else_with_the_bridges_addresses_is_told() {
-        let vpn = Found::read(INSPECTED, "172.16.0.0/12 dev tun0 table 220 proto static").unwrap();
+        let vpn = Found::read(INSPECTED, "172.16.0.0/12 dev tun0 table 220 proto static", &BTreeSet::new()).unwrap();
         let items = bridge_items(&net(), &vpn);
         assert_eq!((items.len(), items[0].level, items[1].level), (2, Level::Ok, Level::Warn), "the bridge itself is sound");
         assert!(items[1].detail.starts_with("172.30.0.0/24 is also in the route 172.16.0.0/12 dev tun0"), "{}", items[1].detail);
@@ -415,6 +579,63 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
         let none = nft_items(&net(), Err("run nft -s -t list ruleset: No such file or directory (os error 2)".into()));
         assert_eq!((none.len(), none[0].level), (1, Level::Error));
         assert!(none[0].detail.contains("No such file") && none[0].fix.as_deref().unwrap().contains("apt install nftables"), "{none:?}");
+    }
+
+    // The tables are in place and the panel listens, and no call of an addon gets there.
+    #[test]
+    fn a_firewall_that_shuts_the_bridge_out_is_told_with_the_way_in() {
+        let own = |head: &str, chain: &str| {
+            format!("{head} {{\n\tchain {chain} {{\n\t\ttype filter hook input priority filter; policy drop;\n\t}}\n}}\n")
+        };
+        let told = |ruleset: String| {
+            let mut items = nft_items(&net(), Ok(ruleset));
+            assert_eq!((items.len(), items[0].level), (2, Level::Ok), "{items:?}");
+            items.pop().unwrap()
+        };
+        let item = told(format!("{RULESET}{}", own("table inet filter", "input")));
+        assert_eq!(item.level, Level::Error);
+        assert_eq!(
+            item.detail,
+            "rules of this server keep addons from 172.30.0.1:41990 and 172.30.0.1:41991, and none works: inet filter input: policy drop"
+        );
+        let nft = "nft insert rule inet filter input iifname mikan-addons-v3 ip daddr 172.30.0.1 tcp dport '{ 41990, 41991 }' accept, ";
+        assert!(item.fix.as_deref().unwrap().starts_with(nft), "{item:?}");
+        let iptables = told(format!("{RULESET}{}", own("table ip mangle", "INPUT"))).fix.unwrap();
+        let want = "iptables -t mangle -I INPUT -i mikan-addons-v3 -d 172.30.0.1 -p tcp -m multiport --dports 41990,41991 -j ACCEPT, ";
+        assert!(iptables.starts_with(want), "{iptables}");
+        let firewalld = told(format!("{RULESET}{}", own("table inet firewalld", "filter_INPUT"))).fix.unwrap();
+        assert!(firewalld.contains("--zone=mikan-addons --add-port=41991/tcp; firewall-cmd --reload"), "{firewalld}");
+        // ufw: the admin's rule is above the doors, and only a door that is made anew goes above it
+        let chain = "\tchain ufw-user-input {\n";
+        let ufw = told(RULESET.replace(chain, &format!("{chain}\t\tip saddr 172.16.0.0/12 tcp dport 41991 counter drop\n")));
+        assert_eq!(
+            ufw.fix.as_deref(),
+            Some(
+                "ufw --force delete allow in on mikan-addons-v3 to 172.30.0.1 port 41991 proto tcp; \
+                 ufw prepend allow in on mikan-addons-v3 to 172.30.0.1 port 41991 proto tcp comment mikan-addons-v3"
+            )
+        );
+        let doubt =
+            told(format!("{RULESET}{}", own("table inet filter", "input").replace("drop;\n", "drop;\n\t\tip saddr @friends accept\n")));
+        assert_eq!(doubt.level, Level::Warn);
+    }
+
+    // Before the switch goes on there are neither doors nor a bridge: what ufw refuses then its doors
+    // open, and nothing opens the rest.
+    #[test]
+    fn a_firewall_that_would_shut_the_bridge_out_stops_the_switch() {
+        let of = |ruleset: &str, ufw| shut_out_by(&Ruleset::parse(ruleset), &net(), ufw).map_err(|e| e.to_string());
+        let door = |line: &&str| !(line.contains("iifname \"mikan-addons-v3\"") && line.ends_with("counter accept"));
+        let no_doors: Vec<&str> = RULESET.lines().filter(door).collect();
+        let deny = "\tchain ufw-user-input {\n";
+        let denied = format!("{}\n", no_doors.join("\n")).replace(deny, &format!("{deny}\t\tcounter drop\n"));
+        assert_eq!(of(&denied, true), Ok(()));
+        assert!(of(&denied, false).unwrap_err().contains("let them in first: ufw "), "ufw is not mikan's to change");
+        let own = "table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t}\n}\n";
+        let refused = of(own, true).unwrap_err();
+        assert!(refused.contains("inet filter input: policy drop; let them in first: nft insert rule"), "{refused}");
+        let doubt = own.replace("drop;\n", "drop;\n\t\tip saddr @friends accept\n");
+        assert_eq!(of(&doubt, true), Ok(()), "doctor tells of what is not sure");
     }
 
     #[test]
@@ -466,13 +687,46 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
 
     #[test]
     fn every_unit_has_to_be_active() {
-        let item = units_item("active\nactive\ninactive\nactive\nfailed\n");
+        let dead = |name| (name, "inactive", "dead", "success", "0", "0");
+        let item = units_item(&units(&[dead("mikan-addon-stop.path"), dead("mikan-addon-health.timer")]), UPTIME);
         assert_eq!((item.level, item.detail.as_str()), (Level::Error, "not active: mikan-addon-stop.path, mikan-addon-health.timer"));
         assert_eq!(item.fix.as_deref(), Some("systemctl enable --now mikan-addon-stop.path mikan-addon-health.timer"));
-        assert_eq!(units_item("activating\nactive\nactive\nactive\nactive\n").level, Level::Ok, "it is bringing the addons up");
-        assert_eq!(units_item("unknown\nunknown\nunknown\nunknown\nunknown\n").level, Level::Error);
-        for none in ["", "System has not been booted with systemd as init system (PID 1). Can't operate.\n"] {
-            assert_eq!(units_item(none).level, Level::Warn, "{none:?}");
+        let starts = |name| units_item(&units(&[(name, "activating", "start", "success", "0", "0")]), UPTIME).level;
+        assert_eq!(starts("mikan-addons-net.service"), Level::Ok, "it is bringing the addons up");
+        assert_eq!(starts("mikan-addon-stop.service"), Level::Ok, "it is at work");
+        assert_eq!(starts("mikan-addon-stop.path"), Level::Error);
+        for none in
+            ["", "System has not been booted with systemd as init system (PID 1). Can't operate.\n", "Id=mikan-addons-net.service\n"]
+        {
+            assert_eq!(units_item(none, UPTIME).level, Level::Warn, "{none:?}");
+        }
+    }
+
+    // systemd starts the watch anew a second after each fall, for ever: it is never failed, and one
+    // look in three finds it active.
+    #[test]
+    fn a_watch_that_falls_at_every_start_is_not_up() {
+        let watch = |state: (&str, &str), restarts, since| {
+            units_item(&units(&[("mikan-addons-watch.service", state.0, state.1, "exit-code", restarts, since)]), UPTIME)
+        };
+        for state in [("activating", "auto-restart"), ("active", "running")] {
+            let item = watch(state, "812", "4999");
+            assert_eq!(item.level, Level::Error, "{state:?}");
+            assert_eq!(item.detail, "the watch over the tables does not stay up, systemd has started it again 812 times");
+            assert_eq!(item.fix.as_deref(), Some("journalctl -u mikan-addons-watch.service -n 20"));
+        }
+        assert_eq!(watch(("active", "running"), "1", "3000").level, Level::Ok, "it fell once and has been up since");
+        assert_eq!(watch(("active", "running"), "0", "4999").level, Level::Ok, "it was started a moment ago");
+        assert!(watch(("inactive", "dead"), "0", "0").detail.starts_with("not active: mikan-addons-watch.service"));
+    }
+
+    // The path and the timer are active whatever becomes of what they start.
+    #[test]
+    fn a_stop_or_a_check_that_fails_is_told() {
+        for (name, what) in [("mikan-addon-stop.service", "the emergency stop"), ("mikan-addon-health.service", "the health check")] {
+            let item = units_item(&units(&[(name, "failed", "failed", "exit-code", "0", "0")]), UPTIME);
+            assert_eq!((item.level, item.detail), (Level::Error, format!("{what} failed when it last ran (exit-code)")));
+            assert_eq!(item.fix, Some(format!("journalctl -u {name} -n 20")));
         }
     }
 
@@ -482,7 +736,9 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
         let minute = 60_000;
         assert_eq!(item(Ok(Some(health(AT, true, ""))), 2 * minute).detail, "the addons' network was sound 2 min ago");
         assert_eq!(item(Ok(Some(health(AT, true, ""))), 3 * minute).level, Level::Ok, "three minutes are not too many");
-        assert_eq!(health_item(Ok(Some(health(AT, true, ""))), AT - minute).level, Level::Ok, "the clock went back");
+        let ahead = health_item(Ok(Some(health(AT, true, ""))), AT - minute);
+        assert_eq!(ahead.level, Level::Warn, "the clock went back");
+        assert!(ahead.detail.starts_with("cannot tell when the last check was"), "{}", ahead.detail);
         let late = item(Ok(Some(health(AT, true, ""))), 12 * minute + 1);
         assert_eq!((late.level, late.detail.as_str()), (Level::Warn, "the last check was 12 min ago: one runs every minute"));
         // what an old check found says nothing of now
@@ -510,7 +766,8 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
         items.extend(bridge_items(&net(), &found(&INSPECTED.replace("\"false\"", "\"true\""))));
         items.extend(strangers_item(&net(), &with_containers(&[("shop-db", "172.30.0.9")]), &BTreeMap::new()));
         items.extend(nft_items(&net(), Ok(String::new())));
-        items.push(units_item("inactive\ninactive\ninactive\ninactive\ninactive\n"));
+        items.push(units_item(&units(&addon_units::NAMES.map(|name| (name, "failed", "failed", "exit-code", "7", "0"))), UPTIME));
+        items.extend(nft_items(&net(), Ok(RULESET.replace("tcp dport 4199", "tcp dport 5199"))));
         items.push(listener_item(&net(), &Ok(String::new())));
         items.extend(egress(&services("running"), SOCKETS, "0"));
         items.push(health_item(Ok(Some(health(AT, false, "no table inet mikan_addons_stop, put back"))), AT));

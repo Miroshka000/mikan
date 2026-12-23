@@ -297,12 +297,14 @@ external:
   doc: "The digest of an external process, for the panel and the host alike, is sha256: and manifest_sha256 of the manifest the admin approved: a new manifest is a new build"
 
 # The bridge (§10.1). The name is the network's and the interface's at once, 15 bytes at most. A
-# container's UID and GID are uid_base and the number of its address in the subnet.
+# container's UID and GID are uid_base and the number of its address in the subnet. They stay below
+# 65536, past which an unprivileged LXC container has none, and in 60706-61183, which systemd and
+# the distributions leave free.
 network:
   name: mikan-addons-v3
   subnet: 172.30.0.0/24
   subnet_bits: {min: 24, max: 28}
-  uid_base: 70000
+  uid_base: 60900
   egress_uid: 65533
 
 # The credentials' files (§5.1), on tmpfs: <host_dir>/<iid> on the host, dir in the container.

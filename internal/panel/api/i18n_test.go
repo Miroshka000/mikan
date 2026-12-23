@@ -86,9 +86,9 @@ var codesByText = []string{
 	// settingsRefusal: setting_ and the code of what is wrong with a value of an addon's form
 	// (manifest.Problem, v3settings.Problem, v3secrets.Problem), as a detail's Message.
 	"setting_required", "setting_unknown", "setting_type", "setting_enum", "setting_too_small", "setting_too_big", "setting_too_short", "setting_too_long",
-	"setting_too_few", "setting_too_many", "setting_pattern", "setting_email", "setting_url", "setting_host", "setting_https", "setting_port",
+	"setting_too_few", "setting_too_many", "setting_too_much", "setting_pattern", "setting_email", "setting_url", "setting_host", "setting_https", "setting_port",
 	"setting_unavailable", "setting_not_found", "setting_not_public", "setting_telegram", "setting_characters",
-	"setting_control_characters", "setting_host_denied",
+	"setting_control_characters", "setting_host_denied", "setting_guessable",
 }
 
 // codesNotShown are sent but never shown by their text, so they need none.

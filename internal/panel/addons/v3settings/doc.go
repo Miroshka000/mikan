@@ -11,9 +11,9 @@
 //  2. they, and the secrets entered with them, hold no credential of the panel's, of the admin's or of
 //     anyone's shape (credscan, §10.5): an addon gets every value it is offered, so this comes before
 //     the addon does;
-//  3. the form takes them (manifest.Settings.ValidateValues), an object of the panel they name is
-//     there (x-mikan-ref), a host they open is a public name and, for egress, none of Telegram's,
-//     and a secret fits its use (v3secrets.Changes.Problems): a *ProblemsError with all that is wrong;
+//  3. the form takes them (manifest.Settings.Check), an object of the panel they name is there
+//     (x-mikan-ref), a host they open is a public name and, for egress, none of Telegram's, and a
+//     secret fits its use (v3secrets.Changes.Problems): a *ProblemsError with all that is wrong;
 //  4. a host they open that the installation had not is one the admin approved by its name, a
 //     *HostsError otherwise. Change.Danger is then the level of the whole grant the host is a way
 //     out for (K4, §4.8): the caller asks for the password of a critical one.

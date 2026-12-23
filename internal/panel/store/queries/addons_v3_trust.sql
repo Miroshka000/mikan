@@ -11,7 +11,8 @@ ORDER BY i.iid, g.slot;
 
 -- name: ListInstallPublisherManifests :many
 -- For each of iids a manifest of its ref signed by the key it belongs to, whose publisher.key is that
--- key: the publisher's doc names the first key of its chain by the fingerprint alone (§2.6).
+-- key: the publisher's doc names the first key of its chain by the fingerprint alone (§2.6). The
+-- fingerprint names the key, so whose installation brought the manifest is of no matter.
 SELECT DISTINCT ON (i.iid) i.iid, m.body
 FROM addon_installs i
 JOIN addon_manifests m ON m.ref = i.ref AND m.publisher_fp = i.publisher_fp AND m.publisher_fp <> ''
@@ -20,9 +21,9 @@ ORDER BY i.iid, m.sha256;
 
 -- name: MoveAddonPublisher :execrows
 -- The installation goes over from the publisher's key from_fp to to_fp, which a chain of rotations led
--- to (§2.6). It stays where it is when it has moved meanwhile, or when an installation of the ref
+-- to (§2.6), and keeps the keys before to_fp of the chain, former. It stays where it is when it has moved meanwhile, or when an installation of the ref
 -- under to_fp exists, a removed one in its 30 days included: a pair is one installation (§2.2).
-UPDATE addon_installs i SET publisher_fp = sqlc.arg(to_fp)::TEXT, updated_at = sqlc.arg(at)::BIGINT
+UPDATE addon_installs i SET publisher_fp = sqlc.arg(to_fp)::TEXT, former_fps = i.former_fps || sqlc.arg(former)::TEXT[], updated_at = sqlc.arg(at)::BIGINT
 WHERE i.iid = sqlc.arg(iid)::TEXT AND i.publisher_fp = sqlc.arg(from_fp)::TEXT AND i.state <> 'removed'
   AND NOT EXISTS (SELECT 1 FROM addon_installs o WHERE o.ref = i.ref AND o.publisher_fp = sqlc.arg(to_fp)::TEXT);
 

@@ -21,6 +21,8 @@ type App = {
 	announce: number;
 	happ?: string[];
 	bypass?: boolean;
+	move?: boolean;
+	move_since?: string;
 	variant?: string;
 	term: boolean;
 	support: boolean;
@@ -60,6 +62,7 @@ const t = {
 		provider: (hs: string) => `настройки провайдера Happ: ${hs}`,
 		auth: (hs: string) => `пароль на локальных прокси Happ: ${hs}`,
 		bypass: 'список приложений мимо VPN: X-Bypass-Preset',
+		move: 'переезд подписки: X-Subscription-Url, X-Subscription-Fallback-Url',
 		fragment: {
 			clash: 'дробление TLS: fragment-opts',
 			own: 'дробление TLS: fragment-opts, если просит fragment',
@@ -90,6 +93,7 @@ const t = {
 		provider: (hs: string) => `Happ's provider settings: ${hs}`,
 		auth: (hs: string) => `the password on Happ's local proxies: ${hs}`,
 		bypass: 'the list of apps past the VPN: X-Bypass-Preset',
+		move: 'subscription move: X-Subscription-Url, X-Subscription-Fallback-Url',
 		fragment: {
 			clash: 'TLS split: fragment-opts',
 			own: 'TLS split: fragment-opts when it asks for fragment',
@@ -137,6 +141,7 @@ function more(a: App): string[] {
 	if (provider.length) out.push(t.provider(provider.join(', ')));
 	if (auth.length) out.push(t.auth(auth.join(', ')));
 	if (a.bypass) out.push(t.bypass);
+	if (a.move) out.push(t.move + (a.move_since ? ` (${t.since(a.move_since)})` : ''));
 	if (a.features?.length) out.push(`X-Mikan-Features: ${a.features.join(', ')}`);
 	if (a.fragment) out.push(label(t.fragment, a.fragment) + (a.fragment_since ? ` (${t.since(a.fragment_since)})` : ''));
 	return out;

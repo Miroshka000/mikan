@@ -81,7 +81,7 @@ func TestSecretsAreSavedWithTheForm(t *testing.T) {
 		want    v3auth.Verified
 	}{{inbox.Verdict{}, nil, v3auth.VerifiedForced}, {inbox.Verdict{OK: true}, nil, v3auth.VerifiedOK}, {inbox.Verdict{}, inbox.ErrTimeout, v3auth.VerifiedUnchecked}} {
 		w.addon.verdict, w.addon.err = c.verdict, c.err
-		value := strings.Repeat(string(rune('a'+i)), 8)
+		value := strings.Repeat(string(rune('x'+i)), 8)
 		saved, err := w.saveSecrets(`{"days": 9}`, map[string]*string{"token": &value}, true)
 		if err != nil || saved.Verified != c.want {
 			t.Fatalf("%s: %+v, %v", c.want, saved, err)
@@ -107,7 +107,7 @@ func TestSecretsAreSavedWithTheForm(t *testing.T) {
 	if set, cleared := w.count(`SELECT count(*) FROM audit_log WHERE action = 'addon.secret_set'`), w.count(`SELECT count(*) FROM audit_log WHERE action = 'addon.secret_cleared'`); set != 3 || cleared != 1 {
 		t.Errorf("%d and %d lines of the journal", set, cleared)
 	}
-	if n := w.count(`SELECT count(*) FROM audit_log WHERE details LIKE '%' || $1 || '%'`, strings.Repeat("a", 8)); n != 0 {
+	if n := w.count(`SELECT count(*) FROM audit_log WHERE details LIKE '%' || $1 || '%'`, strings.Repeat("x", 8)); n != 0 {
 		t.Error("the journal has the value")
 	}
 }

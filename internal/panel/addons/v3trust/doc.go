@@ -16,6 +16,9 @@
 //	Link             a version's manifest, held by its sha256 in the addon's doc and signed by
 //	                 its author; LinkLocal for what the admin uploads himself
 //
+// A document that is refused takes along only what it holds: a publisher's doc leaves the addon's as
+// it is, with what that one revokes (Index.Docs).
+//
 // Every document is read by the strict rules of addontrust.DecodeStrict and by its schema in
 // spec/addons/trust; the numbers and the forms of texts come from the contract through
 // go run ./spec/addons/cmd/addongen (zz_generated.go). A document of a chain that is not taken
@@ -36,13 +39,23 @@
 // The key of a community addon is told by the registry or the source. So an installation keeps the
 // key it began with (Verified.PublisherFP), and another takes its place only when the key before
 // it signed the change: VerifyRotation moves the installation along, ChainFPs says which versions
-// it takes. A source lists nothing in a namespace the registry gave to another key (CheckPin).
+// it takes. An installation of an official addon goes to the key the build pins without that
+// signature: a release of mikan replaces a key that is lost or stolen (§2.4). A source lists
+// nothing in a namespace the registry gave to another key (CheckPin).
 //
 // # What is revoked
 //
-// Verdict says whether anything speaks against a build, for the scanner of the installed ones and
-// for an install, an update or a rollback alike (§2.7, Р34). A revocation of the catalog holds
-// for every installation, of the registry for those from the registry and from sources, of a
-// source for its own. Only an index in force speaks (Index.CheckFresh): a document that is out of
-// date, of another format or broken revokes nothing and brings nothing back.
+// A revocation of the catalog holds for every installation, of the registry for those from the
+// registry and from sources, of a source for its own (В6). Two questions are asked of them (§2.7):
+//
+//   - What runs, may it go on? Verdict, for the scanner. Only an index in force speaks
+//     (Index.CheckFresh): a document that is out of date, of another format or broken revokes
+//     nothing and brings nothing back, so nobody stops the addons of a server by keeping the
+//     documents from it.
+//   - What is about to come, may it? InstallVerdict, for an install, an update or a rollback (Р34),
+//     and VerifyRotation, ChainFPs and CheckPin for another key in the place of the one before.
+//     Whatever a verified root has revoked is refused, out of date or not: nothing it closed opens by
+//     keeping the next one from the server. And the answer tells of each index that is out of date, as
+//     it does not know what was revoked since, and of each there is none of at hand (Unread), whose
+//     revocations nobody knows. A place that has published no index yet holds nothing back.
 package v3trust

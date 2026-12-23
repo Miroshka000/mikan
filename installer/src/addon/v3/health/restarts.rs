@@ -156,7 +156,7 @@ mod tests {
     }
 
     fn entry(build: &str) -> StateInstall {
-        let place = Place { addr: "172.30.0.2".parse().unwrap(), uid: 70002 };
+        let place = Place { addr: "172.30.0.2".parse().unwrap(), uid: 60902 };
         StateInstall { manifest_sha256: build.into(), ..fixture::container(place, 1) }
     }
 

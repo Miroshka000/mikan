@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -176,10 +177,16 @@ func FuzzConnect(f *testing.F) {
 		near.waits = whole
 		far := newScript(answer, int(size)+1, "198.41.0.4:443")
 		dialled := ""
-		s.dial = func(_ context.Context, _ safefetch.Policy, address string) (net.Conn, error) {
-			dialled = address
-			return far, nil
-		}
+		s.names = egress.NewNames(egress.NamesOptions{
+			Lookup: func(_ context.Context, name string) ([]netip.Addr, error) {
+				dialled = name
+				return []netip.Addr{hostAddr}, nil
+			},
+			Dial: func(_ context.Context, _ safefetch.Policy, address string) (net.Conn, error) {
+				dialled += strings.TrimPrefix(address, hostAddr.String())
+				return far, nil
+			},
+		})
 		peer := newGate(testSubnet).of(addrA) // nobody has asked for anything yet
 		s.serve(t.Context(), &client{conn: near, addr: addrA, pass: pass{peer: peer}})
 
@@ -190,7 +197,7 @@ func FuzzConnect(f *testing.F) {
 				t.Fatalf("a connection to %s for %q", dialled, line)
 			}
 			port, err := strconv.Atoi(m[2])
-			if want := strings.TrimSuffix(strings.ToLower(m[1]), ".") + ".:" + m[2]; err != nil || dialled != want || !openTo(m[1], port) {
+			if want := strings.TrimSuffix(strings.ToLower(m[1]), ".") + ":" + m[2]; err != nil || dialled != want || !openTo(m[1], port) {
 				t.Fatalf("a connection to %s for %q", dialled, line)
 			}
 		}
@@ -209,7 +216,7 @@ func FuzzConnect(f *testing.F) {
 // nameOf is the name in an address to dial.
 func nameOf(address string) string {
 	host, _, _ := strings.Cut(address, ":")
-	return strings.TrimSuffix(host, ".")
+	return host
 }
 
 // handshake is the first byte of a TLS record that begins a handshake.

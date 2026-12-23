@@ -15,6 +15,7 @@ import (
 var (
 	noteNoChoice  = spec.Text{Ru: "Не заработает без выбора", En: "Does nothing until you choose"}
 	noteNoSegment = spec.Text{Ru: "Задайте условия сегмента: без них право не дать", En: "Set the conditions of the segment: the scope cannot be given without them"}
+	noteNoScope   = spec.Text{Ru: "Ничего не даёт без права «%s»: дайте и его", En: "Does nothing without “%s”: give that one as well"}
 	noteUnfilled  = spec.Text{Ru: "До заполнения способ оплаты скрыт от покупателей", En: "Buyers do not see the payment method until these are filled in"}
 
 	segmentText   = spec.Text{Ru: "другие условия сегмента", En: "other conditions of the segment"}
@@ -153,18 +154,24 @@ func words(t manifest.Text, lang spec.Lang) string {
 }
 
 // settingTitle names a field of the form by its title, in the version or in the one before for a
-// field that is gone, and by its key without one.
+// field that is gone, and by its key without one. field is as spec.Grant.SettingsPorts has it: one
+// inside an object or an array stands behind the title of the field that holds it.
 func (o *offer) settingTitle(field string, lang spec.Lang) string {
 	forms := []*manifest.Manifest{o.in.Version.Manifest}
 	if o.was != nil && o.was.manifest != nil {
 		forms = append(forms, o.was.manifest)
 	}
 	for _, m := range forms {
-		if m.Settings == nil || m.Settings.Properties[field] == nil {
-			continue
+		titles := map[string]string{}
+		for pointer, f := range m.Settings.All() {
+			titles[strings.TrimPrefix(pointer, "/settings/properties/")] = words(spec.CleanText(f.Title, titleMax), lang)
 		}
-		if title := words(spec.CleanText(m.Settings.Properties[field].Title, titleMax), lang); title != "" {
-			return title
+		outer, _, nested := strings.Cut(field, "/")
+		switch own := titles[field]; {
+		case nested && own != "" && titles[outer] != "":
+			return titles[outer] + ": " + own
+		case own != "" || titles[outer] != "":
+			return cmp.Or(own, titles[outer])
 		}
 	}
 	return field

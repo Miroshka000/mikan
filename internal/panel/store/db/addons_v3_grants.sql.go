@@ -152,26 +152,38 @@ func (q *Queries) GetAddonManifestVersion(ctx context.Context, sha256 string) (s
 }
 
 const lockAddonInstallOfPair = `-- name: LockAddonInstallOfPair :one
-SELECT iid, state, removed_at FROM addon_installs WHERE ref = $1 AND publisher_fp = $2 FOR UPDATE
+SELECT iid, publisher_fp, state, removed_at FROM addon_installs
+WHERE ref = $1 AND (publisher_fp = $2 OR ($3::BOOLEAN AND protocol = 3))
+ORDER BY state = 'removed', publisher_fp <> $2, iid
+LIMIT 1 FOR UPDATE
 `
 
 type LockAddonInstallOfPairParams struct {
 	Ref         string
 	PublisherFp string
+	Official    bool
 }
 
 type LockAddonInstallOfPairRow struct {
-	Iid       string
-	State     string
-	RemovedAt sql.NullInt64
+	Iid         string
+	PublisherFp string
+	State       string
+	RemovedAt   sql.NullInt64
 }
 
 // The installation of the pair, any protocol and state, its row locked until the transaction
-// ends: an installation of the pair takes it back or finds the pair installed.
+// ends: an installation of the pair takes it back or finds the pair installed. An official addon
+// (official) is getmikan's under any key (§2.4), so its installation of protocol 3 is the pair's
+// whatever key it has: one that is not removed first, then that of the very key.
 func (q *Queries) LockAddonInstallOfPair(ctx context.Context, arg LockAddonInstallOfPairParams) (LockAddonInstallOfPairRow, error) {
-	row := q.db.QueryRowContext(ctx, lockAddonInstallOfPair, arg.Ref, arg.PublisherFp)
+	row := q.db.QueryRowContext(ctx, lockAddonInstallOfPair, arg.Ref, arg.PublisherFp, arg.Official)
 	var i LockAddonInstallOfPairRow
-	err := row.Scan(&i.Iid, &i.State, &i.RemovedAt)
+	err := row.Scan(
+		&i.Iid,
+		&i.PublisherFp,
+		&i.State,
+		&i.RemovedAt,
+	)
 	return i, err
 }
 
@@ -204,6 +216,23 @@ type MakeAddonGrantNextCurrentParams struct {
 // the grant in force never goes back to a rev the addon has seen.
 func (q *Queries) MakeAddonGrantNextCurrent(ctx context.Context, arg MakeAddonGrantNextCurrentParams) error {
 	_, err := q.db.ExecContext(ctx, makeAddonGrantNextCurrent, arg.Rev, arg.Iid)
+	return err
+}
+
+const moveRemovedAddonPublisher = `-- name: MoveRemovedAddonPublisher :exec
+UPDATE addon_installs SET publisher_fp = $1, updated_at = $2::BIGINT
+WHERE iid = $3 AND state = 'removed'
+`
+
+type MoveRemovedAddonPublisherParams struct {
+	PublisherFp string
+	At          int64
+	Iid         string
+}
+
+// A removed installation of an official addon goes over to the key it is installed anew under.
+func (q *Queries) MoveRemovedAddonPublisher(ctx context.Context, arg MoveRemovedAddonPublisherParams) error {
+	_, err := q.db.ExecContext(ctx, moveRemovedAddonPublisher, arg.PublisherFp, arg.At, arg.Iid)
 	return err
 }
 

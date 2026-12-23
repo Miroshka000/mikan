@@ -32,7 +32,7 @@ struct Seen {
     tables: bool,
     /// The units that look for stops, and that keep the tables in place, are active.
     units: bool,
-    /// The user of a container is the server's user of that number.
+    /// The user of a container is the server's user of that number, and the server has it.
     users: bool,
     /// The proxy listens on the gateway as its own user.
     proxy: bool,
@@ -92,7 +92,10 @@ fn look(net: &Net, say: &mut dyn FnMut(&str)) -> Seen {
         bridge: holds("their network is not in place", bridge_there(net)),
         tables: holds("the firewall does not hold them", tables_there(&mut Nft)),
         units: holds("nobody watches over them", units_active()),
-        users: holds("they would have the users of others", option(support::own_users, "Docker gives containers users of its own")),
+        users: holds(
+            "they would have the users of others or none",
+            option(support::own_users, "Docker gives containers users of its own").and_then(|()| support::users(net)),
+        ),
         proxy: holds("they have no way out", proxy_listens(net)),
         seccomp: holds("nothing confines them", option(support::seccomp, "Docker runs containers without seccomp")),
     }

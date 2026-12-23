@@ -160,6 +160,18 @@ func TestUpdateInTheDeveloperMode(t *testing.T) {
 	}
 }
 
+// A field inside an object is told with the one that holds it.
+func TestUpdateNamesANestedSetting(t *testing.T) {
+	form := func(ports string) doc {
+		return asking(t, "catalog:read").with(t, `"settings": {"type": "object", "properties": {"mail": {"type": "object", "title": {"en": "Mail"}, "properties": {
+			"imap": {"type": "string", "format": "host", "title": {"en": "IMAP server"}, "x-mikan-egress": true, "x-mikan-egress-ports": `+ports+`}}}}}`)
+	}
+	w := build(t, update(t, v3auth.SourceRegistry, installed(t, v3auth.SourceRegistry, form("[993]"), ""), form("[993, 8993]")))
+	if raw := string(doc{"diff": w.Diff}.bytes(t)); !strings.Contains(raw, "Mail: IMAP server") {
+		t.Errorf("the diff %s", raw)
+	}
+}
+
 // A class of fields the admin gives says nothing of another one he does not.
 func TestAMemberOfASetIsToldByItself(t *testing.T) {
 	c := changes{GrantDiff: spec.GrantDiff{Widened: []spec.DiffEntry{{Axis: spec.DiffFields, Scope: "users:read", New: "pii"},

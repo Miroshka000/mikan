@@ -75,6 +75,62 @@ func TestCheckManifestPermissions(t *testing.T) {
 	})
 }
 
+// required and optional are a permission of the scope with a why, the second the admin's to leave
+// out, and permissions those of a manifest.
+func required(scope string) string { return `{"scope": "` + scope + `", ` + why + `}` }
+
+func optional(scope string) string {
+	return `{"scope": "` + scope + `", "optional": true, ` + why + `}`
+}
+
+func permissions(list ...string) string { return `"permissions": [` + strings.Join(list, ",") + `]` }
+
+// §4.3, §7.5: the notices of the bot are its holder's alone, so they come with the scope of the
+// holder, and with one the admin may leave out they are his to leave out as well.
+func TestCheckManifestScopesThatNeedAnother(t *testing.T) {
+	const (
+		first  = "manifest_invalid /permissions/0/scope"
+		second = "manifest_invalid /permissions/1/scope"
+	)
+	rules := []rule{
+		{"the holder's notices", permissions(required("bot:holder"), required("bot:notices")), ""},
+		{"in the other order", permissions(required("bot:notices"), required("bot:holder")), ""},
+		{"notices a holder may go without", permissions(required("bot:holder"), optional("bot:notices")), ""},
+		{"both optional", permissions(optional("bot:holder"), optional("bot:notices")), ""},
+		{"notices of no holder", permissions(required("bot:notices")), first},
+		{"optional notices of no holder", permissions(optional("bot:notices")), first},
+		{"notices of a holder the admin may refuse", permissions(optional("bot:holder"), required("bot:notices")), second},
+		{"beside other scopes", permissions(required("accounts:read"), required("bot:notices"), required("billing:invoice")), second},
+	}
+	for way := range installs {
+		checkRules(t, way, rules)
+	}
+}
+
+// §4.3, §8.9: until a later phase opens bot:send, the holder's proxy is the only way into a chat
+// the admin granted. A phase refuses nothing (Р36), so without the holder bot:chats waits for it.
+func TestCheckManifestChatsWaitWithoutTheHolder(t *testing.T) {
+	for name, tc := range map[string]struct {
+		permissions string
+		given       bool
+	}{
+		"alone":                              {permissions(required("bot:chats")), false},
+		"optional":                           {permissions(optional("bot:chats")), false},
+		"beside another that waits":          {permissions(required("bot:chats"), required("bot:send")), false},
+		"with the holder":                    {permissions(required("bot:chats"), required("bot:holder")), true},
+		"with a holder the admin may refuse": {permissions(optional("bot:holder"), required("bot:chats")), true},
+	} {
+		got, e := checkWith(t, installs["community"], tc.permissions)
+		waits := slices.Contains(got.Grant.Inactive, Inactive{Scope: "bot:chats", Reason: InactivePhase})
+		if e != "" || asksScope(got.Grant, "bot:chats") != tc.given || waits == tc.given {
+			t.Errorf("%s: %q, permissions %v, inactive %v", name, e, got.Grant.Permissions, got.Grant.Inactive)
+		}
+		if !tc.given && (len(got.Optional) != 0 || len(got.Assessment.Channels) != 0) {
+			t.Errorf("%s: optional %v, channels %v of what waits", name, got.Optional, got.Assessment.Channels)
+		}
+	}
+}
+
 // A why is wanted exactly where Assess finds the permission sens or crit, for every scope,
 // selector, field class and tier: the check counts the danger without the rest of the grant.
 func TestWhyIsWantedByTheDanger(t *testing.T) {
@@ -124,7 +180,7 @@ func TestCheckManifestContributions(t *testing.T) {
 	subscribe := func(types string) string { return `"contributes": {"events": {"subscribe": [` + types + `]}}` }
 	checkRules(t, "community", []rule{
 		{"the holder", `"contributes": {"bot": {"holder": true}}, "permissions": [{"scope": "bot:holder", ` + why + `}]`, ""},
-		{"the holder without its scope", `"contributes": {"bot": {"holder": true}}, "permissions": [{"scope": "bot:notices", ` + why + `}]`, "manifest_invalid /contributes/bot/holder"},
+		{"the holder without its scope", `"contributes": {"bot": {"holder": true}}, "permissions": [{"scope": "accounts:read"}]`, "manifest_invalid /contributes/bot/holder"},
 		{"no holder", `"contributes": {"bot": {"holder": false}}`, ""},
 
 		{"an event with its scope", subscribe(`"payment.paid", "payment.refunded"`) + "," + payments, ""},

@@ -77,6 +77,7 @@ func wantDegraded(t *testing.T, got Health, reasons ...DegradedReason) {
 func TestHealthOfTheLanes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
+		h.startEpoch(1)
 		rt := well(testIID, h.clock.Now(), laneInteractive, laneEvents, laneControl)
 		wantDegraded(t, h.healthOf(t, rt, nil), DegradedLane) // no poll since the panel started
 		h.pollNow(t, laneInteractive, laneControl)
@@ -101,6 +102,9 @@ func TestHealthOfTheLanes(t *testing.T) {
 		h.clock.Advance(30 * time.Second)
 		h.pollNow(t, laneInteractive)
 		wantDegraded(t, h.healthOf(t, rt, nil))
+		next := rt
+		next.Session.Epoch = 2 // a build that took over and has not polled yet: the item is not its own
+		wantDegraded(t, h.healthOf(t, next, nil), DegradedLane)
 		h.answer(t, lease, `{}`)
 		wantDegraded(t, h.healthOf(t, rt, nil), DegradedLane)
 	})

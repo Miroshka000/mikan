@@ -16,11 +16,6 @@ ON CONFLICT DO NOTHING;
 -- (PruneAddonManifests).
 SELECT sha256 FROM addon_manifests WHERE sha256 = $1 FOR SHARE;
 
--- name: ListAddonPublisherManifests :many
--- One manifest by each key that signed a version of ref the panel took: the keys an installation
--- may go back to (§2.6, v3trust.ChainFPs).
-SELECT DISTINCT ON (publisher_fp) body FROM addon_manifests WHERE ref = $1 AND publisher_fp <> '' ORDER BY publisher_fp, version;
-
 -- name: AddonHolderBesides :one
 -- The installation besides iid that has scope in a slot of its grant, suspended or not: of a scope
 -- one installation alone holds (§4.2).

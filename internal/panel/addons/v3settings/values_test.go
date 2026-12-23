@@ -142,7 +142,7 @@ func TestValuesWithCredentials(t *testing.T) {
 	if len(w.addon.offered) != 0 || w.read().Saved.Rev != 0 || w.count(`SELECT count(*) FROM audit_log`) != 0 {
 		t.Errorf("the addon was offered %d times, or something is saved", len(w.addon.offered))
 	}
-	if saved := w.mustSave(fmt.Sprintf(`{"text": "%s"}`, subToken)); saved.Rev != 1 {
+	if saved := w.mustSave(fmt.Sprintf(`{"text": %q}`, subToken)); saved.Rev != 1 {
 		t.Errorf("a word like a token that is nobody's: %+v", saved)
 	}
 }

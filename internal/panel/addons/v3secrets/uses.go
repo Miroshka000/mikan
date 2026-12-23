@@ -33,10 +33,12 @@ type Builds interface {
 	Build(ctx context.Context, iid, manifestSHA256 string) (Build, error)
 }
 
-// Build is a manifest with the values the admin saved in its form. Both are read alone.
+// Build is a manifest with the values the admin saved in its form and the hosts these open by it. All
+// are read alone.
 type Build struct {
 	Manifest *manifest.Manifest
 	Values   map[string]any
+	Opened   []manifest.OpenedHost
 }
 
 // User is whose addon uses a secret.
@@ -73,13 +75,13 @@ func (s userSecrets) Open(ctx context.Context, names []string) ([]netfetch.Secre
 	if err != nil {
 		return nil, refusedUse(err)
 	}
-	values := build.Values
+	values, opened := build.Values, build.Opened
 	if ref.Settings != nil {
-		values = ref.Settings
+		values, opened = ref.Settings, ref.Opened
 	}
 	secrets := make([]netfetch.Secret, len(names))
 	for i, name := range names {
-		if secrets[i], err = netfetch.SecretOf(build.Manifest, values, name); err != nil {
+		if secrets[i], err = netfetch.SecretOf(build.Manifest, values, opened, name); err != nil {
 			return nil, err
 		}
 		secrets[i].Value = ref.Values[i]

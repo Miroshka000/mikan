@@ -55,7 +55,7 @@ fn a_build_is_started_and_shakes_hands() {
     stand.applied();
     assert_eq!(stand.is("crm"), "running 1 a");
     let entry = stand.entry("crm").unwrap();
-    assert_eq!((entry.addr.as_str(), entry.uid, entry.bot_token_sha256.as_str()), ("172.30.0.2", 70002, ""));
+    assert_eq!((entry.addr.as_str(), entry.uid, entry.bot_token_sha256.as_str()), ("172.30.0.2", 60902, ""));
     let last = entry.last.unwrap();
     assert_eq!((last.r#gen, last.rev, last.state, last.code.as_str()), (r#gen, 4, Outcome::Done, ""));
     assert_eq!((json!(last.digest), json!(last.manifest_sha256)), (a["digest"].clone(), a["manifest_sha256"].clone()));

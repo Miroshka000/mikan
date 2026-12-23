@@ -6,14 +6,14 @@
       "image": "ghcr.io/acme/crm@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "pull_policy": "never",
       "restart": "unless-stopped",
-      "user": "70002:70002",
+      "user": "60902:60902",
       "cap_drop": ["ALL"],
       "security_opt": ["no-new-privileges:true"],
       "read_only": true,
       "tmpfs": [
         "/tmp:size=16m,mode=1777",
-        "/data:size=16m,mode=0700,uid=70002,gid=70002",
-        "/var/lib/crm:size=16m,mode=0700,uid=70002,gid=70002"
+        "/data:size=16m,mode=0700,uid=60902,gid=60902",
+        "/var/lib/crm:size=16m,mode=0700,uid=60902,gid=60902"
       ],
       "mem_limit": "128m",
       "memswap_limit": "128m",
@@ -58,7 +58,7 @@
       "image": "registry.example.com:5000/acme/bot@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "pull_policy": "never",
       "restart": "unless-stopped",
-      "user": "70003:70003",
+      "user": "60903:60903",
       "cap_drop": ["ALL"],
       "security_opt": ["no-new-privileges:true"],
       "read_only": true,

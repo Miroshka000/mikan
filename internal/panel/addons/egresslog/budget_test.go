@@ -3,6 +3,7 @@ package egresslog
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -107,6 +108,30 @@ func TestOnExhausted(t *testing.T) {
 	w.ingest()
 	if want := []string{"[crm] 2026-12-22", "[shop] 2026-12-22"}; !slices.Equal(told, want) {
 		t.Errorf("told of %q, want %q", told, want)
+	}
+}
+
+// Whoever tells the admin hears of the names of installations that led to a hidden address, once for a
+// file, whatever else it holds: a file that stays in the spool tells nothing twice.
+func TestOnNamesClosed(t *testing.T) {
+	w := newWorld(t, "crm", "shop")
+	var told []string
+	w.log.OnNamesClosed(func(_ context.Context, names []egress.ClosedName) { told = append(told, fmt.Sprint(names)) })
+	w.in.remove = func(string) error { return errors.New("read-only") }
+	for _, c := range []egress.ClosedName{{IID: "shop", Host: "*.example.com"}, {IID: "crm", Host: "api.acme.dev"}, {IID: "gone", Host: "api.acme.dev"}} {
+		w.proxy.Close(c)
+	}
+	w.flush()
+	unknown := 0
+	for range 2 {
+		got, err := w.in.round(t.Context())
+		if err == nil {
+			t.Fatal("the file went")
+		}
+		unknown += got.unknown
+	}
+	if want := []string{"[{crm api.acme.dev} {shop *.example.com}]"}; !slices.Equal(told, want) || unknown != 1 {
+		t.Errorf("told of %q, want %q; %d of no installation", told, want, unknown)
 	}
 }
 

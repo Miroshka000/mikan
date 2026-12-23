@@ -27,6 +27,7 @@ import (
 const (
 	apiHost   = "api.example.com" // httptest's certificate has *.example.com
 	otherHost = "other.example.com"
+	testIID   = "acme.test"
 )
 
 var signedAt = time.Date(2026, 12, 13, 10, 20, 30, 0, time.UTC)
@@ -121,8 +122,6 @@ func resolve(t testing.TB, names ...string) *atomic.Int32 {
 	return dnstest.Resolve(t, known)
 }
 
-var errPrivate = errors.New("a private address")
-
 // way lets hosts out on their ports, to 127.0.0.1 when loopback.
 type way struct {
 	hosts    map[string]uint16
@@ -141,11 +140,13 @@ func (w way) Allow(host string, port uint16) egress.Code {
 	return egress.CodeOK
 }
 
-func (w way) AllowAddr(a netip.Addr) error {
-	if w.loopback && a == netip.MustParseAddr("127.0.0.1") {
-		return nil
-	}
-	return errPrivate
+func (w way) Dial(ctx context.Context, host string, port uint16) (net.Conn, error) {
+	return egress.NewNames(egress.NamesOptions{}).Dial(ctx, "crm", egress.Verdict{Host: host}, int(port), func(a netip.Addr) error {
+		if w.loopback && a == netip.MustParseAddr("127.0.0.1") {
+			return nil
+		}
+		return egress.ErrAddress
+	})
 }
 
 // vault holds the secrets of an installation by name.
@@ -179,7 +180,7 @@ func (h *host) fetch(t *testing.T, r *Request, secrets vault) (*Answer, Traffic,
 	if err != nil {
 		return nil, Traffic{}, err
 	}
-	return (&Client{Roots: h.roots, Agent: "mikan-test"}).Do(t.Context(), call)
+	return (&Client{Roots: h.roots, Agent: "mikan-test"}).Do(t.Context(), testIID, call)
 }
 
 // refusal gives the Error in err; the test fails on any other.

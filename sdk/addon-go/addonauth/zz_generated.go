@@ -1418,6 +1418,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/nodes/{id}/warp",
 		never:  "node_keys",
 	},
+	"get-outdated-fingerprints": {
+		method: "GET",
+		path:   "/api/v1/settings/fingerprints",
+		never:  "server",
+	},
 	"get-payment-settings": {
 		method: "GET",
 		path:   "/api/v1/payments/settings",
@@ -2306,6 +2311,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/settings/sub-certificate/renew",
 		never:  "node_keys",
 	},
+	"replace-outdated-fingerprints": {
+		method: "POST",
+		path:   "/api/v1/settings/fingerprints/replace",
+		never:  "server",
+	},
 	"report-addon-page-left": {
 		method: "POST",
 		path:   "/api/v1/addon-installs/{iid}/pages/{page}/left",
@@ -3117,6 +3127,7 @@ var neverOperations = map[string]string{
 	"get-legacy-links":                   "data_dump",
 	"get-logs":                           "data_dump",
 	"get-node-warp":                      "node_keys",
+	"get-outdated-fingerprints":          "server",
 	"get-payment-settings":               "money",
 	"get-routing-geo":                    "egress_bypass",
 	"get-security-preset":                "server",
@@ -3190,6 +3201,7 @@ var neverOperations = map[string]string{
 	"renew-certificate":                  "node_keys",
 	"renew-node-certificate":             "node_keys",
 	"renew-sub-certificate":              "node_keys",
+	"replace-outdated-fingerprints":      "server",
 	"report-addon-page-left":             "platform",
 	"request-update":                     "server",
 	"reset-admin-path":                   "admin_paths",

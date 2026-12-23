@@ -7,15 +7,18 @@ import (
 	"slices"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+
+	"mikan/internal/panel/addons/spec"
 )
 
 // Narrowed are the grants of both slots once the admin narrowed the grant of the build that
 // runs (current) to c (§4.9). An approved update in next narrows with it, as it is to take over
 // (§11.5): a scope taken away leaves both slots, a narrowed scope narrows in next too when the
-// update holds it as current did, and a shorter window of contacts bounds next's. A scope the
-// update holds otherwise is refused (ErrSlotsDiffer), and so is a change that adds a scope or
-// an event type, lengthens the window or developer mode (ErrWidens): no narrowing ever widens
-// either slot. The arguments stay as they were.
+// update holds it as current did, and a shorter window of contacts bounds next's. With a scope
+// taken away go those of either slot that do nothing without it, bot:notices with bot:holder. A
+// scope the update holds otherwise is refused (ErrSlotsDiffer), and so is a change that adds a
+// scope or an event type, lengthens the window or developer mode (ErrWidens): no narrowing ever
+// widens either slot. The arguments stay as they were.
 func Narrowed(current GrantRecord, next *GrantRecord, c Change) (GrantRecord, *GrantRecord, error) {
 	if err := checkSegments(c.Segments); err != nil {
 		return GrantRecord{}, nil, err
@@ -23,7 +26,7 @@ func Narrowed(current GrantRecord, next *GrantRecord, c Change) (GrantRecord, *G
 	if widens(current, c) {
 		return GrantRecord{}, nil, ErrWidens
 	}
-	narrowed := current.changed(c)
+	narrowed := current.changed(c).withoutUnmet()
 	if next == nil {
 		return narrowed, nil, nil
 	}
@@ -54,12 +57,16 @@ func widens(current GrantRecord, c Change) bool {
 
 // Raised is the grant of current once the admin raised it to c within what its manifest asks
 // (§4.8). An approved update keeps the consent it was approved with: the admin raises it
-// once it runs.
+// once it runs. A scope without the one it needs is refused (ErrNeedsScope): he would give nothing.
 func Raised(current GrantRecord, c Change) (GrantRecord, error) {
 	if err := checkSegments(c.Segments); err != nil {
 		return GrantRecord{}, err
 	}
-	return current.changed(c), nil
+	raised := current.changed(c)
+	if err := raised.checkNeeds(); err != nil {
+		return GrantRecord{}, err
+	}
+	return raised, nil
 }
 
 // changed is g with c's scopes. A scope g held that c leaves out joins the optional scopes the
@@ -120,7 +127,22 @@ func carryNarrowing(was, now, next GrantRecord) (GrantRecord, error) {
 		return slices.Contains(was.Events, event) && !slices.Contains(now.Events, event)
 	})
 	out.DeniedOptional = sortedSet(append(slices.Clone(next.DeniedOptional), dropped...))
-	return out, nil
+	return out.withoutUnmet(), nil
+}
+
+// withoutUnmet is g less the scopes that do nothing without another one it does not hold
+// (spec.MissingScope), which join the optional ones the admin did not give.
+func (g GrantRecord) withoutUnmet() GrantRecord {
+	out := g.withOwnScopes()
+	denied := slices.Clone(g.DeniedOptional)
+	for scope := range g.Permissions {
+		if spec.MissingScope(scope, g.holds) != "" {
+			out.dropScope(scope)
+			denied = append(denied, scope)
+		}
+	}
+	out.DeniedOptional = sortedSet(denied)
+	return out
 }
 
 // withOwnScopes is g with maps of its scopes of its own, which the carry may change.

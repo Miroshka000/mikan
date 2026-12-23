@@ -43,17 +43,21 @@ func referrals() IIDRequest {
 }
 
 // addPair adds an installation of protocol 3 of ref under the key publisherFP as iid, removed
-// at removedAt when it is not zero.
+// at removedAt when it is not zero: of getmikan/* from the catalog, of any other from the registry.
 func addPair(t *testing.T, st *store.Store, iid, ref string, removedAt int64) {
 	t.Helper()
 	state, removed := "running", any(nil)
 	if removedAt != 0 {
 		state, removed = "removed", removedAt
 	}
+	tier, source := "community", v3auth.SourceRegistry
+	if v3auth.OfficialNamespace(ref) {
+		tier, source = "official", v3auth.SourceCatalog
+	}
 	exec(t, st, `INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, state, source_kind,
 			manifest_sha256, created_at, updated_at, removed_at)
-		VALUES ($1, $2, $3, 'community', 3, '1.4.0', 'sha256:build', $4, 'registry', $5, 1, 1, $6)`,
-		iid, ref, publisherFP, state, addManifest(t, st, ref, "1.4.0"), removed)
+		VALUES ($1, $2, $3, $4, 3, '1.4.0', 'sha256:build', $5, $6, $7, 1, 1, $8)`,
+		iid, ref, publisherFP, tier, state, string(source), addManifest(t, st, ref, "1.4.0"), removed)
 }
 
 func wantPick(t *testing.T, st *store.Store, req IIDRequest, want IIDPick) {
@@ -165,6 +169,40 @@ func TestPickIIDTakesTheRemovedRowBack(t *testing.T) {
 	if !errors.As(err, &installed) || installed.IID != "referrals" {
 		t.Fatalf("the pair installed: %v", err)
 	}
+}
+
+// An official addon is getmikan's under any key (§2.4): removed under a key that was stolen, it is
+// installed under the one a release of mikan has put in its place with the same row, iid and KV. Its
+// iid is the only one it may have. Past the 30 days it installs anew, and one that is not removed is
+// installed under the new key as well. Of any other author another key is another addon.
+func TestPickIIDOfAnOfficialAddonUnderANewKey(t *testing.T) {
+	st := openStore(t)
+	const ref = "getmikan/telegram"
+	renewed := IIDRequest{Ref: ref, PublisherFP: otherFP, SourceKind: v3auth.SourceCatalog, Given: "telegram"}
+	addPair(t, st, "telegram", ref, iidNow.Add(-time.Hour).Unix())
+	exec(t, st, `INSERT INTO addon_kv (addon_id, key, value, version, updated_at) VALUES ('telegram', 'k', 'v', 1, 1)`)
+	for range 2 { // the second goes by the key the first has moved the row to
+		wantPick(t, st, renewed, IIDPick{IID: "telegram", Removed: true})
+		if n := countRows(t, st, `SELECT count(*) FROM addon_installs i JOIN addon_kv k ON k.addon_id = i.iid
+			WHERE i.publisher_fp = $1 AND i.state = 'removed'`, otherFP); n != 1 {
+			t.Fatalf("%d removed rows under the new key with their KV", n)
+		}
+	}
+
+	exec(t, st, `UPDATE addon_installs SET publisher_fp = $1, removed_at = $2`, publisherFP, iidNow.Add(-RemovedKeep).Unix())
+	wantPick(t, st, renewed, IIDPick{IID: "telegram"})
+
+	addPair(t, st, "telegram", ref, 0)
+	_, err := pickIID(t, st, renewed)
+	var installed *InstalledError
+	if !errors.As(err, &installed) || installed.IID != "telegram" {
+		t.Fatalf("installed under the key before: %v", err)
+	}
+
+	addPair(t, st, "referrals", "acme/referrals", iidNow.Add(-time.Hour).Unix())
+	other := referrals()
+	other.PublisherFP = otherFP
+	wantPick(t, st, other, IIDPick{IID: "referrals-" + referralsOtherSuffix[:4]})
 }
 
 // Whether the pair's removed row is still in its 30 days goes by the clock read under the lock

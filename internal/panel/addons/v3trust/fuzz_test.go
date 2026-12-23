@@ -1,7 +1,6 @@
 package v3trust_test
 
 import (
-	"crypto/ed25519"
 	"errors"
 	"strings"
 	"testing"
@@ -183,14 +182,20 @@ func fuzzAddonDoc(t *testing.T, r v3trusttest.Release, ref string, b []byte) {
 		strings.ContainsAny(doc.PublisherDoc, "/\\") {
 		t.Fatalf("taken: %+v", doc)
 	}
-	// An index out of date says nothing by it, and in force it never fails.
+	// An index out of date suspends nothing by it, in force it never fails, and to an install it says
+	// the same in force and out of date.
 	x := &v3trust.Index{Root: root, Docs: map[string]*v3trust.Document{ref: doc}}
-	build := v3trust.Build{Kind: r.Kind, Ref: ref, Version: "1.2.0", SignerFP: v3trusttest.Fingerprint(v3trusttest.Key("acme"))}
+	build := v3trust.Build{Kind: r.Kind, Ref: ref, Version: "1.2.0", SignerFP: fingerprint("acme")}
 	if _, err := v3trust.Verdict(build, now, x); err != nil {
 		t.Fatal(err)
 	}
-	if d, err := v3trust.Verdict(build, now.AddDate(1, 0, 0), x); d != (v3trust.Decision{}) || err != nil {
+	late := now.AddDate(1, 0, 0)
+	if d, err := v3trust.Verdict(build, late, x); d != (v3trust.Decision{}) || err != nil {
 		t.Fatalf("out of date it says %+v, %v", d, err)
+	}
+	in, _ := v3trust.InstallVerdict(build, now, x)
+	if out, err := v3trust.InstallVerdict(build, late, x); out != in || err == nil {
+		t.Fatalf("to an install it says %+v, and out of date %+v, %v", in, out, err)
 	}
 }
 
@@ -227,14 +232,14 @@ func fuzzPublisherDoc(t *testing.T, b []byte) {
 	// Whoever the chain leads from, it leads to the doc's own key, and nobody but the holder of a
 	// key before it can have made it so.
 	x := &v3trust.Index{Root: root, Docs: map[string]*v3trust.Document{v3trusttest.Referrals: known}}
-	for _, from := range []ed25519.PublicKey{public("acme"), public("acme 2"), public("evil")} {
+	for _, from := range []v3trust.Installed{installed("acme"), installed("acme 2"), installed("evil")} {
 		fps, err := v3trust.VerifyRotation(known, from, now, x)
 		if err != nil {
 			checkFault(t, err)
 			continue
 		}
-		if fps[0] != addontrust.Fingerprint(from) || fps[len(fps)-1] != addontrust.Fingerprint(known.Key) {
-			t.Fatalf("from %s: %v", addontrust.Fingerprint(from), fps)
+		if fps[0] != from.FP || fps[len(fps)-1] != addontrust.Fingerprint(known.Key) {
+			t.Fatalf("from %s: %v", from.FP, fps)
 		}
 	}
 }

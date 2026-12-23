@@ -25,14 +25,15 @@
 // # What it gives
 //
 //	Lookup       a version of an addon with its chain verified down to the manifest, and the
-//	             indexes v3trust.Verdict and ChainFPs judge it by; catalog_stale when its index
-//	             is out of date
+//	             indexes v3trust.InstallVerdict and ChainFPs judge it by; catalog_stale when its
+//	             index is out of date
 //	List         what can be installed and how fresh each index is
 //	Snapshot     the indexes with the docs of the addons named, for the scanner of what is
 //	             installed
 //	Documents    the documents of a chain byte for byte, for the host to check them itself
 //	Probe        the index at an address the admin wants to add as a source
 //
-// Which revocation holds for what, and whether a version may be installed, say v3trust.Verdict and
-// the check of the manifest: Lookup only finds the version.
+// Which revocation holds for what, and whether a version may be installed, say v3trust.InstallVerdict
+// and the check of the manifest: Lookup only finds the version. What the indexes say of the versions
+// that run says v3trust.Verdict.
 package v3index

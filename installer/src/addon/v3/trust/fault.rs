@@ -56,6 +56,11 @@ impl Refused {
         Self::Build { code, value: value.into(), reason: reason.to_string() }
     }
 
+    /// Whether the version is refused with this code of errors.yaml.
+    pub fn is_code(&self, wanted: &str) -> bool {
+        matches!(self, Self::Build { code, .. } if *code == wanted)
+    }
+
     /// Whether a document the check needs is not there, or another one is in its place.
     pub fn is_missing(&self) -> bool {
         matches!(self, Self::Document { fault: Fault::Incomplete | Fault::Hash, .. })

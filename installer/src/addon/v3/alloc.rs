@@ -148,8 +148,8 @@ mod tests {
     fn addresses_go_round_the_subnet() {
         let (root, net) = server("round", "10.7.0.16/28");
         let mut host = state::load(&root, &net).unwrap();
-        assert_eq!(assign(&mut host, "a").unwrap(), Place { addr: ip("10.7.0.18"), uid: 70002 });
-        assert_eq!(assign(&mut host, "b").unwrap(), Place { addr: ip("10.7.0.19"), uid: 70003 }, "a's is a's before it has an entry");
+        assert_eq!(assign(&mut host, "a").unwrap(), Place { addr: ip("10.7.0.18"), uid: 60902 });
+        assert_eq!(assign(&mut host, "b").unwrap(), Place { addr: ip("10.7.0.19"), uid: 60903 }, "a's is a's before it has an entry");
         assert_eq!(put(&mut host, "b"), ip("10.7.0.19"), "asked twice, the same");
         release(&mut host, "b");
         let rest: Vec<Ipv4Addr> = (4..14).map(|n| put(&mut host, &format!("x{n}"))).collect();
@@ -169,7 +169,7 @@ mod tests {
         assert_eq!(full.to_string(), "the subnet of the addons' bridge, 172.30.0.0/24, has no address left: all 252 are taken");
         assert_eq!(put(&mut host, "addon-7"), ip("172.30.0.9"), "who has one keeps it");
         release(&mut host, "addon-100");
-        assert_eq!(assign(&mut host, "one-more").unwrap(), Place { addr: ip("172.30.0.102"), uid: 70102 });
+        assert_eq!(assign(&mut host, "one-more").unwrap(), Place { addr: ip("172.30.0.102"), uid: 61002 });
         fs::remove_dir_all(&root).unwrap();
     }
 

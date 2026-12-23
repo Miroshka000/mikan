@@ -9,9 +9,13 @@ import (
 	"mikan/internal/panel/store/db"
 )
 
-// rowOf is a row of crm at port 443 with one connection.
+// rowOf is a row of crm at port 443 with one connection, which carried a byte unless its host was refused.
 func rowOf(host, mask string, result egress.Code) entry {
-	return entry{Row: egress.Row{IID: "crm", Hour: hour, Host: host, Mask: mask, Port: 443, Result: result, Conns: 1, Up: 1}}
+	e := entry{Row: egress.Row{IID: "crm", Hour: hour, Host: host, Mask: mask, Port: 443, Result: result, Conns: 1, Up: 1}}
+	if result == egress.CodeHost {
+		e.Up = 0
+	}
+	return e
 }
 
 // names are n rows with names of their own: h0, h1, ….
@@ -43,8 +47,8 @@ func found(rows []entry, host string, result egress.Code) (n int, conns int64) {
 	return len(rows), conns
 }
 
-// An hour has 256 rows of names. What comes past them goes to the mask that let it through, or to
-// other without its port; a row the journal has already stays itself however full the hour is.
+// An hour has 256 rows of names. What comes past them goes to the mask that let it through; a host of
+// the list by its exact name and a row the journal has already stay themselves however full the hour is.
 func TestFoldPastTheHoursRows(t *testing.T) {
 	rows := append(names(3, "*.example.com", egress.CodeOK), rowOf("api.acme.dev", "", egress.CodeOK), rowOf("mail.acme.dev", "", egress.CodeOK))
 	seen := seenAs(rows, hourRows-1, 0)
@@ -53,7 +57,7 @@ func TestFoldPastTheHoursRows(t *testing.T) {
 	want := []entry{
 		rowOf("h0.example.com", "*.example.com", egress.CodeOK),
 		{Row: egress.Row{IID: "crm", Hour: hour, Host: "*.example.com", Mask: "*.example.com", Port: 443, Result: egress.CodeOK, Conns: 2, Up: 2}},
-		{Row: egress.Row{IID: "crm", Hour: hour, Host: egress.JournalOther, Result: egress.CodeOK, Conns: 1, Up: 1}},
+		rowOf("api.acme.dev", "", egress.CodeOK),
 		rowOf("mail.acme.dev", "", egress.CodeOK),
 	}
 	if !slices.Equal(got, want) {
@@ -77,14 +81,34 @@ func TestFoldKeepsRoomForWhatWentThrough(t *testing.T) {
 	}
 	// The last places of an hour are for what went through, wherever it stands in the file.
 	last := []entry{refused[0], refused[1], sent[0], sent[1]}
-	other := entry{Row: egress.Row{IID: "crm", Hour: hour, Host: egress.JournalOther, Result: egress.CodeHost, Conns: 2, Up: 2}}
+	other := entry{Row: egress.Row{IID: "crm", Hour: hour, Host: egress.JournalOther, Result: egress.CodeHost, Conns: 2}}
 	if got, want := fold(last, seenAs(last, hourRows-2, 0)), []entry{sent[0], sent[1], other}; !slices.Equal(got, want) {
 		t.Errorf("%+v\nwant %+v", got, want)
 	}
 	// In an hour that has its half of them, one more goes to other and what went through does not.
 	got = fold([]entry{refused[0], sent[0]}, seenAs(sent[:2], hourRows/2, hourRows/2))
-	if want := []entry{sent[0], {Row: egress.Row{IID: "crm", Hour: hour, Host: egress.JournalOther, Result: egress.CodeHost, Conns: 1, Up: 1}}}; !slices.Equal(got, want) {
+	if want := []entry{sent[0], {Row: egress.Row{IID: "crm", Hour: hour, Host: egress.JournalOther, Result: egress.CodeHost, Conns: 1}}}; !slices.Equal(got, want) {
 		t.Errorf("%+v\nwant %+v", got, want)
+	}
+}
+
+// How a connection to a host of the list ends is up to the addon: whatever it makes of it, the host has
+// its row in a full hour. That it is on the list is the proxy's word, so there is an end to these too.
+func TestFoldKeepsTheHostsOfTheList(t *testing.T) {
+	cut := rowOf("api.acme.dev", "", egress.CodeBudget) // it had carried something by then
+	refused := cut
+	refused.Host, refused.Up = "made.up.example", 0
+	rows := []entry{cut, rowOf("mail.acme.dev", "", egress.CodeTimeout), refused}
+	other := entry{Row: egress.Row{IID: "crm", Hour: hour, Host: egress.JournalOther, Result: egress.CodeBudget, Conns: 1}}
+	if got, want := fold(rows, seenAs(rows, hourRows, hourRows/2)), []entry{rows[0], rows[1], other}; !slices.Equal(got, want) {
+		t.Errorf("%+v\nwant %+v", got, want)
+	}
+	var many []entry
+	for i := range 10_000 {
+		many = append(many, rowOf(fmt.Sprintf("m%d.example", i), "", egress.CodeTimeout))
+	}
+	if n, conns := found(fold(many, seenAs(many, 0, 0)), egress.JournalOther, egress.CodeTimeout); n != 2*hourRows+1 || conns != int64(len(many)-2*hourRows) {
+		t.Errorf("%d rows, %d connections of other", n, conns)
 	}
 }
 
@@ -107,7 +131,7 @@ func TestFoldByInstallationAndHour(t *testing.T) {
 	shop.IID, later.Hour = "shop", hour+3600
 	rows := []entry{rowOf("a.acme.dev", "", egress.CodeOK), shop, later}
 	seen := seenAs(rows, 0, 0)
-	seen[0].Rows = hourRows
+	seen[0].Rows = 2 * hourRows
 	got := fold(rows, seen)
 	other := rowOf(egress.JournalOther, "", egress.CodeOK)
 	other.Port = 0

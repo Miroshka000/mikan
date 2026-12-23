@@ -241,6 +241,10 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      # What only root can do is tested by root: the owners of the credentials' files and directories.
+      - run: |
+          bin=$(cargo test --locked --no-run --message-format=json | jq -r 'select(.profile.test == true) | .executable')
+          sudo "$bin" addon::v3::creds:: panelfs::
       - run: cargo build --locked
       # Addons v3 on a stand-in Docker, nftables and systemd (installer/test-lib/fakes.sh). Before the
       # updater's, which leaves units of mikan's in the runner's own systemd.

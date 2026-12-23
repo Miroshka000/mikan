@@ -1,11 +1,16 @@
 //! What `nft -s -t list ruleset` prints, as far as the checks of addons v3 go: which tables there
-//! are, and which rules of other programs are for the traffic of their bridge.
+//! are, which rules of other programs are for the traffic of their bridge, and which refuse the calls
+//! of addons to its gateway (call).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::addon::v3::nft::TABLES;
 use crate::addon::v3::{Addresses, Net};
 use crate::text;
+
+mod call;
+
+pub use call::Refusal;
 
 /// The most of a rule that is shown, in bytes.
 const RULE_MAX: usize = 120;
@@ -19,6 +24,8 @@ struct Chain<'a> {
     name: &'a str,
     /// Where the kernel enters it; None for a chain that only other chains send packets to.
     hook: Option<&'a str>,
+    /// Whether what no rule of it decides on is dropped (policy drop).
+    drops_the_rest: bool,
     rules: Vec<&'a str>,
 }
 
@@ -34,13 +41,16 @@ impl<'a> Ruleset<'a> {
             if let Some(name) = opens(line, "table ") {
                 table = name;
             } else if let Some(name) = opens(line, "chain ") {
-                chains.push(Chain { table, name, hook: None, rules: Vec::new() });
+                chains.push(Chain { table, name, hook: None, drops_the_rest: false, rules: Vec::new() });
                 in_chain = true;
             } else if line == "}" {
                 in_chain = false;
             } else if let (true, Some(chain)) = (in_chain, chains.last_mut()) {
                 match line.strip_prefix("type ") {
-                    Some(kind) => chain.hook = after(kind, &["hook"]).next(),
+                    Some(kind) => {
+                        chain.hook = after(kind, &["hook"]).next();
+                        chain.drops_the_rest = after(kind, &["policy"]).next() == Some("drop;");
+                    }
                     None => chain.rules.push(line),
                 }
             }
@@ -92,7 +102,16 @@ impl Chain<'_> {
     fn for_bridge(&self, net: &Net) -> Vec<String> {
         let refuses = |rule: &str| words(rule).any(|word| matches!(word, "drop" | "reject" | "return"));
         let rules = self.rules.iter().filter(|rule| names(rule, net) && !refuses(rule));
-        rules.map(|rule| format!("{} {}: {}", self.table, self.name, text::head(rule, RULE_MAX))).collect()
+        rules.map(|rule| self.told(rule)).collect()
+    }
+
+    fn full_name(&self) -> String {
+        format!("{} {}", self.table, self.name)
+    }
+
+    /// A rule of it, for the report.
+    fn told(&self, rule: &str) -> String {
+        format!("{}: {}", self.full_name(), text::head(rule, RULE_MAX))
     }
 }
 

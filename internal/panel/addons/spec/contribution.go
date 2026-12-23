@@ -56,6 +56,13 @@ func pointByTier(p Point, tier Tier, devMode bool) bool {
 	return !devMode || tier != TierLocal || !p.DevMode
 }
 
+// contributionOfDevMode says whether a contribution is of the developer mode by its point or its part.
+func contributionOfDevMode(path string) bool {
+	c := Contributions[path]
+	p := Points[c.Point]
+	return p.DevMode || p.Parts[c.Part].DevMode
+}
+
 // partOf is the part a contribution belongs to: the one its path names, else, when byTier, one
 // that takes the point's path for some tiers only, as hooks.before does for community.
 func partOf(p Point, part string, tier Tier, byTier bool) (PointPart, bool) {

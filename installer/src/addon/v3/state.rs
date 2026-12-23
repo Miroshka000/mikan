@@ -316,7 +316,7 @@ mod tests {
     fn an_unsound_entry_is_kept_aside() {
         let (root, net) = server("aside", "172.30.0.0/24");
         let future = json!({"status": "hibernating", "addr": "172.30.0.7", "epoch": 5, "nap": 1.5});
-        let elsewhere = json!({"runtime": "container", "uid": 70002, "addr": "10.0.0.2", "epoch": 3, "status": "running",
+        let elsewhere = json!({"runtime": "container", "uid": 60902, "addr": "10.0.0.2", "epoch": 3, "status": "running",
             "digest": format!("sha256:{}", "a".repeat(64)), "manifest_sha256": "b".repeat(64)});
         let mut state = example();
         state["installs"]["future"] = future.clone();

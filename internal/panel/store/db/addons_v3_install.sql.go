@@ -163,7 +163,7 @@ func (q *Queries) GetAddonGrantSlot(ctx context.Context, arg GetAddonGrantSlotPa
 }
 
 const getAddonInstallRow = `-- name: GetAddonInstallRow :one
-SELECT iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, source_id, state, state_reason, handle_key, created_at, updated_at, removed_at FROM addon_installs WHERE iid = $1
+SELECT iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, source_id, state, state_reason, handle_key, former_fps, created_at, updated_at, removed_at FROM addon_installs WHERE iid = $1
 `
 
 func (q *Queries) GetAddonInstallRow(ctx context.Context, iid string) (AddonInstall, error) {
@@ -183,6 +183,7 @@ func (q *Queries) GetAddonInstallRow(ctx context.Context, iid string) (AddonInst
 		&i.State,
 		&i.StateReason,
 		&i.HandleKey,
+		pq.Array(&i.FormerFps),
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RemovedAt,
@@ -218,35 +219,6 @@ func (q *Queries) HoldAddonManifest(ctx context.Context, sha256 string) (string,
 	var sha256_2 string
 	err := row.Scan(&sha256_2)
 	return sha256_2, err
-}
-
-const listAddonPublisherManifests = `-- name: ListAddonPublisherManifests :many
-SELECT DISTINCT ON (publisher_fp) body FROM addon_manifests WHERE ref = $1 AND publisher_fp <> '' ORDER BY publisher_fp, version
-`
-
-// One manifest by each key that signed a version of ref the panel took: the keys an installation
-// may go back to (§2.6, v3trust.ChainFPs).
-func (q *Queries) ListAddonPublisherManifests(ctx context.Context, ref string) ([][]byte, error) {
-	rows, err := q.db.QueryContext(ctx, listAddonPublisherManifests, ref)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := [][]byte{}
-	for rows.Next() {
-		var body []byte
-		if err := rows.Scan(&body); err != nil {
-			return nil, err
-		}
-		items = append(items, body)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const lockAddonInstalling = `-- name: LockAddonInstalling :exec

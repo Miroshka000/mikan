@@ -30,8 +30,8 @@ type Entry struct {
 	// Doc is the addon's doc with its versions and publisher, nil while nobody has asked for it
 	// (Snapshot, Lookup).
 	Doc *v3trust.Document
-	// Decision is what the indexes speak against the latest version, as far as they are at hand:
-	// the zero one for nothing.
+	// Decision is what the indexes speak against an install of the latest version, as far as they are
+	// at hand: the zero one for nothing.
 	Decision v3trust.Decision
 }
 
@@ -91,16 +91,16 @@ func (x *Index) List(ctx context.Context) ([]Entry, Freshness, error) {
 	var all []Entry
 	for _, list := range offered {
 		for _, e := range list {
-			// Incomplete is what it says of an addon whose doc nobody has read, as it says it of
-			// most here: what is known counts.
-			e.Decision, _ = v3trust.Verdict(e.build(), now, indexes...)
+			// The error is of what is not known, as of an addon whose doc nobody has read: what is known
+			// counts.
+			e.Decision, _ = v3trust.InstallVerdict(e.build(), now, indexes...)
 			all = append(all, e)
 		}
 	}
 	return all, f, nil
 }
 
-// build is the latest version as Verdict judges it. The key that signed it is in its manifest,
+// build is the latest version as InstallVerdict judges it. The key that signed it is in its manifest,
 // which a list does not read: the publisher's key now stands in for it.
 func (e Entry) build() v3trust.Build {
 	b := v3trust.Build{Kind: e.Kind, SourceID: e.SourceID, Ref: e.Ref, Version: e.Version}
@@ -180,10 +180,11 @@ func (x *Index) checkPublisher(ctx context.Context, p *place, c, registry *chain
 }
 
 // checkPin holds a version of a source to the key the registry has given its namespace to, nil for
-// a registry the panel has never had.
+// a registry that has published nothing yet. A key the catalog revokes hands its place to no other, so
+// the catalog counts as far as it is at hand; that it is Unread InstallVerdict says.
 func (x *Index) checkPin(ctx context.Context, v v3trust.Verified, registry *chain) error {
 	if registry == nil {
-		return v3trust.CheckPin(v, nil)
+		return nil
 	}
 	// Any addon of the namespace tells its key. The first that can be read is enough, and when none
 	// can, CheckPin says that it does not know.
@@ -197,5 +198,9 @@ func (x *Index) checkPin(ctx context.Context, v v3trust.Verified, registry *chai
 		}
 		return err
 	})
-	return v3trust.CheckPin(v, registry.index())
+	var catalog *v3trust.Index
+	if c := x.catalog.atHand(); c != nil {
+		catalog = c.index()
+	}
+	return v3trust.CheckPin(v, registry.index(), catalog)
 }

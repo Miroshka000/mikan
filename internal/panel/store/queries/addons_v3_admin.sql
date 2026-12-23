@@ -5,7 +5,7 @@
 -- them. One statement reads the states, both slots and the manifests they were approved with at one
 -- moment.
 SELECT i.iid, i.ref, i.version, i.tier, i.state, i.state_reason, i.source_kind, i.source_id, i.manifest_sha256,
-  i.publisher_fp, i.created_at, i.updated_at, COALESCE(s.title, '')::TEXT AS source_title,
+  i.publisher_fp, i.former_fps, i.created_at, i.updated_at, COALESCE(s.title, '')::TEXT AS source_title,
   g.slot, g.rev AS grant_rev, g.state AS grant_state, g.suspend_reason, g.suspended_at, g.digest AS grant_digest,
   g.manifest_sha256 AS grant_manifest_sha256, g.consent_sha256,
   COALESCE(g.permissions::TEXT, '{}')::TEXT AS permissions,

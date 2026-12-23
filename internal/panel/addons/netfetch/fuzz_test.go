@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
@@ -29,6 +31,7 @@ const inBase64Text = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345
 // and what in all of them is hex or base64, decoded from any character on.
 func leaks(text []byte, value string) bool {
 	var views [][]byte
+	text = bytes.ReplaceAll(text, []byte{0}, nil) // UTF-16 in either order
 	for range 3 {
 		views = append(views, text, unpercented(text))
 		text = unquoted(text)
@@ -37,6 +40,7 @@ func leaks(text []byte, value string) bool {
 		if bytes.Contains(v, []byte(value)) {
 			return true
 		}
+		v = bytes.ReplaceAll(bytes.ReplaceAll(v, []byte("\r"), nil), []byte("\n"), nil) // lines of base64 and hex
 		for _, run := range bytes.FieldsFunc(v, func(r rune) bool { return !strings.ContainsRune("0123456789abcdefABCDEF", r) }) {
 			for from := range min(2, len(run)) {
 				whole := run[from:]
@@ -104,10 +108,13 @@ func unpercented(text []byte) []byte {
 	return out
 }
 
+// writtenForms are the forms of written, each of them with %XX and without.
+const writtenForms = 7
+
 // written gives value in one of the forms a server may write it in, some of its characters as %XX
 // where form says so.
 func written(value string, form uint8, around string, dice *rand.Rand) string {
-	switch form % 5 {
+	switch form % writtenForms {
 	case 1:
 		value = base64.StdEncoding.EncodeToString([]byte(around + value + around))
 	case 2:
@@ -116,11 +123,19 @@ func written(value string, form uint8, around string, dice *rand.Rand) string {
 		value = hex.EncodeToString([]byte(around + value))
 	case 4:
 		value = strings.ToUpper(hex.EncodeToString([]byte(value + around)))
+	case 5:
+		value = wrapped(base64.StdEncoding.EncodeToString([]byte(around+value)), 1+dice.IntN(76), []string{"\n", "\r\n"}[dice.IntN(2)])
+	case 6:
+		value = wrapped(hex.EncodeToString([]byte(value+around)), 1+dice.IntN(76), "\n")
 	}
-	if form/5%2 == 1 {
+	if form/writtenForms%2 == 1 {
 		value = somePercent(value, dice)
 	}
 	return value
+}
+
+func ascii(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return r == 0 || r > unicode.MaxASCII })
 }
 
 func somePercent(s string, dice *rand.Rand) string {
@@ -164,7 +179,7 @@ func asUTF16(r rune, dice *rand.Rand) string {
 // FuzzRedact: whatever a server writes around a value and whichever form it writes it in, the
 // addon does not read the value out of the answer, and an answer in JSON is still JSON.
 func FuzzRedact(f *testing.F) {
-	for form := range uint8(10) {
+	for form := range uint8(2 * writtenForms) {
 		f.Add(token, "key=", " and more", "u:", form, uint64(form))
 	}
 	f.Add("ab/12cd34", "100%", "%", "", uint8(5), uint64(1))
@@ -173,12 +188,15 @@ func FuzzRedact(f *testing.F) {
 	f.Add("ключ-\U0001F511-значение", "\\ud83d", "\xd0", "ы", uint8(6), uint64(4))
 	f.Add("%25%25%25%25", "%25", "%25", "%", uint8(5), uint64(5))
 	f.Add("1234567890", "-", "e5", "7", uint8(0), uint64(6))
+	f.Add(strings.Repeat("0", 97), `"`, "", "8", uint8(1), uint64(7))
 	f.Fuzz(func(t *testing.T, value, before, behind, around string, form uint8, seed uint64) {
 		if !utf8.ValidString(value) || utf8.RuneCountInString(value) < egress.SecretValueMinWithHosts || len(value) > 512 || len(before)+len(behind)+len(around) > 2048 {
 			t.Skip()
 		}
 		dice := rand.New(rand.NewPCG(seed, 0))
 		r := newRedactor([]string{value})
+		// A search given up, of a value that repeats, has clean refuse the answer.
+		leaks := func(text []byte, value string) bool { return !r.texts.tired() && leaks(text, value) }
 		plain := before + written(value, form, around, dice) + behind
 		inText := someEscapes(plain, dice)
 		for name, text := range map[string]string{
@@ -191,6 +209,26 @@ func FuzzRedact(f *testing.F) {
 			}
 			if got := r.headers(map[string][]string{"X-Echo": {text}})["X-Echo"][0]; leaks([]byte(got), value) {
 				t.Fatalf("%q, form %d %s, in a header: %q gives %q", value, form, name, text, got)
+			}
+		}
+		for label, order := range map[string]binary.AppendByteOrder{"utf-16le": binary.LittleEndian, "utf-16be": binary.BigEndian} {
+			text := []byte(inWide(inText, 2, order))
+			_, got, err := r.clean(http.Header{"Content-Type": {"text/plain; charset=" + label}}, text)
+			if err != nil && !r.texts.tired() || leaks(got, value) {
+				t.Fatalf("%q, form %d in %s: %q gives %q, %v", value, form, label, inText, got, err)
+			}
+			for wrong, body := range map[string]string{"a mark": inWide("\ufeff", 2, order) + plain, "a wrong charset": plain + "\xff"} {
+				contentType := "text/plain"
+				if wrong != "a mark" {
+					contentType += "; charset=" + label
+				}
+				_, got, err := r.clean(http.Header{"Content-Type": {contentType}}, []byte(body))
+				if err == nil && (leaks(got, value) || leaks([]byte(inWide(string(got), 2, order)), value)) {
+					t.Fatalf("%q, form %d, %s says it is in %s: %q gives %q", value, form, wrong, label, body, got)
+				}
+			}
+			if got := r.body(text); ascii(value) && leaks(got, value) {
+				t.Fatalf("%q, form %d in %s that nothing says it is: %q gives %q", value, form, label, inText, got)
 			}
 		}
 		for _, echo := range []string{inText, someEscapes(inText, dice)} {
@@ -217,8 +255,10 @@ func FuzzInject(f *testing.F) {
 		f.Add(form, token, "/bot/send%2Fall", "a=1&key=x&b=%20", `{"a":{"n":1.5},"k":[]}`)
 		f.Add(form, "a/../b?c&d=e#f%2F+\"\\", "/bot//..//x", "key&key=2;c=%zz&%6bey=3", "key=1&&a=b c&%6bey")
 		f.Add(form, "ключ \U0001F511 \u2028<&>", "/bot/%d0%", "?&=", " \t{ \"a\" :{ } } ")
-		f.Add(form, "00000000", "/bot/ !%2F0", "0", "0")
+		f.Add(form, " \ts3cr3tT0ken ", "/", "", `{"a":{}}`)
+		f.Add(form, "000000000000", "/bot/ !%2F0", "0", "0")
 	}
+	f.Add(uint8(6), strings.Repeat("0", 87), "/", "0", "")
 	secretHost := []string{apiHost}
 	open := way{hosts: map[string]uint16{apiHost: 443}}
 	f.Fuzz(func(t *testing.T, form uint8, value, path, query, body string) {
@@ -263,6 +303,7 @@ func FuzzInject(f *testing.F) {
 		if err != nil || from.Buffered() > 0 || got.Host != apiHost || got.Method != "POST" {
 			t.Fatalf("not one request to the host: %v: %q", err, raw)
 		}
+		bare := strings.TrimSpace(value)
 		checkInjected(t, form%8, value, &r, got, sent)
 		for name, echo := range map[string][]byte{
 			"as it came":     raw,
@@ -271,8 +312,14 @@ func FuzzInject(f *testing.F) {
 			"in JSON":        []byte(`{"echo":` + jsonText(string(raw)) + `}`),
 			"in an address":  []byte("/?next=" + url.QueryEscape(string(raw))),
 			"the value only": []byte(value),
+			"without blanks": []byte(bare),
 		} {
-			if cut := call.hidden.body(echo); leaks(cut, value) {
+			search := newRedactor(call.hidden)
+			cut := search.body(echo)
+			if search.texts.tired() {
+				continue // a value that repeats: clean refuses the answer
+			}
+			if leaks(cut, value) || utf8.RuneCountInString(bare) >= egress.RedactPartMin && leaks(cut, bare) {
 				t.Fatalf("form %d, given back %s: %q", form%8, name, cut)
 			}
 		}

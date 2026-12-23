@@ -173,10 +173,11 @@ func (w *panelWriter) writeEgressRules(e addonspec.EgressFile) error {
 		}
 		fmt.Fprintf(&w.b, "\t%s: %d,\n", ref, e.Hosts.Max[tier])
 	}
-	w.b.WriteString("}\n\n// TelegramSuffixes are closed as names of Telegram, each one and all below it, in egress and in the\n// hosts of secrets (§10.4).\n")
+	fmt.Fprintf(&w.b, "}\n\n// EgressClosedPorts are the ports no manifest opens a host on: services that read lines of text\n// listen there (§10.4).\nvar EgressClosedPorts = %#v\n", e.Hosts.ClosedPorts)
+	w.b.WriteString("\n// TelegramSuffixes are closed as names of Telegram, each one and all below it, in egress and in the\n// hosts of secrets (§10.4).\n")
 	fmt.Fprintf(&w.b, "var TelegramSuffixes = %s\n", panelStrings(e.Telegram.Suffixes))
-	w.b.WriteString("\n// DeniedInjectHeaders are the headers inject.header of a secret may not name, in lower case, those\n// net/fetch refuses and those it drops, and DeniedInjectHeaderPrefixes what such a header starts\n// with (§9.3).\nvar (\n")
-	fmt.Fprintf(&w.b, "\tDeniedInjectHeaders = %s\n\tDeniedInjectHeaderPrefixes = %s\n)\n", panelStrings(lowerAll(slices.Concat(e.Fetch.DeniedHeaders, e.Fetch.DroppedHeaders))), panelStrings(lowerAll(e.Fetch.DeniedHeaderPrefixes)))
+	w.b.WriteString("\n// DeniedInjectHeaders are the headers inject.header of a secret may not name, in lower case, those\n// net/fetch refuses, those it drops and those that ask for a part of an answer, and DeniedInjectHeaderPrefixes what such a header starts\n// with (§9.3).\nvar (\n")
+	fmt.Fprintf(&w.b, "\tDeniedInjectHeaders = %s\n\tDeniedInjectHeaderPrefixes = %s\n)\n", panelStrings(lowerAll(slices.Concat(e.Fetch.DeniedHeaders, e.Fetch.DroppedHeaders, e.Fetch.RangeHeaders))), panelStrings(lowerAll(e.Fetch.DeniedHeaderPrefixes)))
 	return nil
 }
 

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -110,45 +111,73 @@ func TestRefusals(t *testing.T) {
 // whatever form it is written in, and none of the server's own, the bridge's, a node's, Telegram's or
 // a private network's gets one.
 func TestClosedAddresses(t *testing.T) {
+	for what, addrs := range map[string][]string{
+		"loopback":                   {"127.0.0.1"},
+		"loopback in IPv6":           {"::1"},
+		"a cloud's metadata":         {"169.254.169.254"},
+		"Alibaba's metadata":         {"100.100.100.200"},
+		"AWS's metadata in IPv6":     {"fd00:ec2::254"},
+		"private networks":           {"10.0.0.5", "172.16.0.9", "192.168.1.1"},
+		"a carrier's NAT":            {"100.64.0.1"},
+		"another addon":              {addrB.String()},
+		"the gateway":                {"172.30.0.1"},
+		"this server":                {serverAddr.String()},
+		"this server in IPv6":        {"2a01:4f8:c0c:1::1"},
+		"this server, mapped":        {"::ffff:203.0.114.77"},
+		"this server through NAT64":  {"64:ff9b::cb00:724d"},
+		"this server through 6to4":   {"2002:cb00:724d::1"},
+		"a node":                     {"203.0.114.7"},
+		"Telegram":                   {"149.154.167.220"},
+		"Telegram in IPv6":           {"2001:67c:4e8:f004::9"},
+		"closed ones and one down":   {"10.0.0.5", "198.41.0.66"},
+		"one down before closed one": {"198.41.0.66", "10.0.0.5"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := startWorld(t, testDoc()) // each its own: an answer of DNS stands for minutes
+				w.know("api.acme.dev", addrs...)
+				w.breaks("198.41.0.66")
+				if code := w.from(addrA).connect("api.acme.dev:443"); code != egress.CodeAddress {
+					t.Errorf("%q", code)
+				}
+				w.wait(flushEvery)
+				if got := counts(w.spooled().Rows); !maps.Equal(got, map[string]int64{"crm api.acme.dev:443 address": 1}) {
+					t.Errorf("the journal has %v", got)
+				}
+				if len(w.hosts()) != 0 {
+					t.Error("a closed address got a connection")
+				}
+			})
+		})
+	}
 	synctest.Test(t, func(t *testing.T) {
 		w := startWorld(t, testDoc())
-		for what, addrs := range map[string][]string{
-			"loopback":                   {"127.0.0.1"},
-			"loopback in IPv6":           {"::1"},
-			"a cloud's metadata":         {"169.254.169.254"},
-			"Alibaba's metadata":         {"100.100.100.200"},
-			"AWS's metadata in IPv6":     {"fd00:ec2::254"},
-			"private networks":           {"10.0.0.5", "172.16.0.9", "192.168.1.1"},
-			"a carrier's NAT":            {"100.64.0.1"},
-			"another addon":              {addrB.String()},
-			"the gateway":                {"172.30.0.1"},
-			"this server":                {serverAddr.String()},
-			"this server in IPv6":        {"2a01:4f8:c0c:1::1"},
-			"this server, mapped":        {"::ffff:203.0.114.77"},
-			"this server through NAT64":  {"64:ff9b::cb00:724d"},
-			"this server through 6to4":   {"2002:cb00:724d::1"},
-			"a node":                     {"203.0.114.7"},
-			"Telegram":                   {"149.154.167.220"},
-			"Telegram in IPv6":           {"2001:67c:4e8:f004::9"},
-			"closed ones and one down":   {"10.0.0.5", "198.41.0.66"},
-			"one down before closed one": {"198.41.0.66", "10.0.0.5"},
-		} {
-			w.know("api.acme.dev", addrs...)
-			w.breaks("198.41.0.66")
-			if code := w.from(addrA).connect("api.acme.dev:443"); code != egress.CodeAddress {
-				t.Errorf("%s: %q", what, code)
-			}
-			w.wait(flushEvery)
-			if got := counts(w.spooled().Rows); !maps.Equal(got, map[string]int64{"crm api.acme.dev:443 address": 1}) {
-				t.Errorf("%s: the journal has %v", what, got)
-			}
-		}
-		if len(w.hosts()) != 0 {
-			t.Error("a closed address got a connection")
-		}
 		w.know("api.acme.dev", "10.0.0.5", hostAddr.String())
 		if code := w.from(addrA).connect("api.acme.dev:443"); code != egress.CodeOK {
 			t.Errorf("an open address behind a closed one: %q", code)
+		}
+	})
+}
+
+// Who owns a host of the list cannot go through the internet's addresses for those of the nodes: the
+// answer that led to one stands for the day, and the panel hears of the name by the spool.
+func TestNameThatLedToANode(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := startWorld(t, testDoc())
+		w.know("a.example.com", "203.0.114.7")
+		for _, wait := range []time.Duration{0, egress.NameHold, time.Hour} {
+			w.wait(wait)
+			if code := w.from(addrA).connect("a.example.com:443"); code != egress.CodeAddress {
+				t.Errorf("after %s: %q", wait, code)
+			}
+			w.know("a.example.com", hostAddr.String())
+		}
+		if asked := w.lookups(); len(asked) != 1 {
+			t.Errorf("DNS was asked for %q", asked)
+		}
+		w.wait(flushEvery)
+		if got := w.spooled().Closed; !slices.Equal(got, []egress.ClosedName{{IID: "crm", Host: "*.example.com"}}) {
+			t.Errorf("the panel hears of %+v", got)
 		}
 	})
 }

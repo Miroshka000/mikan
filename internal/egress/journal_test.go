@@ -33,6 +33,7 @@ func drain(t *testing.T, dir string, now time.Time) Batch {
 			t.Fatal(err)
 		}
 		all.Rows, all.Readings = append(all.Rows, b.Rows...), append(all.Readings, b.Readings...)
+		all.Closed = append(all.Closed, b.Closed...)
 		all.Lost, all.Bad = all.Lost+b.Lost, all.Bad+b.Bad
 		if err := os.Remove(filepath.Join(dir, name)); err != nil {
 			t.Fatal(err)
@@ -117,6 +118,52 @@ func TestJournalFoldsHosts(t *testing.T) {
 	}
 }
 
+// The names an addon makes up do not push the hosts it does reach out of the journal: refusals keep
+// to half of the rows, and a row of an exact host of the list is never folded, whatever end the
+// addon or the host has brought the connection to.
+func TestJournalKeepsTheHostsReached(t *testing.T) {
+	j, dir := newJournal(t)
+	for i := range JournalHostsPerHour {
+		j.Add(Row{IID: "crm", Host: fmt.Sprintf("x%d.evil.example", i), Port: 443, Result: CodeHost, Conns: 1}, noon)
+	}
+	for i := range JournalHostsPerHour {
+		j.Add(Row{IID: "crm", Host: fmt.Sprintf("m%d.example.com", i), Mask: "*.example.com", Port: 443, Result: CodeOK, Conns: 1}, noon)
+	}
+	const host = "api.acme.dev"
+	for _, r := range []struct {
+		Row
+		kept bool
+	}{
+		{Row{Result: CodeOK}, true},
+		{Row{Result: CodeHelloInvalid, Up: 4 << 20}, true},
+		{Row{Result: CodeNotTLS}, true},
+		{Row{Result: CodeTooLarge}, true},
+		{Row{Result: CodeAddress}, true},
+		{Row{Result: CodeBudget}, false},         // refused before anybody looked at the name
+		{Row{Result: CodeBudget, Down: 1}, true}, // broken off once it carried something
+		{Row{Result: CodeLimit}, false},
+		{Row{Result: CodePort}, false},
+		{Row{Result: CodeDNS, Mask: "*.acme.dev"}, false},
+	} {
+		r.IID, r.Host, r.Port, r.Conns = "crm", host, 8443, 1
+		j.Add(r.Row, noon)
+		r.Hour = noon.Unix()
+		if _, there := j.rows[r.key()]; there != r.kept {
+			t.Errorf("%s with %d bytes up, mask %q: has a row of its own: %v", r.Result, r.Up, r.Mask, there)
+		}
+	}
+	flush(t, j, noon)
+	refused := 0
+	for _, r := range drain(t, dir, noon).Rows {
+		if r.Result == CodeHost && r.Host != JournalOther {
+			refused++
+		}
+	}
+	if refused != JournalHostsPerHour/2 {
+		t.Errorf("%d rows of refusals", refused)
+	}
+}
+
 // While the panel does not take the files, the spool stops at its limit; the rows wait in
 // memory and sum up, and past the memory's own limit records are lost and counted. Once there
 // is room again the next file has the rest and the count.
@@ -131,6 +178,7 @@ func TestJournalSpoolLimit(t *testing.T) {
 		j.Add(Row{IID: fmt.Sprintf("a%d", i), Host: "api.acme.dev", Port: 443, Result: CodeOK, Conns: 1}, noon)
 		j.Add(Row{IID: "a0", Host: "api.acme.dev", Port: 443, Result: CodeOK, Conns: 1}, noon) // sums up, whatever the limit
 	}
+	j.Close(ClosedName{"crm", "x.evil.example"})
 	for range 2 {
 		if err := j.Flush([]Reading{{"crm", Day(noon), 7}}, noon); !errors.Is(err, ErrSpoolFull) {
 			t.Fatalf("over the limit: %v", err)
@@ -142,7 +190,8 @@ func TestJournalSpoolLimit(t *testing.T) {
 	j.Add(Row{IID: "a1", Host: "api.acme.dev", Port: 443, Result: CodeOK, Conns: 1}, noon)
 	flush(t, j, noon, Reading{"crm", Day(noon), 5})
 	got := drain(t, dir, noon)
-	if len(got.Rows) != 20 || got.Lost != 5 || got.Rows[0].Conns != 26 || got.Rows[1].Conns != 2 || !slices.Equal(got.Readings, []Reading{{"crm", Day(noon), 7}}) {
+	if len(got.Rows) != 20 || got.Lost != 5 || got.Rows[0].Conns != 26 || got.Rows[1].Conns != 2 || !slices.Equal(got.Readings, []Reading{{"crm", Day(noon), 7}}) ||
+		!slices.Equal(got.Closed, []ClosedName{{"crm", "x.evil.example"}}) {
 		t.Errorf("after: %d rows, %d lost, %+v", len(got.Rows), got.Lost, got)
 	}
 	flush(t, j, noon)

@@ -21,10 +21,10 @@ pub const NET: &str = "mikan-addons-net.service";
 /// The only one of mikan's that always runs.
 pub const WATCH: &str = "mikan-addons-watch.service";
 
-const STOP_SERVICE: &str = "mikan-addon-stop.service";
+pub const STOP_SERVICE: &str = "mikan-addon-stop.service";
 const STOP_PATH: &str = "mikan-addon-stop.path";
 const STOP_TIMER: &str = "mikan-addon-stop.timer";
-const HEALTH_SERVICE: &str = "mikan-addon-health.service";
+pub const HEALTH_SERVICE: &str = "mikan-addon-health.service";
 const HEALTH_TIMER: &str = "mikan-addon-health.timer";
 
 /// The units that are enabled and started: all of them are active on a server that is well.

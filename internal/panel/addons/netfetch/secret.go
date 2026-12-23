@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
@@ -33,15 +34,15 @@ type Secret struct {
 }
 
 // SecretOf is the secret of m under name, without its value: what its hosts and its inject take
-// from the settings of the installation is filled in from values, the saved ones of the form. A
-// field without a value leaves its host out and its place empty, which Prepare refuses.
-func SecretOf(m *manifest.Manifest, values map[string]any, name string) (Secret, error) {
+// from the settings of the installation is filled in from values, the saved ones of the form, and
+// opened, the hosts these open by it (manifest.Settings.Check): the caller works them out once, as it
+// may take long. A field without a value leaves its host out and its place empty, which Prepare refuses.
+func SecretOf(m *manifest.Manifest, values map[string]any, opened []manifest.OpenedHost, name string) (Secret, error) {
 	declared, ok := m.Secrets[name]
 	if !ok {
 		return Secret{}, UnknownSecret(name)
 	}
 	s := Secret{Delivered: declared.Delivery == manifest.DeliveryValue}
-	opened := m.Settings.OpenedHosts(values)
 	for _, h := range declared.Hosts {
 		if h.Setting == "" {
 			if host, err := manifest.NormalizeHost(h.Const); err == nil {
@@ -108,12 +109,29 @@ func wholeText(x float64) string {
 	return strconv.FormatFloat(x, 'f', -1, 64)
 }
 
-// short: the value is too short to go out unseen. Cut out of an answer that lists all there are
-// of its length, it would show itself by the gap, so by reference it does not go out at all; one
-// the addon may read has nothing to hide, and is not looked for.
-func (s *Secret) short() bool {
-	return utf8.RuneCountInString(s.Value) < egress.SecretValueMinWithHosts
+// Weak: the value does not go out unseen, and Prepare refuses it. Cut out of an answer that lists all
+// there are of its kind, it would show itself by the gap. One the addon may read itself has nothing to
+// hide. s has an Inject.
+func (s *Secret) Weak() bool {
+	if s.Delivered {
+		return false
+	}
+	if s.Inject.Header != "" {
+		if header, ok := formatted(s.Inject.Format, s.Value); ok && egress.HeaderWeak(header) {
+			return true
+		}
+	}
+	return egress.SecretWeak(s.Value) || s.Inject.URL && egress.AddressWeak(s.Value)
 }
+
+// short: the value is not looked for, as it would be found where it is not meant.
+func (s *Secret) short() bool {
+	return utf8.RuneCountInString(strings.TrimSpace(s.Value)) < egress.SecretValueMinWithHosts
+}
+
+// unseen says whether the addon has to be kept from the value in the answer as well as it can be: a
+// signature sends none, and one it may read is no secret to it.
+func (s *Secret) unseen() bool { return !s.Delivered && (s.Inject == nil || s.Inject.SigV4 == nil) }
 
 // goesTo says whether the secret may go to host.
 func (s *Secret) goesTo(host string) bool { return slices.Contains(s.Hosts, host) }

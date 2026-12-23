@@ -23,6 +23,7 @@ func Build(in WindowInput, lang spec.Lang) (ConsentWindow, error) {
 	if err := o.choose(in.Choices); err != nil {
 		return ConsentWindow{}, err
 	}
+	o.denyIdle()
 	d, err := o.decide()
 	if err != nil {
 		return ConsentWindow{}, err

@@ -264,7 +264,7 @@ mod tests {
 
     fn drawn(holder: bool) -> (Tokens, StateInstall) {
         let tokens = Tokens::draw(holder).unwrap();
-        let mut entry = container(Place { addr: "172.30.0.2".parse().unwrap(), uid: 70002 }, 1);
+        let mut entry = container(Place { addr: "172.30.0.2".parse().unwrap(), uid: 60902 }, 1);
         tokens.note(&mut entry);
         (tokens, entry)
     }
@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn a_file_is_its_readers_and_the_directory_roots() {
         let stand = Stand::new("issue");
-        let (tokens, _) = stand.issue(true, 70002);
+        let (tokens, _) = stand.issue(true, 60902);
         assert_eq!(stand.names(), ["bootstrap", "bot_token"], "and nothing beside them");
         assert_eq!(fs::read(stand.at("bootstrap")).unwrap(), tokens.bootstrap.as_bytes(), "the token and not a character more");
         assert_eq!(fs::read(stand.at("bot_token")).unwrap(), tokens.bot.unwrap().as_bytes());
@@ -288,7 +288,7 @@ mod tests {
         for dir in [stand.all(), stand.at("")] {
             assert_eq!((mode(&dir), fs::metadata(&dir).unwrap().uid()), (0o711, me()), "{}", dir.display());
         }
-        assert_eq!(*stand.given.borrow(), [("bootstrap.tmp".to_owned(), 70002), ("bot_token.tmp".to_owned(), 70002)]);
+        assert_eq!(*stand.given.borrow(), [("bootstrap.tmp".to_owned(), 60902), ("bot_token.tmp".to_owned(), 60902)]);
         let own_bot_mdx = "/run/mikan-addons/own-bot/bootstrap";
         assert_eq!(Files::here().path(IID, "bootstrap"), Path::new(own_bot_mdx));
     }
@@ -301,10 +301,10 @@ mod tests {
         }
         let stand = Stand::new("root");
         let files = Files { dir: &stand.all(), give: Files::here().give };
-        files.stage(IID, &drawn(true).0, 70002).unwrap().publish().unwrap();
+        files.stage(IID, &drawn(true).0, 60902).unwrap().publish().unwrap();
         for name in NAMES {
             let meta = fs::metadata(stand.at(name)).unwrap();
-            assert_eq!((meta.uid(), meta.gid(), mode(&stand.at(name))), (70002, 0, 0o400), "{name}");
+            assert_eq!((meta.uid(), meta.gid(), mode(&stand.at(name))), (60902, 0, 0o400), "{name}");
         }
     }
 
@@ -345,8 +345,8 @@ mod tests {
         let stand = Stand::new("give");
         let (_, first) = stand.issue(true, 1001);
         let refuse = |_: &File, _: u32| Err(io::Error::from(Errno::INVAL));
-        let e = format!("{:#}", Files::of(&stand.all(), &refuse).stage(IID, &drawn(true).0, 70002).err().unwrap());
-        assert!(e.contains("/mikan-addons/own-bot/bootstrap for the user 70002: Invalid argument"), "{e}");
+        let e = format!("{:#}", Files::of(&stand.all(), &refuse).stage(IID, &drawn(true).0, 60902).err().unwrap());
+        assert!(e.contains("/mikan-addons/own-bot/bootstrap for the user 60902: Invalid argument"), "{e}");
         assert_eq!(stand.names(), ["bootstrap", "bot_token"]);
         assert!(stand.current(&first).unwrap().is_some());
     }

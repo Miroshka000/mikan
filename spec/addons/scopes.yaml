@@ -4,6 +4,8 @@
 # Опасность гранта: max по правам, затем правила сочетаний из combos (§4.2); у области в danger.combos — какие из них её касаются.
 # Селекторы §4.1: subject, contacts, own, segment, all, event; сверх них granted (выданные чаты, §8.9),
 # bot_contacts (аккаунты из tg_chats, §8.2) и refs (источники событий x.*, §7.4). allowed: [] — область без объектов.
+# requires — области, без которых эта ничего не даёт: манифест просит её только вместе с ними (422 manifest_invalid), грант без них её не держит.
+# requires_in_phase_1 — то же до фазы 2, но манифест без них не отклоняется: область ждёт в inactive.
 # tiers: ov = [core, official, verified] с dev_mode: true (local получает в режиме разработчика, §2.8).
 # Бюджеты rps, mutations, egress, KV, x.*, intents и jobs действуют на установку, а не на область: они только в budgets.yaml.
 format: 1

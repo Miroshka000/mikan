@@ -87,7 +87,7 @@ type AddonScopeView struct {
 	Danger   string     `json:"danger,omitempty" enum:"low,sens,crit"`
 	Given    bool       `json:"given" doc:"false — у аддона права нет; остальное тогда говорит, каким оно было бы"`
 	Optional bool       `json:"optional" doc:"false — без права аддон не работает, как считает автор; забрать его всё равно можно"`
-	Refused  string     `json:"refused,omitempty" doc:"Почему право сейчас не дать: dev_mode_off, scope_exclusive, tier_denied; segment_required — сначала задать условия сегмента"`
+	Refused  string     `json:"refused,omitempty" doc:"Почему право сейчас не дать: dev_mode_off, scope_exclusive, scope_needs_another, tier_denied; segment_required — сначала задать условия сегмента"`
 
 	Objects   string           `json:"objects,omitempty" doc:"Чьи объекты открывает право (селектор); нет — у области объектов нет"`
 	CountsAs  string           `json:"counts_as,omitempty" doc:"Как право считается на деле: сегмент по полю, которое аддон меняет сам, — это all"`

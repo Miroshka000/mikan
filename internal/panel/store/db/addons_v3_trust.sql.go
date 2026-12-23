@@ -81,7 +81,8 @@ type ListInstallPublisherManifestsRow struct {
 }
 
 // For each of iids a manifest of its ref signed by the key it belongs to, whose publisher.key is that
-// key: the publisher's doc names the first key of its chain by the fingerprint alone (§2.6).
+// key: the publisher's doc names the first key of its chain by the fingerprint alone (§2.6). The
+// fingerprint names the key, so whose installation brought the manifest is of no matter.
 func (q *Queries) ListInstallPublisherManifests(ctx context.Context, iids []string) ([]ListInstallPublisherManifestsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listInstallPublisherManifests, pq.Array(iids))
 	if err != nil {
@@ -163,24 +164,26 @@ func (q *Queries) MarkAddonBudgetsTold(ctx context.Context, arg MarkAddonBudgets
 }
 
 const moveAddonPublisher = `-- name: MoveAddonPublisher :execrows
-UPDATE addon_installs i SET publisher_fp = $1::TEXT, updated_at = $2::BIGINT
-WHERE i.iid = $3::TEXT AND i.publisher_fp = $4::TEXT AND i.state <> 'removed'
+UPDATE addon_installs i SET publisher_fp = $1::TEXT, former_fps = i.former_fps || $2::TEXT[], updated_at = $3::BIGINT
+WHERE i.iid = $4::TEXT AND i.publisher_fp = $5::TEXT AND i.state <> 'removed'
   AND NOT EXISTS (SELECT 1 FROM addon_installs o WHERE o.ref = i.ref AND o.publisher_fp = $1::TEXT)
 `
 
 type MoveAddonPublisherParams struct {
 	ToFp   string
+	Former []string
 	At     int64
 	Iid    string
 	FromFp string
 }
 
 // The installation goes over from the publisher's key from_fp to to_fp, which a chain of rotations led
-// to (§2.6). It stays where it is when it has moved meanwhile, or when an installation of the ref
+// to (§2.6), and keeps the keys before to_fp of the chain, former. It stays where it is when it has moved meanwhile, or when an installation of the ref
 // under to_fp exists, a removed one in its 30 days included: a pair is one installation (§2.2).
 func (q *Queries) MoveAddonPublisher(ctx context.Context, arg MoveAddonPublisherParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, moveAddonPublisher,
 		arg.ToFp,
+		pq.Array(arg.Former),
 		arg.At,
 		arg.Iid,
 		arg.FromFp,

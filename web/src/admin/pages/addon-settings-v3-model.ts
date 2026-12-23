@@ -24,8 +24,6 @@ export type SettingField = {
   maxLength?: number;
   minItems?: number;
   maxItems?: number;
-  /** RE2, searched for in the value. Shown and never run here: see hintsOf. */
-  pattern?: string;
   format?: "url" | "email" | "host";
   items?: SettingField;
   properties?: Record<string, SettingField>;
@@ -357,9 +355,8 @@ export function shownValue(value: string | number): string {
 }
 
 /**
- * What stands under a field: the author's help, its bounds, its pattern and its default. The pattern
- * is only shown: it is a stranger's, in RE2, and a browser's engine, which backtracks, could hang the
- * tab on it. The panel matches it at a save.
+ * What stands under a field: the author's help, its bounds and its default. Its pattern the panel keeps
+ * to itself and matches at a save: it is RE2, over which a browser's engine could hang the tab.
  */
 export function hintsOf(f: SettingField): string[] {
   const kind = kindOf(f);
@@ -370,7 +367,6 @@ export function hintsOf(f: SettingField): string[] {
     kind === "number" ? numberHint(f) : "",
     kind === "text" ? boundsHint("length", f.minLength, f.maxLength) : "",
     kind === "list" ? boundsHint("count", f.minItems, f.maxItems) : "",
-    kind === "text" && f.pattern ? t("addonSettings.pattern", { pattern: shownValue(f.pattern) }) : "",
     ports.length > 0 ? t("addonSettings.opensEgress", { ports: ports.join(", ") }) : "",
     links ? t("addonSettings.opensLinks") : "",
     defaultHint(f, kind),

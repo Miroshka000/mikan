@@ -15,7 +15,6 @@ import (
 
 	"mikan/internal/egress"
 	"mikan/internal/pace"
-	"mikan/internal/panel/safefetch"
 )
 
 const (
@@ -55,6 +54,7 @@ type Server struct {
 	local   *egress.Local
 	meter   *egress.Meter
 	journal *egress.Journal
+	names   *egress.Names
 	gate    *gate
 
 	policy atomic.Pointer[egress.Policy] // nil: nothing goes out
@@ -63,9 +63,8 @@ type Server struct {
 	mu      sync.Mutex
 	tunnels map[*tunnel]struct{}
 
-	// Where connections come from and go to. Tests put pipes in their place.
+	// bind is where connections come from. Tests put pipes in its place, and in that of names.
 	bind func(context.Context) (net.Listener, error)
-	dial func(ctx context.Context, policy safefetch.Policy, address string) (net.Conn, error)
 }
 
 // New makes a proxy. It fails without its spool: what went out would go unseen.
@@ -76,13 +75,10 @@ func New(o Options) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{o: o, health: newHealth(o.SpoolDir, o.Log), meter: egress.NewMeter(), journal: journal,
-		gate: newGate(o.Subnet), tunnels: map[*tunnel]struct{}{}}
+		names: egress.NewNames(egress.NamesOptions{Closed: journal.Close}), gate: newGate(o.Subnet), tunnels: map[*tunnel]struct{}{}}
 	s.local = egress.NewLocal(egress.Options{Subnet: o.Subnet, Names: s.panelNames, Log: o.Log})
 	s.bind = func(ctx context.Context) (net.Listener, error) {
 		return new(net.ListenConfig).Listen(ctx, "tcp", o.Listen.String())
-	}
-	s.dial = func(ctx context.Context, policy safefetch.Policy, address string) (net.Conn, error) {
-		return safefetch.Dialer(policy, egress.DialTimeout).DialContext(ctx, "tcp", address)
 	}
 	return s, nil
 }

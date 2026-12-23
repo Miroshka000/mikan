@@ -106,10 +106,16 @@ func (x *Index) saying(ctx context.Context, p *place, ref string) []Document {
 		}
 	}
 	for _, ref := range refs[:min(len(refs), pinTries)] {
-		if doc, err := x.document(ctx, p, c, ref); err == nil {
-			documents = append(documents, docsOf(doc)...)
-			break
+		doc, err := x.document(ctx, p, c, ref)
+		if doc == nil {
+			continue
 		}
+		named := docsOf(doc)
+		if err != nil {
+			named = named[:1] // the publisher's was refused, and what this one revokes holds
+		}
+		documents = append(documents, named...)
+		break
 	}
 	whole, err := x.bodies(documents)
 	if err != nil {

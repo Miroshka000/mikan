@@ -69,27 +69,45 @@ func waysOut(h manifest.OpenedHost) []wayOut {
 	return ways
 }
 
-// newHosts are the hosts now opens by the form of any of builds that was did not open by the same
-// form, each once by its field: what was opened the admin approved as he saved it, or with the
-// version whose form came to open it (§4.8).
-func newHosts(builds []build, was, now map[string]any) []manifest.OpenedHost {
-	var opened []manifest.OpenedHost
-	for _, b := range builds {
+// openingBuilds are those of builds by whose form now opens a host that was did not open by the same
+// form, and these hosts, each once by its field: what was opened the admin approved as he saved it,
+// or with the version whose form came to open it (§4.8). checked is what the form of builds[0] made
+// of now: each form goes over the values once, as it may take long.
+func openingBuilds(builds []build, was, now map[string]any, checked manifest.Checked) (opening []build, opened []manifest.OpenedHost) {
+	for i, b := range builds {
 		form := b.manifest.Settings
-		had := map[wayOut]bool{}
-		for _, h := range form.OpenedHosts(was) {
-			for _, way := range waysOut(h) {
-				had[way] = true
-			}
+		if i > 0 {
+			checked = form.Check(now)
 		}
-		for _, h := range form.OpenedHosts(now) {
-			isNew := slices.ContainsFunc(waysOut(h), func(way wayOut) bool { return !had[way] })
-			if isNew && !slices.ContainsFunc(opened, func(o manifest.OpenedHost) bool { return o.Field == h.Field && o.Host == h.Host }) {
+		hosts := newHosts(form.OpenedHosts(was), checked.Hosts)
+		if len(hosts) == 0 {
+			continue
+		}
+		opening = append(opening, b)
+		for _, h := range hosts {
+			if !slices.ContainsFunc(opened, func(o manifest.OpenedHost) bool { return o.Field == h.Field && o.Host == h.Host }) {
 				opened = append(opened, h)
 			}
 		}
 	}
-	return opened
+	return opening, opened
+}
+
+// newHosts are those of now that open in a way none of was did.
+func newHosts(was, now []manifest.OpenedHost) []manifest.OpenedHost {
+	had := map[wayOut]bool{}
+	for _, h := range was {
+		for _, way := range waysOut(h) {
+			had[way] = true
+		}
+	}
+	var hosts []manifest.OpenedHost
+	for _, h := range now {
+		if slices.ContainsFunc(waysOut(h), func(way wayOut) bool { return !had[way] }) {
+			hosts = append(hosts, h)
+		}
+	}
+	return hosts
 }
 
 // unapproved are those of opened whose name is not among approved.
@@ -107,14 +125,11 @@ func hostNames(opened []manifest.OpenedHost) []string {
 	return slices.Compact(names)
 }
 
-// hostDanger is the level the admin confirms for a host that opens to those of builds opens says: of
-// the whole grant of each, as the host is a way out for all it reads (K4, §4.8).
-func hostDanger(builds []build, opens func(b build) bool) (spec.Danger, error) {
+// hostDanger is the level the admin confirms for a host that opens to builds: of the whole grant of
+// each, as the host is a way out for all it reads (K4, §4.8).
+func hostDanger(builds []build) (spec.Danger, error) {
 	var highest spec.Danger
 	for _, b := range builds {
-		if !opens(b) {
-			continue
-		}
 		held, err := v3auth.HeldDanger(b.install, b.manifest)
 		if err != nil {
 			return 0, err

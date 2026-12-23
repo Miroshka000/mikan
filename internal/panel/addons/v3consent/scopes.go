@@ -76,7 +76,10 @@ func (o *offer) scopeRow(s *scopeOffer, line spec.ConsentLine, lang spec.Lang) C
 			row.Ranges = append(row.Ranges, ConsentRange{Name: l.Name, Title: title, Chosen: rangesRecord(p.Ranges)[l.Name], Currencies: slices.Clone(priceCurrencies)})
 		}
 	}
-	if !s.denied {
+	switch {
+	case s.lacks != "":
+		row.Needs, row.Note = []string{s.lacks}, fmt.Sprintf(noteNoScope.In(lang), spec.Scopes[s.lacks].Title.In(lang))
+	case !s.denied:
 		row.Needs, row.Note = s.needs(lang)
 	}
 	return row

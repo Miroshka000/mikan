@@ -23,7 +23,9 @@ import { SalesCard } from "./sales";
 import { SecurityPresetsCard, TLSFragmentCard } from "./security-presets";
 import { SupportCard } from "./support";
 import { AppsCard, DevicesCard, InactiveCard, PaymentAccessCard, SubPortCard, SubscriptionCard, XrayJSONCard } from "./subscription";
+import { OutdatedFingerprintsCard } from "./fingerprints";
 import { SubDomainCard } from "./sub-domain";
+import { SubMoveCard } from "./sub-move";
 import { SiteCard } from "./site";
 import { HappCard } from "./happ";
 import { SubPageSettings, type SubPagePart } from "./sub-page";
@@ -127,12 +129,14 @@ export function SettingsPage() {
                     <AppsCard s={s} />
                     <HappCard s={s} />
                     <SubscriptionCard s={s} />
+                    {operator ? null : <OutdatedFingerprintsCard />}
                     <InactiveCard s={s} />
                     <PaymentAccessCard s={s} />
                     <LogDaysCard s={s} />
                     <AppReportsCard />
                     <SubDomainCard s={s} />
                     <SubPortCard s={s} />
+                    <SubMoveCard s={s} />
                   </>
                 )
               ) : tab === "routing" ? (

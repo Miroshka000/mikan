@@ -112,6 +112,10 @@ func (f *fakeRuntimes) write(ctx context.Context, iid string, fn func(*runtimeRo
 	if hook != nil {
 		hook(ctx)
 	}
+	// A write with an ended context fails, as one of the database does.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failWrites != nil {

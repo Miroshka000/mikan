@@ -494,6 +494,8 @@ pub struct Document {
     pub revoked: BTreeMap<String, String>,
     /// The changes of the publisher's key, oldest first.
     pub rotations: Vec<Rotation>,
+    /// Whether they are all here: the publisher's doc has been read, or there is none.
+    pub whole: bool,
 }
 
 /// A version a doc lists.
@@ -518,6 +520,7 @@ impl Document {
         Ok(Self {
             r#ref: form.r#ref,
             key,
+            whole: form.publisher.doc_sha256.is_none(),
             publisher_sha256: form.publisher.doc_sha256,
             versions: form.versions.into_iter().map(Listed::from).collect(),
             min_safe: form.min_safe_version,
@@ -539,6 +542,7 @@ impl Document {
             return Err(Refused::malformed(kind, "the last rotation leads to another key than the doc's"));
         }
         self.rotations = rotations;
+        self.whole = true;
         Ok(())
     }
 }

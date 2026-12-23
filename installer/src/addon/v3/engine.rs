@@ -82,6 +82,7 @@ pub trait Engine: Sync {
     /// The bytes free where Docker keeps its images.
     fn disk_free(&self) -> Result<u64>;
 
-    /// Pulls the image for as long as go_on, which is asked every second, says so.
+    /// Pulls the image for as long as go_on, which is asked every second, says so. What a pull that
+    /// was stopped wrote is taken off the disk before it returns, or the error says that it is not.
     fn pull(&self, image: &RunRef, go_on: &mut dyn FnMut() -> bool) -> Result<()>;
 }

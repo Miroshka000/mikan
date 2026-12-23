@@ -33,6 +33,15 @@ func TestFormOf(t *testing.T) {
 	if got, err := FormOf(nil); got != nil || err != nil {
 		t.Errorf("no form: %s, %v", got, err)
 	}
+	// A pattern is the server's to match (pattern of manifest.schema.json); a field or a value named
+	// so is no pattern.
+	got, err = FormOf(&manifest.Settings{Raw: []byte(`{"properties": {
+		"pattern": {"type": "string", "pattern": "^(a+)+$", "default": "a"},
+		"list": {"items": {"pattern": "^\\@", "type": "object", "default": {"pattern": "b"}}}}}`)})
+	want = `{"properties":{"pattern":{"type":"string","default":"a"},"list":{"items":{"type":"object","default":{"pattern": "b"}}}}}`
+	if err != nil || string(got) != want {
+		t.Errorf("%v\n got %s\nwant %s", err, got, want)
+	}
 	for _, raw := range []string{"", "[]", `{"title": 5}`, `{"title": {"en": "a"}`} {
 		if got, err := FormOf(&manifest.Settings{Raw: []byte(raw)}); err == nil {
 			t.Errorf("%q is a form: %s", raw, got)
@@ -47,7 +56,7 @@ func TestFormOfStaysAForm(t *testing.T) {
 		t.Fatal(err)
 	}
 	again := manifestWith(t, installs["community"], `"settings": `+string(form))
-	if len(again.Settings.Properties) != len(fixtureManifest(t, "full").Settings.Properties) || !strings.Contains(string(form), `"pattern":"^\\S"`) {
+	if len(again.Settings.Properties) != len(fixtureManifest(t, "full").Settings.Properties) || !strings.Contains(string(form), `"maxLength":1000`) {
 		t.Errorf("the form is %s", form)
 	}
 }

@@ -14,6 +14,12 @@ pub struct Addresses {
 }
 
 impl Addresses {
+    /// One address alone.
+    pub fn of(addr: Ipv4Addr) -> Self {
+        let number = u32::from(addr);
+        Self { first: number, last: number }
+    }
+
     /// Reads an address (10.0.0.1), a network (10.0.0.0/8) or a range (10.0.0.1-10.0.0.9). None for
     /// anything else, IPv6 too.
     pub fn parse(text: &str) -> Option<Self> {
@@ -31,6 +37,11 @@ impl Addresses {
     /// Whether the two have an address in common.
     pub fn meet(self, other: Self) -> bool {
         self.first <= other.last && other.first <= self.last
+    }
+
+    /// Whether every one of other is among them.
+    pub fn hold(self, other: Self) -> bool {
+        self.first <= other.first && other.last <= self.last
     }
 
     /// Whether they are more than a private network has: 0.0.0.0/0, or the halves a VPN cuts it
