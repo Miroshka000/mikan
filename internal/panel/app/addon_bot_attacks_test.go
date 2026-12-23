@@ -169,14 +169,7 @@ func TestHolderReadsNoSecrets(t *testing.T) {
 		messages := w.tg.Messages(anna.ID)
 		return messages[len(messages)-1]
 	}
-	comes := func(message map[string]any) heldUpdate {
-		t.Helper()
-		message["chat"], message["from"] = map[string]any{"id": anna.ID, "type": "private"}, map[string]any{"id": anna.ID, "first_name": "Anna"}
-		if _, err := w.tg.Push(map[string]any{"message": message}); err != nil {
-			t.Fatal(err)
-		}
-		return bot.next()
-	}
+	comes := func(message map[string]any) heldUpdate { t.Helper(); return bot.comes(anna, message) }
 
 	id, answer := bot.does("sendMessage", map[string]any{"chat_id": anna.ID, "text": "Link: {{mikan:sub_link}}",
 		"reply_markup": keyboard(map[string]any{"text": "Copy", "copy_text": map[string]any{"text": "{{mikan:sub_link}}"}})})
@@ -208,12 +201,14 @@ func TestHolderReadsNoSecrets(t *testing.T) {
 	})
 	_, answer = bot.does("getChat", map[string]any{"chat_id": anna.ID})
 	keeps("getChat", string(answer.Result))
-	w.tg.Refuse("sendMessage", telegram.Refusal{Code: http.StatusBadRequest, Description: "Bad Request: wrong address " + address}, 1)
+	w.tg.Refuse("sendMessage", telegram.Refusal{Code: http.StatusBadRequest,
+		Description: "Bad Request: wrong address " + address + " in a call of bot" + realBotToken}, 1)
 	refused := bot.bot("sendMessage", sayText(anna.ID, "x"))
 	if refused.OK || !strings.HasPrefix(refused.Description, "Bad Request: wrong address") {
 		t.Errorf("the error of Telegram: %+v", refused)
 	}
 	keeps("an error", refused.Description)
+	bot.losesTelegram(anna, keeps)
 
 	w.advance(time.Second)
 	_, answer = bot.does("sendPhoto", map[string]any{"chat_id": anna.ID, "photo": "{{mikan:sub_qr}}"})
@@ -238,6 +233,52 @@ func TestHolderReadsNoSecrets(t *testing.T) {
 			refusedCall{"its file", "getFile", map[string]any{"file_id": size.FileID}, "bot_method_denied"})
 	}
 	bot.refuses(calls)
+}
+
+// losesTelegram breaks the connection of a message, of another call and of a file: the holder is told of it,
+// and what it is told goes to keeps.
+func (h *holderBot) losesTelegram(person telegram.Person, keeps func(what, raw string)) {
+	h.t.Helper()
+	h.w.advance(time.Second)
+	sent := h.w.tg.SendPicture(person, []byte("a picture"), "")
+	h.next()
+	var picture []struct {
+		FileID string `json:"file_id"`
+	}
+	for _, m := range h.w.tg.Messages(person.ID) {
+		if m["message_id"] == sent.Message {
+			raw, err := json.Marshal(m["photo"])
+			h.w.must(err)
+			h.w.must(json.Unmarshal(raw, &picture))
+		}
+	}
+	if len(picture) == 0 {
+		h.t.Fatal("the picture has no file")
+	}
+	_, answer := h.does("getFile", map[string]any{"file_id": picture[0].FileID})
+	var file struct {
+		Path string `json:"file_path"`
+	}
+	h.w.must(json.Unmarshal(answer.Result, &file))
+
+	cut := func(telegram.Call) (any, *telegram.Refusal) { panic(http.ErrAbortHandler) }
+	for _, method := range []string{"sendMessage", "getChat", telegram.Download} {
+		h.w.tg.Answer(method, cut)
+		defer h.w.tg.Answer(method, nil)
+	}
+	told := map[string]string{}
+	for method, params := range map[string]map[string]any{"sendMessage": sayText(person.ID, "x"), "getChat": {"chat_id": person.ID}} {
+		_, raw := h.post("/bot"+h.botToken+"/"+method, "", params)
+		told[method] = string(raw)
+	}
+	_, raw := h.request(http.MethodGet, "/file/bot"+h.botToken+"/"+file.Path, nil, nil)
+	told["a download"] = string(raw)
+	for what, raw := range told {
+		if !strings.Contains(raw, "Bad Gateway") {
+			h.t.Errorf("%s without Telegram: %s", what, raw)
+		}
+		keeps(what+" without Telegram", raw)
+	}
 }
 
 // A code that links a subscription is the panel's: the holder reads /start, and the message replied to does
@@ -305,6 +346,10 @@ func TestNewHolderGetsNothingOfTheOneBefore(t *testing.T) {
 	}
 	was.about(heard, http.MethodGet, "", nil).want(t, "its interaction", http.StatusForbidden, "interaction_required")
 	bot.calls(heard.Mikan.Interaction, http.MethodGet, "/accounts/"+heard.Mikan.Account, nil).want(t, "the interaction of the one before", http.StatusForbidden, "interaction_required")
+	menu := map[string]any{"message_id": old, "date": 1, "chat": map[string]any{"id": anna.ID, "type": "private"}, "text": "Menu"}
+	if got := bot.comes(anna, map[string]any{"text": "this?", "reply_to_message": menu}); got.Message.Text != "this?" || strings.Contains(got.raw, "Menu") {
+		t.Errorf("a reply to the one before comes as %s", got.raw)
+	}
 	bot.refuses([]refusedCall{{"the message of the one before", "editMessageText", withParam(sayText(anna.ID, "x"), "message_id", old), "bot_method_denied"}})
 	if got := bot.hears(anna, "hello"); got.Message.Text != "hello" {
 		t.Errorf("the new holder reads %s", got.raw)
@@ -313,6 +358,7 @@ func TestNewHolderGetsNothingOfTheOneBefore(t *testing.T) {
 
 // A subscription does not leave its owner without his press under the panel's own question: not by the
 // word of the addon, a press of another or elsewhere, nor by one that comes after the addon was suspended.
+// The addon does not read the question either, however she answers it.
 // One nobody can be asked about is as one there is not.
 func TestSubscriptionLeavesByItsOwnersPressAlone(t *testing.T) {
 	w := newBotWorld(t, "en", communityBot)
@@ -338,6 +384,7 @@ func TestSubscriptionLeavesByItsOwnersPressAlone(t *testing.T) {
 		}
 	}
 	stays("the addon's word")
+	bot.readsNoQuestion(q, boris)
 
 	// Her own yes would do; the same data does not from another chat or under another message.
 	theirs, _ := bot.does("sendMessage", sayText(boris.ID, "x"))
@@ -361,6 +408,33 @@ func TestSubscriptionLeavesByItsOwnersPressAlone(t *testing.T) {
 	}))
 	w.answers(q, "y")
 	stays("a yes that came after the suspension")
+}
+
+// readsNoQuestion: a reply to q, one from another chat and a pin of it come to the holder without it. q names
+// asker, which the checks are by.
+func (h *holderBot) readsNoQuestion(q panelQuestion, asker telegram.Person) {
+	h.t.Helper()
+	secrets := []string{"@" + asker.Username, "Telegram ID " + strconv.FormatInt(asker.ID, 10)}
+	for _, s := range secrets {
+		if !strings.Contains(q.Text, s) {
+			h.t.Fatalf("the question has no %q: %s", s, q.Text)
+		}
+	}
+	question := map[string]any{"message_id": q.Message, "date": 1, "chat": map[string]any{"id": q.person.ID, "type": "private"}, "text": q.Text,
+		"reply_markup": keyboard(map[string]any{"text": "Yes", "callback_data": q.data("y")})}
+	quote := map[string]any{"text": q.Text, "position": 0}
+	for what, message := range map[string]map[string]any{
+		"a reply":                   {"text": "what?", "reply_to_message": question, "quote": quote},
+		"a reply from another chat": {"text": "what?", "external_reply": question, "quote": quote},
+		"a pin":                     {"pinned_message": question},
+	} {
+		got := h.comes(q.person, message)
+		for _, s := range append(secrets, "~0:") {
+			if strings.Contains(got.raw, s) {
+				h.t.Errorf("%s tells %q of the panel's question: %s", what, s, got.raw)
+			}
+		}
+	}
 }
 
 // An addon from the registry spends no balance: the panel asks its owner, and takes what he agreed to.

@@ -67,14 +67,16 @@ func (*candidates) linkCode(string) bool { return false }
 
 // confirmed knows what the database said of the candidates.
 type confirmed struct {
-	code    func(word string) bool
-	asked   map[string]struct{}
-	tokens  map[string]bool
-	media   map[string]bool   // unique ids of the pictures the panel sent
-	lost    map[int64][]int64 // when a picture went to a chat and no answer told its ids
-	subPath string            // the path of the panel's own subscriptions
-	oldPath string            // the path the imported links lie under, "" when they are off
-	old     panelimport.Verifier
+	code   func(word string) bool
+	asked  map[string]struct{}
+	tokens map[string]bool
+	media  map[string]bool   // unique ids of the pictures the panel sent
+	lost   map[int64][]int64 // when a picture went to a chat and no answer told its ids
+	// botSecret is the secret part of the bot's token, "" without one.
+	botSecret string
+	subPath   string // the path of the panel's own subscriptions
+	oldPath   string // the path the imported links lie under, "" when they are off
+	old       panelimport.Verifier
 }
 
 func (c *confirmed) token(word string) bool {

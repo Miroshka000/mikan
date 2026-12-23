@@ -33,6 +33,7 @@ const (
 	link          = "https://sub.example.com/s3cret-path/" + token
 	happ          = "happ://crypt5/AAbb+/cc=="
 	panelPhoto    = "AQADpanel"
+	botToken      = "123456:REAL-token_of-the-service-bot"
 	miniApp       = "https://sub.example.com/s3cret-path/tg"
 	sentAt        = 1_800_000_000
 )
@@ -58,6 +59,7 @@ type panel struct {
 func (p *panel) EchoSecrets(_ context.Context, arg db.EchoSecretsParams) ([]db.EchoSecretsRow, error) {
 	p.asks++
 	rows := []db.EchoSecretsRow{
+		{Source: fromSettings, Name: tgate.KeyToken, Value: `"` + botToken + `"`},
 		{Source: fromSettings, Name: settings.KeySubPath, Value: `"` + p.subPath + `"`},
 		{Source: fromSettings, Name: settings.KeyLegacySubPath, Value: `"api/sub"`},
 		{Source: fromSettings, Name: settings.KeyLegacySubKind, Value: `"` + string(panelimport.Marzban) + `"`},
@@ -241,6 +243,18 @@ func TestKnownValues(t *testing.T) {
 	want := `{"text":"{{mikan:sub_link:1042}} тут","url":"{{mikan:import:happ:1042}}","web_app":"{{mikan:mini_app}}#pay"}`
 	if got != want {
 		t.Fatalf("got %s\nwant %s", got, want)
+	}
+}
+
+// The token of the bot goes to nobody, whatever Telegram or a subscriber writes it into.
+func TestTokenOfTheBotIsMasked(t *testing.T) {
+	raw := `{"ok":false,"description":"Post \"https://api.telegram.org/bot` + botToken + `/sendMessage\": EOF"}`
+	want := `{"ok":false,"description":"Post \"https://api.telegram.org/bot123456:***/sendMessage\": EOF"}`
+	if got := answer(t, raw); got != want {
+		t.Errorf("an answer: %s", got)
+	}
+	if got := update(t, `{"message":{"text":"`+botToken+`"}}`); got != `{"message":{"text":"123456:***"}}` {
+		t.Errorf("an update: %s", got)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"mikan/internal/panel/events"
+	"mikan/internal/panel/store/db"
 	"mikan/test/fakes/telegram"
 )
 
@@ -21,6 +22,7 @@ func paidFor(user, account int64) *goldenEvent {
 func TestBotDoesNotHearOfStrangers(t *testing.T) {
 	p := newPlay(t, "ru")
 	const stranger = 987654321
+	p.must(p.st.Q.LinkTg(p.ctx, db.LinkTgParams{UserID: 9, TgID: stranger})) // by the Mini App or the site
 	from := p.tg.Count()
 	p.byPanel(&goldenInput{Event: paidFor(9, stranger)})
 	p.byPanel(&goldenInput{Event: paidFor(1, p.account("anna").ID)}) // comes after it
