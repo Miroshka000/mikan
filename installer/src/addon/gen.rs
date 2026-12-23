@@ -240,7 +240,7 @@ pub const STOPS_MAX_BYTES: u64 = 1048576;
 /// waits for it after a start. The panel writes it.
 pub const HANDSHAKE_DIR: &str = "v3/handshakes";
 
-/// What follows the installation's id in the name of such a file.
+/// What follows the installation's id or the hash in the name of such a file.
 pub const HANDSHAKE_EXT: &str = ".json";
 
 /// A larger file is not read.
@@ -252,6 +252,18 @@ pub const HEALTH_FILE: &str = "v3/health.json";
 
 /// A larger file is not read.
 pub const HEALTH_MAX_BYTES: u64 = 1048576;
+
+/// Below addons/ of the panel's data directory: the manifest of an image mikan addon build made, by
+/// the image's ID without sha256: — the author's own, with the image and the digest of runtime
+/// the host's and no publisher. The admin installs it as an addon of his own (local). The host
+/// writes it.
+pub const BUILT_DIR: &str = "v3/builds";
+
+/// What follows the installation's id or the hash in the name of such a file.
+pub const BUILT_EXT: &str = ".json";
+
+/// A larger file is not read.
+pub const BUILT_MAX_BYTES: u64 = 65536;
 
 /// The trust tier the source gave the installation (§2.5): a tier of points.yaml but core, which
 /// has no host.
@@ -438,6 +450,30 @@ pub struct StateV3 {
     /// gen of the last want.json the host has applied
     #[serde(default, skip_serializing_if = "is_unset")]
     pub want_gen: u64,
+    /// the images mikan addon build made on this server, by the image's ID, which is the digest of
+    /// their installations (§2.8). An image that came by docker load or from a registry has no
+    /// entry; a backup restored on another server has the entries without the images
+    #[serde(default, skip_serializing_if = "is_unset")]
+    pub builds: BTreeMap<String, LocalBuild>,
+}
+
+/// What an image mikan addon build made was made of (§2.8), for the admin to see before the
+/// consent. The lines are the Dockerfile's own, each on one line without control and bidirectional
+/// characters: a line too many may be here, one too few may not.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalBuild {
+    /// ref of the manifest in the directory: local/<name>
+    pub r#ref: String,
+    /// sha256 of the tar docker build got, whole
+    pub context_sha256: String,
+    /// the FROM lines
+    pub from: Vec<String>,
+    /// the other lines that bring in what is not of the directory: COPY --from and RUN --mount of
+    /// an image, ADD of an address, syntax, and ARG and ENV these lines and those of from refer to
+    #[serde(default, skip_serializing_if = "is_unset")]
+    pub external: Vec<String>,
+    /// when it was built
+    pub built_at: u64,
 }
 
 /// One installation of state.json. The host writes it before it starts the container, so the panel
@@ -700,6 +736,24 @@ pub const IMAGE_DISK_FACTOR: u32 = 3;
 
 /// See IMAGE_DISK_FACTOR, in MiB.
 pub const IMAGE_DISK_SPARE_MIB: u32 = 1024;
+
+/// How the name of an image mikan addon build made begins (§2.8); it is run by its ID.
+pub const LOCAL_IMAGE_PREFIX: &str = "mikan-local/";
+
+/// The local builds on record; the oldest that no installation runs goes first.
+pub const LOCAL_BUILDS_MAX: u32 = 32;
+
+/// Lines of from of a local build, and as many of external.
+pub const LOCAL_BUILD_LINES_MAX: u32 = 20;
+
+/// One of these lines, in bytes.
+pub const LOCAL_BUILD_LINE_MAX_BYTES: u32 = 300;
+
+/// The files of the directory a local build is made of, together, in MiB.
+pub const BUILD_CONTEXT_MAX_MIB: u32 = 200;
+
+/// The files, directories and links in it.
+pub const BUILD_CONTEXT_MAX_FILES: u32 = 20000;
 
 /// Seconds the host waits for the handshake of a build it started (§11.5).
 pub const HANDSHAKE_WAIT_SECS: u64 = 60;

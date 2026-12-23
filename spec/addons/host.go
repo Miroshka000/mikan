@@ -19,6 +19,7 @@ type HostFile struct {
 	Network      HostNetwork               `yaml:"network"`
 	Credentials  HostCredentials           `yaml:"credentials"`
 	Container    HostContainer             `yaml:"container"`
+	LocalBuild   HostLocalBuild            `yaml:"local_build"`
 	Start        HostStart                 `yaml:"start"`
 	Health       HostHealth                `yaml:"health"`
 }
@@ -86,7 +87,7 @@ var HostScalars = []string{HostString, HostBool, HostCount, HostPort, HostUID, H
 type HostTypeKind int
 
 // Kinds of a field's type: a scalar, a name of enums, a name of types, and a list or a map by iid
-// of one of these.
+// (that of local_build by digest) of one of these.
 const (
 	HostKindScalar HostTypeKind = iota + 1
 	HostKindEnum
@@ -223,6 +224,17 @@ type HostContainer struct {
 	Env            []string `yaml:"env"`
 	HolderEnv      []string `yaml:"holder_env"`
 	ServiceKeys    []string `yaml:"service_keys"`
+}
+
+// HostLocalBuild is what mikan addon build holds itself to (§2.8): the name of its images begins with
+// ImagePrefix, and Kept of them are on record, each with at most LinesMax lines of either list.
+type HostLocalBuild struct {
+	ImagePrefix     string `yaml:"image_prefix"`
+	Kept            int    `yaml:"kept"`
+	LinesMax        int    `yaml:"lines_max"`
+	LineMaxBytes    int    `yaml:"line_max_bytes"`
+	ContextMaxMiB   int    `yaml:"context_max_mib"`
+	ContextMaxFiles int    `yaml:"context_max_files"`
 }
 
 // HostStart is how long the host waits for the handshake of a build and how many times it starts it.

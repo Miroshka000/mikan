@@ -267,6 +267,9 @@ enum AddonCmd {
         #[arg(long)]
         id: Option<String>,
     },
+    /// Build the image of an addon of your own (protocol 3) out of a directory with its Dockerfile and
+    /// mikan.addon.json, for a server without a registry. The panel installs what comes out
+    Build { dir: PathBuf },
     /// Do what the panel asked for (the update request unit runs this)
     Apply,
     /// Stop an addon of protocol 3 at once, whatever else mikan is doing on this server: it is cut
@@ -480,6 +483,7 @@ fn addon_cmd(c: AddonCmd) -> anyhow::Result<()> {
         AddonCmd::Install { id } => addon::install(&id, &panel, &mut say),
         AddonCmd::Remove { id } => addon::remove(&id, &mut say),
         AddonCmd::Load { tar, id } => addon::load(&tar, id.as_deref(), &panel, &mut say),
+        AddonCmd::Build { dir } => addon::v3::local_build::build(&dir, &mut say),
         AddonCmd::Apply => addon::apply(&panel, &mut say),
         AddonCmd::Stop { iid: Some(iid), .. } => addon::v3::stop::stop(&iid, &mut say),
         AddonCmd::Stop { iid: None, .. } => addon::v3::stop::requested(&mut say),

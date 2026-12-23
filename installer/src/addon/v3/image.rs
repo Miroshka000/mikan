@@ -16,7 +16,9 @@ use anyhow::{Result, bail};
 
 use super::engine::Engine;
 use super::sound::one_line;
-use crate::addon::r#gen::{CONTAINER_VOLUMES_MAX, CREDENTIALS_DIR, IMAGE_DISK_FACTOR, IMAGE_DISK_SPARE_MIB, IMAGE_MAX_MIB};
+use crate::addon::r#gen::{
+    CONTAINER_VOLUMES_MAX, CREDENTIALS_DIR, IMAGE_DISK_FACTOR, IMAGE_DISK_SPARE_MIB, IMAGE_MAX_MIB, LOCAL_IMAGE_PREFIX,
+};
 use crate::addon::validate::{valid_digest, valid_reference};
 use crate::text;
 
@@ -33,11 +35,12 @@ const DISK_FLOOR_MIB: u64 = IMAGE_DISK_SPARE_MIB as u64 / 2;
 /// The one directory of /dev that is a container's own, in memory whoever mounts it.
 const SHM: &str = "/dev/shm";
 
-/// The name docker takes for an image: image@digest, the bytes the admin approved and no other.
+/// The name docker takes for an image, that of the bytes the admin approved and no other: image@digest
+/// for one of a registry, and the ID for one built on this server, which no registry has.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunRef {
-    image: String,
-    digest: String,
+pub enum RunRef {
+    Registry { image: String, digest: String },
+    Local { id: String },
 }
 
 /// What a container is run by. Every name of an image is made here, for the compose file, docker pull
@@ -49,19 +52,28 @@ pub fn run_ref(image: &str, digest: &str) -> Result<RunRef> {
     if !valid_digest(digest) {
         bail!("{digest:?} is no digest of an image");
     }
-    Ok(RunRef { image: image.to_owned(), digest: digest.to_owned() })
+    if image.starts_with(LOCAL_IMAGE_PREFIX) {
+        return Ok(RunRef::Local { id: digest.to_owned() });
+    }
+    Ok(RunRef::Registry { image: image.to_owned(), digest: digest.to_owned() })
 }
 
 impl RunRef {
     /// Another image of the same repository: the one an index has for a platform.
     pub(super) fn sibling(&self, digest: &str) -> Result<Self> {
-        run_ref(&self.image, digest)
+        match self {
+            Self::Registry { image, .. } => run_ref(image, digest),
+            Self::Local { id } => bail!("{id} is an image of this server, and no registry has it"),
+        }
     }
 }
 
 impl fmt::Display for RunRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}@{}", self.image, self.digest)
+        match self {
+            Self::Registry { image, digest } => write!(f, "{image}@{digest}"),
+            Self::Local { id } => f.write_str(id),
+        }
     }
 }
 
@@ -179,9 +191,15 @@ pub fn volumes(engine: &dyn Engine, image: &RunRef) -> Result<Vec<VolumePath>, I
     Ok(paths.into_iter().collect())
 }
 
-/// Has the image here, pulled if it was not, and gives its VOLUME paths.
+/// Has the image here, pulled if it was not, and gives its VOLUME paths. One built on this server is
+/// here or nowhere.
 pub fn ready(engine: &dyn Engine, image: &RunRef, say: &mut dyn FnMut(&str)) -> Result<Vec<VolumePath>, ImageFault> {
     if !engine.image_present(image) {
+        if let RunRef::Local { id } = image {
+            return Err(ImageFault::Unavailable(format!(
+                "the image {id} was built with mikan addon build and is not on this server: it was removed, or the server is another one. Build it again and install what comes out"
+            )));
+        }
         room(engine, size(engine, image)?)?;
         say(&format!("Pulling {image}"));
         pull(engine, image)?;
@@ -250,6 +268,21 @@ mod tests {
         let other = format!("sha256:{}", "b".repeat(64));
         assert_eq!(bot().sibling(&other).unwrap().to_string(), format!("ghcr.io/acme/bot@{other}"));
         assert!(bot().sibling("latest").is_err());
+    }
+
+    // One built here goes by its ID, and no registry is asked for it: somebody else may have its name.
+    #[test]
+    fn a_local_image_is_never_pulled() {
+        let id = format!("sha256:{}", "a".repeat(64));
+        let image = run_ref("mikan-local/crm", &id).unwrap();
+        assert_eq!(image.to_string(), id);
+        assert!(image.sibling(&id).is_err());
+        let engine = FakeEngine::with_registry(&image, MIB, &["/data"]);
+        let fault = ready(&engine, &image, &mut quiet).unwrap_err();
+        assert_eq!(fault.code(), "image_unavailable");
+        assert!(fault.to_string().contains("is not on this server"), "{fault}");
+        assert_eq!(engine.calls(), [format!("image_present {id}")]);
+        assert_eq!(ready(&engine.pulled(), &image, &mut quiet).unwrap(), [VolumePath("/data".into())]);
     }
 
     // Everything is known before the first byte comes, and what the image declares before a container.

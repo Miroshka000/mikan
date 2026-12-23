@@ -20,9 +20,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::alloc::Floor;
-use super::sound::{one_line, sound_v3};
+use super::sound::{one_line, sound_local_build, sound_v3};
 use super::{Net, Subnet, enabled};
-use crate::addon::r#gen::{EXTERNAL_ADDR, RuntimeType, StateInstall, StateV3};
+use crate::addon::r#gen::{EXTERNAL_ADDR, LocalBuild, RuntimeType, StateInstall, StateV3};
 use crate::addon::validate::valid_id;
 use crate::addon::{ROOT_STATE, load_from, save_in};
 use crate::config::{ADDONS_V3, Config};
@@ -39,6 +39,8 @@ pub struct FileKeys {
     bridge: Value,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     want_gen: Value,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    builds: Value,
 }
 
 /// The state at hand: load gives it, alloc and its holder change it, save writes it.
@@ -69,6 +71,7 @@ pub fn load(root: &Path, net: &Net) -> Result<HostState> {
             host_features: readable("host_features", file.host_features),
             bridge: Some(net.in_state()),
             want_gen: readable("want_gen", file.want_gen),
+            builds: builds_in(readable("builds", file.builds)),
         },
         unsound: Map::new(),
         given: BTreeMap::new(),
@@ -158,6 +161,13 @@ impl HostState {
         Ok(keys)
     }
 
+    /// Whether an installation has the build with this digest: runs it, ran it last or was to run it.
+    pub(super) fn has_build(&self, digest: &str) -> bool {
+        let sound =
+            self.v3.installs.values().any(|entry| entry.digest == digest || entry.last.as_ref().is_some_and(|last| last.digest == digest));
+        sound || self.unsound.values().any(|entry| entry.get("digest").and_then(Value::as_str) == Some(digest))
+    }
+
     /// The address given for iid, or the one in its entry; that of an unsound entry is not its.
     pub(super) fn address_of(&self, iid: &str) -> Option<Ipv4Addr> {
         let given = self.given.get(iid).copied();
@@ -225,6 +235,28 @@ fn shared_addresses(installs: &Map<String, Value>) -> BTreeSet<String> {
     of_containers.filter(|addr| !seen.insert(*addr)).map(str::to_owned).collect()
 }
 
+/// The local builds that are sound; the others are said on stderr, and nothing runs by them.
+fn builds_in(entries: Map<String, Value>) -> BTreeMap<String, LocalBuild> {
+    let read = |id: &str, value: Value| -> Result<LocalBuild> {
+        let build = LocalBuild::deserialize(value)?;
+        sound_local_build(id, &build).map_err(anyhow::Error::msg)?;
+        Ok(build)
+    };
+    let mut builds = BTreeMap::new();
+    for (id, value) in entries {
+        match read(&id, value) {
+            Ok(build) => {
+                builds.insert(id, build);
+            }
+            Err(fault) => {
+                let fault = one_line(&fault.to_string());
+                crate::warn(&format!("mikan: the build {id:?} in the addons' state is not sound and is not used: {fault}"));
+            }
+        }
+    }
+    builds
+}
+
 /// The value of a key of v3, its zero value when the key is not there or does not read.
 fn readable<T: DeserializeOwned + Default>(key: &str, value: Value) -> T {
     if value.is_null() {
@@ -287,7 +319,7 @@ mod tests {
     #[test]
     fn the_file_has_every_key_of_the_contract() {
         let mut contract = serde_json::to_value(serde_json::from_value::<StateV3>(example()).unwrap()).unwrap();
-        assert_eq!(contract.as_object().unwrap().len(), 4, "the example has them all");
+        assert_eq!(contract.as_object().unwrap().len(), 5, "the example has them all");
         assert_eq!(serde_json::to_value(FileKeys::deserialize(&contract).unwrap()).unwrap(), contract.take());
     }
 
@@ -346,6 +378,38 @@ mod tests {
         let after = written(&root);
         assert_eq!(after["installs"]["future"], serde_json::to_value(container(place, epoch)).unwrap());
         assert!(after["installs"].get("elsewhere").is_none(), "removed");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    // What a build was made of is shown to the admin: an entry no mikan has written is none.
+    #[test]
+    fn an_unsound_build_is_dropped() {
+        let (root, net) = server("builds", "172.30.0.0/24");
+        let (id, build) = example()["builds"].as_object().unwrap().iter().next().map(|(id, build)| (id.clone(), build.clone())).unwrap();
+        let mut state = example();
+        let spoilt = |key: &str, value: Value| {
+            let mut build = build.clone();
+            build[key] = value;
+            build
+        };
+        for (n, bad) in [
+            spoilt("ref", "acme/crm".into()),
+            spoilt("context_sha256", "x".into()),
+            spoilt("from", json!([])),
+            spoilt("from", json!(["FROM a\u{202e}b"])),
+            spoilt("external", json!(vec!["ADD x"; 21])),
+            spoilt("built_at", 0.into()),
+            json!(5),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            state["builds"][format!("sha256:{}", n.to_string().repeat(64))] = bad;
+        }
+        state["builds"]["latest"] = build;
+        file(&root, ROOT_STATE, &state.to_string());
+        let host = load(&root, &net).unwrap();
+        assert_eq!(host.v3.builds.keys().collect::<Vec<_>>(), [&id]);
         fs::remove_dir_all(&root).unwrap();
     }
 
