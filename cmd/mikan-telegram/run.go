@@ -179,6 +179,8 @@ func (h *holder) chats(c *addon.Ctx) error {
 	}
 	for fails := 0; c.Err() == nil; {
 		news := h.grants.next()
+		// The bot may have been somebody else's in between, and what the chats show with it.
+		h.bot.Forget()
 		err := h.setUp(c)
 		switch {
 		case err == nil:
