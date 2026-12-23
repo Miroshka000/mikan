@@ -337,7 +337,7 @@ jobs:
   addons-net:
     needs: [image, installer]
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: read
@@ -372,6 +372,8 @@ jobs:
         run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:release
       - name: The same under ufw that lets nothing in
         run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:release --ufw
+      - name: The same with the panel itself
+        run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:release --panel
 
   publish:
     needs: [image, installer, installer-notices, addons-net]

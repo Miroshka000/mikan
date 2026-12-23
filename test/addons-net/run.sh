@@ -4,18 +4,21 @@
 #
 #   run.sh --build DIR            builds the programs into DIR with this machine's Go (on Linux, with
 #                                 gcc and a static libc)
-#   run.sh --mode host --programs DIR --image IMAGE [--ufw] [-- ARGS]
+#   run.sh --mode host --programs DIR --image IMAGE [--ufw | --panel] [-- ARGS]
 #                                 as root on a server nobody needs, with systemd: CI's virtual machine.
-#                                 It must show everything, with --ufw only what ufw has a say in
-#   run.sh --mode dind --programs DIR [--image IMAGE] [--server IMAGE] [-- ARGS]
+#                                 It must show everything, with --ufw only what ufw has a say in, and
+#                                 with --panel what takes the panel itself, which runs there then
+#   run.sh --mode dind --programs DIR [--image IMAGE] [--server IMAGE] [--panel] [-- ARGS]
 #                                 in a Docker inside of this machine's, Docker Desktop's too. What
 #                                 its kernel and a server without systemd cannot show is named
 #
+# --postgres IMAGE is another PostgreSQL for --panel than the installer's, one this machine has.
+#
 # DIR has mikan as well, the installer's binary: for dind it is linked statically, as the server is
 # Alpine (RUSTFLAGS='-C target-feature=+crt-static' cargo build --target x86_64-unknown-linux-gnu).
-# IMAGE is the image of mikan; without it one is made of DIR's mikan-egress. --server is the image
-# of the server, which is built of Dockerfile.stand otherwise. ARGS go to the driver:
-# -test.run TestFlushedFirewall.
+# IMAGE is the image of mikan; without it one is made of DIR's mikan-egress and, for --panel,
+# mikan-panel. --server is the image of the server, which is built of Dockerfile.stand otherwise.
+# ARGS go to the driver: -test.run TestFlushedFirewall.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 
@@ -32,7 +35,10 @@ build() {
   export CGO_ENABLED=0
   go build -o "$to/dnsauth" ./test/addons-net/dnsauth
   go build -o "$to/target" ./test/e2e/target
+  go build -o "$to/admin" ./test/addons-net/admin
   go build -o "$to/mikan-egress" ./cmd/mikan-egress
+  # For an image made here: the panel has the web interface in it, which not every checkout has built.
+  if [ -e web/dist/index.html ]; then go build -o "$to/mikan-panel" ./cmd/mikan; fi
   go vet -tags addonsnet ./test/addons-net/driver # the only place it is built
   go test -c -tags addonsnet -o "$to/driver" ./test/addons-net/driver
 }
@@ -41,12 +47,13 @@ build() {
 checks() {
   # shellcheck source=test/addons-net/stand.sh
   . "$here/stand.sh"
-  STAND_PROGRAMS=$programs STAND_IMAGE=$image STAND_UFW=$ufw
+  STAND_PROGRAMS=$programs STAND_IMAGE=$image STAND_UFW=$ufw STAND_POSTGRES=$postgres
   trap stand_ends EXIT
   trap 'exit 130' INT TERM
   stand_up
   if [ "$mode" = host ] && [ -n "$STAND_LACKS" ]; then stand_fail 'this server has to show everything'; fi
   stand_install
+  if [ "$panel" = 1 ]; then stand_panel; fi
   stand_env "$programs/driver" -test.v -test.timeout 25m "$@"
   stand_off
 }
@@ -59,7 +66,7 @@ stand_ends() {
   if [ "$status" != 0 ]; then
     nft list ruleset | head -n 300
     docker ps -a
-    docker compose --project-directory "$STAND_ROOT" logs --tail 40 egress
+    docker compose --project-directory "$STAND_ROOT" logs --tail 40
     if [ "$mode" = host ]; then
       journalctl --no-pager -n 150 -u 'mikan-*'
     else
@@ -94,7 +101,7 @@ inside() {
     [ "$tries" -lt 120 ] || { tail -n 40 /run/netstand/units/docker.log >&2; exit 1; }
     sleep 0.5
   done
-  if [ -n "$image" ]; then docker load -i "$programs/image.tar"; fi
+  if [ -n "$image$postgres" ]; then docker load -i "$programs/images.tar"; fi
   STAND_SLACK=4 # somebody works on this machine
   checks "$@"
 }
@@ -102,7 +109,11 @@ inside() {
 # What ufw has a say in.
 under_ufw='TestGatewayIsReached|TestServerIsClosed|TestNoWayOut|TestNobodyComesIn|TestUfwHasTwoDoors|TestProxyLetsOutToTheListAlone'
 
-mode='' programs='' image='' server='' ufw=0
+# What takes the panel itself, and what the rest must be with it there too: the addons it has installed
+# get to its listener and no further.
+with_panel='TestPanel|TestGatewayIsReached|TestServerIsClosed|TestProxyLetsOutToTheListAlone|TestConnectionsOfOneAddress|TestEmergencyStop|TestDockerRestart'
+
+mode='' programs='' image='' server='' postgres='' ufw=0 panel=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --build)
@@ -112,12 +123,15 @@ while [ $# -gt 0 ]; do
     --programs) programs=${2:?a directory}; shift 2 ;;
     --image) image=${2:?an image}; shift 2 ;;
     --server) server=${2:?an image}; shift 2 ;;
+    --postgres) postgres=${2:?an image}; shift 2 ;;
     --ufw) ufw=1; shift ;;
+    --panel) panel=1; shift ;;
     --) shift; break ;;
     *) usage ;;
   esac
 done
-[ -n "$programs" ] || usage
+[ -n "$programs" ] && [ "$ufw$panel" != 11 ] || usage
+if [ "$panel" = 1 ] && [ $# = 0 ]; then set -- -test.run "$with_panel"; fi
 if [ "$mode" != dind ]; then programs=$(cd "$programs" && pwd); fi
 
 case "$mode" in
@@ -132,10 +146,12 @@ case "$mode" in
       server=mikan-addons-net-server
       docker build -t "$server" -f "$here/Dockerfile.stand" "$here"
     fi
-    if [ -n "$image" ]; then docker save -o "$programs/image.tar" "$image"; fi
+    # shellcheck disable=SC2086 # either may be empty
+    if [ -n "$image$postgres" ]; then docker save -o "$programs/images.tar" $image $postgres; fi
+    if [ "$panel" = 1 ]; then set -- --panel -- "$@"; else set -- -- "$@"; fi
     exec docker run --rm --privileged --sysctl net.ipv6.conf.all.disable_ipv6=0 \
       -v "$here:/stand:ro" -v "$programs:/programs:ro" --entrypoint sh "$server" \
-      /stand/run.sh --mode inside --programs /programs ${image:+--image "$image"} -- "$@" ;;
+      /stand/run.sh --mode inside --programs /programs ${image:+--image "$image"} ${postgres:+--postgres "$postgres"} "$@" ;;
   inside) inside "$@" ;;
   *) usage ;;
 esac

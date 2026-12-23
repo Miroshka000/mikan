@@ -326,7 +326,7 @@ jobs:
   # proxy, real containers and real nftables. test/addons-net/run.sh says how to run it elsewhere.
   addons-net:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -367,3 +367,5 @@ jobs:
         run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:ci
       - name: The same under ufw that lets nothing in
         run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:ci --ufw
+      - name: The same with the panel itself
+        run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:ci --panel
