@@ -2035,7 +2035,6 @@ class CustomFieldView:
     label: str
     # Known values: user, node.
     scope: str
-    values: int
 
     @classmethod
     def from_json(cls, value: Any) -> CustomFieldView:
@@ -2046,7 +2045,6 @@ class CustomFieldView:
             kind=found.get("kind"),
             label=found.get("label"),
             scope=found.get("scope"),
-            values=found.get("values"),
         )
 
     def to_json(self) -> dict[str, Any]:
@@ -2057,7 +2055,6 @@ class CustomFieldView:
                 "kind": self.kind,
                 "label": self.label,
                 "scope": self.scope,
-                "values": self.values,
             },
             {},
         )
@@ -4034,6 +4031,7 @@ class ListUsersOutputBody:
     group_counts: dict[str, int]
     hidden_total: int
     items: list[UserView]
+    next_cursor: str | None = None
     source_counts: dict[str, int]
     total: int
     users_total: int
@@ -4047,6 +4045,7 @@ class ListUsersOutputBody:
             group_counts=found.get("group_counts"),
             hidden_total=found.get("hidden_total"),
             items=codec.optional(codec.list_of(UserView.from_json), found.get("items")),
+            next_cursor=found.get("next_cursor"),
             source_counts=found.get("source_counts"),
             total=found.get("total"),
             users_total=found.get("users_total"),
@@ -4064,7 +4063,9 @@ class ListUsersOutputBody:
                 "total": self.total,
                 "users_total": self.users_total,
             },
-            {},
+            {
+                "next_cursor": self.next_cursor,
+            },
         )
 
 
@@ -4413,6 +4414,7 @@ class NodeClientOnline:
 @dataclass(slots=True, kw_only=True)
 class NodeClientsOutputBody:
     items: list[NodeClient]
+    next_cursor: str | None = None
     online: int
     total: int
 
@@ -4421,6 +4423,7 @@ class NodeClientsOutputBody:
         found = codec.members("NodeClientsOutputBody", value)
         return cls(
             items=codec.optional(codec.list_of(NodeClient.from_json), found.get("items")),
+            next_cursor=found.get("next_cursor"),
             online=found.get("online"),
             total=found.get("total"),
         )
@@ -4432,7 +4435,9 @@ class NodeClientsOutputBody:
                 "online": self.online,
                 "total": self.total,
             },
-            {},
+            {
+                "next_cursor": self.next_cursor,
+            },
         )
 
 
@@ -11346,6 +11351,14 @@ OPERATIONS: Mapping[str, Operation] = {
         path="/api/v1/addon/kv-batch",
         since="3.0",
     ),
+    "batch-get-users": Operation(
+        id="batch-get-users",
+        method="POST",
+        path="/api/v1/users/batch-get",
+        scope="users:read",
+        since="3.0",
+        rate="read",
+    ),
     "check-node": Operation(
         id="check-node",
         method="POST",
@@ -12587,6 +12600,14 @@ OPERATIONS: Mapping[str, Operation] = {
         since="3.0",
         idempotency=True,
     ),
+    "send-addon-alert": Operation(
+        id="send-addon-alert",
+        method="POST",
+        path="/api/v1/addon/alerts",
+        scope="alerts:send",
+        since="3.0",
+        idempotency=True,
+    ),
     "send-subscription-link": Operation(
         id="send-subscription-link",
         method="POST",
@@ -13259,10 +13280,10 @@ class NodeArea:
         inbounds:read."""
         return NodeAutoEventsOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["node-auto-events"], path=(codec.text(id),))))
 
-    async def node_clients(self, id: int, *, q: str | None = None, limit: int | None = None, offset: int | None = None) -> NodeClientsOutputBody:
+    async def node_clients(self, id: int, *, q: str | None = None, limit: int | None = None, offset: int | None = None, cursor: str | None = None) -> NodeClientsOutputBody:
         """node_clients is node-clients, GET /api/v1/nodes/{id}/clients. Scope traffic.detail:read. A
         narrower selector leaves in the answer only the users it opens."""
-        return NodeClientsOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["node-clients"], path=(codec.text(id),), query=codec.query({"q": q, "limit": limit, "offset": offset}))))
+        return NodeClientsOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["node-clients"], path=(codec.text(id),), query=codec.query({"q": q, "limit": limit, "offset": offset, "cursor": cursor}))))
 
     async def node_device_reports(self, id: int, *, range: str | None = None) -> NodeDeviceReports:
         """node_device_reports is node-device-reports, GET /api/v1/nodes/{id}/device-reports. Scope
@@ -13886,10 +13907,10 @@ class UsersArea:
         """list_user_templates is list-user-templates, GET /api/v1/user-templates. Scope catalog:read."""
         return codec.optional(codec.list_of(UserTemplateView.from_json), await self._caller.json(Call(op=OPERATIONS["list-user-templates"])))
 
-    async def list_users(self, *, state: str | None = None, q: str | None = None, folder: str | None = None, group: str | None = None, source: str | None = None, hidden: str | None = None, limit: int | None = None, offset: int | None = None) -> ListUsersOutputBody:
+    async def list_users(self, *, state: str | None = None, q: str | None = None, folder: str | None = None, group: str | None = None, source: str | None = None, hidden: str | None = None, limit: int | None = None, offset: int | None = None, cursor: str | None = None) -> ListUsersOutputBody:
         """list_users is list-users, GET /api/v1/users. Scope users:read. A narrower selector leaves in
         the answer only the users it opens."""
-        return ListUsersOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-users"], query=codec.query({"state": state, "q": q, "folder": folder, "group": group, "source": source, "hidden": hidden, "limit": limit, "offset": offset}))))
+        return ListUsersOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-users"], query=codec.query({"state": state, "q": q, "folder": folder, "group": group, "source": source, "hidden": hidden, "limit": limit, "offset": offset, "cursor": cursor}))))
 
     async def order_folders(self, body: OrderFoldersInputBody, *, key: str | None = None) -> None:
         """order_folders is order-folders, PUT /api/v1/folders/order. Scope org:write."""

@@ -25,7 +25,8 @@ const idempotencyKeyMax = 255
 
 // addonCall decides an authenticated installation's call by the operation's mark: never
 // and an unmarked route answer scope_never, a key the panel cannot keep idempotency_required;
-// then the interaction, the object and addonauth.Decide; a mutation goes on through its
+// then the interaction, the object and addonauth.Decide; a list gets what the grant opens of it
+// for its handler (withListFilter); a mutation goes on through its
 // idempotency key and budget (addonIdempotent), and the answer goes out cut down to the grant's
 // field classes.
 func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth.Principal) {
@@ -53,8 +54,9 @@ func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth
 		h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), 0)
 		return
 	}
-	if addonListUnfiltered(op, mark, p) {
-		h.addonRefuse(ctx, decisionProblem(addonauth.Decision{Code: addonauth.CodeObjectDenied, Status: http.StatusForbidden}, addonLang(ctx)), 0)
+	ctx, err := h.withListFilter(ctx, p, mark)
+	if err != nil {
+		h.addonFail(ctx, "addon list filter", err)
 		return
 	}
 	p.Scope = mark.Scope

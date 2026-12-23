@@ -21,6 +21,7 @@ import (
 
 	"mikan/internal/nodeapi"
 	"mikan/internal/panel/addons/inbox"
+	"mikan/internal/panel/addons/v3alerts"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3consent"
@@ -86,6 +87,7 @@ type v3World struct {
 	shelf    *addonShelf                  // what the catalog, the registry and the sources publish
 	outbox   atomic.Pointer[tgapi.Outbox] // of the bot of the service; nil: it is off
 	noPage   atomic.Bool                  // Telegram opens no Mini App: the panel has no trusted certificate
+	alerts   *v3alerts.Service
 }
 
 // newV3World is newBareV3World with the installation of install and its session.
@@ -163,6 +165,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.gate.UIBundles = v3store.NewUIBundles(st, w.uiDir, w.now)
 	w.support = support.New(st, w.now, log)
 	subBase := func(context.Context) string { return v3SubBase }
+	w.alerts = v3alerts.New(v3alerts.Options{Store: st, Tell: func(context.Context, v3alerts.Notice) {}, Log: log, Now: w.now})
 	handler, _, err := New(Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
 		Telegram: botpanel.New(botpanel.Deps{Backend: &botpanel.Local{Store: st, Settings: set, SubBase: subBase, MiniApp: func() bool { return !w.noPage.Load() }, Now: w.now},
@@ -177,6 +180,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		AddonGate:  w.gate, AddonGrants: w.grants, AddonsV3: true, AddonSettings: v3settings.New(st, w.grants, w.secrets, w.reviewer, w.now),
 		AddonPages: w.addonPages(set, log), Support: w.support,
 		AddonInstalls: w.outside.installs(),
+		AddonAlerts:   w.alerts,
 		AddonIndex:    w.shelf.index(st.Q), AddonInstaller: w.installer(),
 	})
 	if err != nil {

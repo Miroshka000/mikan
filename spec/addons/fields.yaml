@@ -158,12 +158,16 @@ openapi.BatchUser:
 openapi.ListUsersOutputBody:
   items: public             # элементы — openapi.UserView
   total: public
+  next_cursor: public
   users_total: public
   hidden_total: public
   counts: public
   folder_counts: public
   group_counts: public
   source_counts: public
+
+openapi.BatchGetUsersOutputBody:
+  items: public             # элементы — openapi.UserView
 
 openapi.UserCounts:
   all: public
@@ -354,7 +358,7 @@ openapi.CustomFieldView:
   label: public
   kind: public
   scope: public
-  values: public
+  values: admin             # у скольких подписок поле заполнено: считает и те, что грант не открывает
 
 # ---------------------------------------------------------------- трафик (traffic:read, traffic.detail:read)
 
@@ -396,6 +400,7 @@ openapi.UserOnlineView:
 openapi.NodeClientsOutputBody:
   items: public             # openapi.NodeClient
   total: public
+  next_cursor: public
   online: public
 
 openapi.NodeClient:

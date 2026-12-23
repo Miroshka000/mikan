@@ -169,7 +169,7 @@ func (q *Queries) GetAddonGrantSlot(ctx context.Context, arg GetAddonGrantSlotPa
 }
 
 const getAddonInstallRow = `-- name: GetAddonInstallRow :one
-SELECT iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, source_id, repo_id, owner_id, state, state_reason, handle_key, created_at, updated_at, removed_at FROM addon_installs WHERE iid = $1
+SELECT iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, source_id, repo_id, owner_id, state, state_reason, handle_key, alerts_out, created_at, updated_at, removed_at FROM addon_installs WHERE iid = $1
 `
 
 func (q *Queries) GetAddonInstallRow(ctx context.Context, iid string) (AddonInstall, error) {
@@ -191,6 +191,7 @@ func (q *Queries) GetAddonInstallRow(ctx context.Context, iid string) (AddonInst
 		&i.State,
 		&i.StateReason,
 		&i.HandleKey,
+		&i.AlertsOut,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RemovedAt,

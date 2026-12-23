@@ -154,7 +154,7 @@ func addonDocFilter(api huma.API, p v3auth.Principal) (addonapi.Filter, error) {
 // the admin left at zero, is refused each time.
 func addonMayCall(op *huma.Operation, p v3auth.Principal) bool {
 	mark, marked := op.Metadata[addonMarkKey].(addonauth.Mark)
-	if !marked || addonListUnfiltered(op, mark, p) {
+	if !marked {
 		return false
 	}
 	req := addonauth.Request{Operation: op.OperationID, Tier: p.Tier, DevMode: p.DevMode, Grant: p.Grant, HasInteraction: true, HasIdempotencyKey: true}

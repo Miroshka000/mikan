@@ -628,6 +628,141 @@
         ],
         "type": "object"
       },
+      "AddonAlertInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "level": {
+            "enum": [
+              "info",
+              "warn",
+              "error"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "Простой текст, до 1000 знаков. Управляющие и невидимые знаки панель убирает, ссылок из текста не делает",
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "text"
+        ],
+        "type": "object"
+      },
+      "AddonAlertView": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "hidden": {
+            "description": "Текст скрыт: в нём могут быть данные подписчиков, а оператору поддержки их не показывают",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "level": {
+            "enum": [
+              "info",
+              "warn",
+              "error"
+            ],
+            "type": "string"
+          },
+          "seen_at": {
+            "description": "Нет — админ алерт ещё не видел",
+            "format": "date-time",
+            "type": "string"
+          },
+          "text": {
+            "description": "Слова аддона, простой текст, строки разделены \\n. Показывайте в рамке с именем аддона и без ссылок",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "text",
+          "at"
+        ],
+        "type": "object"
+      },
+      "AddonAlertsOutInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "out": {
+            "description": "false — алерты аддона остаются в панели, и те, что ещё не ушли, тоже",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "out"
+        ],
+        "type": "object"
+      },
+      "AddonAlertsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "alerts": {
+            "description": "До 200 последних, новые сверху",
+            "items": {
+              "$ref": "#/components/schemas/AddonAlertView"
+            },
+            "type": "array"
+          },
+          "out": {
+            "description": "Алерты аддона уходят и в каналы алертов админа, иначе остаются в панели",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "out",
+          "alerts"
+        ],
+        "type": "object"
+      },
+      "AddonAlertsSeenInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "upto": {
+            "description": "id последнего показанного алерта: пришедшие позже останутся непрочитанными",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "upto"
+        ],
+        "type": "object"
+      },
+      "AddonAlertsUnreadOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "installs": {
+            "description": "Только установки, у которых есть непрочитанные",
+            "items": {
+              "$ref": "#/components/schemas/AddonUnreadAlerts"
+            },
+            "type": "array"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "installs"
+        ],
+        "type": "object"
+      },
       "AddonApproveInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -4333,6 +4468,23 @@
         },
         "type": "object"
       },
+      "AddonUnreadAlerts": {
+        "additionalProperties": false,
+        "properties": {
+          "iid": {
+            "type": "string"
+          },
+          "unread": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "iid",
+          "unread"
+        ],
+        "type": "object"
+      },
       "AddonUpdateBrief": {
         "additionalProperties": false,
         "properties": {
@@ -5803,6 +5955,40 @@
           "currency",
           "ops",
           "imported"
+        ],
+        "type": "object"
+      },
+      "BatchGetUsersInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "description": "id подписок, до 100 за раз",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "BatchGetUsersOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Подписки по порядку id. Тех, которых нет или которые право не открывает, здесь нет",
+            "items": {
+              "$ref": "#/components/schemas/UserView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -12770,6 +12956,10 @@
             },
             "type": "array"
           },
+          "next_cursor": {
+            "description": "cursor следующей страницы, только аддонам; нет поля — страница последняя",
+            "type": "string"
+          },
           "source_counts": {
             "additionalProperties": {
               "format": "int64",
@@ -13851,6 +14041,10 @@
               "$ref": "#/components/schemas/NodeClient"
             },
             "type": "array"
+          },
+          "next_cursor": {
+            "description": "cursor следующей страницы, только аддонам; нет поля — страница последняя",
+            "type": "string"
           },
           "online": {
             "description": "Сколько пользователей в сети на ноде сейчас, без учёта запроса",
@@ -26717,6 +26911,39 @@
         "x-mikan-scope": "accounts:read"
       }
     },
+    "/api/v1/addon-alerts/unread": {
+      "get": {
+        "operationId": "count-addon-alerts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonAlertsUnreadOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Непрочитанные алерты аддонов",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
     "/api/v1/addon-catalog": {
       "get": {
         "description": "Список из подписанных индексов и их свежесть. Просроченный индекс виден, но ставить из него нельзя. На панели без аддонов v3 — 409 `addons_v3_off`.",
@@ -27015,6 +27242,144 @@
           }
         },
         "summary": "Карточка установки аддона v3",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/alerts": {
+      "get": {
+        "operationId": "list-addon-install-alerts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonAlertsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Алерты аддона",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/alerts/out": {
+      "put": {
+        "operationId": "set-addon-install-alerts-out",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonAlertsOutInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Отправлять ли алерты аддона в каналы алертов",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/alerts/seen": {
+      "post": {
+        "operationId": "mark-addon-install-alerts-seen",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonAlertsSeenInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Отметить алерты аддона прочитанными",
         "tags": [
           "addons-v3"
         ],
@@ -28007,6 +28372,47 @@
         ],
         "x-mikan-never": "platform",
         "x-session-only": true
+      }
+    },
+    "/api/v1/addon/alerts": {
+      "post": {
+        "description": "Только на слушателе аддонов. Админ видит алерт в панели с именем аддона, и панель передаёт его в каналы алертов, если админ не оставил алерты аддона только в панели: не чаще раза в минуту на установку, остальные склеиваются в одно сообщение. Каналы не настроены — это не ошибка. Хранятся 200 последних алертов установки.",
+        "operationId": "send-addon-alert",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonAlertInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Отправить админу алерт",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "alerts:send"
       }
     },
     "/api/v1/addon/grant/requests": {
@@ -35203,20 +35609,33 @@
             "schema": {
               "default": 50,
               "format": "int32",
-              "maximum": 200,
+              "maximum": 500,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "Аддонам закрыто: их страницы — по cursor",
             "explode": false,
             "in": "query",
             "name": "offset",
             "schema": {
               "default": 0,
+              "description": "Аддонам закрыто: их страницы — по cursor",
               "format": "int32",
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Только аддонам: next_cursor прошлой страницы. Порядок у них по id пользователя, новые сверху",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Только аддонам: next_cursor прошлой страницы. Порядок у них по id пользователя, новые сверху",
+              "maxLength": 200,
+              "type": "string"
             }
           }
         ],
@@ -42330,7 +42749,7 @@
             "schema": {
               "default": 50,
               "format": "int64",
-              "maximum": 200,
+              "maximum": 500,
               "minimum": 1,
               "type": "integer"
             }
@@ -42895,14 +43314,27 @@
             }
           },
           {
+            "description": "Аддонам закрыто: их страницы — по cursor",
             "explode": false,
             "in": "query",
             "name": "offset",
             "schema": {
               "default": 0,
+              "description": "Аддонам закрыто: их страницы — по cursor",
               "format": "int64",
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Только аддонам: next_cursor прошлой страницы. Порядок у них всегда по id, новые сверху",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Только аддонам: next_cursor прошлой страницы. Порядок у них всегда по id, новые сверху",
+              "maxLength": 200,
+              "type": "string"
             }
           }
         ],
@@ -43025,6 +43457,54 @@
         ],
         "x-mikan-idempotency": "required",
         "x-mikan-scope": "users:create"
+      }
+    },
+    "/api/v1/users/batch-get": {
+      "post": {
+        "description": "Только на слушателе аддонов.",
+        "operationId": "batch-get-users",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchGetUsersInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchGetUsersOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Подписки по списку id",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-lists": "users",
+        "x-mikan-scope": "users:read"
       }
     },
     "/api/v1/users/bulk": {

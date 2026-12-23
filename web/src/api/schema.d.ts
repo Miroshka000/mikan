@@ -144,6 +144,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/addon-alerts/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Непрочитанные алерты аддонов */
+        get: operations["count-addon-alerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon-catalog": {
         parameters: {
             query?: never;
@@ -246,6 +263,57 @@ export interface paths {
         get: operations["get-addon-install"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Алерты аддона */
+        get: operations["list-addon-install-alerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/alerts/out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Отправлять ли алерты аддона в каналы алертов */
+        put: operations["set-addon-install-alerts-out"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/alerts/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отметить алерты аддона прочитанными */
+        post: operations["mark-addon-install-alerts-seen"];
         delete?: never;
         options?: never;
         head?: never;
@@ -581,6 +649,26 @@ export interface paths {
         /** Лимит хранилища аддона или без лимита */
         put: operations["set-addon-storage"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отправить админу алерт
+         * @description Только на слушателе аддонов. Админ видит алерт в панели с именем аддона, и панель передаёт его в каналы алертов, если админ не оставил алерты аддона только в панели: не чаще раза в минуту на установку, остальные склеиваются в одно сообщение. Каналы не настроены — это не ошибка. Хранятся 200 последних алертов установки.
+         */
+        post: operations["send-addon-alert"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5043,6 +5131,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/batch-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Подписки по списку id
+         * @description Только на слушателе аддонов.
+         */
+        post: operations["batch-get-users"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/bulk": {
         parameters: {
             query?: never;
@@ -5923,6 +6031,54 @@ export interface components {
             min_safe_version?: string;
             /** @description Причина, как она записана в документе */
             note?: string;
+        };
+        AddonAlertInputBody: {
+            /** @enum {string} */
+            level: "info" | "warn" | "error";
+            /** @description Простой текст, до 1000 знаков. Управляющие и невидимые знаки панель убирает, ссылок из текста не делает */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonAlertView: {
+            /** Format: date-time */
+            at: string;
+            /** @description Текст скрыт: в нём могут быть данные подписчиков, а оператору поддержки их не показывают */
+            hidden?: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            level: "info" | "warn" | "error";
+            /**
+             * Format: date-time
+             * @description Нет — админ алерт ещё не видел
+             */
+            seen_at?: string;
+            /** @description Слова аддона, простой текст, строки разделены \n. Показывайте в рамке с именем аддона и без ссылок */
+            text: string;
+        };
+        AddonAlertsOutInputBody: {
+            /** @description false — алерты аддона остаются в панели, и те, что ещё не ушли, тоже */
+            out: boolean;
+        };
+        AddonAlertsOutputBody: {
+            /** @description До 200 последних, новые сверху */
+            alerts: components["schemas"]["AddonAlertView"][];
+            /** @description Алерты аддона уходят и в каналы алертов админа, иначе остаются в панели */
+            out: boolean;
+        };
+        AddonAlertsSeenInputBody: {
+            /**
+             * Format: int64
+             * @description id последнего показанного алерта: пришедшие позже останутся непрочитанными
+             */
+            upto: number;
+        };
+        AddonAlertsUnreadOutputBody: {
+            /** @description Только установки, у которых есть непрочитанные */
+            installs: components["schemas"]["AddonUnreadAlerts"][];
+            /** Format: int64 */
+            total: number;
         };
         AddonApproveInputBody: {
             /** @description Админ подтвердил, что код не проверен mikan (requires_ack) */
@@ -7372,6 +7528,11 @@ export interface components {
             /** @description Незаконченное пополнение переводом; null — его нет */
             draft?: components["schemas"]["AccountTopup"];
         };
+        AddonUnreadAlerts: {
+            iid: string;
+            /** Format: int64 */
+            unread: number;
+        };
         AddonUpdateBrief: {
             /** @enum {string} */
             reason?: "admin" | "emergency_stop" | "revoked" | "key_revoked" | "outdated" | "dev_mode";
@@ -7925,6 +8086,14 @@ export interface components {
             ops: components["schemas"]["BalanceOpView"][];
             /** Format: int64 */
             tg_id: number;
+        };
+        BatchGetUsersInputBody: {
+            /** @description id подписок, до 100 за раз */
+            ids: number[];
+        };
+        BatchGetUsersOutputBody: {
+            /** @description Подписки по порядку id. Тех, которых нет или которые право не открывает, здесь нет */
+            items: components["schemas"]["UserView"][];
         };
         BatchUser: {
             /** Format: int64 */
@@ -10551,6 +10720,8 @@ export interface components {
              */
             hidden_total: number;
             items: components["schemas"]["UserView"][];
+            /** @description cursor следующей страницы, только аддонам; нет поля — страница последняя */
+            next_cursor?: string;
             /** @description Пользователи по источникам (admin, bot, web, trial, free, addon, import) среди подходящих под папку, группу и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект */
             source_counts: {
                 [key: string]: number;
@@ -10965,6 +11136,8 @@ export interface components {
         NodeClientsOutputBody: {
             /** @description Последние увиденные сверху */
             items: components["schemas"]["NodeClient"][];
+            /** @description cursor следующей страницы, только аддонам; нет поля — страница последняя */
+            next_cursor?: string;
             /**
              * Format: int64
              * @description Сколько пользователей в сети на ноде сейчас, без учёта запроса
@@ -15961,6 +16134,35 @@ export interface operations {
             };
         };
     };
+    "count-addon-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonAlertsUnreadOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-addon-catalog": {
         parameters: {
             query?: {
@@ -16172,6 +16374,103 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AddonInstallView"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-addon-install-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonAlertsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-addon-install-alerts-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonAlertsOutInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "mark-addon-install-alerts-seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonAlertsSeenInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -16850,6 +17149,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AddonStorageView"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "send-addon-alert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonAlertInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -21916,7 +22246,10 @@ export interface operations {
                 /** @description Часть имени пользователя. Оператору поддержки без показа подписчиков закрыт: 403 support_denied */
                 q?: string;
                 limit?: number;
+                /** @description Аддонам закрыто: их страницы — по cursor */
                 offset?: number;
+                /** @description Только аддонам: next_cursor прошлой страницы. Порядок у них по id пользователя, новые сверху */
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -27402,7 +27735,10 @@ export interface operations {
                 /** @description show — вместе со скрытыми (по умолчанию: скрытие касается только списка в панели); hide — без скрытых; only — только скрытые */
                 hidden?: "hide" | "show" | "only";
                 limit?: number;
+                /** @description Аддонам закрыто: их страницы — по cursor */
                 offset?: number;
+                /** @description Только аддонам: next_cursor прошлой страницы. Порядок у них всегда по id, новые сверху */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -27483,6 +27819,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreateUsersBatchOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "batch-get-users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchGetUsersInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchGetUsersOutputBody"];
                 };
             };
             /** @description Error */

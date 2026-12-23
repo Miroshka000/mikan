@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/store/db"
 )
@@ -22,7 +23,8 @@ type listUsersInput struct {
 	Source string `query:"source" enum:"all,admin,bot,web,trial,free,addon,import" default:"all" doc:"Откуда пользователь, см. source у пользователя"`
 	Hidden string `query:"hidden" enum:"hide,show,only" default:"show" doc:"show — вместе со скрытыми (по умолчанию: скрытие касается только списка в панели); hide — без скрытых; only — только скрытые"`
 	Limit  int    `query:"limit" minimum:"1" maximum:"500" default:"100"`
-	Offset int    `query:"offset" minimum:"0" default:"0"`
+	Offset int    `query:"offset" minimum:"0" default:"0" doc:"Аддонам закрыто: их страницы — по cursor"`
+	Cursor string `query:"cursor" maxLength:"200" doc:"Только аддонам: next_cursor прошлой страницы. Порядок у них всегда по id, новые сверху"`
 }
 
 type UserCounts struct {
@@ -36,9 +38,10 @@ type UserCounts struct {
 
 type listUsersOutput struct {
 	Body struct {
-		Items  []UserView `json:"items"`
-		Total  int        `json:"total" doc:"Сколько подходит под фильтр"`
-		Counts UserCounts `json:"counts" doc:"Пользователи по состояниям среди подходящих под папку, группу, источник и скрытых; состояние и поиск не учитываются. Только на первой странице (offset = 0), на следующих — нули"`
+		Items      []UserView `json:"items"`
+		Total      int        `json:"total" doc:"Сколько подходит под фильтр"`
+		NextCursor *string    `json:"next_cursor,omitempty" doc:"cursor следующей страницы, только аддонам; нет поля — страница последняя"`
+		Counts     UserCounts `json:"counts" doc:"Пользователи по состояниям среди подходящих под папку, группу, источник и скрытых; состояние и поиск не учитываются. Только на первой странице (offset = 0), на следующих — нули"`
 		// Each facet is counted with the other filters applied and its own left out, so a
 		// chip says how many users it would show.
 		FolderCounts map[string]int `json:"folder_counts" doc:"Пользователи по папкам (ключ — id папки, none — вне папок) среди подходящих под группу, источник и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект"`
@@ -310,6 +313,12 @@ func (h *handlers) listUsers(ctx context.Context, in *listUsersInput) (*listUser
 	if err != nil {
 		return nil, err
 	}
+	if opens, ok := v3auth.ListFilterOf(ctx); ok {
+		return h.listOpenUsers(ctx, in, f, opens)
+	}
+	if err := adminPage(in.Cursor); err != nil {
+		return nil, err
+	}
 	now := h.d.Now()
 	ids, err := h.d.Store.Q.ListUserIDsMatching(ctx, f.pageArgs(now, in.Limit, in.Offset))
 	if err != nil {
@@ -326,14 +335,51 @@ func (h *handlers) listUsers(ctx context.Context, in *listUsersInput) (*listUser
 			return nil, err
 		}
 		c = &fc
-		b.Counts, b.FolderCounts, b.GroupCounts, b.SourceCounts, b.UsersTotal, b.HiddenTotal = fc.counts, fc.folders, fc.groups, fc.sources, fc.users, fc.hidden
-	} else {
-		b.FolderCounts, b.GroupCounts, b.SourceCounts = map[string]int{}, map[string]int{}, map[string]int{}
 	}
+	out.showFacets(c)
 	if b.Total, err = h.listTotal(ctx, f, now, in, len(ids), c); err != nil {
 		return nil, err
 	}
 	if b.Items, err = h.pageViews(ctx, ids); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// showFacets puts the counts of the first page into the answer; nil: there are none, so zeros.
+func (o *listUsersOutput) showFacets(c *userFacets) {
+	if c == nil {
+		c = &userFacets{folders: map[string]int{}, groups: map[string]int{}, sources: map[string]int{}}
+	}
+	b := &o.Body
+	b.Counts, b.FolderCounts, b.GroupCounts, b.SourceCounts, b.UsersTotal, b.HiddenTotal = c.counts, c.folders, c.groups, c.sources, c.users, c.hidden
+}
+
+// listOpenUsers is the list for an addon: the users f matches among those its grant opens, by the id
+// with a cursor. The facets count the whole panel, so only a grant of all gets them.
+func (h *handlers) listOpenUsers(ctx context.Context, in *listUsersInput, f userFilter, opens v3auth.ListFilter) (*listUsersOutput, error) {
+	page, err := addonPage(ctx, "list-users", pageQuery{cursor: in.Cursor, limit: in.Limit, offset: in.Offset})
+	if err != nil {
+		return nil, err
+	}
+	now := h.d.Now()
+	found, err := h.d.Store.Q.ListOpenUsers(ctx, openUsersArgs(v3store.OpenUsersOf(opens, now), f, page))
+	if err != nil {
+		return nil, err
+	}
+	ids, next := page.cut(found.Ids)
+	out := &listUsersOutput{}
+	out.Body.Total, out.Body.NextCursor = int(found.Total), next
+	var c *userFacets
+	if opens.All && in.Cursor == "" {
+		fc, err := h.facets(ctx, f, now)
+		if err != nil {
+			return nil, err
+		}
+		c = &fc
+	}
+	out.showFacets(c)
+	if out.Body.Items, err = h.pageViews(ctx, ids); err != nil {
 		return nil, err
 	}
 	return out, nil

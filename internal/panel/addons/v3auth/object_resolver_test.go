@@ -86,6 +86,17 @@ func (w *objWorld) InSegment(_ context.Context, kind string, id int64, seg Segme
 	return w.segment[ObjectKey{Kind: kind, ID: strconv.FormatInt(id, 10)}], nil
 }
 
+// ReportUser: report 7 is of subscription 7, 8 of 8; there is no other.
+func (w *objWorld) ReportUser(_ context.Context, reportID int64) (int64, error) {
+	if err := w.call(); err != nil {
+		return 0, err
+	}
+	if reportID != 7 && reportID != 8 {
+		return 0, ErrNotFound
+	}
+	return reportID, nil
+}
+
 func (w *objWorld) DeliveredEvent(_ context.Context, iid, eventID string, _ time.Time) (DeliveredEvent, error) {
 	if err := w.call(); err != nil {
 		return DeliveredEvent{}, err
@@ -123,7 +134,7 @@ func newObjWorld() *objWorld {
 			objOtherIID: {"ev-2": {Scope: "events.users:read", Objects: []ObjectKey{out(ResourceUser)}}},
 		},
 	}
-	for _, kind := range []string{ResourceUser, ResourceNode, ResourceTariff, ResourcePackage, ResourcePromocode, ResourceCampaign, ResourceAppReport} {
+	for _, kind := range []string{ResourceUser, ResourceNode, ResourceTariff, ResourcePackage, ResourcePromocode, ResourceCampaign} {
 		w.access[objIID][in(kind)] = []AccessSource{AccessOwn}
 		w.access[objOtherIID][out(kind)] = []AccessSource{AccessOwn}
 	}
@@ -166,7 +177,7 @@ func TestMatchSelectorsByResource(t *testing.T) {
 		{addonauth.SelectorSubject, ResourceAccount, true},
 		{addonauth.SelectorSubject, ResourceTariff, false},
 		{addonauth.SelectorSubject, ResourceNode, false},
-		{addonauth.SelectorSubject, ResourceAppReport, false},
+		{addonauth.SelectorSubject, ResourceAppReport, true},
 		{addonauth.SelectorOwn, ResourceUser, true},
 		{addonauth.SelectorOwn, ResourceTariff, true},
 		{addonauth.SelectorOwn, ResourcePackage, true},
@@ -176,10 +187,11 @@ func TestMatchSelectorsByResource(t *testing.T) {
 		{addonauth.SelectorContacts, ResourceUser, true},
 		{addonauth.SelectorContacts, ResourceAccount, true},
 		{addonauth.SelectorContacts, ResourcePromocode, false},
+		{addonauth.SelectorContacts, ResourceAppReport, true},
 		{addonauth.SelectorSegment, ResourceUser, true},
 		{addonauth.SelectorSegment, ResourceAccount, true},
 		{addonauth.SelectorSegment, ResourceNode, false},
-		{addonauth.SelectorSegment, ResourceAppReport, false},
+		{addonauth.SelectorSegment, ResourceAppReport, true},
 		{addonauth.SelectorEvent, ResourceUser, true},
 		{addonauth.SelectorEvent, ResourceAccount, true},
 		{addonauth.SelectorEvent, ResourceTariff, false},

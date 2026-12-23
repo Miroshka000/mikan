@@ -4,33 +4,12 @@ import (
 	"bytes"
 	"io"
 	"net/http"
-	"slices"
 	"strconv"
 
-	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
 
-	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 )
-
-// addonListUnfiltered: the call reads or changes the objects of a scope at large (a list, an
-// order, stats) while the grant opens only some of them (own, contacts, segment). No handler
-// puts ObjectResolver.ListFilter into its SQL yet, so such a call is closed rather than shown
-// every object (§4.7). A create (POST without an object) names no object that exists, and an
-// operation made for addons that lists none by the contract (get-bot-config) shows none.
-func addonListUnfiltered(op *huma.Operation, mark addonauth.Mark, p v3auth.Principal) bool {
-	if mark.Object != nil || mark.Interaction || mark.Scope == "" || op.Method == http.MethodPost {
-		return false
-	}
-	if mark.AddonOnly && mark.Lists == addonauth.ListsNone {
-		return false
-	}
-	if len(spec.Scopes[mark.Scope].Objects) == 0 {
-		return false
-	}
-	return !slices.Contains(p.Grant[mark.Scope].Objects, addonauth.SelectorAll)
-}
 
 // addonProjected is next with its answer held back and written as p's grant opens it. An
 // operation of no scope (the addon's own, addon_api.yaml) answers by itself.
@@ -41,6 +20,9 @@ func (h *handlers) addonProjected(next func(huma.Context), p v3auth.Principal) f
 	return func(ctx huma.Context) {
 		held := &heldAnswer{humaContext: ctx}
 		next(held)
+		if h.refuseUnfiltered(ctx, held.Status()) {
+			return
+		}
 		if out, ok := h.projected(ctx, p, held.Status(), held.body.Bytes()); ok {
 			h.release(ctx, held, held.Status(), out)
 		}

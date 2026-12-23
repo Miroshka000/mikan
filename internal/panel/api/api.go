@@ -20,6 +20,7 @@ import (
 	"mikan/internal/panel/action"
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/pages"
+	"mikan/internal/panel/addons/v3alerts"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3index"
@@ -77,7 +78,9 @@ type Deps struct {
 	AddonSettings *v3settings.Service
 	// AddonInstalls runs the installations of addons v3 and tells how they do (spec §11.4, §12.4).
 	AddonInstalls AddonInstalls
-	Now           func() time.Time
+	// AddonAlerts keeps what addons v3 tell the admin and sends it to his alert channels (spec §8.8).
+	AddonAlerts *v3alerts.Service
+	Now         func() time.Time
 	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): the
 	// UI is told so (local_node), and what would go to node 1 is refused (no_local_node).
 	LocalNodeOff bool
@@ -464,6 +467,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerIdentities()
 	h.registerUsers()
 	h.registerUsersBatch()
+	h.registerUsersBatchGet()
 	h.registerUserTemplates()
 	h.registerFolders()
 	h.registerCustomFields()
@@ -539,6 +543,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonInstalls()
 	h.registerAddonMarketV3()
 	h.registerAddonLocal()
+	h.registerAddonAlerts()
 	h.registerWarp()
 	h.registerCascade()
 	h.registerServerRouting()

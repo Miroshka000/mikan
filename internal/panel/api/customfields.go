@@ -16,6 +16,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
@@ -105,6 +106,17 @@ func (h *handlers) listCustomFields(ctx context.Context, _ *struct{}) (*customFi
 	fs, err := h.d.Store.Q.ListCustomFields(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// An addon gets the users' fields alone, without how many users have a value: that counts the
+	// subscriptions its grant may not open (operations/users.yaml).
+	if _, addon := v3auth.PrincipalOf(ctx); addon {
+		out := &customFieldsOutput{Body: []CustomFieldView{}}
+		for _, f := range fs {
+			if f.Scope == "user" {
+				out.Body = append(out.Body, customFieldView(f, 0))
+			}
+		}
+		return out, nil
 	}
 	n, err := h.customFieldValues(ctx)
 	if err != nil {
