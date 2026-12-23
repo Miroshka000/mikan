@@ -218,7 +218,9 @@ pub fn compose_text(config: &Config) -> Result<String> {
 /// (internal/egress/proxy/buffers.go). Change one of the three with the others.
 ///
 /// The directories are on tmpfs, never on the disk or in a backup: after a boot nothing goes out
-/// until the panel has written its policy. Each lets in its writer, and the other by the group.
+/// until the panel has written its policy. Each lets in its writer, and the other by the group. What
+/// is in them lasts for as long as one of the two containers runs, so they are never made anew at
+/// once (up).
 fn addons_compose(template: &str, config: &Config) -> Result<String> {
     let net = Net::from_config(config)?;
     // Compose mounts the key's file, which no save makes without a key (config.rs).
@@ -548,8 +550,40 @@ pub fn compose_run(args: &[&str]) -> Result<Output> {
 /// again. Compose keeps a container whose service the file no longer has: on a panel alone
 /// that is a node a compose file of before ran (a restore of a panel-only archive), and it
 /// goes.
+///
+/// The panel goes before the egress proxy, which holds their volumes meanwhile: Docker empties one
+/// on tmpfs once no container has it, and in it is what went out while the panel was stopped, the
+/// time of an update.
 pub fn up(kind: Kind) -> Result<Output> {
+    if service_names(&compose_file()?).contains(&EGRESS_SERVICE) {
+        compose_run(&["up", "-d", "panel"])?;
+    }
     if kind.runs_node() { compose_run(&["up", "-d"]) } else { compose_run(&["up", "-d", "--remove-orphans"]) }
+}
+
+/// `compose restart`, with the egress proxy after the others for the same reason as in up.
+pub fn restart() -> Result<()> {
+    for services in restart_order(&compose_file()?) {
+        compose_run(&[&["restart"][..], &services].concat())?;
+    }
+    Ok(())
+}
+
+/// The services of a compose file to restart together, one group after another; none named is all.
+fn restart_order(compose: &str) -> Vec<Vec<&str>> {
+    let (proxy, others): (Vec<&str>, Vec<&str>) = service_names(compose).into_iter().partition(|name| *name == EGRESS_SERVICE);
+    if proxy.is_empty() { vec![Vec::new()] } else { vec![others, proxy] }
+}
+
+fn compose_file() -> Result<String> {
+    fs::read_to_string(Path::new(DIR).join("compose.yaml")).context("read compose.yaml")
+}
+
+/// The services of a compose file this installer wrote.
+fn service_names(compose: &str) -> Vec<&str> {
+    let services =
+        compose.lines().skip_while(|line| *line != "services:").skip(1).take_while(|line| line.is_empty() || line.starts_with(' '));
+    services.filter_map(|line| line.strip_prefix("  ")?.strip_suffix(':')).filter(|name| !name.starts_with([' ', '#'])).collect()
 }
 
 /// Takes the containers of a service of mikan's project away, whether compose.yaml still has it or
@@ -869,6 +903,15 @@ services:
         }
         assert!(!before.contains("egress") && !before.contains("ADDON"), "{before}");
         assert!(before.starts_with(&format!("name: {PROJECT}\n")) && NODE_COMPOSE.starts_with(&format!("name: {PROJECT}\n")));
+    }
+
+    // The volumes the proxy shares with the panel are emptied once neither runs.
+    #[test]
+    fn the_proxy_restarts_after_the_panel() {
+        let mut config = panel_config(Path::new("unused"));
+        assert_eq!(restart_order(&compose_text(&config).unwrap()), [Vec::<&str>::new()], "all at once without the proxy");
+        with_addons(&mut config);
+        assert_eq!(restart_order(&compose_text(&config).unwrap()), [vec!["node", "panel", "postgres"], vec!["egress"]]);
     }
 
     // The proxy has nothing of the server but its two directories, and the panel's key goes to the

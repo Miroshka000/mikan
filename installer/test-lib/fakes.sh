@@ -181,6 +181,7 @@ compose_mikan() {
       shift 3
       start_services "$@" ;;
     'up -d --wait --wait-timeout 120 postgres') start_services postgres ;;
+    'up -d panel') start_services panel ;;
     # shellcheck disable=SC2046 # a service's name has no space
     'up -d') start_services $(sed -n 's/^  \([a-z]*\):$/\1/p' /opt/mikan/compose.yaml) ;;
     'stop')

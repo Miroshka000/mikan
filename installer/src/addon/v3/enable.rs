@@ -292,7 +292,10 @@ impl Site for Here {
         if names.is_empty() {
             return Ok(());
         }
-        docker::compose_run(&[&["up", "-d", "--no-deps"][..], &names].concat())?;
+        // One after the other: their volumes are emptied once neither has them (docker::up).
+        for name in &names {
+            docker::compose_run(&["up", "-d", "--no-deps", name])?;
+        }
         if names.contains(&PANEL_SERVICE) {
             setup::wait_ready(None, PANEL_START)?;
         }

@@ -49,6 +49,11 @@ case "$1" in
     case "$*" in 'volume inspect --format {{.Mountpoint}} mikan_pg-data') exit 1 ;; *) unexpected "$@" ;; esac ;;
   rm)
     case "$*" in 'rm -f mikan-database-'*) exit 0 ;; *) unexpected "$@" ;; esac ;;
+  # What a server with addons v3 tells its panel of itself: this one's Docker does not say.
+  info)
+    case "$*" in 'info --format {{json .SecurityOptions}}') exit 1 ;; *) unexpected "$@" ;; esac ;;
+  network)
+    case "$*" in 'network ls --no-trunc --format {{.ID}} {{.Name}}') exit 1 ;; *) unexpected "$@" ;; esac ;;
   compose) ;;
   *) unexpected "$@" ;;
 esac
@@ -92,7 +97,7 @@ case "$*" in
   'up -d panel')
     second_ctrl_c "$@"
     touch "$TEST_STATE/healthy" ;;
-  'restart') touch "$TEST_STATE/healthy" ;;
+  'restart' | 'restart node panel postgres' | 'restart egress') touch "$TEST_STATE/healthy" ;;
   'exec -T panel mikan health')
     [ -f "$TEST_STATE/healthy" ] ;;
   # The ports the panel answers on: its own and a subscription port of its own, as a
@@ -514,7 +519,7 @@ printf '{\n  "MIKAN_IMAGE": "new-image",\n  "MIKAN_VERSION": "0.5.0.1",\n  "PANE
 # alone. However this update or one after it ends, the key stays the one it was: no other reads what
 # the panel wrote with it.
 pg_fixture
-echo 'MIKAN_ADDONS_V3=on' >>/opt/mikan/.env
+printf 'MIKAN_ADDONS_V3=on\nMIKAN_ADDONS_PORT=41990\nMIKAN_EGRESS_PORT=41991\n' >>/opt/mikan/.env
 touch "$tmp/pg-fail-new"
 if "$bin" update new-image >"$tmp/output" 2>&1; then echo 'database fault must fail' >&2; exit 1; fi
 rm "$tmp/pg-fail-new"
@@ -545,6 +550,9 @@ same_key 'an update'
 [ ! -e /opt/mikan/.env ]
 "$bin" update next-image >>"$tmp/output" 2>&1
 same_key 'the update after it'
+# The panel comes first and by itself: the egress proxy ran all along and holds what it wrote down.
+[ "$(last 'up -d panel$')" -gt "$(last 'stop panel$')" ]
+[ "$(last 'up -d panel$')" -eq "$(($(last 'up -d$') - 1))" ]
 # Again, back to a version that reads config.json, and with a schema that keeps the new release.
 failed pg-fail-new
 failed migrate-fail
