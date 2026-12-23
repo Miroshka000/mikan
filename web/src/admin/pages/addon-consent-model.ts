@@ -4,12 +4,18 @@
 import { ApiError, codeText, type Schemas } from "../../api/client";
 import type { Approval } from "../../api/hooks/addons-v3";
 import { t } from "../../i18n";
+import { same } from "../../lib/draft";
 import { GiB } from "../../lib/format";
 
 export type ConsentWindow = Schemas["ConsentWindow"];
 export type ConsentScope = Schemas["ConsentScope"];
+/**
+ * A scope to choose of. `textsOf`: its text, level and counts_as are of the grant as it stands or as the
+ * addon asks it, and do not follow the choice the way those of a window do.
+ */
+export type OfferedScope = ConsentScope & { textsOf?: "given" | "asked" };
 /** What of a window the admin chooses from; the card of an installation offers the same. */
-export type ScopeOffer = Pick<ConsentWindow, "scopes" | "contacts">;
+export type ScopeOffer = Pick<ConsentWindow, "contacts"> & { scopes: OfferedScope[] };
 export type ConsentLimit = Schemas["ConsentLimit"];
 type ConsentChoices = Schemas["ConsentChoices"];
 type ScopeChoice = Schemas["ScopeChoice"];
@@ -103,6 +109,21 @@ export const pricesOf = (r: Schemas["ConsentRange"], d: ScopeDraft): Record<stri
       return bounds ? [[c.code, { min: numberText(bounds.min, { decimals: c.exp }), max: numberText(bounds.max, { decimals: c.exp }) }]] : [];
     }),
   );
+
+/** Whether the draft of a scope chooses other than what the scope came with. */
+export function isRechosen(s: ConsentScope, d: ScopeDraft): boolean {
+  return (
+    objectsOf(s, d) !== s.objects ||
+    (objectsOf(s, d) === SEGMENT && !same(segmentOf(s, d), segmentOf(s, {}))) ||
+    !same(fieldsGiven(s, d), fieldsGiven(s, {})) ||
+    (s.limits ?? []).some((l) => {
+      const was = numberText(l.value, scaleOf(l));
+      return (d.limits?.[l.name] ?? was) !== was;
+    }) ||
+    (s.lists ?? []).some((l) => !same(d.lists?.[l.name] ?? l.chosen, l.chosen)) ||
+    (s.ranges ?? []).some((r) => !same(pricesOf(r, d), pricesOf(r, {})))
+  );
+}
 
 export const isEmptySegment = (s: Segment): boolean => ![s.tariffs, s.groups, s.folders, s.tags, s.states, Object.keys(s.annotations ?? {})].some((list) => list?.length);
 

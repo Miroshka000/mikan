@@ -8,7 +8,7 @@ import { bytes, num } from "../../lib/format";
 import { localized } from "../../lib/localized";
 import { ADDON_INSTALL_TABS } from "../search";
 import type { State } from "./addon-row";
-import { errorPaths, isEmptySegment, isGiven, looseChoices, numberText, objectsOf, readChoices, scaleOf, SEGMENT, segmentOf, type ConsentDraft, type ConsentScope, type ScopeOffer } from "./addon-consent-model";
+import { errorPaths, isEmptySegment, isGiven, looseChoices, numberText, objectsOf, readChoices, scaleOf, SEGMENT, segmentOf, type ConsentDraft, type OfferedScope, type ScopeOffer } from "./addon-consent-model";
 import { isOpenPlace, targetOf, type CatalogV3, type CatalogV3Item } from "./addons-catalog-v3-model";
 
 export type GrantView = Schemas["AddonGrantView"];
@@ -35,16 +35,19 @@ const TONES: Record<AddonBrief["state"], State["tone"]> = {
 /** The stops nobody asked for. */
 const FAILED_STOPS = ["start_failed", "host_refused"];
 
-export const stateOf = (i: Pick<AddonBrief, "state" | "state_reason">): State => ({
-  tone: i.state === "stopped" && FAILED_STOPS.includes(i.state_reason ?? "") ? "bad" : TONES[i.state],
-  text: t(`addonInstall.state.${i.state}`),
-});
+export function stateOf(i: Pick<AddonBrief, "state" | "state_reason"> & Partial<Pick<AddonBrief, "degraded">>): State {
+  // The panel means it to run, but the server holds its container stopped.
+  if (i.state === "degraded" && i.degraded?.includes("not_isolated")) return { tone: "bad", text: t("addonInstall.state.not_isolated") };
+  return { tone: i.state === "stopped" && FAILED_STOPS.includes(i.state_reason ?? "") ? "bad" : TONES[i.state], text: t(`addonInstall.state.${i.state}`) };
+}
+
+export const reasonText = (reason: string): string => words("reason", reason);
 
 /** Why an installation does not work, or not as it should, one line a reason. */
 export function reasonsOf(i: Pick<AddonBrief, "state" | "state_reason" | "degraded">): string[] {
   if (i.state === "degraded") return i.degraded.map((reason) => words("degraded", reason));
-  if (i.state === "crashloop" || i.state === "outdated") return [words("reason", i.state)];
-  return i.state_reason ? [words("reason", i.state_reason)] : [];
+  if (i.state === "crashloop" || i.state === "outdated") return [reasonText(i.state)];
+  return i.state_reason ? [reasonText(i.state_reason)] : [];
 }
 
 /** What the installation came from, in the panel's words or by the name the admin gave the source. */
@@ -71,19 +74,29 @@ export function tabsOf({ grant, next_grant: next }: Pick<AddonInstall, "grant" |
 const RUNS: readonly AddonBrief["state"][] = ["pending_consent", "installing", "running", "degraded", "crashloop"];
 const STANDS: readonly AddonBrief["state"][] = ["stopped", "crashloop"];
 
+/** Whether only the admin's start makes the addon run: an approval of another version does not. */
+export const isStanding = ({ state }: Pick<AddonBrief, "state">): boolean => STANDS.includes(state);
+
+/** The version the server is moving the addon to. */
+export const updatesTo = (i: Pick<AddonBrief, "state" | "update">): string | undefined => (i.update?.state === "active" && !isStanding(i) ? i.update.version : undefined);
+
+/** What came of an approval, by the installation the panel answered with. */
+export const approvedText = (i: Pick<AddonBrief, "state">, name: string, version: string): string =>
+  t(isStanding(i) ? "addonConsent.approvedStands" : "addonConsent.approved", { name, version });
+
 type Held = Pick<AddonInstall, "state" | "grant" | "next_grant">;
 
 const isResumable = (g: GrantView | undefined): g is GrantView => g?.state === "suspended" && (g.reason === "admin" || g.reason === "emergency_stop");
 
 /**
  * The actions the panel takes in the state the installation is in. The emergency stop stays there for one
- * that is stopped already: pressed again it asks the server again. A start runs the approved update,
- * where there is one, so it is that one's permissions that have to be in force.
+ * that is stopped already: pressed again it asks the server again. A start runs the approved update where
+ * its permissions are in force, else the build before it, as the panel does (v3store, grantSlots.toRun).
  */
 export function actionsOf({ state, grant, next_grant: next }: Held): AddonAction[] {
   const actions: AddonAction[] = [];
   if (isResumable(grant)) actions.push("resume");
-  if (STANDS.includes(state) && (next ?? grant)?.state === "active") actions.push("start");
+  if (isStanding({ state }) && (next?.state === "active" || grant?.state === "active")) actions.push("start");
   if (RUNS.includes(state)) actions.push("stop");
   if (grant?.state === "active") actions.push("suspend");
   if (grant) actions.push("emergency_stop");
@@ -124,9 +137,12 @@ export const objectsTitle = (objects: string): string => words("objects", object
 export const budgetTitle = (budget: string): string => words("budgets", budget);
 const fieldTitle = (fields: string): string => words("fields", fields);
 
-/** Why the permissions can only be made smaller now; undefined when the admin may give more too. */
+/**
+ * Why the permissions can only be made smaller now; undefined when the admin may give more too. An update
+ * that only a new approval brings back, as a revoked one, holds nothing up (v3auth, GrantRecord.Waits).
+ */
 export function narrowOnly({ grant, next_grant: next }: Held): "update" | "refused" | "suspended" | undefined {
-  if (next) return "update";
+  if (next?.state === "active" || isResumable(next)) return "update";
   if (grant?.refused) return "refused";
   return grant?.state === "active" ? undefined : "suspended";
 }
@@ -145,7 +161,7 @@ export function offerOf(grant: GrantView, narrow: boolean, tariffs: Tariffs): Sc
   };
 }
 
-function scopeOffer(s: GrantScope, narrow: boolean, tariffs: Tariffs): ConsentScope {
+function scopeOffer(s: GrantScope, narrow: boolean, tariffs: Tariffs): OfferedScope {
   const selectors = s.objects && s.selectors && !s.selectors.includes(s.objects) ? [s.objects, ...s.selectors] : s.selectors;
   return {
     scope: s.scope,
@@ -153,6 +169,7 @@ function scopeOffer(s: GrantScope, narrow: boolean, tariffs: Tariffs): ConsentSc
     text: localized(s.text, ""),
     why: localized(s.why, ""),
     danger: s.danger ?? "crit",
+    textsOf: s.given ? "given" : "asked",
     given: s.given,
     optional: true,
     note: s.given && !s.optional ? t("addonInstall.edit.required") : undefined,

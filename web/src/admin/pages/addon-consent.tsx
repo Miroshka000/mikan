@@ -16,7 +16,7 @@ import { same } from "../../lib/draft";
 import { dateTime } from "../../lib/format";
 import { useRecordDrawer } from "../../lib/opening";
 import { ReauthFields } from "../reauth-fields";
-import { BuildFacts, Changes, Contributions, ImageOrigin, Outside, Pairs, Unfilled } from "./addon-consent-facts";
+import { BuildFacts, Changes, Contributions, ImageOrigin, Outside, Pairs, Suspension, Unfilled } from "./addon-consent-facts";
 import {
   approvalOf,
   consentRefusalOf,
@@ -34,6 +34,7 @@ import {
 } from "./addon-consent-model";
 import { DangerPill, ScopeList, type Choosing } from "./addon-consent-scopes";
 import { holderName } from "./addon-holder-model";
+import { approvedText } from "./addon-install-model";
 import { ShieldBanner, Tick } from "./market-parts";
 
 type Installed = Schemas["AddonInstallView"];
@@ -163,7 +164,7 @@ function useApproval(target: ConsentTarget, consent: Consent, done: (view: Insta
     setRefusal(undefined);
     approve.mutate(approvalOf(w, consent.asked, answers), {
       onSuccess: (view) => {
-        toast.ok(t("addonConsent.approved", { name: w.name || w.ref, version: w.version }));
+        toast.ok(approvedText(view, w.name || w.ref, w.version));
         done(view);
       },
       onError: refused,
@@ -194,6 +195,7 @@ function WindowBody({ id, w, consent, approval, target, readOnly }: { id: string
   return (
     <>
       {refusal?.changed ? <ChangedNote /> : null}
+      <Suspension suspended={w.suspended} />
       <BuildFacts w={w} />
       <ImageOrigin build={w.build} />
       <Changes w={w} />

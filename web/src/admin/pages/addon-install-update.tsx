@@ -7,7 +7,7 @@ import { Button } from "../../components/ui";
 import { t } from "../../i18n";
 import { useRecordDrawer } from "../../lib/opening";
 import { AddonConsentDrawer } from "./addon-consent";
-import { changeText, offeredFor } from "./addon-install-model";
+import { changeText, isStanding, offeredFor, reasonText } from "./addon-install-model";
 import { AddonLocalInstall } from "./addon-local-install";
 import { VersionsDrawer } from "./addons-catalog-v3";
 import type { CatalogV3Item } from "./addons-catalog-v3-model";
@@ -20,11 +20,12 @@ export function UpdateCard({ view }: { view: AddonInstall }) {
   if (!update) return null;
   const scopes = [...(next?.scopes ?? []), ...(grant?.scopes ?? [])];
   const groups = CHANGES.filter((kind) => diff?.[kind].length);
-  const state = update.state === "suspended" ? "suspended" : view.state === "stopped" || view.state === "crashloop" ? "stopped" : "waiting";
+  const state = update.state === "suspended" ? "suspended" : isStanding(view) ? "stopped" : "waiting";
   return (
     <Card title={t("addonInstall.update.title", { version: update.version })}>
       <div className="flex flex-col gap-3 text-[13px]">
         <p>{t(`addonInstall.update.${state}`, { version: view.version })}</p>
+        {state === "suspended" && update.reason ? <p>{reasonText(update.reason)}</p> : null}
         {groups.map((kind) => (
           <div key={kind}>
             <p className={kind === "added" || kind === "widened" ? "mb-1 font-medium text-[var(--honey-600)]" : "mb-1 font-medium"}>{t(`addonConsent.diff.${kind}`)}</p>

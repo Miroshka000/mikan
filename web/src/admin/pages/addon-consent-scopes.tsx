@@ -10,6 +10,7 @@ import {
   errorPaths,
   fieldsGiven,
   isGiven,
+  isRechosen,
   numberText,
   objectsChoice,
   objectsOf,
@@ -24,6 +25,7 @@ import {
   type ConsentLimit,
   type ConsentScope,
   type ConsentWindow,
+  type OfferedScope,
   type PriceText,
   type ScopeDraft,
   type ScopeOffer,
@@ -57,16 +59,17 @@ export function ScopeList({ choosing }: { choosing: Choosing }) {
   );
 }
 
-function ScopeItem({ choosing, s }: { choosing: Choosing; s: ConsentScope }) {
+function ScopeItem({ choosing, s }: { choosing: Choosing; s: OfferedScope }) {
   const { w, draft, errors, disabled, change } = choosing;
   const given = isGiven(s, draft);
+  const outdated = given && isRechosen(s, draft.scopes[s.scope] ?? {}) ? s.textsOf : undefined;
   const error = errors[errorPaths.scope(s.scope)];
   const countsAs = s.selectors?.find((x) => x.objects === s.counts_as)?.title ?? s.counts_as;
   return (
     <li className="panel-soft p-4 text-[13px]">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">{s.title}</span>
-        <DangerPill danger={s.danger} />
+        {outdated ? null : <DangerPill danger={s.danger} />}
         <span className="mono text-xs text-[var(--ink-500)]">{s.scope}</span>
         {s.optional ? (
           <label className="ml-auto flex items-center gap-2">
@@ -77,13 +80,13 @@ function ScopeItem({ choosing, s }: { choosing: Choosing; s: ConsentScope }) {
           <span className="ml-auto text-xs text-[var(--ink-500)]">{t("addonConsent.required")}</span>
         )}
       </div>
-      <p className="mt-2 break-words">{s.text}</p>
+      {outdated ? <NewChoice s={s} d={draft.scopes[s.scope] ?? {}} textsOf={outdated} /> : <p className="mt-2 break-words">{s.text}</p>}
       {s.why ? (
         <p className="mt-1 text-xs break-words text-[var(--ink-500)]">
           {t("addonConsent.why")} <bdi>{s.why}</bdi>
         </p>
       ) : null}
-      {countsAs ? <p className="mt-1 text-xs text-[var(--honey-600)]">{t("addonConsent.countsAs", { objects: countsAs })}</p> : null}
+      {countsAs && !outdated ? <p className="mt-1 text-xs text-[var(--honey-600)]">{t("addonConsent.countsAs", { objects: countsAs })}</p> : null}
       {given && s.note ? <p className="mt-2 text-xs text-[var(--honey-600)]">{s.note}</p> : null}
       {error ? (
         <p role="alert" className="mt-2 text-xs text-[var(--berry-600)]">
@@ -92,6 +95,20 @@ function ScopeItem({ choosing, s }: { choosing: Choosing; s: ConsentScope }) {
       ) : null}
       {given ? <ScopeControls choosing={choosing} s={s} /> : null}
     </li>
+  );
+}
+
+/** A choice the panel has not told the text and the level of: what is chosen, beside what the text it gave is of. */
+function NewChoice({ s, d, textsOf }: { s: ConsentScope; d: ScopeDraft; textsOf: "given" | "asked" }) {
+  const objects = objectsOf(s, d);
+  const fields = fieldsGiven(s, d);
+  const chosen = [s.selectors?.find((x) => x.objects === objects)?.title, ...(s.fields ?? []).filter((f) => fields.includes(f.class)).map((f) => f.title)].filter(Boolean);
+  return (
+    <>
+      {s.text ? <p className="mt-2 break-words text-[var(--ink-500)]">{t(`addonInstall.edit.textOf.${textsOf}`, { text: s.text })}</p> : null}
+      {chosen.length > 0 ? <p className="mt-1 break-words">{t("addonInstall.edit.chosen", { what: chosen.join(", ") })}</p> : null}
+      <p className="mt-1 text-xs text-[var(--honey-600)]">{t("addonInstall.edit.unassessed")}</p>
+    </>
   );
 }
 

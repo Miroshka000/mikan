@@ -8,6 +8,7 @@ import { dateTime, num } from "../../lib/format";
 import { repoHref, safeHref } from "../../lib/url";
 import type { ConsentWindow } from "./addon-consent-model";
 import { DangerPill } from "./addon-consent-scopes";
+import { reasonText } from "./addon-install-model";
 import { ShieldBanner } from "./market-parts";
 
 const TIER_TONE = { official: "ok", verified: "ok", community: "warn", local: "warn" } as const;
@@ -139,6 +140,18 @@ const ASKS: ReadonlySet<string> = new Set(["replaced", "added", "widened"]);
 function changesOf(diff: ConsentWindow["diff"]) {
   const isKey = (c: Schemas["ConsentChange"]) => c.axis === "publisher";
   return { ...diff, replaced: diff.widened.filter(isKey), widened: diff.widened.filter((c) => !isKey(c)) };
+}
+
+/** What keeps the installation from running until this approval: the admin has to know that it lifts it. */
+export function Suspension({ suspended }: { suspended: ConsentWindow["suspended"] }) {
+  if (!suspended) return null;
+  return (
+    <ShieldBanner tone="err">
+      <span className="block font-medium">{t("addonConsent.suspended.since", { at: dateTime(suspended.at) })}</span>
+      <span className="block">{reasonText(suspended.reason)}</span>
+      <span className="block">{t("addonConsent.suspended.lifts")}</span>
+    </ShieldBanner>
+  );
 }
 
 /** What the version changes beside the one that works now. */

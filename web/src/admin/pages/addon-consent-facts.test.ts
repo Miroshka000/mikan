@@ -1,7 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Changes, ImageOrigin } from "./addon-consent-facts";
+import { t } from "../../i18n";
+import { Changes, ImageOrigin, Suspension } from "./addon-consent-facts";
 import type { ConsentWindow } from "./addon-consent-model";
 
 const BUILD = { image_id: `sha256:${"ab".repeat(32)}`, context_sha256: "cd".repeat(32), from: ["FROM <img src=x onerror=alert(1)>"], external: ["ADD \u202Ehttps://acme.dev/x /x"], built_at: "2026-12-22T10:00:00Z" };
@@ -16,6 +17,15 @@ describe("what an image is built from", () => {
   });
   it("is not there for an image the server did not build", () => {
     expect(render(undefined)).toBe("");
+  });
+});
+
+describe("a suspension the approval lifts", () => {
+  it("is told with its reason, and not where there is none", () => {
+    const html = renderToStaticMarkup(createElement(Suspension, { suspended: { reason: "emergency_stop", at: "2026-12-23T10:00:00Z" } }));
+    expect(html).toContain(t("addonInstall.reason.emergency_stop"));
+    expect(html).toContain(t("addonConsent.suspended.lifts"));
+    expect(renderToStaticMarkup(createElement(Suspension, { suspended: undefined }))).toBe("");
   });
 });
 

@@ -7,7 +7,7 @@ import { t } from "../../i18n";
 import { localized } from "../../lib/localized";
 import { useUnreadAlerts } from "../use-nav";
 import { TierPill } from "./addon-consent-facts";
-import { reasonsOf, sourceOf, stateOf } from "./addon-install-model";
+import { reasonsOf, sourceOf, stateOf, updatesTo } from "./addon-install-model";
 import { Group, Row } from "./addon-row";
 
 /** The installed addons of protocol v3, a row each that leads to its card. Nothing on a panel without any. */
@@ -37,6 +37,7 @@ export function InstalledV3({ installs }: { installs: ReturnType<typeof useAddon
 
 function InstallRow({ install, alerts }: { install: AddonBrief; alerts: number }) {
   const name = localized(install.name, install.ref);
+  const updating = updatesTo(install);
   const works = install.state === "running" || install.state === "installing";
   return (
     <Row
@@ -45,7 +46,7 @@ function InstallRow({ install, alerts }: { install: AddonBrief; alerts: number }
       marks={
         <>
           <TierPill tier={install.tier} />
-          {install.update ? <Pill tone="off">{t("addonInstall.updateTo", { version: install.update.version })}</Pill> : null}
+          {updating ? <Pill tone="off">{t("addonInstall.updateTo", { version: updating })}</Pill> : null}
           {alerts > 0 ? (
             <Link to="/addons/installed/$iid" params={{ iid: install.iid }} search={{ tab: "alerts" }}>
               <Pill tone="warn">{t("addonAlerts.unread", { n: alerts })}</Pill>

@@ -4,7 +4,7 @@ import type { AddonInstall } from "../../api/hooks/addons-v3";
 import { ADDON_SCOPES, ADDON_SELECTORS, ADDON_SUSPEND_REASONS } from "../../gen/addons";
 import { t } from "../../i18n";
 import { NO_CHOICES, objectsChoice, withGiven, withScope } from "./addon-consent-model";
-import { actionsOf, asksPassword, budgetTitle, changeText, editRefusalOf, narrowOnly, objectsTitle, offeredFor, offerOf, readEdit, reasonsOf, tabsOf, type GrantScope, type GrantView } from "./addon-install-model";
+import { actionsOf, approvedText, asksPassword, budgetTitle, changeText, editRefusalOf, narrowOnly, objectsTitle, offeredFor, offerOf, readEdit, reasonsOf, stateOf, tabsOf, updatesTo, type GrantScope, type GrantView } from "./addon-install-model";
 import type { CatalogV3 } from "./addons-catalog-v3-model";
 
 const scope = (s: Partial<GrantScope> & { scope: string }): GrantScope => ({ title: { ru: s.scope, en: s.scope }, text: {}, why: {}, given: true, optional: true, danger: "sens", ...s });
@@ -40,7 +40,8 @@ describe("the actions", () => {
     ["one stopped, then suspended", { state: "stopped", grant: suspended("admin") }, ["resume", "emergency_stop", "remove"]],
     ["one whose developer mode is over", { state: "suspended", grant: suspended("dev_mode") }, ["emergency_stop", "remove"]],
     ["a revoked one", { state: "revoked", grant: suspended("revoked") }, ["emergency_stop", "remove"]],
-    ["one stopped with a suspended update", { state: "stopped", grant: grantOf(), next_grant: suspended("revoked") }, ["suspend", "emergency_stop", "remove"]],
+    ["one stopped with a revoked update, whose build in force starts", { state: "stopped", grant: grantOf(), next_grant: suspended("revoked") }, ["start", "suspend", "emergency_stop", "remove"]],
+    ["one stopped whose approved update alone may run", { state: "stopped", grant: suspended("revoked"), next_grant: grantOf() }, ["start", "emergency_stop", "remove"]],
     ["one never approved", { state: "pending_consent" }, ["stop", "remove"]],
   ])("of %s", (_, held, actions) => {
     expect(actionsOf(held)).toEqual(actions);
@@ -70,20 +71,60 @@ describe("the sections of the card", () => {
   });
 });
 
+type Degraded = AddonInstall["degraded"][number];
+/** Every reason of the API's; the type refuses the list once the panel has another. */
+const DEGRADED = Object.keys({
+  session_stale: 0,
+  lane_silent: 0,
+  migrate_failed: 0,
+  reported: 0,
+  check_failed: 0,
+  restarts: 0,
+  out_of_memory: 0,
+  not_isolated: 0,
+} satisfies Record<Degraded, 0>) as Degraded[];
+/** A code of a later panel. */
+const OF_TOMORROW = "of_tomorrow" as Degraded;
+
+describe("the state", () => {
+  it("does not call an addon running whose container the server has stopped", () => {
+    expect(stateOf({ state: "degraded", degraded: ["restarts"] })).toEqual({ tone: "warn", text: t("addonInstall.state.degraded") });
+    expect(stateOf({ state: "degraded", degraded: ["session_stale", "not_isolated"] })).toEqual({ tone: "bad", text: t("addonInstall.state.not_isolated") });
+  });
+});
+
+describe("the approved update", () => {
+  it.each<[string, Parameters<typeof updatesTo>[0], string | undefined]>([
+    ["one the server starts", { state: "running", update: { version: "1.5.0", state: "active" } }, "1.5.0"],
+    ["one that brings a revoked addon back", { state: "revoked", update: { version: "1.5.0", state: "active" } }, "1.5.0"],
+    ["a revoked one", { state: "running", update: { version: "1.5.0", state: "suspended", reason: "revoked" } }, undefined],
+    ["one of a stopped addon", { state: "stopped", update: { version: "1.5.0", state: "active" } }, undefined],
+    ["none", { state: "running" }, undefined],
+  ])("is on its way: %s", (_, install, version) => {
+    expect(updatesTo(install)).toBe(version);
+  });
+
+  it.each(["stopped", "crashloop"] as const)("does not run by itself in %s", (state) => {
+    expect(approvedText({ state }, "Subs", "1.5.0")).toBe(t("addonConsent.approvedStands", { name: "Subs", version: "1.5.0" }));
+    expect(approvedText({ state: "running" }, "Subs", "1.5.0")).toBe(t("addonConsent.approved", { name: "Subs", version: "1.5.0" }));
+  });
+});
+
 describe("the reasons", () => {
   it("are told by the state", () => {
     expect(reasonsOf({ state: "running", degraded: [] })).toEqual([]);
-    expect(reasonsOf({ state: "degraded", degraded: ["restarts", "of_tomorrow"] })).toEqual([t("addonInstall.degraded.restarts"), "of_tomorrow"]);
+    expect(reasonsOf({ state: "degraded", degraded: ["restarts", OF_TOMORROW] })).toEqual([t("addonInstall.degraded.restarts"), OF_TOMORROW]);
     expect(reasonsOf({ state: "stopped", state_reason: "start_failed", degraded: [] })).toEqual([t("addonInstall.reason.start_failed")]);
     expect(reasonsOf({ state: "crashloop", degraded: [] })).toEqual([t("addonInstall.reason.crashloop")]);
   });
 });
 
 describe("the words of the contract", () => {
-  it("are there for each reason, selector and budget of a grant", () => {
+  it("are there for each reason of a state, selector and budget of a grant", () => {
     const budgets = Object.values(ADDON_SCOPES).flatMap((s) => Object.keys(s.limits));
     const wordless = [
       ...ADDON_SUSPEND_REASONS.filter((r) => reasonsOf({ state: "suspended", state_reason: r, degraded: [] })[0] === r),
+      ...DEGRADED.filter((r) => reasonsOf({ state: "degraded", degraded: [r] })[0] === r),
       ...ADDON_SELECTORS.filter((s) => objectsTitle(s) === s),
       ...budgets.filter((name) => budgetTitle(name) === name),
     ];
@@ -109,6 +150,8 @@ describe("a change of the permissions", () => {
   it("is only to narrow while an update waits, the manifest is refused or the grant is suspended", () => {
     expect(narrowOnly({ state: "running", grant: grantOf() })).toBeUndefined();
     expect(narrowOnly({ state: "running", grant: grantOf(), next_grant: grantOf() })).toBe("update");
+    expect(narrowOnly({ state: "suspended", grant: suspended("admin"), next_grant: suspended("admin") })).toBe("update");
+    expect(narrowOnly({ state: "running", grant: grantOf(), next_grant: suspended("revoked") })).toBeUndefined();
     expect(narrowOnly({ state: "running", grant: grantOf({ refused: "manifest_invalid" }) })).toBe("refused");
     expect(narrowOnly({ state: "suspended", grant: suspended("admin") })).toBe("suspended");
   });
