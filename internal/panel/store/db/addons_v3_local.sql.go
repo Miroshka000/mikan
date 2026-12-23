@@ -25,28 +25,19 @@ func (q *Queries) DiscardAddonKept(ctx context.Context, iid string) error {
 
 const removedAddonOfPair = `-- name: RemovedAddonOfPair :one
 SELECT iid FROM addon_installs
-WHERE ref = $1 AND (publisher_fp = $2 OR ($3::BOOLEAN AND protocol = 3))
-  AND state = 'removed' AND removed_at > $4::BIGINT
-ORDER BY publisher_fp <> $2, iid
-LIMIT 1
+WHERE ref = $1 AND publisher_fp = $2 AND state = 'removed' AND removed_at > $3::BIGINT
 `
 
 type RemovedAddonOfPairParams struct {
 	Ref         string
 	PublisherFp string
-	Official    bool
 	Since       int64
 }
 
 // The removed installation of the pair that is kept since a time still: its data wait for the pair
-// to install again (§9.4). An official addon has one under any key, as LockAddonInstallOfPair finds it.
+// to install again (§9.4).
 func (q *Queries) RemovedAddonOfPair(ctx context.Context, arg RemovedAddonOfPairParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, removedAddonOfPair,
-		arg.Ref,
-		arg.PublisherFp,
-		arg.Official,
-		arg.Since,
-	)
+	row := q.db.QueryRowContext(ctx, removedAddonOfPair, arg.Ref, arg.PublisherFp, arg.Since)
 	var iid string
 	err := row.Scan(&iid)
 	return iid, err

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 
-	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/store/db"
 )
@@ -68,7 +67,7 @@ func (s *Service) checkKept(ctx context.Context, q *db.Queries, o Order, target 
 	if target == nil {
 		var err error
 		removed, err = q.RemovedAddonOfPair(ctx, db.RemovedAddonOfPairParams{Ref: o.Version.Ref, PublisherFp: o.Version.PublisherFP,
-			Official: v3auth.OfficialRef(o.Version.Ref, o.Version.Kind), Since: s.d.Now().Add(-v3store.RemovedKeep).Unix()})
+			Since: s.d.Now().Add(-v3store.RemovedKeep).Unix()})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("v3install: the data kept of %s: %w", o.Version.Ref, err)
 		}
