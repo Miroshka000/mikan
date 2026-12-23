@@ -61,6 +61,7 @@ func TestOuter(t *testing.T) {
 	for plain, want := range map[string]string{
 		site: site, "см. (" + site + ")": site, "\u201c" + site: site, "a.example/@name": "a.example/@name", "@name": "",
 		"1." + site: "", "/a.example/@name": "", "a.example/x—" + site: "", site + "\u200b_x": "",
+		"a.example?u@b.example/@name": "a.example?u@b.example/@name", "канал:" + site: site, "a b, [(" + site: site, "a.b/(" + site: "", "v1.2/(" + site: "", "/a.b/," + site: "", "a.b\u201c" + site: "", "x?(" + site: "", "x@(" + site: "",
 	} {
 		links := Links(Text{Plain: plain})
 		if got := links[len(links)-1]; got.Outer != want || !strings.HasPrefix(got.URL, "@name") {
@@ -117,6 +118,8 @@ var (
 	plainIPv4    = regexp.MustCompile(`\b[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\b`)
 	plainMention = regexp.MustCompile(`@[A-Za-z0-9_]{2}`)
 	plainApp     = regexp.MustCompile(`(?i)(?:tg|ton|tonsite)://`)
+	// A host behind an "@" that a "?" stands before and no "/": to Telegram the "?" is in the name of a user.
+	plainNamed = regexp.MustCompile(`(?:^|[\pZ\n<>"«»])[^/\pZ\n()\[\]{}<>"'\x60«»]*[?#][^/\pZ\n()\[\]{}<>"'\x60«»]*@[^/\pZ\n()\[\]{}<>"'\x60«»@?#]*?(?:[\pL\pN_~-]\.\pL[\pL\pM]|\b[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\b)`)
 )
 
 // findsAll: whatever the simple search sees, in the text as it is and without the invisible
@@ -159,6 +162,11 @@ func findsAll(t *testing.T, text Text) {
 		for _, m := range plainApp.FindAllStringIndex(bare, -1) {
 			if !joined && !colons[at[m[1]-3]] {
 				t.Fatalf("%q: %q is in the path of another: %+v", text.Plain, bare[m[0]:m[1]], links)
+			}
+		}
+		for _, m := range plainNamed.FindAllStringIndex(bare, -1) {
+			if to := at[m[1]-1] + 1; !joined && !in(schemes, to-1, to) && !named(to-1, to) {
+				t.Fatalf("%q: the host in %q is in the path of another: %+v", text.Plain, bare[m[0]:m[1]], links)
 			}
 		}
 		for _, kind := range []*regexp.Regexp{plainHost, plainIPv4, plainMention} {
@@ -235,7 +243,7 @@ func seen(s string, joined bool) (string, []int) {
 // FuzzAutolink: no address the simple search sees is passed over, and none is left by Defuse.
 func FuzzAutolink(f *testing.F) {
 	addSamples(f)
-	for _, piece := range []string{"a.bc/)", "a.bc/x\u200b", "@ab", "a://b", "1.1.1.1.", "a://", "<code>a.bc</code>a.bc", "....", "a.bc,", "a.bc/\u2014", "a://b.c/\u007f", "a.bc/@ab", "<code>a://b)", "a://tg://", "tg://a)", "1\u200b1.2.3.4", "1\u200b", "@\u200ba.bc"} {
+	for _, piece := range []string{"a.bc/)", "a.bc/x\u200b", "@ab", "a://b", "1.1.1.1.", "a://", "<code>a.bc</code>a.bc", "....", "a.bc,", "a.bc/\u2014", "a://b.c/\u007f", "a.bc/@ab", "<code>a://b)", "a://tg://", "tg://a)", "1\u200b1.2.3.4", "1\u200b", "@\u200ba.bc", "a.bc?@", "a.bc?@,", "a.bc?x@1,1.2.3.4 ", "a.bc?@&"} {
 		f.Add(strings.Repeat(piece, MaxSource/len(piece)))
 	}
 	f.Add(strings.Repeat("a<code>://</code>", 100))

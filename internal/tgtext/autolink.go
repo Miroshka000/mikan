@@ -16,6 +16,9 @@ import (
 //   - What stands behind a host goes on up to the first character Telegram ends it at for
 //     certain, for the policy speaks of a path and an anchor too. From the first one it may end
 //     at the rest is looked through anew: a second address there may be a link of its own.
+//   - A "?" or "#" right behind a host may be in the name of a user to Telegram, which goes on up to
+//     an "@": "ours.example?@,evil.example" is two links then. What stands behind that "@" is looked
+//     through anew.
 //   - A name behind "@" and an e-mail in a path are links of their own: Telegram looks for them
 //     apart, and they are live where it takes the address around them for none, as behind "1.".
 
@@ -174,8 +177,10 @@ type search struct {
 	// reach is the furthest an address went so far. One that begins before it is a piece of that
 	// address and goes as far: to look for the end anew each time would take the square of the text.
 	reach int
-	app   stretch
-	// scheme is the address with a scheme that goes the furthest so far, and site the last without one.
+	// mark is the first "/" or "@" at or behind the last place asked about (nameEnd).
+	mark int
+	app  stretch
+	// scheme is the address with a scheme that goes the furthest so far, and site the one without.
 	scheme, site around
 }
 
@@ -206,18 +211,32 @@ func (s *search) add(kind LinkKind, from, to int) {
 	if standsFree(s.text, from) {
 		a.url = l.URL
 	}
+	furthest := &s.scheme
 	if kind == LinkURL {
-		s.site = a
-	} else if a.end > s.scheme.end {
-		s.scheme = a
+		furthest = &s.site
+	}
+	if a.end > furthest.end {
+		*furthest = a
 	}
 }
 
-// standsFree: nothing right before the address that begins at i keeps Telegram from making a link of
-// it, as "1." does or "/". Only then what is in the address is no link of its own.
+// standsFree: nothing before the address that begins at i keeps Telegram from making a link of it, as
+// "1." does or "/". Nor may it be in the path of another: that of "a.b/(https://…" takes it along,
+// and "a.b" is no address in the end. Only then what is in the address is no link of its own.
 func standsFree(text []char, i int) bool {
-	return i == 0 || endsPath(text[i-1].r) || strings.ContainsRune("([{,;:!", text[i-1].r)
+	if i > 0 && !endsPath(text[i-1].r) && !strings.ContainsRune("([{,;:!", text[i-1].r) {
+		return false
+	}
+	for ; i > 0 && !endsWord(text[i-1].r); i-- {
+		if strings.ContainsRune("./?#@", text[i-1].r) {
+			return false
+		}
+	}
+	return true
 }
+
+// endsWord: no part of an address goes past r, be it the name of a user, the host or the path.
+func endsWord(r rune) bool { return unicode.Is(unicode.Z, r) || strings.ContainsRune("\n<>\"«»", r) }
 
 func (s *search) all() {
 	text, done := s.text, 0
@@ -282,7 +301,7 @@ func (s *search) bare(from, to int) {
 		for strings.ContainsRune(marksAround, text[i].r) && !hostAt(text[:host], i) {
 			i++
 		}
-		e := s.endsOf(i, to, text[i].zone, endsHost)
+		e := s.endsOf(i, s.nameEnd(host, to), text[i].zone, endsHost)
 		if email(text[i:e.last]) {
 			s.add(LinkEmail, i, e.last)
 		} else {
@@ -291,6 +310,23 @@ func (s *search) bare(from, to int) {
 		}
 		i = e.first
 	}
+}
+
+// nameEnd is where the name of a user ends that an address without a scheme begins with when "?" or
+// "#" stands right behind its host at i: behind the "@", if no "/" is before it. It is to without
+// one. Telegram takes what follows for the host, or nothing, and ends the address there. In turn of
+// the calls i only grows.
+func (s *search) nameEnd(i, to int) int {
+	if i == to || s.text[i].r != '?' && s.text[i].r != '#' {
+		return to
+	}
+	for s.mark = max(s.mark, i); s.mark < to && s.text[s.mark].r != '/' && s.text[s.mark].r != '@'; {
+		s.mark++
+	}
+	if s.mark < to && s.text[s.mark].r == '@' {
+		return s.mark + 1
+	}
+	return to
 }
 
 // ends is where an address ends: its host, the whole of it at the earliest, from where the text
