@@ -81,6 +81,9 @@ func (s *Service) write(ctx context.Context, q *db.Queries, o Order, confirmed s
 		if _, err := s.d.Bot.Take(ctx, q, w.iid, o.By); err != nil {
 			return err
 		}
+		if err := s.d.Bot.Await(ctx, q, w.iid, w.bot); err != nil {
+			return err
+		}
 	}
 	return s.journal(ctx, q, w, o, a.danger)
 }

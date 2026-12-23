@@ -44,7 +44,7 @@ type BotHolderOffer struct {
 type BotHolderView struct {
 	Holder          *BotHolderAddon  `json:"holder,omitempty" doc:"Нет — бота не держит никто: обновления сутки ждут официального бота"`
 	Previous        *BotHolderAddon  `json:"previous,omitempty" doc:"Кто держал бота до него"`
-	OfficialReturns bool             `json:"official_returns" doc:"Держателя остановят или удалят — бота снова возьмёт официальный. false — админ его удалил, или он установлен, но сам бота не возьмёт: не работает, ждёт обновления или бота у него не забирали"`
+	OfficialReturns bool             `json:"official_returns" doc:"Держателя остановят или удалят — бота сразу возьмёт официальный. false — админ его удалил, бота у него не забирали либо он остановлен или ждёт обновления: тогда возьмёт, как только сможет"`
 	Offers          []BotHolderOffer `json:"offers" doc:"Другие установки, которые просят bot:holder"`
 }
 
@@ -304,6 +304,21 @@ func offerSum(offer BotHolderOffer, holds string, rev int64, told []string) (str
 		return "", fmt.Errorf("the hash of an offer of the bot: %w", err)
 	}
 	return secure.SHA256Hex(string(b)), nil
+}
+
+// settleBot has the bot go to whom it belongs after an installation came back: the official bot, which could
+// not have it while it did not run. What fails here the panel does by itself later (holder.Follow).
+func (h *handlers) settleBot(ctx context.Context) {
+	if h.d.BotHolder == nil {
+		return
+	}
+	changed, err := h.d.BotHolder.Settle(context.WithoutCancel(ctx), h.d.AddonGrants)
+	if err != nil {
+		h.d.Log.Warn("addons v3: whose the bot is now is not settled", "err", err)
+	}
+	if changed {
+		h.tellAddons()
+	}
 }
 
 // giveUpBot follows change, a stop or a removal of iid that ends in q, when the bot was the addon's: the

@@ -68,6 +68,26 @@ func (w *wiring) addonChats() {
 	w.deps.AddonChats, w.deps.BotHolder = p.AddonChats, p.BotHolder
 }
 
+// botWatch is the host of addons v3 with the bot looked after what may leave it to the wrong one: a build
+// that came up, and one the host did not bring up or stopped.
+type botWatch struct {
+	toldHost
+	holder *holder.Holder
+}
+
+func (w botWatch) Handshaken(inst v3auth.Install) {
+	w.toldHost.Handshaken(inst)
+	w.holder.Look()
+}
+
+func (w botWatch) Retract(ctx context.Context, iid string) error {
+	defer w.holder.Look()
+	return w.toldHost.Retract(ctx, iid)
+}
+
+// followBot has the bot go to whom it belongs by the grants and the states of the installations.
+func (p *Panel) followBot(ctx context.Context) { p.BotHolder.Follow(ctx, p.AddonGrants, p.wakeAddons) }
+
 // wakeAddons has the addons told at once of what changed for them.
 func (p *Panel) wakeAddons() {
 	if p.AddonControl != nil {

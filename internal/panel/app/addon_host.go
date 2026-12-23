@@ -90,6 +90,7 @@ func (w *wiring) botHolder() {
 	w.p.BotHolder = holder.New(holder.Deps{Store: w.st, Settings: w.set, Reads: w.p.addonActivity, Log: w.o.Log, Now: w.o.Now,
 		LinkCode: func(word string) bool { return w.p.Gateway.SignedLinkCode(word) },
 		Client:   func() *tgapi.Client { return w.p.Gateway.Client() }})
+	w.p.addonV3Workers = append(w.p.addonV3Workers, w.p.followBot)
 }
 
 // botNotices has the holder of the bot told of what a subscriber should hear, from the events of feed

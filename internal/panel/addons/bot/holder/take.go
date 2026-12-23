@@ -47,18 +47,18 @@ type OfficialRights struct {
 
 // Eviction is what Evict took, for Undo.
 type Eviction struct {
-	slot   string // who the updates went to, "" nobody
-	auto   bool   // Auto as it was, which the official bot turns on (Take)
-	former Former
-	lost   *v3store.LostHolder
+	Slot   string // who the updates went to, "" nobody
+	Auto   bool   // Auto as it was, which the official bot turns on (Take)
+	Former Former
+	Lost   *v3store.LostHolder
 }
 
 // From is who the bot was taken from, "" nobody.
 func (e *Eviction) From() string {
-	if e.lost != nil {
-		return e.lost.IID
+	if e.Lost != nil {
+		return e.Lost.IID
 	}
-	return e.slot
+	return e.Slot
 }
 
 // Former is who held the bot before, by q.
@@ -127,21 +127,21 @@ func (h *Holder) Evict(ctx context.Context, q *db.Queries, grants *v3store.Grant
 	if err != nil {
 		return nil, err
 	}
-	e := &Eviction{slot: slot}
-	if e.former, err = h.Former(ctx, q); err != nil {
+	e := &Eviction{Slot: slot}
+	if e.Former, err = h.Former(ctx, q); err != nil {
 		return nil, err
 	}
-	if e.auto, err = Auto(ctx, q); err != nil {
+	if e.Auto, err = Auto(ctx, q); err != nil {
 		return nil, err
 	}
-	if e.lost, err = grants.DropHolder(ctx, q, iid, by); err != nil {
+	if e.Lost, err = grants.DropHolder(ctx, q, iid, by); err != nil {
 		return nil, err
 	}
-	if e.lost == nil || e.lost.Tier != addonauth.TierOfficial {
+	if e.Lost == nil || e.Lost.Tier != addonauth.TierOfficial {
 		return e, nil
 	}
-	former := e.former
-	former.Official = &OfficialRights{IID: e.lost.IID, Rights: e.lost.Rights}
+	former := e.Former
+	former.Official = &OfficialRights{IID: e.Lost.IID, Rights: e.Lost.Rights}
 	return e, settings.Set(ctx, set, formerKey, former)
 }
 
@@ -195,6 +195,9 @@ func (h *Holder) Release(ctx context.Context, q *db.Queries, iid string) error {
 // official bot, which waits for its return no more.
 func (h *Holder) pass(ctx context.Context, q *db.Queries, prev, to string, official bool) error {
 	set := settings.New(q)
+	if err := forget(ctx, set); err != nil {
+		return err
+	}
 	former, err := h.Former(ctx, q)
 	if err != nil {
 		return err
@@ -231,39 +234,76 @@ func (h *Holder) Hand(ctx context.Context, q *db.Queries, grants *v3store.Grants
 }
 
 // Undo takes back what Evict and Take did for iid, which does not run: the bot goes back to whoever had
-// it, unless that one or the bot moved on since. The updates that came for either are gone.
+// it, unless that one or the bot moved on since. The updates that came for either are gone. The official bot
+// that cannot have it so gets it later (Settle), and one that was stopped since gives it up.
 func (h *Holder) Undo(ctx context.Context, q *db.Queries, grants *v3store.Grants, iid string, e *Eviction, by int64) error {
 	set := settings.New(q)
 	slot, err := Slot(ctx, set)
-	if err != nil || slot != iid || slot == e.slot {
+	if err != nil || slot != iid || slot == e.Slot {
 		return err
 	}
-	to := e.slot
-	if e.lost != nil {
-		returned, err := grants.ReturnHolder(ctx, q, e.lost, by)
+	if err := forget(ctx, set); err != nil {
+		return err
+	}
+	to, former := e.Slot, e.Former
+	if e.Lost != nil {
+		returned, err := grants.ReturnHolder(ctx, q, e.Lost, by)
 		if err != nil {
 			return err
 		}
-		if !returned && to == e.lost.IID {
+		if !returned && to == e.Lost.IID {
 			to = ""
+		}
+		if !returned && e.Lost.Tier == addonauth.TierOfficial {
+			former.Official = &OfficialRights{IID: e.Lost.IID, Rights: e.Lost.Rights}
+		}
+		if returned {
+			if err := h.revive(ctx, q, grants, e.Lost, by); err != nil {
+				return err
+			}
 		}
 	}
 	if err := v3store.DropBotUse(ctx, q, iid); err != nil {
 		return err
 	}
-	if err := settings.Set(ctx, set, formerKey, e.former); err != nil {
+	if err := settings.Set(ctx, set, formerKey, former); err != nil {
 		return err
 	}
-	if err := settings.Set(ctx, set, AutoBotKey, e.auto); err != nil {
+	if !e.Auto { // Take alone turns it on, and the admin may have turned it off since
+		if err := settings.Set(ctx, set, AutoBotKey, false); err != nil {
+			return err
+		}
+	}
+	if err := settings.Set(ctx, set, SlotKey, to); err != nil {
 		return err
 	}
-	return settings.Set(ctx, set, SlotKey, to)
+	return h.stoppedSince(ctx, q, grants, to, by)
+}
+
+// stoppedSince has iid, which has the bot again by Undo, give it up when the admin has stopped it meanwhile:
+// the bot was another one's then, and that stop gave up nothing. A suspended one keeps the bot, and one the
+// host gave up is started again (revive).
+func (h *Holder) stoppedSince(ctx context.Context, q *db.Queries, grants *v3store.Grants, iid string, by int64) error {
+	card, err := grants.Card(ctx, q, iid)
+	if errors.Is(err, v3auth.ErrNotFound) { // nobody, or an addon of protocol 2
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	inst := card.Install
+	if inst.State != v3auth.InstallStopped || gaveUpByHost(inst.State, inst.StateReason) {
+		return nil
+	}
+	_, err = h.GiveUp(ctx, q, grants, iid, false, by)
+	return err
 }
 
 // GiveUp follows a stop or, when removed, a removal of the installation iid by the admin by, in its
 // transaction: when it held the bot, the official bot another addon had taken it from gets it back, with no
 // more than it held. from is iid when the bot is its no more. A stopped one keeps the bot while the panel
 // is not to bring the official one back (AutoBotKey), and gets it by its next start otherwise (Reclaim).
+// An official bot that cannot have it now gets it once it can (Settle).
 func (h *Holder) GiveUp(ctx context.Context, q *db.Queries, grants *v3store.Grants, iid string, removed bool, by int64) (from string, err error) {
 	slot, err := Slot(ctx, settings.New(q))
 	if err != nil {
@@ -285,21 +325,14 @@ func (h *Holder) GiveUp(ctx context.Context, q *db.Queries, grants *v3store.Gran
 	if err != nil || !auto && !removed {
 		return "", err
 	}
-	if auto {
-		change, err := h.officialReturn(ctx, q, grants, former, iid)
-		if err != nil {
-			return "", err
-		}
-		if change != nil {
-			change.By = by
-			_, err := h.Hand(ctx, q, grants, former.Official.IID, *change)
-			return iid, err
-		}
+	returned, err := h.bringBack(ctx, q, grants, iid, by)
+	if err != nil || returned {
+		return iid, err
 	}
 	return iid, h.Release(ctx, q, iid)
 }
 
-// OfficialReturns: the official bot answers in the bot again once iid, which holds it, is stopped or
+// OfficialReturns: the official bot answers in the bot again as soon as iid, which holds it, is stopped or
 // removed. GiveUp gives it the bot, or the panel installs it anew where it is not installed
 // (app/botaddon.go).
 func (h *Holder) OfficialReturns(ctx context.Context, q *db.Queries, grants *v3store.Grants, former Former, iid string) (bool, error) {
@@ -335,8 +368,8 @@ func (h *Holder) dismiss(ctx context.Context, q *db.Queries, iid, slot string, f
 }
 
 // officialReturn is the change that gives the official bot what it held once iid no longer has it, nil when
-// it cannot have it now: nobody took the bot from it, it is not there, does not run or waits for an update,
-// or its manifest no longer asks to hold the bot.
+// it cannot have it now: nobody took the bot from it, it is not there, the admin stopped or suspended it, it
+// waits for an update, or its manifest no longer asks to hold the bot.
 func (h *Holder) officialReturn(ctx context.Context, q *db.Queries, grants *v3store.Grants, former Former, iid string) (*v3auth.Change, error) {
 	if former.Official == nil || former.Official.IID == iid {
 		return nil, nil
@@ -350,7 +383,7 @@ func (h *Holder) officialReturn(ctx context.Context, q *db.Queries, grants *v3st
 		return nil, err
 	}
 	inst := card.Install
-	if inst.Tier != addonauth.TierOfficial || inst.Grant == nil || !MayHold(inst.State) || inst.Next.Waits() {
+	if inst.Tier != addonauth.TierOfficial || inst.Grant == nil || !MayHold(inst.State) && !gaveUpByHost(inst.State, inst.StateReason) || inst.Next.Waits() {
 		return nil, nil
 	}
 	terms, err := v3auth.TermsOf(inst, card.Current.Manifest, time.Time{})
@@ -359,7 +392,8 @@ func (h *Holder) officialReturn(ctx context.Context, q *db.Queries, grants *v3st
 	}
 	edited, err := terms.TakeHolder(was.Rights)
 	if err != nil {
-		h.d.Log.Warn("addons v3: the official bot does not get the bot back", "addon", was.IID, "err", err)
+		// Follow asks again and again.
+		h.d.Log.Debug("addons v3: the official bot does not get the bot back", "addon", was.IID, "err", err)
 		return nil, nil
 	}
 	return &edited.Change, nil
@@ -373,7 +407,7 @@ func MayHold(state v3auth.InstallState) bool {
 // Reclaim gives the bot to iid, which starts again in q by the word of the admin by, when its grant holds
 // the bot and nobody has it.
 func (h *Holder) Reclaim(ctx context.Context, q *db.Queries, inst v3auth.Install, by int64) error {
-	if !inst.Grant.HoldsBot() && !inst.Next.HoldsBot() {
+	if !inst.Grant.HoldsBot() && !comesWithBot(inst) {
 		return nil
 	}
 	slot, err := Slot(ctx, settings.New(q))
