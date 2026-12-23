@@ -155,6 +155,7 @@ func (h *handlers) runAddon(ctx context.Context, iid string, undo func(ctx conte
 				return nil, err
 			}
 		}
+		h.settleBot(ctx)
 	}
 	result, err := h.addonResult(context.WithoutCancel(ctx), h.d.Store.Q, iid)
 	return &addonActionOutput{Body: result}, err

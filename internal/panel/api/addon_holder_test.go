@@ -13,8 +13,10 @@ import (
 
 	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3consent"
 	"mikan/internal/panel/addons/v3trust/v3trusttest"
 	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/support"
 	"mikan/internal/tgapi"
 	"mikan/test/fakes/telegram"
@@ -271,10 +273,11 @@ func TestOfficialBotReturns(t *testing.T) {
 		name, action string
 		auto         bool
 		slot         string
+		failed       bool // the host did not bring the official bot up again once it had lost the bot
 	}{
-		{"removed", "remove", true, "telegram"}, {"stopped", "stop", true, "telegram"},
-		{"removed, not wanted back", "remove", false, ""}, {"stopped, not wanted back", "stop", false, "notes"},
-		{"suspended", "suspend", true, "notes"},
+		{"removed", "remove", true, "telegram", false}, {"stopped", "stop", true, "telegram", false},
+		{"removed, not wanted back", "remove", false, "", false}, {"stopped, not wanted back", "stop", false, "notes", false},
+		{"suspended", "suspend", true, "notes", false}, {"removed, the official one failed", "remove", true, "telegram", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newMarketWorld(t)
@@ -285,6 +288,11 @@ func TestOfficialBotReturns(t *testing.T) {
 			expect(t, "the taking", w.approveHash(notes, notesNew, w.window(notes, notesNew).ConsentSHA256,
 				`, "ack": true, "take_holder": true, `+strings.Trim(w.credentials(""), "{}")), http.StatusOK, "")
 			w.wantHolder("taken", "notes")
+			state := "running"
+			if c.failed {
+				w.startFails("telegram", "current")
+				state = "installing"
+			}
 			if !c.auto {
 				if err := settings.Set(t.Context(), settings.New(w.st.Q), holder.AutoBotKey, false); err != nil {
 					t.Fatal(err)
@@ -302,7 +310,7 @@ func TestOfficialBotReturns(t *testing.T) {
 				return
 			}
 			w.wantHolder("returned", "telegram")
-			if g, _ := w.grantSlot("telegram", "current"); strings.Contains(string(g.Permissions), "bot:notices") || w.stateOf("telegram") != "running" {
+			if g, _ := w.grantSlot("telegram", "current"); strings.Contains(string(g.Permissions), "bot:notices") || w.stateOf("telegram") != state {
 				t.Errorf("the official bot is %s with %s", w.stateOf("telegram"), g.Permissions)
 			}
 			// Removed itself, it stays away.
@@ -328,4 +336,143 @@ func TestStoppedHolderStartsWithTheBot(t *testing.T) {
 	}
 	expect(t, "the start", w.admin(http.MethodPost, addonInstallsPath+"/notes/start", ""), http.StatusOK, "")
 	w.wantHolder("started", "notes")
+}
+
+// startFails has the host tell that it did not bring up the build of the slot of iid.
+func (w *v3World) startFails(iid, slot string) {
+	w.t.Helper()
+	g, ok := w.grantSlot(iid, slot)
+	if !ok {
+		w.t.Fatalf("%s has no %s", iid, slot)
+	}
+	rev := g.Rev
+	if g.AskedRev.Valid {
+		rev = g.AskedRev.Int64
+	}
+	var done v3auth.Suspension
+	err := w.st.Tx(w.t.Context(), func(q *db.Queries) (err error) {
+		done, err = w.grants.StartFailed(w.t.Context(), q, iid, v3auth.FailedStart{Rev: rev, ManifestSHA256: g.ManifestSha256,
+			StartFailure: v3auth.StartFailure{Version: "1", Code: "no_handshake"}})
+		return err
+	})
+	if err != nil || !done.Changed {
+		w.t.Fatalf("the failed start of %s: %+v, %v", iid, done, err)
+	}
+}
+
+// olderBuild makes the build in force of iid, of version, that of the version before.
+func (w *v3World) olderBuild(iid, version, before string) {
+	w.exec(`WITH m AS (INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
+			SELECT encode(sha256(b), 'hex'), b, sig, ref, $3, publisher_fp, created_at
+			FROM addon_manifests, LATERAL (SELECT convert_to(replace(convert_from(body, 'UTF8'), $2, $3), 'UTF8') AS b) older
+			WHERE sha256 = (SELECT manifest_sha256 FROM addon_installs WHERE iid = $1) RETURNING sha256),
+		i AS (UPDATE addon_installs SET version = $3, digest = 'sha256:before', manifest_sha256 = m.sha256 FROM m WHERE iid = $1)
+		UPDATE addon_grants_v3 g SET digest = 'sha256:before', manifest_sha256 = m.sha256 FROM m WHERE g.iid = $1`, iid, version, before)
+}
+
+// settles runs what the panel does by itself after the host spoke (holder.Follow).
+func (w *v3World) settles() {
+	w.t.Helper()
+	if _, err := w.holder.Settle(w.t.Context(), w.grants); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// newOfficialWorld is newMarketWorld where notes, which works without the bot, took it from the official one.
+func newOfficialWorld(t *testing.T) *v3World {
+	t.Helper()
+	w := newMarketWorld(t)
+	w.shelf.put(shelfCatalog, asks(v3trusttest.Catalog(w.now()), bot, asksHolder))
+	w.shelf.put(shelfRegistry, asks(v3trusttest.Registry(w.now()), notes, asksUsers, optional(asksHolder)))
+	w.approveChoices(bot, "3.0.2", `{}`)
+	w.runs("telegram", "current", 1)
+	expect(t, "the taking", w.approveHash(notes, notesNew, w.window(notes, notesNew).ConsentSHA256,
+		`, "ack": true, "take_holder": true, `+strings.Trim(w.credentials(""), "{}")), http.StatusOK, "")
+	w.exec(`UPDATE addon_installs SET state = 'running' WHERE iid = 'notes'`)
+	w.settles()
+	w.wantHolder("taken", "notes")
+	return w
+}
+
+// The official bot that could not take the bot back when it was free has it by its next start.
+func TestOfficialBotReturnsLater(t *testing.T) {
+	w := newOfficialWorld(t)
+	expect(t, "the official one stopped", w.admin(http.MethodPost, addonInstallsPath+"/telegram/stop", ""), http.StatusOK, "")
+	expect(t, "the holder removed", w.admin(http.MethodPost, addonInstallsPath+"/notes/remove", ""), http.StatusOK, "")
+	w.settles()
+	w.wantHolder("while it is stopped", "")
+	expect(t, "its start", w.admin(http.MethodPost, addonInstallsPath+"/telegram/start", ""), http.StatusOK, "")
+	w.wantHolder("started", "telegram")
+}
+
+// A holder without bot:holder, by the admin's edit or by an update that does not ask it, holds the bot no
+// more, and what it had of the bot goes.
+func TestHolderWithoutTheScopeLosesTheBot(t *testing.T) {
+	for name, lose := range map[string]func(w *v3World){
+		"an edit": func(w *v3World) {
+			g, _ := w.grantSlot("notes", "current")
+			expect(w.t, "the edit", w.admin(http.MethodPatch, addonInstallsPath+"/notes/grant", fmt.Sprintf(`{"rev": %d, "take": ["bot:holder"]}`, g.Rev)), http.StatusOK, "")
+		},
+		"an update": func(w *v3World) {
+			w.exec(`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, approved_at)
+				SELECT iid, 'next', rev + 1, 'active', 'sha256:next', manifest_sha256, consent_sha256, approved_at FROM addon_grants_v3 WHERE iid = 'notes'`)
+			w.host.Stop("telegram") // they have one address here
+			w.runs("notes", "next", 3)
+			w.settles()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newOfficialWorld(t)
+			w.useBot("notes")
+			lose(w)
+			w.wantHolder("without the scope", "telegram")
+			if w.used() != 0 {
+				t.Error("something the holder had of the bot is left")
+			}
+		})
+	}
+}
+
+// A build that took the bot and did not start gives it back with the scopes, the state and the chats of the
+// holder before, whether it is an update or a new installation.
+func TestFailedStartGivesTheBotBack(t *testing.T) {
+	for _, slot := range []string{"next", "current"} {
+		t.Run(slot, func(t *testing.T) {
+			w, _ := newHandoverWorld(t)
+			w.useBot("notes")
+			if slot == "current" {
+				w.exec(`DELETE FROM addon_installs WHERE iid = 'tools'`)
+			} else {
+				w.olderBuild("tools", "0.2.0", "0.1.0")
+			}
+			const all = `{"denied": []}` // the build before was approved without the bot
+			hash := decoded[v3consent.ConsentWindow](t, w.choose(tools, "0.2.0", all)).ConsentSHA256
+			expect(t, "the approval", w.approveHash(tools, "0.2.0", hash,
+				`, "ack": true, "take_holder": true, "choices": `+all+`, `+strings.Trim(w.credentials(""), "{}")), http.StatusOK, "")
+			w.settles()
+			w.wantHolder("not started yet", "tools")
+			w.startFails("tools", slot)
+			w.settles()
+			w.wantHolder("not started", "notes")
+			if state := w.stateOf("notes"); state != "running" || w.count(`SELECT count(*) FROM addon_chat_grants WHERE iid = 'notes'`) != 1 {
+				t.Errorf("the holder is %s, or its chat is gone", state)
+			}
+			if former := w.botView().Previous; former != nil {
+				t.Errorf("held before by %+v", former)
+			}
+		})
+	}
+}
+
+// One that does not work without the bot, and lost it while it was stopped, waits for the admin once started.
+func TestStoppedHolderWithoutTheBotWaits(t *testing.T) {
+	w, _ := newHandoverWorld(t)
+	expect(t, "the stop", w.admin(http.MethodPost, addonInstallsPath+"/notes/stop", ""), http.StatusOK, "")
+	expect(t, "the taking", w.takeBot("tools", w.offer("tools").ConsentSHA256), http.StatusOK, "")
+	expect(t, "the start", w.admin(http.MethodPost, addonInstallsPath+"/notes/start", ""), http.StatusOK, "")
+	w.runs("notes", "current", 2)
+	w.wantHolder("started", "tools")
+	if state := w.stateOf("notes"); state != "pending_consent" {
+		t.Errorf("the holder before is %s", state)
+	}
 }

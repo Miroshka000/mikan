@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
@@ -19,18 +20,19 @@ import (
 // another one. The caller holds the lock of the installations (LockAddonInstalling) from before it looked
 // at who holds the bot, and which installation the updates go to is bot/holder's to set (holder.Take).
 
-// LostHolder is an installation that lost the bot, with what gives it back (ReturnHolder).
+// LostHolder is an installation that lost the bot, with what gives it back (ReturnHolder). It is kept as
+// JSON while the build that got the bot has not come up (holder.Await).
 type LostHolder struct {
 	IID  string
 	Tier addonauth.Tier
 	// Rights are the scopes of the bot it held.
 	Rights v3auth.BotRights
 
-	state  v3auth.InstallState
-	reason string
-	rev    int64                // of its slots without the bot
-	before []v3auth.GrantRecord // the slots it held the bot in
-	chats  []db.AddonChatGrant
+	State  v3auth.InstallState
+	Reason string
+	Rev    int64                // of its slots without the bot
+	Before []v3auth.GrantRecord // the slots it held the bot in
+	Chats  []db.AddonChatGrant
 }
 
 // BotHolderBesides is the installation besides iid whose grant has bot:holder, suspended or not; "" none.
@@ -57,7 +59,7 @@ func (s *Grants) DropHolder(ctx context.Context, q *db.Queries, iid string, by i
 		return nil, err
 	}
 	now := s.now()
-	lost := &LostHolder{IID: prev, Tier: inst.Tier, state: inst.State, reason: inst.StateReason, rev: slots.nextRev()}
+	lost := &LostHolder{IID: prev, Tier: inst.Tier, State: inst.State, Reason: inst.StateReason, Rev: slots.nextRev()}
 	for _, g := range slots.held() {
 		if g.HoldsBot() {
 			if err := lost.take(ctx, q, inst, g, now); err != nil {
@@ -65,7 +67,7 @@ func (s *Grants) DropHolder(ctx context.Context, q *db.Queries, iid string, by i
 			}
 		}
 	}
-	if lost.chats, err = q.TakeAddonChats(ctx, prev); err != nil {
+	if lost.Chats, err = q.TakeAddonChats(ctx, prev); err != nil {
 		return nil, fmt.Errorf("v3store: take the chats of %q: %w", prev, err)
 	}
 	if err := DropBotUse(ctx, q, prev); err != nil {
@@ -78,7 +80,7 @@ func (s *Grants) DropHolder(ctx context.Context, q *db.Queries, iid string, by i
 		}
 	}
 	return lost, writeAudit(ctx, q, now, by, "addon.holder_lost", prev,
-		map[string]any{"to": iid, "rev": lost.rev, "chats": len(lost.chats), "state": state})
+		map[string]any{"to": iid, "rev": lost.Rev, "chats": len(lost.Chats), "state": state})
 }
 
 // take takes the scopes of the bot out of the slot g of inst, which held them.
@@ -86,12 +88,12 @@ func (l *LostHolder) take(ctx context.Context, q *db.Queries, inst v3auth.Instal
 	if l.Rights == nil {
 		l.Rights = g.BotRights()
 	}
-	l.before = append(l.before, *g)
+	l.Before = append(l.Before, *g)
 	without := g.WithoutBot()
 	if err := leaveDevMode(ctx, q, inst, &without, now); err != nil {
 		return err
 	}
-	return setScopes(ctx, q, l.IID, without, l.rev, sql.NullInt64{}, sql.NullInt64{})
+	return setScopes(ctx, q, l.IID, without, l.Rev, sql.NullInt64{}, sql.NullInt64{})
 }
 
 // stateWithoutBot is the state iid goes on in with the grant g: it waits for the admin when it does not
@@ -102,6 +104,17 @@ func stateWithoutBot(ctx context.Context, q *db.Queries, iid string, state v3aut
 		return state, err
 	}
 	return v3auth.InstallPendingConsent, setState(ctx, q, iid, v3auth.InstallPendingConsent, "", now)
+}
+
+// upWithoutBot is inst, whose build came up by its handshake. One that lost the bot while it was not to run,
+// and does not work without it, waits for the admin (DropHolder).
+func upWithoutBot(ctx context.Context, q *db.Queries, inst v3auth.Install, now time.Time) (v3auth.Install, error) {
+	if inst.Grant.HoldsBot() || !slices.Contains(inst.Grant.DeniedOptional, v3auth.ScopeBotHolder) {
+		return inst, nil
+	}
+	state, err := stateWithoutBot(ctx, q, inst.IID, inst.State, *inst.Grant, now)
+	inst.State = state
+	return inst, err
 }
 
 // worksWith: an installation in state is to run, so it can come to wait for the admin's consent.
@@ -173,12 +186,19 @@ func (s *Grants) ReturnHolder(ctx context.Context, q *db.Queries, lost *LostHold
 	if err != nil {
 		return false, err
 	}
+	if over, err := s.lostDevMode(ctx, q, lost); err != nil || over {
+		return false, err
+	}
 	now, rev := s.now(), slots.nextRev()
 	if returned, err := lost.giveBack(ctx, q, slots, rev); err != nil || !returned {
 		return false, err
 	}
-	if inst.State == v3auth.InstallPendingConsent && lost.state != inst.State {
-		if err := setState(ctx, q, lost.IID, lost.state, lost.reason, now); err != nil {
+	if inst.State == v3auth.InstallPendingConsent && lost.State != inst.State {
+		state, reason := lost.State, lost.Reason
+		if !worksWith(state) { // it was started since, and came up without the bot
+			state, reason = v3auth.InstallRunning, ""
+		}
+		if err := setState(ctx, q, lost.IID, state, reason, now); err != nil {
 			return false, err
 		}
 	}
@@ -188,14 +208,28 @@ func (s *Grants) ReturnHolder(ctx context.Context, q *db.Queries, lost *LostHold
 	return true, writeAudit(ctx, q, now, by, "addon.holder_returned", lost.IID, map[string]any{"rev": rev})
 }
 
+// lostDevMode: lost held the bot by a developer mode its admin has ended since, which nothing brings back.
+func (s *Grants) lostDevMode(ctx context.Context, q *db.Queries, lost *LostHolder) (bool, error) {
+	for _, before := range lost.Before {
+		if before.DevUntil.IsZero() {
+			continue
+		}
+		until, err := s.DevModeUntil(ctx, q, before.ApprovedBy)
+		if err != nil || before.DevUntil.After(until) {
+			return true, err
+		}
+	}
+	return false, nil
+}
+
 // giveBack gives the scopes back to each of slots that is as take left it, under rev. false: none is.
 func (l *LostHolder) giveBack(ctx context.Context, q *db.Queries, slots grantSlots, rev int64) (returned bool, err error) {
-	for _, before := range l.before {
+	for _, before := range l.Before {
 		held := slots.current
 		if before.Slot == v3auth.SlotNext {
 			held = slots.next
 		}
-		if held == nil || held.Rev != l.rev || held.ManifestSHA256 != before.ManifestSHA256 {
+		if held == nil || held.Rev != l.Rev || held.ManifestSHA256 != before.ManifestSHA256 {
 			continue
 		}
 		if err := setScopes(ctx, q, l.IID, before, rev, sql.NullInt64{}, sql.NullInt64{}); err != nil {
@@ -207,7 +241,7 @@ func (l *LostHolder) giveBack(ctx context.Context, q *db.Queries, slots grantSlo
 }
 
 func (l *LostHolder) giveBackChats(ctx context.Context, q *db.Queries) error {
-	for _, c := range l.chats {
+	for _, c := range l.Chats {
 		if c.RevokedAt.Valid { // the panel had closed it: the list alone showed it
 			continue
 		}

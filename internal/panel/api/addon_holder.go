@@ -306,6 +306,21 @@ func offerSum(offer BotHolderOffer, holds string, rev int64, told []string) (str
 	return secure.SHA256Hex(string(b)), nil
 }
 
+// settleBot has the bot go to whom it belongs after an installation came back: the official bot, which could
+// not have it while it did not run. What fails here the panel does by itself later (holder.Follow).
+func (h *handlers) settleBot(ctx context.Context) {
+	if h.d.BotHolder == nil {
+		return
+	}
+	changed, err := h.d.BotHolder.Settle(context.WithoutCancel(ctx), h.d.AddonGrants)
+	if err != nil {
+		h.d.Log.Warn("addons v3: whose the bot is now is not settled", "err", err)
+	}
+	if changed {
+		h.tellAddons()
+	}
+}
+
 // giveUpBot follows change, a stop or a removal of iid that ends in q, when the bot was the addon's: the
 // official bot gets it back, or nobody has it (holder.GiveUp). from is iid then.
 func (h *handlers) giveUpBot(ctx context.Context, q *db.Queries, iid string, removed bool, by int64, change func() error) (from string, err error) {
