@@ -116,8 +116,7 @@ func accountSections(expand string) ([]string, error) {
 	for i, section := range sections {
 		sections[i] = strings.TrimSpace(section)
 		if !slices.Contains(account.Sections, sections[i]) {
-			return nil, huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{Location: "query.expand",
-				Message: "expected some of " + strings.Join(account.Sections, ", "), Value: section})
+			return nil, fieldErrValue("query.expand", "expected some of "+strings.Join(account.Sections, ", "), section)
 		}
 	}
 	return sections, nil
@@ -151,7 +150,7 @@ func (h *handlers) listAccountBalanceHistory(ctx context.Context, in *addonBalan
 	before := int64(0)
 	if in.Cursor != "" {
 		if before, err = strconv.ParseInt(in.Cursor, 10, 64); err != nil || before <= 0 {
-			return nil, huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{Location: "query.cursor", Message: "expected next_cursor of the page before", Value: in.Cursor})
+			return nil, badCursor()
 		}
 	}
 	items, next, err := h.accounts().History(ctx, tgID, before, in.Limit)

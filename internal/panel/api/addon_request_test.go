@@ -393,6 +393,10 @@ func TestAddonMarkDecides(t *testing.T) {
 	}
 	expect(t, "own user", call(w.addon, http.MethodGet, "/api/v1/users/7", "", authz...), http.StatusOK, "")
 	expect(t, "someone else's user", call(w.addon, http.MethodGet, "/api/v1/users/8", "", authz...), http.StatusNotFound, "object_denied")
+	// An operation whose handlers do not tell what they spend of a body budget is closed (addonReckons).
+	was := reckonedOps["extend-user"]
+	delete(reckonedOps, "extend-user")
+	t.Cleanup(func() { reckonedOps["extend-user"] = was })
 	expect(t, "body budget", call(w.addon, http.MethodPost, "/api/v1/users/7/extend", "{}", append(authz, idempotencyHeader, "k")...), http.StatusForbidden, "scope_denied")
 	if w.runs != 1 {
 		t.Fatalf("handlers ran %d times, want 1", w.runs)
