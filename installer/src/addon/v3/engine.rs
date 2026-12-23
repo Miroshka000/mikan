@@ -75,7 +75,8 @@ pub trait Engine: Sync {
     /// Every container of addons v3 there is, running or not.
     fn inspect(&self) -> Result<Vec<Container>>;
 
-    fn image_present(&self, image: &RunRef) -> bool;
+    /// Whether the image is here. A Docker that does not say is an error, and no word of the image.
+    fn image_present(&self, image: &RunRef) -> Result<bool>;
 
     /// The VOLUMEs of an image that is here, as its config has them.
     fn image_volumes(&self, image: &RunRef) -> Result<Vec<String>>;

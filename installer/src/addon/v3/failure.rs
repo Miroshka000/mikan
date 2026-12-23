@@ -3,7 +3,6 @@
 use std::fmt::Display;
 
 use super::alloc::SubnetFull;
-use super::image::ImageFault;
 use super::sound::one_line;
 use crate::addon::r#gen::{Last, Outcome, WantInstall};
 
@@ -43,12 +42,6 @@ impl Failure {
         let tried = [NO_HANDSHAKE, START_FAILED].contains(&self.code);
         let state = if tried { Outcome::Failed } else { Outcome::Refused };
         Last { state, code: self.code.to_owned(), error: self.error.clone(), ..done(r#gen, wanted) }
-    }
-}
-
-impl From<ImageFault> for Failure {
-    fn from(fault: ImageFault) -> Self {
-        Self::new(fault.code(), &fault)
     }
 }
 
@@ -110,11 +103,8 @@ mod tests {
             (failed.state, failed.code.as_str(), failed.error.as_str()),
             (Outcome::Failed, "start_failed", "docker compose up: exec format error")
         );
-        for code in [MANIFEST_MISMATCH, RUNTIME_UNSUPPORTED, CHAIN_UNCHECKED, IID_TAKEN, SUBNET_FULL] {
+        for code in [MANIFEST_MISMATCH, RUNTIME_UNSUPPORTED, CHAIN_UNCHECKED, IID_TAKEN, SUBNET_FULL, "image_size"] {
             assert_eq!(Failure::new(code, "x").last(7, &wanted).state, Outcome::Refused, "{code}");
-        }
-        for (fault, state) in [(ImageFault::Size("x".into()), Outcome::Refused), (ImageFault::Engine("x".into()), Outcome::Failed)] {
-            assert_eq!(Failure::from(fault).last(7, &wanted).state, state);
         }
         let last = done(9, &wanted);
         assert_eq!((last.r#gen, last.rev, last.state, last.code.as_str()), (9, 8, Outcome::Done, ""));

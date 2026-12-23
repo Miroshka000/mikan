@@ -4,6 +4,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -19,7 +21,8 @@ type Event = (Duration, Box<dyn FnOnce()>);
 pub struct Time {
     root: PathBuf,
     began: Instant,
-    passed: Cell<Duration>,
+    /// In milliseconds. The Docker of the stand lets it pass too, while a pull goes on.
+    passed: Arc<AtomicU64>,
     /// The time of day, which nothing moves by itself.
     pub day: Cell<i64>,
     events: RefCell<Vec<Event>>,
@@ -32,7 +35,7 @@ impl Time {
         Self {
             root: root.to_owned(),
             began: Instant::now(),
-            passed: Cell::default(),
+            passed: Arc::default(),
             day: Cell::new(1_797_336_000), // 2026-12-15, of testdata/addons-v3/chains.json
             events: RefCell::default(),
             answers: RefCell::default(),
@@ -40,7 +43,15 @@ impl Time {
     }
 
     pub fn passed(&self) -> Duration {
-        self.passed.get()
+        Duration::from_millis(self.passed.load(Ordering::Relaxed))
+    }
+
+    /// Lets so much time pass, from wherever it is called.
+    pub fn passing(&self) -> impl Fn(Duration) + Send + 'static + use<> {
+        let passed = self.passed.clone();
+        move |time| {
+            passed.fetch_add(u64::try_from(time.as_millis()).unwrap(), Ordering::Relaxed);
+        }
     }
 
     /// Has something happen so many seconds from now.
@@ -72,7 +83,7 @@ impl Clock for Time {
     }
 
     fn sleep(&self, time: Duration) {
-        self.passed.set(self.passed() + time);
+        self.passing()(time);
         let (due, later): (Vec<Event>, _) = self.events.take().into_iter().partition(|(at, _)| *at <= self.passed());
         *self.events.borrow_mut() = later;
         due.into_iter().for_each(|(_, event)| event());

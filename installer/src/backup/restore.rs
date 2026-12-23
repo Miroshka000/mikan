@@ -666,7 +666,13 @@ mod tests {
     // same brings none back.
     #[test]
     fn a_restore_gives_no_epoch_twice_and_brings_no_moment_back() {
-        const HOSTS: [&str; 4] = ["addons/v3/stops/crm.json", "addons/v3/seen.json", "addons/v3/sources.json", "addons/v3/restarts.json"];
+        const HOSTS: [&str; 5] = [
+            "addons/v3/stops/crm.json",
+            "addons/v3/seen.json",
+            "addons/v3/sources.json",
+            "addons/v3/before.json",
+            "addons/v3/restarts.json",
+        ];
         let (root, net) = fixture::server("restore-addons", "172.30.0.0/24");
         let mut config = Config::load(&root).unwrap();
         config.set("MIKAN_DATABASE_URL", "postgresql://x").unwrap();
@@ -699,7 +705,9 @@ mod tests {
             let out = Command::new("tar").arg("-tzf").arg(archive).output().unwrap();
             let names = String::from_utf8_lossy(&out.stdout);
             assert!(names.lines().any(|name| name == "data/panel/addons/v3/want.json"), "{names}");
-            for left_out in ["addons/v3/stops", "epochs", "seen", "sources", "restarts", "panel/addons/stop", "health", "handshakes"] {
+            for left_out in
+                ["addons/v3/stops", "epochs", "seen", "sources", "v3/before", "restarts", "panel/addons/stop", "health", "handshakes"]
+            {
                 assert!(!names.contains(left_out), "{left_out}: {names}");
             }
         }

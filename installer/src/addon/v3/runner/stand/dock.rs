@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use serde_json::Value;
 
 use crate::addon::ROOT_STATE;
@@ -33,6 +33,8 @@ struct There {
     absent: BTreeMap<String, Option<u64>>,
     /// What another command of the server does while a container is made, by the epoch of it: "crm 2".
     during_up: BTreeMap<String, Box<dyn FnOnce() + Send>>,
+    /// What goes on every second of the pull of an image, until it says that the pull is done.
+    during_pull: BTreeMap<String, Box<dyn FnMut() -> bool + Send>>,
 }
 
 impl Dock {
@@ -64,6 +66,11 @@ impl Dock {
         self.there().during_up.insert(container.to_owned(), Box::new(other));
     }
 
+    /// Has the pull of the image of a letter go on until second, called every second of it, says it is done.
+    pub fn during_pull(&self, letter: &str, second: impl FnMut() -> bool + Send + 'static) {
+        self.there().during_pull.insert(image(letter), Box::new(second));
+    }
+
     /// The containers there are: "crm 3 up", with the epoch of each.
     pub fn containers(&self) -> Vec<String> {
         let line = |c: &Container| format!("{} {} {}", c.iid, c.epoch, if c.running { "up" } else { "ended" });
@@ -80,12 +87,18 @@ impl Dock {
     }
 
     fn call(&self, call: String) -> Result<()> {
+        let answer = self.ask(&call);
+        self.there().calls.push(call);
+        answer
+    }
+
+    /// A call that changes nothing, which may fail all the same.
+    fn ask(&self, call: &str) -> Result<()> {
         let mut there = self.there();
-        let failure = there.failures.get_mut(&call).filter(|(times, _)| *times > 0).map(|(times, error)| {
+        let failure = there.failures.get_mut(call).filter(|(times, _)| *times > 0).map(|(times, error)| {
             *times -= 1;
             anyhow!(error.clone())
         });
-        there.calls.push(call);
         failure.map_or(Ok(()), Err)
     }
 
@@ -182,12 +195,13 @@ impl Engine for Dock {
         Ok(self.there().containers.values().cloned().collect())
     }
 
-    fn image_present(&self, image: &RunRef) -> bool {
-        !self.there().absent.contains_key(&image.to_string())
+    fn image_present(&self, image: &RunRef) -> Result<bool> {
+        self.ask("image_present")?;
+        Ok(!self.there().absent.contains_key(&image.to_string()))
     }
 
     fn image_volumes(&self, _: &RunRef) -> Result<Vec<String>> {
-        Ok(Vec::new())
+        self.ask("image_volumes").map(|()| Vec::new())
     }
 
     fn manifest_size(&self, image: &RunRef) -> Result<u64> {
@@ -198,9 +212,21 @@ impl Engine for Dock {
         Ok(1 << 40)
     }
 
-    fn pull(&self, image: &RunRef, _: &mut dyn FnMut() -> bool) -> Result<()> {
+    fn pull(&self, image: &RunRef, go_on: &mut dyn FnMut() -> bool) -> Result<()> {
+        let image = image.to_string();
+        // Taken out for the time of the pull: it may ask this Docker for something else.
+        let second = self.there().during_pull.remove(&image);
+        if let Some(mut second) = second {
+            while !second() {
+                if !go_on() {
+                    self.there().during_pull.insert(image.clone(), second);
+                    self.there().calls.push(format!("cut {image}"));
+                    bail!("it was stopped");
+                }
+            }
+        }
         self.call(format!("pull {image}"))?;
-        self.there().absent.remove(&image.to_string());
+        self.there().absent.remove(&image);
         Ok(())
     }
 }
