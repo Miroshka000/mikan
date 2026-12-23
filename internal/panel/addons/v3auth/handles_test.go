@@ -57,6 +57,19 @@ func TestHandlesOfThoseWhoOpenPages(t *testing.T) {
 	}
 }
 
+// A device has one handle in an installation and another in the next; the place of the apps without an
+// id has none.
+func TestDeviceHandle(t *testing.T) {
+	key, other := bytes.Repeat([]byte{1}, HandleKeyBytes), bytes.Repeat([]byte{2}, HandleKeyBytes)
+	h := DeviceHandle(key, "phone")
+	if !isHandle(h, DevicePrefix) || h != DeviceHandle(key, "phone") || h == DeviceHandle(key, "laptop") || h == DeviceHandle(other, "phone") {
+		t.Errorf("the handle of the device is %s", h)
+	}
+	if got := DeviceHandle(key, ""); got != "" {
+		t.Errorf("the handle of no device is %s", got)
+	}
+}
+
 func TestIsAccountHandle(t *testing.T) {
 	good := AccountPrefix + strings.Repeat("A", 18) + "27"
 	if !IsAccountHandle(good) {

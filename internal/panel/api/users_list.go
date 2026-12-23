@@ -431,6 +431,9 @@ func (h *handlers) pageViews(ctx context.Context, ids []int64) ([]UserView, erro
 	if err := h.groupsOf(ctx, &env, ids); err != nil {
 		return nil, err
 	}
+	if env.accounts, err = h.accountsOfUsers(ctx, ids); err != nil {
+		return nil, err
+	}
 	byID := make(map[int64]db.User, len(users))
 	for _, u := range users {
 		byID[u.ID] = u

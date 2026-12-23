@@ -18,7 +18,9 @@ operations:
     fields: [pii]
     note: >-
       объект — подписка отчёта; middleware сверяет селектор по владельцу отчёта (§4.7).
-      ip, device_name и text (слова подписчика) — pii
+      ip, device_name и text (слова подписчика, без ссылок и ключей) — pii. logs приходит, только если
+      подписку отчёта накрывает и users.link:read: в логах бывает её ссылка; иначе пусто. Аддон не
+      отмечает отчёт прочитанным
   - op: list-custom-fields
     method: GET
     path: /api/v1/custom-fields

@@ -32,6 +32,8 @@ type AddonGate struct {
 	// actions (§6.9): both in the action's own transaction (addonAction).
 	Access  v3auth.ObjectAccessStore
 	Journal ActionJournal
+	// Handles make what stands for an account and a device in the answers (§4.7, §9.4).
+	Handles *v3store.Handles
 	// Exhausted is told of a call answered 429 budget_exhausted, of each one: it tells the admin once
 	// a window (§4.6). nil: nobody is told.
 	Exhausted func(ctx context.Context, s v3auth.BudgetSpend)

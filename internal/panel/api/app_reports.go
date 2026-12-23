@@ -6,21 +6,26 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/logbuf"
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/subsrc"
+	"mikan/internal/tgtext"
 )
 
 // The problem reports of mikan's own apps (subsrc/app_report.go): the subscriber's words and the
 // app's logs, cleaned of secrets, on the user's card next to the request log and the devices;
 // and how long they are kept and whether the admin is told of each. The words and the logs are
 // the subscriber's: an API key of the read scope and a support operator who may not see the
-// subscribers (hidesLinks) get the reports without them.
+// subscribers (hidesLinks) get the reports without them. An addon reads the words without the links and
+// keys in them, and the logs only where its users.link:read covers the subscription.
 
 // AppReportItem is a problem report as the user's card lists it.
 type AppReportItem struct {
@@ -79,7 +84,7 @@ func (h *handlers) registerAppReports() {
 	huma.Register(h.api, huma.Operation{OperationID: "user-app-reports", Method: http.MethodGet, Path: "/api/v1/users/{id}/app-reports",
 		Summary: "Отчёты о проблемах из приложений пользователя", Tags: tags}, h.userAppReports)
 	huma.Register(h.api, huma.Operation{OperationID: "get-app-report", Method: http.MethodGet, Path: "/api/v1/app-reports/{id}",
-		Summary: "Отчёт о проблеме с логами приложения", Description: "Отмечает отчёт прочитанным.", Tags: tags}, h.getAppReport)
+		Summary: "Отчёт о проблеме с логами приложения", Description: "Отмечает отчёт прочитанным, если его читает не аддон.", Tags: tags}, h.getAppReport)
 	huma.Register(h.api, huma.Operation{OperationID: "delete-app-report", Method: http.MethodDelete, Path: "/api/v1/app-reports/{id}",
 		Summary: "Удалить отчёт о проблеме", Tags: tags, DefaultStatus: http.StatusNoContent}, h.deleteAppReport)
 	huma.Register(h.api, huma.Operation{OperationID: "get-app-report-settings", Method: http.MethodGet, Path: "/api/v1/settings/app-reports",
@@ -112,14 +117,22 @@ func (h *handlers) userAppReports(ctx context.Context, in *userAppReportsInput) 
 }
 
 // getAppReport answers a report whole. Opening it is reading it: it is marked seen, unless the
-// reader may not see the words (hidesLinks), which leaves it for the admin.
+// reader may not see the words (hidesLinks) or is an addon, which leaves it for the admin.
 func (h *handlers) getAppReport(ctx context.Context, in *appReportInput) (*appReportOutput, error) {
 	r, err := h.appReport(ctx, in.ID)
 	if err != nil {
 		return nil, err
 	}
 	seen, logs := r.SeenAt.Valid, ""
-	if !hidesLinks(ctx) {
+	if p, addon := v3auth.PrincipalOf(ctx); addon {
+		opens, err := h.addonOpensLink(ctx, p, r.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if opens {
+			logs = r.Logs
+		}
+	} else if !hidesLinks(ctx) {
 		if err := h.d.Store.Q.MarkAppReportSeen(ctx, db.MarkAppReportSeenParams{ID: r.ID, SeenAt: sql.NullInt64{Int64: h.d.Now().Unix(), Valid: true}}); err != nil {
 			return nil, err
 		}
@@ -156,15 +169,37 @@ func (h *handlers) appReport(ctx context.Context, id int64) (db.GetAppReportRow,
 // appReportShown is the report as the reader may see it: without the subscriber's words for a
 // key of the read scope and an operator who may not see the subscribers (the logs go with them,
 // getAppReport), and without the device's own name for the latter, as the device list has it
-// (maskPeople, which knows the device by its hwid).
+// (maskPeople, which knows the device by its hwid). An addon has the words as reportWords leaves
+// them, whatever its users.link:read.
 func appReportShown(ctx context.Context, item AppReportItem) AppReportItem {
-	if hidesLinks(ctx) {
+	if _, addon := v3auth.PrincipalOf(ctx); addon {
+		item.Text = reportWords(item.Text)
+	} else if hidesLinks(ctx) {
 		item.Text = ""
 	}
 	if hidesPeople(ctx) {
 		item.DeviceName = ""
 	}
 	return item
+}
+
+// reportWords are the subscriber's words for an addon: a link of any kind and what has the look of a
+// key give way to logbuf.Mark. A subscriber may well have sent their own subscription along.
+func reportWords(text string) string {
+	var b strings.Builder
+	end := 0
+	for _, l := range tgtext.Links(tgtext.Text{Plain: text}) {
+		if l.End <= end {
+			continue
+		}
+		if l.Start >= end {
+			b.WriteString(text[end:l.Start])
+			b.WriteString(logbuf.Mark)
+		}
+		end = l.End
+	}
+	b.WriteString(text[end:])
+	return logbuf.Redact(b.String())
 }
 
 func (h *handlers) getAppReportSettings(ctx context.Context, _ *struct{}) (*appReportSettingsOutput, error) {

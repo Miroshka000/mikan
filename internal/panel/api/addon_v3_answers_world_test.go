@@ -131,7 +131,7 @@ func (w *answersWorld) wholePanel() {
 		},
 		HappLink: subs.HappLink, RoutesPreview: subs.Preview, CheckTemplate: subs.CheckTemplate, TemplatePreview: subs.PreviewTemplate, ServerNames: subs.ServerNames, SubPreview: subs.PreviewUser,
 		AddonGate: &AddonGate{Peers: w.host, Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.NewIdempotency(st.Q), Budgets: v3store.Budgets{}, Tx: st.Tx,
-			Access: v3store.NewObjectAccess(st.Q), Journal: audit.Journal{}},
+			Access: v3store.NewObjectAccess(st.Q), Journal: audit.Journal{}, Handles: v3store.NewHandles(st.Q)},
 		AddonsV3: true,
 	})
 	if err != nil {
@@ -279,7 +279,7 @@ func (w *answersWorld) addSubscriber() {
 	w.device = w.count(`SELECT id FROM bound_devices WHERE user_id = $1`, w.user)
 	w.secrets["the subscription's token"], w.secrets["a slot's uuid"] = u.SubToken, slot.Uuid
 	w.report, err = w.st.Q.AddAppReport(ctx, db.AddAppReportParams{UserID: w.user, At: w.now().Unix(), App: "mikan/1.5.0", Agent: "Mikan/1.5.0", Ip: v3OnlineIPs[0],
-		Os: "Android", OsVersion: "15", Model: "Pixel 8", Text: "it does not work", Logs: "GET https://" + answersSubAddress + "/s/" + u.SubToken + "\ndial " + answersNodeHost + " as " + slot.Uuid})
+		Os: "Android", OsVersion: "15", Model: "Pixel 8", Text: "it does not work: https://" + answersSubAddress + "/s/" + u.SubToken, Logs: "dial tcp: i/o timeout"})
 	if err != nil {
 		w.t.Fatal(err)
 	}

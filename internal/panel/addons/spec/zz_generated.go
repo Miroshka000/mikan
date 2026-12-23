@@ -1731,7 +1731,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 	"openapi.BoundDeviceView": {
 		"app":          FieldPublic,
 		"created_at":   FieldPublic,
-		"hwid":         FieldSecret,
+		"hwid":         FieldPublic,
 		"id":           FieldPublic,
 		"last_ip":      FieldPii,
 		"last_seen":    FieldPublic,
@@ -1854,7 +1854,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"admin":     FieldAdmin,
 		"banned_at": FieldPublic,
 		"forever":   FieldPublic,
-		"hwid":      FieldSecret,
+		"hwid":      FieldPublic,
 		"id":        FieldPublic,
 		"label":     FieldPii,
 		"until":     FieldPublic,
@@ -2535,6 +2535,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"total":    FieldPublic,
 	},
 	"openapi.PaymentView": {
+		"account":     FieldPublic,
 		"amount":      FieldPublic,
 		"applied_at":  FieldPublic,
 		"created_at":  FieldPublic,
@@ -2730,6 +2731,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"open":    FieldPublic,
 	},
 	"openapi.ReissueResult": {
+		"account":            FieldPublic,
 		"billing_day":        FieldPublic,
 		"boost":              FieldPublic,
 		"bound_devices":      FieldPublic,
@@ -3229,6 +3231,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"name":  FieldPii,
 	},
 	"openapi.TopupView": {
+		"account":     FieldPublic,
 		"amount":      FieldPublic,
 		"balance":     FieldPublic,
 		"created_at":  FieldPublic,
@@ -3372,6 +3375,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"updated_at":        FieldPublic,
 	},
 	"openapi.UserView": {
+		"account":            FieldPublic,
 		"billing_day":        FieldPublic,
 		"boost":              FieldPublic,
 		"bound_devices":      FieldPublic,
@@ -3422,6 +3426,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 var FieldParts = map[string]string{
 	"openapi.AccountDevice":       "devices:read",
 	"openapi.AccountSubscription": "users:read",
+	"openapi.AppReportView":       "users.link:read",
 }
 
 // Points are the extension points of §8 by name (points.yaml).
