@@ -18,6 +18,7 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
 	"mikan/internal/bottext"
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/bot/echo"
 	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/bot/links"
@@ -157,6 +158,7 @@ type world struct {
 	log     *logBuffer
 	uploads string
 	bot     *holder.Holder
+	reads   *activity.Recorder
 	h       *Handler
 
 	mu  sync.Mutex
@@ -218,7 +220,8 @@ func (w *world) over(st *store.Store) *Handler {
 	w.t.Helper()
 	log, set := slog.New(slog.NewTextHandler(w.log, nil)), settings.Cached(st.Q, time.Minute)
 	noCode := func(string) bool { return false }
-	w.bot = holder.New(holder.Deps{Store: st, Settings: settings.New(st.Q), LinkCode: noCode, Log: log, Now: w.clock})
+	w.reads = activity.NewRecorder(st.Q, log, w.clock)
+	w.bot = holder.New(holder.Deps{Store: st, Settings: settings.New(st.Q), Reads: w.reads, LinkCode: noCode, Log: log, Now: w.clock})
 	uploads, err := NewParser(w.uploads)
 	if err != nil {
 		w.t.Fatal(err)

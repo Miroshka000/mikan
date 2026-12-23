@@ -77,7 +77,7 @@ func (s *Service) Webhook(ctx context.Context, iid string, n Notification) (stri
 	}
 	body := webhookBody{itemBody: a.item(), RemoteIP: n.RemoteIP, SecretHeaders: takeSecrets(headers, a.build.secrets, values),
 		Headers: headers, Body: base64.StdEncoding.EncodeToString(n.Body)}
-	return ask(ctx, s, iid, item{id: itemID(kindWebhook, 0), kind: kindWebhook, body: body}, noticeOf)
+	return ask(ctx, s, iid, item{id: itemID(kindWebhook, 0), kind: kindWebhook, body: body, personal: len(headers) > 0 || len(n.Body) > 0}, noticeOf)
 }
 
 // passedHeaders are the headers of a notification that go to its adapter, within the bounds of the

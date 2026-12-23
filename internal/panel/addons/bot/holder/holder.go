@@ -6,6 +6,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/bot/echo"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/events"
@@ -48,10 +51,13 @@ type Presses interface {
 	Press(ctx context.Context, q *tgapi.CallbackQuery) error
 }
 
+// scopeHolder is the permission of the one that holds the bot.
+const scopeHolder = "bot:holder"
+
 // PanelPrefix begins the data of the panel's own buttons: no addon may set it or see it.
 const PanelPrefix = "~"
 
-// Deps are what a Holder asks. All but Client are required.
+// Deps are what a Holder asks. All but Client and Reads are required.
 type Deps struct {
 	Store    *store.Store
 	Settings *settings.Settings
@@ -61,8 +67,10 @@ type Deps struct {
 	// Client asks Telegram as the bot, nil while the bot is off (tgate.Gateway.Client). A nil Client is a
 	// panel without one: what a holder put on the bot stays there.
 	Client func() *tgapi.Client
-	Log    *slog.Logger
-	Now    func() time.Time
+	// Reads counts what the holder gets of the people who write to the bot (§6.9); nil counts nothing.
+	Reads *activity.Recorder
+	Log   *slog.Logger
+	Now   func() time.Time
 }
 
 // Holder keeps the bot's updates for the installation that holds it, and what that installation may
@@ -105,6 +113,11 @@ func (h *Holder) SetLinker(l Linker) { h.linker = l }
 // SetPresses plugs in what takes the presses of the panel's own buttons, before the first update;
 // without it they are dropped.
 func (h *Holder) SetPresses(p Presses) { h.presses = p }
+
+// CountRead counts that the installation iid got the personal data of people through the bot.
+func (h *Holder) CountRead(iid string, people int) {
+	h.d.Reads.Read(iid, scopeHolder, addonauth.SelectorBotContacts, people)
+}
 
 // Credits are the calls the updates and the notices give the holder.
 func (h *Holder) Credits() *Credits { return h.credits }

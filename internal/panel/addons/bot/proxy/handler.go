@@ -30,7 +30,10 @@ const (
 	answerTime = 30 * time.Second
 )
 
-const methodUpdates = "getUpdates"
+const (
+	methodUpdates = "getUpdates"
+	methodGetChat = "getChat"
+)
 
 // Callers tells whose bot token a request came with: api.AddonGate.
 type Callers interface {
@@ -179,11 +182,14 @@ func (h *Handler) serve(ctx context.Context, conn *http.ResponseController, r *h
 	return a, err
 }
 
-// remember keeps of a call that did what it asked what the panel needs later: the path of a file, and what
-// the holder changed of the bot's face.
+// remember keeps of a call that did what it asked what the panel needs later: the path of a file, that the
+// holder read of a subscriber, and what it changed of the bot's face.
 func (h *Handler) remember(ctx context.Context, iid string, method string, face func(*holder.Face), a answer) {
-	if method == methodGetFile {
+	switch method {
+	case methodGetFile:
 		h.files.keep(iid, pathOf(a.body), h.d.Now())
+	case methodGetChat:
+		h.d.Holder.CountRead(iid, 1)
 	}
 	if face == nil {
 		return
