@@ -12,6 +12,7 @@ on:
       - ".github/workflows/telegrambot.yml"
       - "cmd/mikan-telegram/**"
       - "internal/bottext/**"
+      - "internal/panel/app/addon_bot_*"
       - "internal/panel/app/bot_*"
       - "internal/telegrambot/**"
       - "sdk/addon-go/**"
@@ -23,6 +24,7 @@ on:
       - "internal/tgapi/**"
       - "internal/tgtext/**"
       - "test/fakes/**"
+      - "testdata/addons-v3/bot-golden/**"
       - "go.mod"
       - "go.sum"
   # For a commit no push of its own has checked: by hand, on dev.
@@ -37,6 +39,20 @@ jobs:
     name: telegrambot
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # The PostgreSQL of the panel in the tests, the one of ci.yml.
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+        env:
+          POSTGRES_USER: mikan_test
+          POSTGRES_PASSWORD: mikan_test
+          POSTGRES_DB: mikan_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U mikan_test -d mikan_test"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      MIKAN_TEST_DATABASE_URL: postgres://mikan_test:mikan_test@localhost:5432/mikan_test?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +70,11 @@ jobs:
         run: |
           go vet ./cmd/mikan-telegram ./internal/telegrambot ./internal/bottext ./internal/tgapi
           go test -race ./cmd/mikan-telegram ./internal/telegrambot ./internal/bottext ./internal/tgapi
+      # The names begin with TestBot: bot_screens_test.go and what comes beside it.
+      - name: the bot against the panel itself
+        env:
+          CGO_ENABLED: "1"
+        run: go test -race -run '^TestBot' ./internal/panel/app
       - name: the program builds as in its image and names itself
         env:
           CGO_ENABLED: "0"

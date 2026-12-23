@@ -237,7 +237,8 @@ func TestChannelInFront(t *testing.T) {
 	}
 }
 
-// What is no tap on the menu: the owner's answer to the question of 2.x, an ad's link, a chat of many.
+// What is no tap on the menu: the owner's answer to the question of 2.x, an ad's link, one with a code of
+// nobody's, a chat of many.
 func TestOtherUpdates(t *testing.T) {
 	s := newStage(t)
 	menu := s.menu()
@@ -249,6 +250,12 @@ func TestOtherUpdates(t *testing.T) {
 	s.say("/start c_ad-2027")
 	if !slices.Contains(s.panel.made(), "campaign c_ad-2027") {
 		t.Errorf("the campaign is not told: %v", s.panel.made())
+	}
+	s.settle()
+	from = s.tg.Count()
+	s.say("/start nonsense")
+	if got := s.done(from, "sendMessage", 1)[0].Str("text"); !strings.HasPrefix(got, bottext.Words("ru").LinkInvalid+"\n\n") {
+		t.Errorf("a code of nobody's: %q", got)
 	}
 	s.settle()
 	from, asked := s.tg.Count(), len(s.panel.made())

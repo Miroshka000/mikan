@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +21,7 @@ import (
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
+	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/spec"
@@ -29,6 +32,8 @@ import (
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/store/storetest"
+	"mikan/internal/panel/tlscert"
 	"mikan/test/fakes/telegram"
 )
 
@@ -85,8 +90,9 @@ type botAddonProcess struct {
 }
 
 // newBotWorld starts the world in lang, "ru" or "en", with the bot held by holderIID, officialBot or
-// communityBot. Both installations have the rights of the official bot (spec.OfficialBotCeiling) with the
-// budgets of their tiers, but bot:holder and what goes with it is the holder's alone.
+// communityBot. Both installations have the rights of the official bot (spec.OfficialBotCeiling), the bot
+// itself as far as its manifest asks for them, with the budgets of their tiers; but bot:holder and what
+// goes with it is the holder's alone.
 func newBotWorld(t *testing.T, lang, holderIID string) *botWorld {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -101,7 +107,10 @@ func newBotWorld(t *testing.T, lang, holderIID string) *botWorld {
 	w.tg = telegram.New(telegram.Config{Token: realBotToken, Now: func() time.Time { return w.clock() }})
 	api := httptest.NewServer(w.tg)
 	t.Cleanup(api.Close)
-	w.harness = newHarness(t, func(o *Options) { o.AddonsV3, o.DataDir, o.TelegramAPI = true, data, api.URL })
+	certs := w.trustedCert(data)
+	w.harness = newHarness(t, func(o *Options) {
+		o.AddonsV3, o.DataDir, o.TelegramAPI, o.TelegramLimits, o.Certs = true, data, api.URL, unpaced, certs
+	})
 	w.setNow(w.world.Now)
 
 	w.fill()
@@ -112,6 +121,28 @@ func newBotWorld(t *testing.T, lang, holderIID string) *botWorld {
 	w.must(err)
 	w.run()
 	return w
+}
+
+// trustedCert is the certificate manager of a panel whose certificate a CA has issued for the address of
+// world.json: Telegram opens the Mini App there.
+func (w *botWorld) trustedCert(data string) *acme.Manager {
+	w.t.Helper()
+	base, err := url.Parse(w.world.SubBase)
+	w.must(err)
+	cert, key := testCert(w.t, base.Hostname(), w.now.AddDate(1, 0, 0))
+	dir := filepath.Join(data, "tls", "acme")
+	w.must(os.MkdirAll(dir, 0o755))
+	w.must(os.WriteFile(filepath.Join(dir, "cert.pem"), []byte(cert), 0o600))
+	w.must(os.WriteFile(filepath.Join(dir, "key.pem"), []byte(key), 0o600))
+	// The panel's own store is not there yet: the address comes from another.
+	st, err := storetest.Open(w.ctx, w.t.TempDir())
+	w.must(err)
+	defer st.Close()
+	set := settings.New(st.Q)
+	w.must(settings.Set(w.ctx, set, settings.KeyDomain, base.Hostname()))
+	certs := acme.New(data, &tlscert.Holder{}, nil, set, slog.New(slog.DiscardHandler), func() time.Time { return w.world.Now })
+	certs.Load(w.ctx)
+	return certs
 }
 
 // must fails the test for an error of the world's own work.
@@ -187,7 +218,11 @@ func (w *botWorld) install(iid, ref string, tier spec.Tier, source, holderIID st
 	a := w.addons[iid]
 	manifest := secure.SHA256Hex(string(a.manifest))
 	permissions := addonauth.Grant{}
-	settled, _ := spec.Cap(spec.OfficialBotCeiling, spec.OfficialBotCeiling, tier)
+	asked := spec.OfficialBotCeiling
+	if iid == officialBot {
+		asked = w.asksOf(botManifest(w.t))
+	}
+	settled, _ := spec.Cap(asked, spec.OfficialBotCeiling, tier)
 	for _, p := range settled {
 		if iid != holderIID && (p.Scope == "bot:holder" || slices.Contains(spec.Scopes[p.Scope].Requires, "bot:holder")) {
 			continue

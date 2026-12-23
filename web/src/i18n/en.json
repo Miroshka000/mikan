@@ -963,7 +963,7 @@
       "grant_suspended": "The addon's permissions are suspended: resume them or approve the addon again first",
       "addon_state": "The addon is in another state by now: reload the page",
       "addon_installed": "The addon of this publisher is installed from another place already ({value}). Update it from there or remove it first",
-      "holder_taken": "The bot already has a holder: {value}. Take this permission from it or remove it",
+      "holder_taken": "Another addon already holds the bot: {value}. You can hand the bot over on the card of an installed addon",
       "catalog_stale": "The catalog of addons is out of date: nothing can be installed or updated for now, what is installed runs on. Try again in a minute; if that does not help, check the server's clock",
       "manifest_signature": "The signature of the manifest does not match: this version cannot be installed",
       "panel_outdated": "The addon needs a newer panel ({value}): update mikan",
@@ -6487,6 +6487,8 @@
       "transfer": "Give it to this addon",
       "discard": "Delete it for good. It cannot be restored, even if the addon does not start"
     },
+    "takeHolder": "Take the bot from {holder}: it will no longer answer subscribers and loses the chats granted to it.",
+    "takeHolderAck": "Hand the bot to this addon",
     "reauth": "The addon has critical permissions: confirm with your password.",
     "notReady": "It cannot be approved yet: one of the permissions has no conditions set.",
     "readOnly": "A support operator can see the permissions but cannot approve an addon.",
@@ -6505,6 +6507,8 @@
       "overview": "State",
       "rights": "Permissions",
       "activity": "Activity",
+      "chats": "Chats",
+      "alerts": "Alerts",
       "settings": "Settings"
     },
     "state": {
@@ -6880,6 +6884,94 @@
       "used": "{used} of {limit}",
       "ends": "Renews {when}"
     }
+  },
+  "addonChats": {
+    "title": "Chats to publish in",
+    "sub": "Groups and channels the addon writes to as the bot",
+    "notGiven": "The addon may not publish in chats. The bot's holder gets this permission; you can give it under Permissions.",
+    "none": "No chats yet. The addon writes only to people who wrote to the bot themselves.",
+    "type": {
+      "group": "group",
+      "supergroup": "supergroup",
+      "channel": "channel"
+    },
+    "topic": "topic {n}",
+    "members": "{n, plural, one {# member} other {# members}}",
+    "granted": "Granted {when}",
+    "lostAt": "The grant ended {when}",
+    "lost": "not in force",
+    "reason": {
+      "migrated": "The group became a supergroup with another id. Grant it again.",
+      "bot_not_member": "The bot was removed from the chat.",
+      "bot_cannot_post": "The bot is no longer allowed to post in the chat.",
+      "closed_chat": "The panel uses the chat itself now: notifications, alerts, the status or the required channel.",
+      "other": "The panel ended the grant."
+    },
+    "revoke": "Revoke",
+    "forget": "Remove from the list",
+    "revokeTitle": "Revoke the chat “{title}”?",
+    "revokeText": "The addon cannot write there from its next request on. What it sent stays in the chat.",
+    "revoked": "The chat “{title}” is revoked",
+    "chat": "Chat",
+    "chatHint": "A numeric id, @name or a t.me link to the chat or to a message in it. The bot must be in the chat and allowed to post, and your Telegram account its creator or an administrator.",
+    "thread": "Forum topic",
+    "threadHint": "The topic's number, to allow that topic alone: it is in the link to the topic. Empty means the whole chat.",
+    "threadWrong": "Enter the topic's number: a whole number above zero",
+    "check": "Check",
+    "grantTitle": "Grant the chat to the addon?",
+    "grant": "Grant",
+    "grantedDone": "The chat “{title}” is granted",
+    "public": "The chat is public: anyone can read what the addon writes there.",
+    "reads": "What the addon reads and could send to this chat",
+    "readsNothing": "The addon reads nothing.",
+    "readsUnknown": "The panel does not accept the addon's manifest and does not know what it reads.",
+    "level": "The addon's permissions with this chat",
+    "reauth": "With this chat the addon's permissions are critical: confirm with your password.",
+    "readOnly": "Only the administrator grants chats.",
+    "gone": "{id}: this chat is not granted to the addon",
+    "noChats": "First grant the addon a chat under Chats."
+  },
+  "addonAlerts": {
+    "title": "The addon's alerts",
+    "sub": "The last 200 at most, newest first",
+    "none": "No alerts",
+    "noneText": "What the addon warns the administrator about will show here.",
+    "out": "Send to the alert channels",
+    "outHint": "Once a minute at most, the rest go as one message. When off, the alerts stay here only.",
+    "outOn": "The addon's alerts go to the alert channels too",
+    "outOff": "The addon's alerts stay in the panel",
+    "says": "{name} says",
+    "fresh": "new",
+    "hidden": "The text is hidden: it may hold subscribers' data.",
+    "level": {
+      "info": "info",
+      "warn": "warning",
+      "error": "error"
+    },
+    "unread": "{n, plural, one {# unread alert} other {# unread alerts}}"
+  },
+  "botHolder": {
+    "title": "The service bot",
+    "now": "{holder} answers in the bot now.",
+    "nobody": "Nobody answers in the bot now.",
+    "gives": "What the addon will be able to do with the bot",
+    "take": "Make it the holder",
+    "takeTitle": "Hand the bot to {name}?",
+    "takeFrom": "{name} will answer subscribers instead of {holder}. {holder} loses the bot, the chats granted to it and its open questions to subscribers; its other permissions stay.",
+    "takeFree": "{name} will answer subscribers: nobody answers in the bot now.",
+    "reauth": "The bot's holder sees the messages of every subscriber: confirm with your password.",
+    "taken": "{name} answers in the bot now",
+    "faceKept": "Telegram did not remove the previous holder's commands or menu button: they stay until the new one sets its own.",
+    "refused": {
+      "addon_state": "Only a running addon can get the bot: start it first."
+    },
+    "who": "Who answers in the bot",
+    "whoSub": "The addon that gets the subscribers' messages",
+    "nobodyText": "Nobody: the subscribers' messages wait a day for a holder to take them.",
+    "previous": "{name} answered before it",
+    "officialReturns": "If it is stopped or removed, the official addon takes the bot back.",
+    "officialGone": "The official bot is removed: if the holder is stopped, nobody will answer in the bot.",
+    "offers": "The bot can be handed to"
   },
   "addonSettings": {
     "title": "Settings of the addon",

@@ -219,3 +219,103 @@ export function useSetAddonEgressLimit(iid: string) {
     onSettled: () => qc.invalidateQueries({ queryKey: qk.addonInstall(iid) }),
   });
 }
+
+// The bot of the service and the chats it publishes in.
+
+/** Who answers in the bot, and the installations it may be handed to. Only for a panel with the addons v3. */
+export function useBotHolder(enabled = true) {
+  return useQuery({ queryKey: qk.botHolder, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/telegram/holder", { signal })), enabled });
+}
+
+/** Hands the bot to an installation. The caller's reset() drops the password, as with an approval. */
+export function useTakeBotHolder(iid: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    gcTime: 0,
+    mutationFn: (body: Schemas["BotHolderTakeInputBody"]) => unwrap(api.POST("/api/v1/addon-installs/{iid}/holder", { params: { path: { iid } }, body })),
+    // A refusal is read again too: the bot or the permissions are not those the admin saw.
+    onSettled: () => {
+      addonInstallsChanged(qc);
+      void qc.invalidateQueries({ queryKey: qk.telegram });
+    },
+  });
+}
+
+/** The groups and channels granted to an installation, with those the panel took back. */
+export function useAddonChats(iid: string) {
+  return useQuery({
+    queryKey: qk.addonChats(iid),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/addon-installs/{iid}/chats", { params: { path: { iid } }, signal })),
+    select: (r) => r.chats,
+  });
+}
+
+/** A chat as the admin names it. */
+export type ChatRef = Schemas["AddonChatRef"];
+
+/** Asks Telegram of a chat before it is granted; nothing changes. */
+export function useCheckAddonChat(iid: string) {
+  return useMutation({ mutationFn: (body: ChatRef) => unwrap(api.POST("/api/v1/addon-installs/{iid}/chats/check", { params: { path: { iid } }, body })) });
+}
+
+/** Grants a chat as the check showed it. The caller's reset() drops the password, as with an approval. */
+export function useGrantAddonChat(iid: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    gcTime: 0,
+    mutationFn: (body: Schemas["AddonChatGrantInputBody"]) => unwrap(api.POST("/api/v1/addon-installs/{iid}/chats", { params: { path: { iid } }, body })),
+    // The grant of the installation changes with its chats.
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.addonInstalls }),
+  });
+}
+
+export function useRevokeAddonChat(iid: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, thread_id: thread }: Pick<Schemas["AddonChatView"], "id" | "thread_id">) =>
+      unwrap(api.DELETE("/api/v1/addon-installs/{iid}/chats/{chat}", { params: { path: { iid, chat: id }, query: { thread } } })),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.addonInstalls }),
+  });
+}
+
+// What the addons tell the admin.
+
+/** The alerts of an installation, and whether they go to the alert channels too. */
+export function useAddonAlerts(iid: string) {
+  return useQuery({
+    queryKey: qk.addonAlerts(iid),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/addon-installs/{iid}/alerts", { params: { path: { iid } }, signal })),
+    refetchInterval: WATCHED_MS,
+  });
+}
+
+/** Marks the alerts up to one as seen. The list is left as it is: what was new to the admin stays marked until its next read. */
+export function useSeeAddonAlerts(iid: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (upto: number) => unwrap(api.POST("/api/v1/addon-installs/{iid}/alerts/seen", { params: { path: { iid } }, body: { upto } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.addonAlertsUnread }),
+  });
+}
+
+export function useSetAddonAlertsOut(iid: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (out: boolean) => unwrap(api.PUT("/api/v1/addon-installs/{iid}/alerts/out", { params: { path: { iid } }, body: { out } })),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.addonAlerts(iid) }),
+  });
+}
+
+/** How often the count of unread alerts is asked for: it stands in the menu of every screen. */
+const UNREAD_ALERTS_MS = 60_000;
+
+/** How many alerts the admin has not seen, in all and by installation. */
+export function useUnreadAddonAlerts(enabled: boolean) {
+  return useQuery({
+    queryKey: qk.addonAlertsUnread,
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/addon-alerts/unread", { signal })),
+    enabled,
+    staleTime: UNREAD_ALERTS_MS,
+    refetchInterval: UNREAD_ALERTS_MS,
+  });
+}

@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Schemas } from "../../api/client";
-import { consentQuery, useApproveAddon, type ConsentTarget } from "../../api/hooks";
+import { consentQuery, useApproveAddon, useBotHolder, type ConsentTarget } from "../../api/hooks";
 import { useSupportMode } from "../../api/support";
 import { Drawer, DrawerFooter } from "../../components/overlay";
 import { Refusals } from "../../components/refusals";
@@ -33,6 +33,7 @@ import {
   type KeptChoice,
 } from "./addon-consent-model";
 import { DangerPill, ScopeList, type Choosing } from "./addon-consent-scopes";
+import { holderName } from "./addon-holder-model";
 import { ShieldBanner, Tick } from "./market-parts";
 
 type Installed = Schemas["AddonInstallView"];
@@ -150,9 +151,10 @@ function useApproval(target: ConsentTarget, consent: Consent, done: (view: Insta
     const why = consentRefusalOf(e);
     setRefusal(why);
     if (why.left) setAnswers((a) => ({ ...a, left: why.left, kept: undefined }));
+    if (why.holder) setAnswers((a) => ({ ...a, holder: why.holder, takeHolder: false }));
     if (why.changed) {
       // What he agreed to is no longer what is asked.
-      setAnswers((a) => ({ ...a, ack: false, password: "", totp: "" }));
+      setAnswers((a) => ({ ...a, ack: false, takeHolder: false, password: "", totp: "" }));
       consent.retry();
     }
   };
@@ -297,6 +299,7 @@ function AnswerFields({ id, w, approval }: { id: string; w: ConsentWindow; appro
           ))}
         </fieldset>
       ) : null}
+      {answers.holder ? <HolderAnswer holder={answers.holder} taken={!!answers.takeHolder} disabled={sending} onChange={(takeHolder) => set({ takeHolder })} /> : null}
       {withPassword ? (
         <div className="mt-4">
           <p className="mb-3">{t("addonConsent.reauth")}</p>
@@ -304,6 +307,21 @@ function AnswerFields({ id, w, approval }: { id: string; w: ConsentWindow; appro
         </div>
       ) : null}
       {w.ready ? null : <p className="mt-4 text-[var(--honey-600)]">{t("addonConsent.notReady")}</p>}
+    </div>
+  );
+}
+
+/** The bot has another holder: whether this addon takes it from him. */
+function HolderAnswer({ holder, taken, disabled, onChange }: { holder: string; taken: boolean; disabled: boolean; onChange: (taken: boolean) => void }) {
+  const now = useBotHolder().data?.holder;
+  return (
+    <div className="mt-4">
+      <p className="banner warn" role="alert">
+        {t("addonConsent.takeHolder", { holder: now?.iid === holder ? holderName(now) : holder })}
+      </p>
+      <Tick checked={taken} disabled={disabled} onChange={onChange}>
+        {t("addonConsent.takeHolderAck")}
+      </Tick>
     </div>
   );
 }

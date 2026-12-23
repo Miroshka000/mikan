@@ -62,6 +62,7 @@ import (
 	"mikan/internal/panel/tlscert"
 	"mikan/internal/panel/updates"
 	"mikan/internal/panel/webhooks"
+	"mikan/internal/tgapi"
 )
 
 // Panel is the fully wired HTTP side of the panel, without the listener.
@@ -199,6 +200,8 @@ type Options struct {
 	Autotune autotune.Options
 	// TelegramAPI is the Bot API; "" is Telegram's.
 	TelegramAPI string
+	// TelegramLimits pace what goes to it; zero means tgapi.DefaultLimits.
+	TelegramLimits tgapi.Limits
 	// SubPort moves the subscription port (0: none) and SubPortError says why the saved
 	// one is not served; nil where the panel runs no server (tests, the CLI).
 	SubPort      func(port int) error

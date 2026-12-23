@@ -2,11 +2,12 @@
 // each holds). Every text of the author's is plain text, in an element of its own direction.
 import { Plus, X } from "lucide-react";
 import { useId, type ReactNode } from "react";
-import { useFolders, useGroups, useInbounds, useNodes, useTariffs } from "../../api/hooks";
+import { useAddonChats, useFolders, useGroups, useInbounds, useNodes, useTariffs } from "../../api/hooks";
 import { Select } from "../../components/select";
 import { Button, Field } from "../../components/ui";
 import { t } from "../../i18n";
 import { nodeLabel } from "../../lib/node-label";
+import { openChats } from "./addon-chats-model";
 import {
   errorOf,
   fieldsOf,
@@ -30,6 +31,8 @@ import {
 
 /** What every control of the form shares. */
 type FormPart = {
+  /** The installation: a chat is picked from those granted to it. */
+  iid: string;
   /** Starts the ids of the controls. */
   id: string;
   errors: Readonly<FormErrors>;
@@ -228,6 +231,10 @@ const PICKERS: Record<RefKind, (props: ControlProps) => ReactNode> = {
     const inbounds = useInbounds();
     return <ObjectSelect {...props} objects={inbounds.data?.map((i) => ({ id: i.id, name: i.display_name || i.name }))} failed={inbounds.isError} />;
   },
+  chat: function ChatPicker(props) {
+    const chats = useAddonChats(props.form.iid);
+    return <ObjectSelect {...props} objects={chats.data && openChats(chats.data)} failed={chats.isError} gone={(id) => t("addonChats.gone", { id })} none={t("addonChats.noChats")} />;
+  },
 };
 
 function PickControl(props: ControlProps) {
@@ -236,15 +243,36 @@ function PickControl(props: ControlProps) {
 }
 
 /** One of the panel's objects by its name; one that is gone since it was picked stays in sight by its id. */
-function ObjectSelect({ objects, failed, ...props }: ControlProps & { objects: { id: number; name: string }[] | undefined; failed: boolean }) {
+function ObjectSelect({
+  objects,
+  failed,
+  gone = (id) => t("addonSettings.gone", { id }),
+  none,
+  ...props
+}: ControlProps & {
+  objects: { id: number; name: string }[] | undefined;
+  failed: boolean;
+  /** What is said of a picked one that is gone. */
+  gone?: (id: string) => string;
+  /** What to do when there is nothing to pick from. */
+  none?: string;
+}) {
   const { form, f, label, way } = props;
   const { input, text, error } = useControl(props);
   const isGone = text !== "" && objects !== undefined && !objects.some((o) => String(o.id) === text);
+  const hint = none && objects?.length === 0 ? (
+    <>
+      <span className="block">{none}</span>
+      <Hints f={f} />
+    </>
+  ) : (
+    hintOf(f)
+  );
   return (
-    <Field label={label} htmlFor={input.id} hint={hintOf(f)} error={error ?? (failed && !objects ? t("common.loadFailed") : undefined)}>
+    <Field label={label} htmlFor={input.id} hint={hint} error={error ?? (failed && !objects ? t("common.loadFailed") : undefined)}>
       <Select {...input} disabled={form.disabled || !objects} className="input" value={text} onChange={(e) => form.change(way, e.target.value)}>
         <option value="">{t("addons.form.notChosen")}</option>
-        {isGone ? <option value={text}>{t("addonSettings.gone", { id: text })}</option> : null}
+        {isGone ? <option value={text}>{gone(text)}</option> : null}
         {objects?.map((o) => (
           <option key={o.id} value={o.id}>
             {o.name}
