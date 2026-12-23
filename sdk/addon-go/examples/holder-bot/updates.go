@@ -2,89 +2,147 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go"
+	"github.com/Miroshka000/mikan/sdk/addon-go/bot"
 )
 
-// Callback data of the example's own buttons. They never start with «~»: that
-// prefix belongs to the panel's confirmations and the proxy refuses it (the addons-v3/bot docs).
 const (
-	cbMenu = "menu"
-	cbBuy  = "buy:"  // buy:<offer>
-	cbPay  = "pay:"  // pay:<offer>:<method>
-	cbLink = "link:" // link:<subscription id>
+	retryPauseMax  = 30 * time.Second
+	confirmTimeout = 3 * time.Second
 )
 
-func (b *bot) updatesLoop(ctx context.Context) error {
+// update has the fields of Telegram's the example reads. The field mikan is the SDK's.
+type update struct {
+	ID      int64 `json:"update_id"`
+	Message *struct {
+		Chat chat   `json:"chat"`
+		Text string `json:"text"`
+	} `json:"message"`
+	Callback *struct {
+		ID   string `json:"id"`
+		From chat   `json:"from"` // the bot's chat with someone has his id
+		Data string `json:"data"`
+	} `json:"callback_query"`
+}
+
+type chat struct {
+	ID int64 `json:"id"`
+}
+
+// updates is the loop of getUpdates. An update is confirmed by the next request once it is handled,
+// so one the addon has not got to comes again after a restart.
+func (h *holder) updates(c *addon.Ctx) error {
+	if h.tg.base == "" {
+		return nil // the bot is another addon's; the SDK has written what is missing
+	}
 	var offset int64
-	for attempt := 0; ; {
-		updates, err := b.tg.getUpdates(ctx, offset, updatesTimeoutSec)
-		if err != nil {
-			if ctx.Err() != nil || isFatal(err) {
-				return err
+	defer func() { h.confirm(c, offset) }()
+	for failures := 0; c.Err() == nil; {
+		var batch []json.RawMessage
+		err := h.tg.call(c, "getUpdates", map[string]any{"offset": offset, "timeout": pollSeconds,
+			"allowed_updates": []string{"message", "callback_query"}}, &batch)
+		for _, raw := range batch {
+			if c.Err() != nil {
+				return nil
 			}
-			b.log.Warn("getUpdates failed", "err", err)
-			if err := pause(ctx, attempt); err != nil {
-				return err
+			var id int64
+			if id, err = h.take(raw); err != nil {
+				break
 			}
-			attempt++
+			offset = id + 1
+		}
+		if err == nil {
+			failures = 0
 			continue
 		}
-		attempt = 0
-		for _, u := range updates {
-			b.handleUpdate(ctx, u)
-			offset = u.UpdateID + 1
+		if c.Err() != nil {
+			return nil
 		}
+		c.Log.Warn("the updates do not come", "reason", err)
+		if sleep(c, pauseAfter(err, failures)) != nil {
+			return nil
+		}
+		failures++
+	}
+	return nil
+}
+
+// confirm tells of what is handled when the addon stops, as no request comes after it: these updates
+// would come once more.
+func (h *holder) confirm(c *addon.Ctx, offset int64) {
+	if offset == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c), confirmTimeout)
+	defer cancel()
+	if err := h.tg.call(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": 0, "limit": 1}, nil); err != nil {
+		c.Log.Warn("the last updates may come again", "reason", err)
 	}
 }
 
-// handleUpdate never fails the loop: one subscriber's broken screen must not
-// stop the bot for everybody else.
-func (b *bot) handleUpdate(ctx context.Context, u update) {
-	var err error
+func pauseAfter(err error, failures int) time.Duration {
+	pause := min(time.Second<<min(failures, 5), retryPauseMax)
+	var refused *telegramError
+	if errors.As(err, &refused) {
+		pause = max(pause, refused.retryAfter)
+	}
+	return pause
+}
+
+// take handles an update. What goes wrong with one subscriber is told to him and is no error: the
+// others wait for theirs.
+func (h *holder) take(raw json.RawMessage) (id int64, err error) {
+	var u update
+	if err := json.Unmarshal(raw, &u); err != nil {
+		return 0, err
+	}
+	c, err := h.addon.FromUpdate(raw)
+	if err != nil {
+		return 0, err
+	}
+	if c.Subject == nil {
+		return u.ID, nil
+	}
+	var chatID int64
 	switch {
-	case u.Mikan == nil:
-		// Without the mikan field there is no interaction, so the accounts API
-		// is closed for this update; nothing useful can be answered.
-		b.log.Info("update without mikan field", "update", u.UpdateID)
-		return
 	case u.Message != nil:
-		err = b.handleMessage(ctx, u.Message, u.Mikan)
-	case u.CallbackQuery != nil:
-		err = b.handleCallback(ctx, u.CallbackQuery, u.Mikan)
+		chatID = u.Message.Chat.ID
+		err = h.message(c, chatID, u.Message.Text)
+	case u.Callback != nil:
+		chatID = u.Callback.From.ID
+		err = h.pressed(c, chatID, u.Callback.ID, u.Callback.Data)
 	}
 	if err != nil {
-		b.reportFailure(ctx, u, err)
+		c.Log.Warn("an update failed", "reason", err)
+		if err := h.tg.send(c, message{ChatID: chatID, Text: failureText(codeOf(err))}); err != nil {
+			c.Log.Warn("the subscriber is not told of the failure", "reason", err)
+		}
 	}
+	return u.ID, nil
 }
 
-func (b *bot) handleMessage(ctx context.Context, m *tgMessage, mk *mikanField) error {
-	command, _, _ := strings.Cut(strings.TrimSpace(m.Text), " ")
-	switch command {
-	case "/start":
-		return b.greet(ctx, m.Chat.ID, mk)
-	case "/menu":
-		return b.showMenu(ctx, m.Chat.ID, mk)
-	default:
-		return b.tg.send(ctx, outgoing{ChatID: m.Chat.ID, Text: "Не понял. Откройте меню: /menu"})
+func (h *holder) message(c *addon.Ctx, chatID int64, text string) error {
+	// The panel takes a code or a subscription address itself, and the update is a plain /start.
+	if link := c.Subject.Link; link != nil {
+		if err := h.tg.send(c, message{ChatID: chatID, Text: linkText(link)}); err != nil {
+			return err
+		}
+		return h.showMenu(c, chatID)
 	}
+	command, _, _ := strings.Cut(strings.TrimSpace(text), " ")
+	if command == "/start" || command == "/menu" {
+		return h.showMenu(c, chatID)
+	}
+	return h.tg.send(c, message{ChatID: chatID, Text: "Не понял. Откройте меню: /menu"})
 }
 
-// greet answers /start. If the subscriber sent a link code or a subscription
-// address, the panel already linked it and left the outcome in mikan.link.
-func (b *bot) greet(ctx context.Context, chatID int64, mk *mikanField) error {
-	text := b.settings.get().Welcome
-	if mk.Link != nil {
-		text = linkOutcomeText(mk.Link) + "\n\n" + text
-	}
-	if err := b.tg.send(ctx, outgoing{ChatID: chatID, Text: text}); err != nil {
-		return err
-	}
-	return b.showMenu(ctx, chatID, mk)
-}
-
-func linkOutcomeText(l *linkResult) string {
+func linkText(l *bot.Link) string {
 	switch l.Result {
 	case "linked":
 		return "Подписка привязана."
@@ -97,79 +155,54 @@ func linkOutcomeText(l *linkResult) string {
 	case "limit":
 		return "К аккаунту привязано максимум подписок."
 	case "asked":
-		// The panel itself asks the current owner and reports the outcome (the addons-v3/bot docs).
-		return "У подписки есть владелец: мы спросили его, ответ придёт сюда."
-	default:
-		return "Привязка: " + l.Result
+		return "У подписки есть владелец. Мы спросили его, ответ придёт сюда."
+	case "busy":
+		return "Владельца уже спрашивают о другом аккаунте. Попробуйте через час."
+	case "declined":
+		return "Владелец недавно отказал. Попробуйте завтра."
+	default: // of a later panel
+		return "Привязать подписку не получилось."
 	}
 }
 
-func (b *bot) handleCallback(ctx context.Context, q *tgCallback, mk *mikanField) error {
-	// Answer first: Telegram shows a spinner until then, whatever happens next.
-	if err := b.tg.answerCallback(ctx, q.ID); err != nil {
-		b.log.Warn("answerCallbackQuery failed", "err", err)
-	}
-	if q.Message == nil {
-		return nil
-	}
-	chatID := q.Message.Chat.ID
-	switch data := q.Data; {
-	case data == cbMenu:
-		return b.showMenu(ctx, chatID, mk)
-	case strings.HasPrefix(data, cbBuy):
-		return b.chooseMethod(ctx, chatID, mk, strings.TrimPrefix(data, cbBuy))
-	case strings.HasPrefix(data, cbPay):
-		offer, method, _ := strings.Cut(strings.TrimPrefix(data, cbPay), ":")
-		return b.sendInvoice(ctx, chatID, mk, offer, method)
-	case strings.HasPrefix(data, cbLink):
-		user, err := strconv.ParseInt(strings.TrimPrefix(data, cbLink), 10, 64)
-		if err != nil {
-			return nil // a stale or foreign button: nothing to do
-		}
-		return b.sendSubLink(ctx, chatID, user)
-	}
-	return nil
-}
+// The buttons of the example. A callback_data never starts with ~: those are the panel's own.
+const (
+	onMenu = "menu"
+	onBuy  = "buy:"  // buy:<subscription, 0 for a new one>:<offer>
+	onPay  = "pay:"  // pay:<subscription>:<offer>:<method>
+	onLink = "link:" // link:<subscription>
+)
 
-// reportFailure tells the subscriber what to do and logs the machine code.
-// Only the code and status go to the log: no texts, no tokens.
-func (b *bot) reportFailure(ctx context.Context, u update, err error) {
-	b.log.Warn("update failed", "update", u.UpdateID, "err", err)
-	chatID := updateChat(u)
-	if chatID == 0 || ctx.Err() != nil {
-		return
+func (h *holder) pressed(c *addon.Ctx, chatID int64, queryID, pressed string) error {
+	// Answered first: the button shows a spinner until then.
+	if err := h.tg.call(c, "answerCallbackQuery", map[string]string{"callback_query_id": queryID}, nil); err != nil {
+		c.Log.Warn("a button is not answered", "reason", err)
 	}
-	if sendErr := b.tg.send(ctx, outgoing{ChatID: chatID, Text: failureText(err)}); sendErr != nil {
-		b.log.Warn("failure notice not sent", "err", sendErr)
-	}
-}
-
-func updateChat(u update) int64 {
+	action, args, _ := strings.Cut(pressed, ":")
+	first, rest, _ := strings.Cut(args, ":")
+	user, err := strconv.ParseInt(first, 10, 64)
 	switch {
-	case u.Message != nil:
-		return u.Message.Chat.ID
-	case u.CallbackQuery != nil && u.CallbackQuery.Message != nil:
-		return u.CallbackQuery.Message.Chat.ID
+	case action+":" == onBuy && err == nil:
+		return h.choose(c, chatID, user, rest)
+	case action+":" == onPay && err == nil:
+		offer, method, _ := strings.Cut(rest, ":")
+		return h.pay(c, chatID, user, offer, method)
+	case action+":" == onLink && err == nil:
+		return h.sendLink(c, chatID, user)
+	default: // the menu, or a button of an older version of the bot
+		return h.showMenu(c, chatID)
 	}
-	return 0
 }
 
-func failureText(err error) string {
-	var code string
-	var problem *apiError
-	var tgErr *botError
-	switch {
-	case errors.As(err, &problem):
-		code = problem.Code
-	case errors.As(err, &tgErr):
-		code = tgErr.panelCode
-	}
+func failureText(code string) string {
 	switch code {
 	case "interaction_expired", "interaction_required":
 		return "Меню устарело. Откройте его заново: /menu"
+	case "account_refused":
+		return "Сейчас это недоступно. Откройте меню: /menu"
 	case "rate_limited", "budget_exhausted":
 		return "Слишком много запросов. Попробуйте через минуту."
 	default:
-		return "Не получилось, попробуйте ещё раз чуть позже."
+		return "Не получилось. Попробуйте чуть позже."
 	}
 }

@@ -2,14 +2,21 @@
   "name": "@getmikan-examples/holder-bot",
   "version": "0.1.0",
   "private": true,
-  "description": "Mikan addon v3 example: a bot holder in TypeScript with no dependencies",
+  "description": "An example of an addon of the mikan panel: the service's bot on the TypeScript SDK",
   "type": "module",
   "engines": {
-    "node": ">=23.6"
+    "node": ">=22.18"
   },
   "scripts": {
     "start": "node bot.ts",
-    "dry-run": "node bot.ts --dry-run",
+    "typecheck": "tsc",
     "test": "node --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "@getmikan/addon-sdk": "^1.0.0-rc.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^5.9.3"
   }
 }
