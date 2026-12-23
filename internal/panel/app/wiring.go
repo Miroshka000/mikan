@@ -10,6 +10,8 @@ import (
 
 	"mikan/internal/hostchan"
 	"mikan/internal/panel/addons"
+	botask "mikan/internal/panel/addons/bot/ask"
+	"mikan/internal/panel/addons/bot/holder"
 	addonpages "mikan/internal/panel/addons/pages"
 	"mikan/internal/panel/addons/panelapi"
 	"mikan/internal/panel/api"
@@ -21,12 +23,12 @@ import (
 	"mikan/internal/panel/dnscheck"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/events"
-	"mikan/internal/panel/events/feed"
 	"mikan/internal/panel/filters"
 	"mikan/internal/panel/infraalerts"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/nodesync"
 	"mikan/internal/panel/nodeupdate"
+	"mikan/internal/panel/notices"
 	"mikan/internal/panel/panelimport"
 	"mikan/internal/panel/promo"
 	"mikan/internal/panel/server"
@@ -38,6 +40,7 @@ import (
 	"mikan/internal/panel/support"
 	"mikan/internal/panel/tgate"
 	"mikan/internal/panel/tgbackup"
+	"mikan/internal/panel/tglink"
 	"mikan/internal/panel/updates"
 	"mikan/internal/panel/warp"
 	"mikan/internal/panel/webhooks"
@@ -185,6 +188,7 @@ func (w *wiring) inbounds() {
 		dryRun = p.Nodes
 	}
 	deps.Inbounds = domain.NewInbounds(w.st, dryRun, o.Now)
+	deps.Inbounds.SetEvents(w.hub)
 	deps.Inbounds.SetLocalNodeOff(o.LocalNodeOff)
 	if p.Nodes != nil {
 		// A relay made for a new exit keeps off the ports other programs hold on its server.
@@ -270,9 +274,13 @@ func (w *wiring) billing() {
 	o, p, deps := w.o, w.p, &w.deps
 	w.promos = promo.New(w.st, o.Now)
 	w.promos.Changed, w.promos.Events = deps.Users.Changed, w.hub
+	var methods billing.Methods
+	if o.AddonsV3 {
+		methods = p.AddonPayments
+	}
 	p.Billing = billing.New(billing.Deps{Store: w.st, Settings: w.set, Users: deps.Users, Log: o.Log, Now: o.Now, TrustProxy: o.TrustProxy,
 		MaxLinks: model.MaxLinks,
-		Addons:   deps.Addons, SubBase: w.panelSubBase, CheckoutBase: w.subBase, Promo: w.promos, Events: w.hub,
+		Addons:   deps.Addons, Methods: methods, Known: p.AddonPayments.Known, SubBase: w.panelSubBase, CheckoutBase: w.subBase, Promo: w.promos, Events: w.hub,
 		TopupWaiting: func(ctx context.Context, t db.Topup) { p.tellAdminOfTopup(ctx, t) }})
 	deps.Billing, deps.SubBase = p.Billing, w.subBase
 }
@@ -286,7 +294,7 @@ func (w *wiring) telegram() {
 	if p.Nodes != nil {
 		tunnel = p.Nodes.Tunnel
 	}
-	p.Gateway = tgate.New(tgate.Deps{Store: st, Settings: w.set, API: o.TelegramAPI, Log: o.Log, Now: o.Now, Billing: p.Billing, Tunnel: tunnel})
+	p.Gateway = tgate.New(tgate.Deps{Store: st, Settings: w.set, API: o.TelegramAPI, Limits: o.TelegramLimits, Log: o.Log, Now: o.Now, Billing: p.Billing, Tunnel: tunnel})
 	// The bot's screens, which run as an addon, see the panel through the Panel API: Local
 	// answers their calls (botpanel.RPCHandler).
 	backend := &botpanel.Local{Store: st, Settings: w.set, Binder: deps.Devices, Users: deps.Users, Billing: p.Billing, Gateway: p.Gateway, SubBase: w.subBase, Now: o.Now,
@@ -300,16 +308,19 @@ func (w *wiring) telegram() {
 	// What the bot says comes from the bot addon (the official one is installed by itself,
 	// botaddon.go): the panel tells it through events, and keeps the broadcasts and the
 	// previews of the admin's texts.
-	emit := func(ctx context.Context, typ string, userID, tgID int64, data any, dedupe string) error {
-		err := st.Tx(ctx, func(q *db.Queries) error { return feed.Emit(ctx, q, o.Now(), typ, userID, tgID, data, dedupe) })
-		if err == nil {
-			hub.Kick()
-		}
-		return err
-	}
-	p.Telegram = botpanel.New(botpanel.Deps{Backend: backend, Outbox: p.Gateway.Outbox, Emit: emit, Log: o.Log, Now: o.Now})
+	p.Telegram = botpanel.New(botpanel.Deps{Backend: backend, Outbox: p.Gateway.Outbox, Log: o.Log, Now: o.Now})
+	p.notices = notices.New(st, hub, o.Now)
+	links := tglink.New(tglink.Deps{Store: st, Settings: w.set, Users: deps.Users, Now: o.Now})
+	deps.AddonQuestions = botask.New(botask.Deps{Store: st, Links: links, Billing: p.Billing, Bot: p.Gateway, Told: deps.Users.Told, Log: o.Log, Now: o.Now})
 	// The updates wait in the buffer for the addon that holds the bot.
-	p.Gateway.SetHandler(p.AddonsAPI.BotSlot())
+	var buffer tgate.Handler = p.AddonsAPI.BotSlot()
+	if p.BotHolder != nil {
+		buffer = holder.NewRouter(p.BotHolder, buffer)
+		p.BotHolder.SetLinker(holder.NewLinking(holder.LinkingDeps{Q: st.Q, Settings: w.set, UserOfCode: p.Gateway.UserOfCode, Now: o.Now,
+			Links: links, Owners: botask.Owners{Questions: deps.AddonQuestions}}))
+		p.BotHolder.SetPresses(deps.AddonQuestions)
+	}
+	p.Gateway.SetHandler(buffer)
 	deps.Telegram, deps.Gateway = p.Telegram, p.Gateway
 	p.Support.SetNotifier(p.tellAdminOfSupport)
 	p.Billing.SetTelegram(p.Gateway)

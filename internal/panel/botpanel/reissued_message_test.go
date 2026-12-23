@@ -12,6 +12,7 @@ import (
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/tgbot"
 	"mikan/internal/textutil"
+	"mikan/internal/tgtext"
 )
 
 // reissuedPanel is the panel as the message about a new link reads it; the rest of Backend
@@ -97,5 +98,29 @@ func TestReissuedMessage(t *testing.T) {
 	cfg.QuietNight = false
 	if _, _, silent := reissuedMessage(ctx, be, log, cfg, u, night); silent {
 		t.Fatal("quiet nights off, the message is silent")
+	}
+}
+
+// An addon may have given the subscription its name, so no name puts a link into a message of the
+// panel's own: the only address is that of the subscription.
+func TestNameIsNoLink(t *testing.T) {
+	ctx, log := context.Background(), slog.New(slog.DiscardHandler)
+	noon := time.Date(2027, 1, 15, 12, 0, 0, 0, textutil.Zone)
+	cfg := bottext.Default("en")
+	cfg.Texts.Reissued = "**{name}** has a new link: {link}"
+	for _, name := range []string{"evil.com", "@evil_bot", "https://evil.com/login", "tg://resolve?domain=evil_bot"} {
+		u := model.User{ID: 7, Name: name, SubToken: "NewTokenNewTokenNewToken", Status: "active"}
+		for kind, words := range map[string]linkWords{"a new link": reissuedMessage, "the link": linkMessage} {
+			text, _, _ := words(ctx, reissuedPanel{}, log, cfg, u, noon)
+			parsed, err := tgtext.Parse(tgtext.HTML, text)
+			if err != nil {
+				t.Fatalf("%s, %s: %v: %q", kind, name, err, text)
+			}
+			for _, l := range tgtext.Links(parsed) {
+				if !strings.HasPrefix(l.URL, "https://vpn.example.com/sub/") {
+					t.Errorf("%s, %s: a link to %s in %q", kind, name, l.URL, text)
+				}
+			}
+		}
 	}
 }

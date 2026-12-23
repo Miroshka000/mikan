@@ -1,0 +1,19 @@
+{"cases": [
+  {"name": "a long migration keeps its lease", "manifest": {},
+   "handlers": {"lifecycle.migrate": [{"from": "1.3.2", "sleep_ms": 70000}]},
+   "want": {"handled": {"lifecycle.migrate": 1}},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_1", "lease": "l_1", "kind": "lifecycle.migrate", "deadline_ms": 60000, "body": {"from": "1.3.2", "to": "1.4.0"}, "lane": "control"}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1/extend", "body": {"ms": 60000}}, "reply": {"body": {"deadline_ms": 60000}}, "times": 2},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true, "result": {}}}, "reply": {"status": 204}}]},
+  {"name": "any error brings it again but the author's own", "manifest": {},
+   "handlers": {"lifecycle.migrate": [{"fail": true}, {"calls": [{"op": {"id": "send-addon-alert", "method": "POST", "path": "/api/v1/addon/alerts", "idempotency": true}, "body": {"text": "sekret"}}]}, {"error": {"code": "data_lost", "retry": false}}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_1", "lease": "l_1", "kind": "lifecycle.migrate", "deadline_ms": 60000, "body": {"from": "1.3.2", "to": "1.4.0"}, "lane": "control"}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": false, "error": {"code": "failed", "retry": true}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_2", "lease": "l_2", "kind": "lifecycle.migrate", "deadline_ms": 60000, "body": {"from": "1.3.2", "to": "1.4.0"}, "lane": "control"}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/alerts"}, "reply": {"status": 422, "body": {"detail": "validation"}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_2", "body": {"ok": false, "error": {"code": "validation", "retry": true}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_3", "lease": "l_3", "kind": "lifecycle.migrate", "deadline_ms": 60000, "body": {"from": "1.3.2", "to": "1.4.0"}, "lane": "control"}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_3", "body": {"ok": false, "error": {"code": "data_lost", "retry": false}}}, "reply": {"status": 204}}]}
+]}

@@ -45,11 +45,16 @@ CREATE INDEX addon_manifests_unsigned ON addon_manifests (sha256) WHERE publishe
 -- go of: installing the pair again names its source anew. handle_key is the key of its handles,
 -- acc_… of accounts (§4.7) and adm_… of who opens its pages (§8.6), 32 random bytes made with
 -- the first handle. A removed installation keeps its row, the key and its KV 30 days (§9.4), for
--- the same pair (ref, publisher_fp) to take back; then the sweep deletes them. publisher_fp has
+-- the same pair (ref, publisher_fp) to take back; then the sweep deletes them. alerts_out: the admin
+-- lets its alerts (addon_alerts) into his alert channels too. publisher_fp has
 -- the manifests' one form of a fingerprint, of protocol 1 and 2 as well: step 10 writes a key of
 -- v2 in it, never its hex. former_fps are the keys this very installation belonged to before, each
 -- added as a rotation moved it along (§2.6): it goes back to a version one of them signed, and to
--- none of another publisher's with the same ref.
+-- none of another publisher's with the same ref. repo_id and owner_id are GitHub's numbers of the
+-- author's repository and of its owner, by the doc of the registry the installation began with (§2.4): a
+-- name of a repository is free again once it is given up, a number is not. By them the data of a stopped
+-- one go to its version of v3, or of one to the author's new key (§16.7, §2.6); NULL is not known, which
+-- proves nothing.
 CREATE TABLE addon_installs (
   iid             TEXT     PRIMARY KEY CHECK (iid ~ '^[a-z0-9-]{1,32}$'),
   ref             TEXT     NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),
@@ -61,10 +66,15 @@ CREATE TABLE addon_installs (
   manifest_sha256 TEXT     REFERENCES addon_manifests(sha256),
   source_kind     TEXT     NOT NULL CHECK (source_kind IN ('catalog', 'registry', 'source', 'local')),
   source_id       BIGINT   REFERENCES addon_sources(id) ON DELETE SET NULL,
+  repo_id         BIGINT   CHECK (repo_id > 0),
+  owner_id        BIGINT   CHECK (owner_id > 0),
   state           TEXT     NOT NULL CHECK (state IN ('pending_consent', 'installing', 'running', 'suspended', 'stopped',
                              'crashloop', 'revoked', 'outdated', 'removed')),
   state_reason    TEXT     NOT NULL DEFAULT '',
   handle_key      BYTEA    CHECK (octet_length(handle_key) = 32),
+  alerts_out      BOOLEAN  NOT NULL DEFAULT TRUE,
+  -- What the admin left the addon of the budget of the same name (§4.6); NULL: all its tier gives.
+  egress_mib_per_day INTEGER CHECK (egress_mib_per_day >= 0),
   former_fps      TEXT[]   NOT NULL DEFAULT '{}',
   created_at      BIGINT   NOT NULL,
   updated_at      BIGINT   NOT NULL,
@@ -74,6 +84,7 @@ CREATE TABLE addon_installs (
   -- Deleting a source sets source_id NULL, which this refuses while the installation lives.
   CONSTRAINT addon_installs_source CHECK (CASE WHEN source_kind = 'source' THEN source_id IS NOT NULL OR state = 'removed'
     ELSE source_id IS NULL END),
+  CONSTRAINT addon_installs_repo CHECK (source_kind = 'registry' OR (repo_id IS NULL AND owner_id IS NULL)),
   CONSTRAINT addon_installs_manifest CHECK (protocol <> 3 OR manifest_sha256 IS NOT NULL),
   CONSTRAINT addon_installs_removed CHECK ((state = 'removed') = (removed_at IS NOT NULL)),
   CONSTRAINT addon_installs_unsigned CHECK (protocol <> 3 OR (publisher_fp = '') = (source_kind = 'local' AND ref ~ '^local/')),
@@ -105,7 +116,10 @@ CREATE INDEX addon_installs_removed ON addon_installs (removed_at) WHERE removed
 -- where the host does not say which manifest it runs, an update of the very image that runs takes
 -- over at a handshake of a later epoch alone, never at the token's renewal of the process before
 -- it, so it is approved only while the panel knows the epoch, never in the gap from a restart of
--- the panel to the host's report (§11.5). A host that numbers the epochs anew lowers it.
+-- the panel to the host's report (§11.5). A host that numbers the epochs anew lowers it. approval
+-- is how the grant came about: an admin approved it in a window of consent, the panel installed the
+-- official bot by itself, or step 10 took the grant over from v2 (§16.7). An admin who widens one
+-- of the last two approves it.
 -- asked_rev is the rev the host is asked to run the build under, NULL for rev itself: an edit of the
 -- scopes takes a new rev, and asks nothing new of the host, which tries a build once a rev.
 CREATE TABLE addon_grants_v3 (
@@ -129,6 +143,7 @@ CREATE TABLE addon_grants_v3 (
   events               TEXT[]  NOT NULL DEFAULT '{}',
   ui_bundle            TEXT    NOT NULL DEFAULT '' CHECK (ui_bundle = '' OR ui_bundle ~ '^sha256:[0-9a-f]{64}$'),
   payment_provider     BOOLEAN NOT NULL DEFAULT FALSE,
+  approval             TEXT    NOT NULL DEFAULT 'admin' CHECK (approval IN ('admin', 'auto_install', 'migrated')),
   approved_by          BIGINT  REFERENCES admins(id) ON DELETE SET NULL,
   approved_at          BIGINT  NOT NULL,
   approved_epoch       BIGINT  NOT NULL DEFAULT 0 CHECK (approved_epoch >= 0),
@@ -216,6 +231,19 @@ CREATE TABLE addon_account_refs (
   UNIQUE (iid, tg_id)
 );
 
+-- What an installation wrote of its own on subscriptions (users:annotate, §4.3), 20 keys on each at
+-- most. In a segment the key is x.<ns>.<key>, ns the publisher's of its ref, and a segment goes by the
+-- annotations of its own installation alone. The rows of a removed one wait its 30 days with the KV (§9.4).
+CREATE TABLE addon_annotations (
+  iid        TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  key        TEXT   NOT NULL CHECK (key ~ '^[a-z0-9_]{1,32}$'),
+  value      TEXT   NOT NULL CHECK (octet_length(value) <= 256),
+  updated_at BIGINT NOT NULL,
+  PRIMARY KEY (iid, user_id, key)
+);
+CREATE INDEX addon_annotations_user ON addon_annotations (user_id);
+
 -- The feed of events (migration 0027) as the events lane reads it (§7.3, §12.3). subject_state
 -- is what the subject of an event looked like as the event was written, in one transaction
 -- with it (events.SubjectState): the subscription with its tariff, group, folder, tags and
@@ -225,6 +253,12 @@ CREATE TABLE addon_account_refs (
 -- before this migration: no segment takes it.
 ALTER TABLE addon_events ADD COLUMN subject_state JSONB
   CHECK (subject_state IS NULL OR COALESCE(jsonb_typeof(subject_state->'subscriptions'), '') = 'array');
+
+-- Whom an event is for: one installation alone (the outcome of a transfer it asked for, §8.5), or
+-- NULL for every reader of the feed. Only the events lane of that installation reads such an event:
+-- the feed of protocol 2 and the admin's webhooks pass it over.
+ALTER TABLE addon_events ADD COLUMN iid TEXT REFERENCES addon_installs(iid) ON DELETE CASCADE;
+CREATE INDEX addon_events_iid ON addon_events (iid) WHERE iid IS NOT NULL;
 
 -- How far the feed is pruned: pruned_upto is the id of the newest event the housekeeping
 -- deleted. An installation whose cursor stands below it may have lost events it had not read,
@@ -279,12 +313,14 @@ CREATE TABLE addon_event_deliveries (
 CREATE INDEX addon_event_deliveries_event ON addon_event_deliveries (event_id);
 
 -- The answer of an action that happened under its Idempotency-Key (§6.7): a 2xx only, as a
--- refusal changed nothing and leaves its key free. The sweep goes by expires_at alone.
+-- refusal changed nothing and leaves its key free. The row is written in the action's own
+-- transaction with status 0, the action happened and its answer is not kept (yet): a retry then
+-- learns that rather than runs the action again. The sweep goes by expires_at alone.
 CREATE TABLE addon_idempotency (
   iid            TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   key            TEXT    NOT NULL CHECK (key ~ '^[!-~]{1,255}$'),
   request_sha256 TEXT    NOT NULL CHECK (request_sha256 ~ '^[0-9a-f]{64}$'),
-  status         INTEGER NOT NULL CHECK (status BETWEEN 200 AND 299),
+  status         INTEGER NOT NULL CHECK (status = 0 OR status BETWEEN 200 AND 299),
   body           BYTEA   NOT NULL,
   created_at     BIGINT  NOT NULL,
   expires_at     BIGINT  NOT NULL CHECK (expires_at > created_at),
@@ -451,7 +487,8 @@ CREATE TABLE addon_grant_requests (
 -- verified is what came of configure before the save: the addon took the values (ok), said nothing
 -- of them (unchecked), or had problems with them, which the admin saved them over (forced) and
 -- which are kept. A form changes with the version: the values one no longer takes stay here, and
--- neither the addon nor the admin reads them.
+-- neither the addon nor the admin reads them. enabled is a payment adapter's alone: the admin offers
+-- it to the subscribers (§8.14). A save of the form leaves it as it is.
 CREATE TABLE addon_settings_v3 (
   iid        TEXT   PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
   rev        BIGINT NOT NULL CHECK (rev > 0),
@@ -459,10 +496,166 @@ CREATE TABLE addon_settings_v3 (
   grant_rev  BIGINT NOT NULL CHECK (grant_rev > 0),
   verified   TEXT   NOT NULL CHECK (verified IN ('ok', 'unchecked', 'forced')),
   problems   JSONB  NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(problems) = 'array'),
+  enabled    BOOLEAN NOT NULL DEFAULT false,
   updated_by BIGINT REFERENCES admins(id) ON DELETE SET NULL,
   updated_at BIGINT NOT NULL,
   CONSTRAINT addon_settings_v3_forced CHECK (verified = 'forced' OR problems = '[]')
 );
+
+-- The pictures with a subscription's QR code the panel sent for the bot's holder (§8.3): the addon
+-- gets one without its file_id and file_unique_id, and may not send or fetch it. A row a size of
+-- the picture: Telegram gives a file many ids and one unique_id, the same in a forward. file_sha256
+-- is the hex sha256 of the id the panel got: what a call names is looked up by it.
+CREATE TABLE addon_panel_media (
+  unique_id   TEXT   PRIMARY KEY,
+  file_sha256 TEXT   NOT NULL,
+  user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at  BIGINT NOT NULL
+);
+CREATE INDEX addon_panel_media_file ON addon_panel_media (file_sha256);
+CREATE INDEX addon_panel_media_user ON addon_panel_media (user_id);
+
+-- The buffer of the bot's updates (migration 0028) by the installation that holds the bot (§8.2).
+-- A row without holder_iid came while no addon of protocol 3 held it: its body is as Telegram sent
+-- it and kind is empty. The body of a held one is as the addon may see it. link is what came of
+-- the subscriber's code or address of a subscription ({result, user}), tg_id his account;
+-- delivered_at is when the holder first got the update: its interaction lives by it.
+ALTER TABLE addon_updates
+  ADD COLUMN holder_iid   TEXT REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  ADD COLUMN tg_id        BIGINT,
+  ADD COLUMN kind         TEXT NOT NULL DEFAULT '',
+  ADD COLUMN link         JSONB,
+  ADD COLUMN delivered_at BIGINT,
+  ADD CONSTRAINT addon_updates_kind CHECK (kind IN ('', 'message', 'callback_query')),
+  ADD CONSTRAINT addon_updates_held CHECK (
+    (holder_iid IS NULL AND kind = '' AND tg_id IS NULL) OR (holder_iid IS NOT NULL AND kind <> '' AND tg_id IS NOT NULL));
+CREATE INDEX addon_updates_holder ON addon_updates (holder_iid, update_id);
+
+-- The bot's messages an installation may name in its calls (§8.2): its own and those the panel
+-- gave it in updates. The ids of the picture are an incoming one's alone: the screenshot of a
+-- transfer is taken by them, not by what the addon says. thread_id is the topic of a forum its own
+-- one was sent to, 0 for none: once the topic is taken back, the message is closed with it.
+CREATE TABLE addon_bot_messages (
+  iid            TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  chat_id        BIGINT NOT NULL,
+  message_id     BIGINT NOT NULL,
+  thread_id      BIGINT NOT NULL DEFAULT 0,
+  kind           TEXT   NOT NULL CHECK (kind IN ('own', 'incoming')),
+  file_id        TEXT,
+  file_unique_id TEXT,
+  at             BIGINT NOT NULL,
+  PRIMARY KEY (iid, chat_id, message_id),
+  CHECK ((file_id IS NULL) = (file_unique_id IS NULL)),
+  CHECK (file_id IS NULL OR kind = 'incoming')
+);
+CREATE INDEX addon_bot_messages_at ON addon_bot_messages (kind, at);
+
+-- Which account came first with a code that links a subscription (§8.2): the code is that one's
+-- alone until its term ends, which until is not before. The code is kept as the hex sha256 of its
+-- bytes.
+CREATE TABLE tg_link_uses (
+  code_sha256 TEXT   PRIMARY KEY,
+  tg_id       BIGINT NOT NULL,
+  until       BIGINT NOT NULL
+);
+CREATE INDEX tg_link_uses_until ON tg_link_uses (until);
+
+-- What installations did as the bot (§6.9), a row an hour for each kind: messages sent, edited and
+-- deleted, and the calls refused, by the code (refused:<code>) or by the status of a refusal in
+-- Telegram's words (refused:<status>). The panel counts in memory and writes once a minute
+-- (holder.Uses). A row lives 180 days, as the journal, or as long as the installation's own.
+CREATE TABLE addon_bot_use (
+  iid  TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  hour BIGINT NOT NULL CHECK (hour % 3600 = 0),
+  kind TEXT   NOT NULL CHECK (kind IN ('sent', 'edited', 'deleted') OR kind LIKE 'refused:_%'),
+  n    BIGINT NOT NULL CHECK (n > 0),
+  PRIMARY KEY (iid, hour, kind)
+);
+CREATE INDEX addon_bot_use_hour ON addon_bot_use (hour);
+
+-- What the panel asks a subscriber with buttons of its own (§8.5), a row while it is open: may the
+-- subscription go to the account to_tg_id (transfer), is it to be taken off chat_id (unlink), may the
+-- balance pay for request (balance_invoice). chat_id is who is asked, iid the installation that asked
+-- for it, NULL for the panel itself, to which another account sent a code or the address. The nonce of
+-- the buttons is kept as its hex sha256. message_id is the message with them, NULL until Telegram took it.
+CREATE TABLE addon_questions (
+  id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  nonce_sha256 TEXT   NOT NULL UNIQUE CHECK (nonce_sha256 ~ '^[0-9a-f]{64}$'),
+  kind         TEXT   NOT NULL CHECK (kind IN ('transfer', 'unlink', 'balance_invoice')),
+  iid          TEXT   REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  user_id      BIGINT REFERENCES users(id) ON DELETE CASCADE,
+  chat_id      BIGINT NOT NULL,
+  to_tg_id     BIGINT,
+  message_id   BIGINT,
+  request      JSONB  NOT NULL DEFAULT '{}',
+  created_at   BIGINT NOT NULL,
+  expires_at   BIGINT NOT NULL,
+  CONSTRAINT addon_questions_to CHECK ((kind = 'transfer') = (to_tg_id IS NOT NULL)),
+  CONSTRAINT addon_questions_user CHECK (user_id IS NOT NULL OR kind = 'balance_invoice')
+);
+CREATE UNIQUE INDEX addon_questions_open ON addon_questions (user_id, kind) WHERE user_id IS NOT NULL;
+-- An account is asked of its balance about one purchase at a time, a new subscription among them.
+CREATE UNIQUE INDEX addon_questions_balance ON addon_questions (chat_id) WHERE kind = 'balance_invoice';
+CREATE INDEX addon_questions_iid ON addon_questions (iid) WHERE iid IS NOT NULL;
+CREATE INDEX addon_questions_expires ON addon_questions (expires_at);
+
+-- The accounts the owner of a subscription did not let have it: until then the panel does not ask him
+-- about that account again.
+CREATE TABLE addon_refusals (
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  tg_id   BIGINT NOT NULL,
+  until   BIGINT NOT NULL,
+  PRIMARY KEY (user_id, tg_id)
+);
+CREATE INDEX addon_refusals_until ON addon_refusals (until);
+
+-- The picture of the transfer a top-up was submitted with, by the id Telegram gives the file and that
+-- a forwarded copy keeps; '' for one the bot of protocol 2 submitted, which does not tell it. A picture
+-- is good for one top-up of the whole panel, and after a refusal for another of the same account.
+ALTER TABLE topups ADD COLUMN photo_unique_id TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX topups_photo_once ON topups (photo_unique_id) WHERE photo_unique_id <> '' AND status IN ('pending', 'approved');
+CREATE INDEX topups_photo ON topups (photo_unique_id) WHERE photo_unique_id <> '';
+
+-- The groups and channels the admin granted to installations for bot:chats (§8.9), where the bot's
+-- holder may post. thread_id is the topic of a forum, 0 for the whole chat. type, title, username
+-- (without @, '' for a chat without a public name) and members (NULL when Telegram did not say) are
+-- what Telegram told of it as the admin granted it. A chat the admin takes back is deleted. One the
+-- bot cannot post to any more is taken back by the panel: it stays, closed, with revoked_at and why
+-- (revoke_reason), for the admin to see.
+CREATE TABLE addon_chat_grants (
+  iid           TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  chat_id       BIGINT  NOT NULL CHECK (chat_id < 0),
+  thread_id     BIGINT  NOT NULL DEFAULT 0 CHECK (thread_id >= 0),
+  type          TEXT    NOT NULL CHECK (type IN ('group', 'supergroup', 'channel')),
+  title         TEXT    NOT NULL,
+  username      TEXT    NOT NULL DEFAULT '',
+  members       BIGINT,
+  granted_by    BIGINT  REFERENCES admins(id) ON DELETE SET NULL,
+  granted_at    BIGINT  NOT NULL,
+  revoked_at    BIGINT,
+  revoke_reason TEXT    NOT NULL DEFAULT '' CHECK (revoke_reason IN ('', 'migrated', 'bot_not_member', 'bot_cannot_post')),
+  PRIMARY KEY (iid, chat_id, thread_id),
+  CHECK ((revoked_at IS NULL) = (revoke_reason = ''))
+);
+
+-- What addons read of personal data, and what the panel refused them (§6.9): a row an hour. A read is
+-- of a scope (what) by a selector (detail, '' of a scope without them): calls is how many answers and
+-- batches of events held personal data or a subscription's link, objects how many objects in them did.
+-- A refusal is a code of errors.yaml or a status (what) of an operation (detail). All of them come from
+-- the contract and none from the addon, and an hour of an installation names a bounded number of refusals:
+-- those past it have the operation other. The panel counts in memory and writes once a minute
+-- (activity.Recorder). A row lives as one of addon_bot_use does.
+CREATE TABLE addon_activity (
+  iid     TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  hour    BIGINT NOT NULL CHECK (hour % 3600 = 0),
+  kind    TEXT   NOT NULL CHECK (kind IN ('read', 'refused')),
+  what    TEXT   NOT NULL CHECK (what <> ''),
+  detail  TEXT   NOT NULL,
+  calls   BIGINT NOT NULL CHECK (calls > 0),
+  objects BIGINT NOT NULL CHECK (objects >= 0),
+  PRIMARY KEY (iid, hour, kind, what, detail)
+);
+CREATE INDEX addon_activity_hour ON addon_activity (hour);
 
 -- What addons sent out, and what of it was refused (§6.9, §10.4): a row an hour for each host,
 -- port and result (ok, or why it did not go through) of an installation, by its way out: the
@@ -499,6 +692,95 @@ CREATE TABLE addon_egress_files (
 );
 CREATE INDEX addon_egress_files_at ON addon_egress_files (at);
 
+-- Why the panel turned a webhook of the admin off by itself: it went to the address of an addon of
+-- v1 or v2 the update stopped, disabled_iid, which another program may take by now (§16.5). '' of
+-- one that is on or that the admin turned off.
+ALTER TABLE webhook_endpoints
+  ADD COLUMN disabled_reason TEXT NOT NULL DEFAULT '' CHECK (disabled_reason IN ('', 'addon_stopped')),
+  ADD COLUMN disabled_iid    TEXT NOT NULL DEFAULT '';
+
+-- The networks a key of the API is taken from (§10.5); none is any address.
+ALTER TABLE api_keys ADD COLUMN allowed_cidrs TEXT[] NOT NULL DEFAULT '{}';
+
+-- The moves of the addons of v1 and v2 to v3 (§16.5, step 10), a row a plan of the host. The columns
+-- from id to holder are what plan.json says: the releases, why the host wrote it, how the admin
+-- confirmed what stops, and who holds the bot from then on. webhooks are those of the admin the
+-- panel turned off and could not look up, for the outcome he reads. adopted_at is when the panel
+-- told the host that the installations are moved, finished_at when nothing was left to do (a run
+-- without it goes on at the next start), dismissed_at when the admin closed the outcome.
+CREATE TABLE addon_migration_runs (
+  id           TEXT   PRIMARY KEY CHECK (id ~ '^[0-9a-f]{32}$'),
+  release      TEXT   NOT NULL,
+  from_release TEXT   NOT NULL DEFAULT '',
+  basis        TEXT   NOT NULL CHECK (basis IN ('update', 'post_update', 'restore', 'request')),
+  ack          TEXT   NOT NULL CHECK (ack IN ('none', 'terminal', 'flag')),
+  holder       TEXT   NOT NULL CHECK (holder IN ('keep', 'official', 'none')),
+  webhooks     JSONB  NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(webhooks) = 'array'),
+  started_at   BIGINT NOT NULL,
+  adopted_at   BIGINT,
+  finished_at  BIGINT,
+  dismissed_at BIGINT
+);
+
+-- What came of each addon of v1 and v2, by the id it had, which its installation keeps as the iid:
+-- moved with its grant (moved) or waiting for the admin (pending_consent), stopped, not moved for
+-- code (failed), or settings of an adapter that is long gone (leftover); then replaced by a version
+-- of v3, or removed by the admin. No foreign key: a failed one and a leftover have no installation.
+-- orphan is one the panel has data of and the host's plan does not name. The versions are before
+-- and after, warnings what the admin has to hear, attempts how often it was tried, kv_scanned_at
+-- when its KV was rid of the panel's credentials: no version of v3 reads the KV before (§16.6).
+CREATE TABLE addon_migrations (
+  iid           TEXT     PRIMARY KEY,
+  run_id        TEXT     NOT NULL REFERENCES addon_migration_runs(id),
+  outcome       TEXT     NOT NULL CHECK (outcome IN ('pending', 'moved', 'pending_consent', 'stopped', 'failed',
+                           'leftover', 'replaced', 'removed')),
+  code          TEXT     NOT NULL DEFAULT '',
+  protocol      SMALLINT NOT NULL CHECK (protocol IN (1, 2)),
+  orphan        BOOLEAN  NOT NULL DEFAULT false,
+  from_version  TEXT     NOT NULL DEFAULT '',
+  to_version    TEXT     NOT NULL DEFAULT '',
+  warnings      JSONB    NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(warnings) = 'array'),
+  attempts      INTEGER  NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  kv_scanned_at BIGINT,
+  at            BIGINT   NOT NULL,
+  CONSTRAINT addon_migrations_code CHECK ((outcome = 'failed') = (code <> ''))
+);
+CREATE INDEX addon_migrations_run ON addon_migrations (run_id);
+
+-- The panel's credentials the data of the addons of v1 and v2 held (§16.6), a row for each kind
+-- (credscan.Kind) and source, and for each key of the API: the KV or the settings of iid, or the
+-- address the key was used from, which is no addon's (iid ''). Neither a value nor the name of a key
+-- of the KV is here. A key of the API is told by what the list of keys shows of it, which stays when
+-- the key is deleted; the unique key goes by its prefix, as two deleted keys have no api_key_id
+-- both. decision is the admin's on a live key: pending until he revokes or keeps it, '' where there
+-- is nothing to decide.
+CREATE TABLE addon_found_credentials (
+  id         BIGINT  GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  iid        TEXT    NOT NULL,
+  source     TEXT    NOT NULL CHECK (source IN ('kv', 'settings', 'address')),
+  kind       TEXT    NOT NULL,
+  key_prefix TEXT    NOT NULL DEFAULT '',
+  key_name   TEXT    NOT NULL DEFAULT '',
+  key_scope  TEXT    NOT NULL DEFAULT '',
+  api_key_id BIGINT  REFERENCES api_keys(id) ON DELETE SET NULL,
+  count      INTEGER NOT NULL CHECK (count > 0),
+  decision   TEXT    NOT NULL DEFAULT '' CHECK (decision IN ('', 'pending', 'revoked', 'kept')),
+  decided_by BIGINT  REFERENCES admins(id) ON DELETE SET NULL,
+  decided_at BIGINT,
+  found_at   BIGINT  NOT NULL,
+  UNIQUE (iid, source, kind, key_prefix)
+);
+CREATE INDEX addon_found_credentials_key ON addon_found_credentials (api_key_id) WHERE api_key_id IS NOT NULL;
+CREATE INDEX addon_found_credentials_admin ON addon_found_credentials (decided_by) WHERE decided_by IS NOT NULL;
+
+-- Where a subscription comes from (users.source): an addon may make one too.
+ALTER TABLE users DROP CONSTRAINT users_source_check;
+ALTER TABLE users ADD CONSTRAINT users_source_check CHECK (source IN ('admin', 'bot', 'trial', 'import', 'free', 'web', 'addon'));
+
+-- The days an addon spent on the next tariff it set (§4.3), NULL for one the admin set: a term that ends
+-- on a billing day is another one once the switch has moved, and gives no more than that.
+ALTER TABLE user_next_tariffs ADD COLUMN granted_days BIGINT CHECK (granted_days > 0);
+
 -- What a source of addons (migration 0029) is to protocol 3 (§2.4). format is 3 once the panel
 -- has verified its index of protocol 3 and pinned key_v3, the key that signs it, in the form of
 -- the documents (§2.3), which want.json hands to the host as it is; 2 until then. seq is that
@@ -515,18 +797,57 @@ ALTER TABLE addon_sources
   ADD CONSTRAINT addon_sources_pinned CHECK ((format = 3) = (key_v3 <> '')),
   ADD CONSTRAINT addon_sources_seq CHECK (seq >= 0 AND (format = 3 OR seq = 0));
 
--- The pictures with a subscription's QR code the panel sent for the bot's holder (§8.3): the addon
--- gets one without its file_id and file_unique_id, and may not send or fetch it. A row a size of
--- the picture: Telegram gives a file many ids and one unique_id, the same in a forward. file_sha256
--- is the hex sha256 of the id the panel got: what a call names is looked up by it.
-CREATE TABLE addon_panel_media (
-  unique_id   TEXT   PRIMARY KEY,
-  file_sha256 TEXT   NOT NULL,
-  user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  created_at  BIGINT NOT NULL
+-- The installation in whose call a line of the journal was written (§6.9), for what an addon
+-- did. No foreign key: the journal outlives the installation.
+ALTER TABLE audit_log ADD COLUMN addon_iid TEXT;
+CREATE INDEX audit_log_addon ON audit_log (addon_iid, id DESC) WHERE addon_iid IS NOT NULL;
+
+-- What a field of the admin's own is to addons (§4.3, §9.1): public and pii ones open by
+-- users.fields:read and users.fields:write, admin ones to none. The fields there are stay closed
+-- until the admin opens them.
+ALTER TABLE custom_fields ADD COLUMN class TEXT NOT NULL DEFAULT 'admin'
+  CONSTRAINT custom_fields_class CHECK (class IN ('public', 'pii', 'admin'));
+
+-- What addons tell the admin (§8.8, alerts:send), the last 200 of each installation: plain text of
+-- the addon's, shown in the panel under the addon's name. waiting: it has yet to go to the admin's
+-- alert channels, which take one message a minute from an installation (v3alerts), so what a stop of
+-- the panel caught goes out after it. seen_at is when the admin saw it, NULL for unread.
+CREATE TABLE addon_alerts (
+  id      BIGINT  GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  iid     TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  level   TEXT    NOT NULL CHECK (level IN ('info', 'warn', 'error')),
+  text    TEXT    NOT NULL CHECK (text <> ''),
+  at      BIGINT  NOT NULL,
+  waiting BOOLEAN NOT NULL,
+  seen_at BIGINT
 );
-CREATE INDEX addon_panel_media_file ON addon_panel_media (file_sha256);
-CREATE INDEX addon_panel_media_user ON addon_panel_media (user_id);
+CREATE INDEX addon_alerts_iid ON addon_alerts (iid, id);
+CREATE INDEX addon_alerts_waiting ON addon_alerts (iid) WHERE waiting;
+CREATE INDEX addon_alerts_unread ON addon_alerts (iid) WHERE seen_at IS NULL;
+
+-- The events of terms and traffic running out (package notices) are of every subscription from
+-- this release on. Until now they were of those linked to an account that has not blocked the bot,
+-- and of the kinds the admin has on. What the others have already come to is marked as told, so
+-- that the update sends the admin's webhooks no volley of old news; what the release before would
+-- have told in its next round is left for this one to tell.
+INSERT INTO tg_notices (user_id, kind, period, sent_at)
+SELECT d.user_id, d.kind, d.period, c.now
+FROM (SELECT extract(epoch FROM now())::BIGINT AS now) c
+CROSS JOIN LATERAL (
+  SELECT u.id AS user_id, CASE WHEN u.expires_at <= c.now THEN 'expired' WHEN u.expires_at <= c.now + 86400 THEN 'expire_1d'
+    ELSE 'expire_3d' END AS kind, u.expires_at AS period
+  FROM users u WHERE u.expires_at > c.now - 3 * 86400 AND u.expires_at <= c.now + 3 * 86400
+  UNION ALL
+  SELECT u.id, CASE WHEN u.used_up + u.used_down >= u.traffic_limit THEN 'traffic_100' ELSE 'traffic_90' END, u.period_start
+  FROM users u WHERE u.traffic_limit > 0 AND u.used_up + u.used_down >= u.traffic_limit - u.traffic_limit / 10
+    AND NOT EXISTS (SELECT 1 FROM traffic_grants g WHERE g.user_id = u.id AND g.pool_id IS NULL AND g.remaining > 0
+      AND (g.expires_at IS NULL OR g.expires_at > c.now))
+) d
+WHERE NOT EXISTS (SELECT 1 FROM user_starts s WHERE s.user_id = d.user_id)
+  AND (NOT EXISTS (SELECT 1 FROM tg_links l LEFT JOIN tg_chats t ON t.tg_id = l.tg_id WHERE l.user_id = d.user_id AND COALESCE(t.blocked, 0) = 0)
+    OR EXISTS (SELECT 1 FROM settings s WHERE s.key = 'tg_config'
+      AND CASE WHEN s.value IS JSON OBJECT THEN s.value::JSON -> 'notify' ->> d.kind = 'false' ELSE false END))
+ON CONFLICT DO NOTHING;
 
 -- The same pictures on their way: a row is written before Telegram is asked and goes once the answer
 -- told the ids. One whose answer was lost stays: the picture may be in the chat, and nothing knows
@@ -554,12 +875,34 @@ CREATE INDEX audit_log_not_addons ON audit_log (id) WHERE COALESCE(strpos(detail
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
-DROP TABLE IF EXISTS addon_panel_media_sent;
+DROP TABLE IF EXISTS addon_alerts;
+ALTER TABLE custom_fields DROP COLUMN IF EXISTS class;
+DROP INDEX IF EXISTS audit_log_addon;
+ALTER TABLE audit_log DROP COLUMN IF EXISTS addon_iid;
+DROP TABLE IF EXISTS addon_chat_grants;
+DROP INDEX IF EXISTS topups_photo, topups_photo_once;
+ALTER TABLE topups DROP COLUMN IF EXISTS photo_unique_id;
+DROP TABLE IF EXISTS addon_refusals;
+DROP TABLE IF EXISTS addon_questions;
+DROP TABLE IF EXISTS tg_link_uses;
+DROP TABLE IF EXISTS addon_activity;
+DROP TABLE IF EXISTS addon_bot_use;
+DROP TABLE IF EXISTS addon_bot_messages;
+-- The updates an installation holds are as it may see them: the bot of protocol 2 must not take them for its own.
+DELETE FROM addon_updates WHERE holder_iid IS NOT NULL;
+ALTER TABLE addon_updates DROP COLUMN IF EXISTS holder_iid, DROP COLUMN IF EXISTS tg_id, DROP COLUMN IF EXISTS kind,
+  DROP COLUMN IF EXISTS link, DROP COLUMN IF EXISTS delivered_at;
 DROP TABLE IF EXISTS addon_panel_media;
+DROP TABLE IF EXISTS addon_panel_media_sent;
 DROP INDEX IF EXISTS audit_log_not_addons;
 -- squawk-ignore changing-column-type
 ALTER TABLE addon_kv ALTER COLUMN key TYPE TEXT COLLATE "default";
 ALTER TABLE addon_sources DROP COLUMN IF EXISTS seq, DROP COLUMN IF EXISTS key_v3, DROP COLUMN IF EXISTS format;
+DROP TABLE IF EXISTS addon_found_credentials;
+DROP TABLE IF EXISTS addon_migrations;
+DROP TABLE IF EXISTS addon_migration_runs;
+ALTER TABLE api_keys DROP COLUMN IF EXISTS allowed_cidrs;
+ALTER TABLE webhook_endpoints DROP COLUMN IF EXISTS disabled_iid, DROP COLUMN IF EXISTS disabled_reason;
 DROP TABLE IF EXISTS addon_egress_files;
 DROP TABLE IF EXISTS addon_egress_log;
 DROP TABLE IF EXISTS addon_settings_v3;
@@ -574,7 +917,14 @@ DROP TABLE IF EXISTS addon_idempotency;
 DROP TABLE IF EXISTS addon_event_deliveries;
 DROP TABLE IF EXISTS addon_event_cursors;
 DROP TABLE IF EXISTS addon_feed_state;
-ALTER TABLE addon_events DROP COLUMN IF EXISTS subject_state;
+-- Without the column an event for one installation would reach every reader.
+DELETE FROM addon_events WHERE type IN ('account.transfer.confirmed', 'account.transfer.declined');
+ALTER TABLE addon_events DROP COLUMN IF EXISTS iid, DROP COLUMN IF EXISTS subject_state;
+ALTER TABLE user_next_tariffs DROP COLUMN IF EXISTS granted_days;
+UPDATE users SET source = 'admin' WHERE source = 'addon';
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_source_check;
+ALTER TABLE users ADD CONSTRAINT users_source_check CHECK (source IN ('admin', 'bot', 'trial', 'import', 'free', 'web'));
+DROP TABLE IF EXISTS addon_annotations;
 DROP TABLE IF EXISTS addon_account_refs;
 DROP TABLE IF EXISTS addon_contacts;
 DROP TABLE IF EXISTS addon_object_access;

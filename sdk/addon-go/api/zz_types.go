@@ -7,6 +7,99 @@ import (
 	"time"
 )
 
+type Account struct {
+	Account       string                `json:"account"`
+	Balance       *AccountBalance       `json:"balance,omitzero"`
+	Current       *int64                `json:"current"`
+	Lang          string                `json:"lang"`
+	Membership    *Membership           `json:"membership,omitzero"`
+	MenuMessageID *int64                `json:"menu_message_id"`
+	Offers        []Offer               `json:"offers,omitzero"`
+	Subscriptions []AccountSubscription `json:"subscriptions,omitzero"`
+}
+
+type AccountBalance struct {
+	Amount   *Money `json:"amount,omitzero"`
+	Enabled  bool   `json:"enabled"`
+	TopupMax *Money `json:"topup_max,omitzero"`
+	TopupMin *Money `json:"topup_min,omitzero"`
+}
+
+type AccountDevice struct {
+	// Only where the grant has pii in fields.
+	App        *string   `json:"app,omitzero"`
+	ID         int64     `json:"id"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+	// Only where the grant has pii in fields.
+	Model *string `json:"model,omitzero"`
+	// Only where the grant has pii in fields.
+	Name *string `json:"name,omitzero"`
+	// Only where the grant has pii in fields.
+	Os *string `json:"os,omitzero"`
+	// Only where the grant has pii in fields.
+	OsVersion *string `json:"os_version,omitzero"`
+	Shared    bool    `json:"shared"`
+	Traffic   int64   `json:"traffic"`
+}
+
+type AccountGiven struct {
+	Summary string `json:"summary"`
+	User    int64  `json:"user"`
+}
+
+type AccountInvoice struct {
+	Amount    Money      `json:"amount"`
+	ExpiresAt *time.Time `json:"expires_at,omitzero"`
+	PayURL    *string    `json:"pay_url,omitzero"`
+	Payment   *int64     `json:"payment,omitzero"`
+	// Known values: pending, paid, confirmation_pending.
+	Status string `json:"status"`
+	Title  string `json:"title"`
+}
+
+type AccountPool struct {
+	Exhausted bool   `json:"exhausted"`
+	Limit     int64  `json:"limit"`
+	Name      string `json:"name"`
+	Packages  int64  `json:"packages"`
+	Used      int64  `json:"used"`
+}
+
+type AccountSubscription struct {
+	DeviceCount int64  `json:"device_count"`
+	DeviceLimit *int64 `json:"device_limit"`
+	// Known values: bound, online.
+	DeviceMode string          `json:"device_mode"`
+	Devices    []AccountDevice `json:"devices,omitzero"`
+	ExpiresAt  *time.Time      `json:"expires_at"`
+	// Only where the grant has pii in fields.
+	Name  *string       `json:"name,omitzero"`
+	Pools []AccountPool `json:"pools,omitzero"`
+	// Known values: active, expiring, limited, expired, off.
+	State    string            `json:"state"`
+	Tariff   string            `json:"tariff"`
+	TariffID *int64            `json:"tariff_id"`
+	Traffic  AccountTraffic    `json:"traffic"`
+	User     int64             `json:"user"`
+	Vars     map[string]string `json:"vars"`
+}
+
+type AccountTopup struct {
+	Amount  *Money `json:"amount,omitzero"`
+	Details string `json:"details"`
+	// Known values: draft, pending, approved, rejected.
+	Status string `json:"status"`
+	Topup  int64  `json:"topup"`
+}
+
+type AccountTraffic struct {
+	Left     *int64     `json:"left"`
+	Limit    *int64     `json:"limit"`
+	Packages int64      `json:"packages"`
+	ResetsAt *time.Time `json:"resets_at"`
+	Used     int64      `json:"used"`
+}
+
 type Action struct {
 	Format  *string  `json:"format,omitzero"`
 	Headers []Header `json:"headers,omitzero"`
@@ -28,6 +121,146 @@ type ActiveBoostView struct {
 	SpeedMbps   int64  `json:"speed_mbps"`
 	Unlimited   bool   `json:"unlimited"`
 	VolumeBytes *int64 `json:"volume_bytes"`
+}
+
+type AddonAccountReissueOutputBody struct {
+	Reissued bool  `json:"reissued"`
+	User     int64 `json:"user"`
+}
+
+type AddonAccountUnbindOutputBody struct {
+	Device  int64 `json:"device"`
+	Unbound bool  `json:"unbound"`
+	User    int64 `json:"user"`
+}
+
+type AddonAnnotations struct {
+	Annotations map[string]string `json:"annotations"`
+}
+
+type AddonBalanceHistoryOutputBody struct {
+	Items      []BalanceEntry `json:"items"`
+	NextCursor *string        `json:"next_cursor"`
+}
+
+type AddonBotButton struct {
+	Action string  `json:"action"`
+	Icon   *string `json:"icon,omitzero"`
+	ID     string  `json:"id"`
+	On     bool    `json:"on"`
+	Page   *string `json:"page,omitzero"`
+	Row    bool    `json:"row"`
+	Text   string  `json:"text"`
+	URL    *string `json:"url,omitzero"`
+}
+
+type AddonBotChannel struct {
+	ID       *int64 `json:"id"`
+	Required bool   `json:"required"`
+	URL      string `json:"url"`
+}
+
+type AddonBotChat struct {
+	GrantedAt time.Time `json:"granted_at"`
+	ID        int64     `json:"id"`
+	ThreadID  *int64    `json:"thread_id,omitzero"`
+	Title     string    `json:"title"`
+	// Known values: group, supergroup, channel.
+	Type string `json:"type"`
+}
+
+type AddonBotChatsOutputBody struct {
+	Items []AddonBotChat `json:"items"`
+}
+
+type AddonBotConfig struct {
+	Channel     AddonBotChannel  `json:"channel"`
+	CleanChat   bool             `json:"clean_chat"`
+	Lang        string           `json:"lang"`
+	Menu        []AddonBotButton `json:"menu"`
+	MiniApp     bool             `json:"mini_app"`
+	Notify      AddonBotNotify   `json:"notify"`
+	PromoButton bool             `json:"promo_button"`
+	QuietNight  AddonBotNight    `json:"quiet_night"`
+	Texts       AddonBotTexts    `json:"texts"`
+}
+
+type AddonBotNight struct {
+	From int64  `json:"from"`
+	To   int64  `json:"to"`
+	Tz   string `json:"tz"`
+}
+
+type AddonBotNotify struct {
+	Expire1d   bool `json:"expire_1d"`
+	Expire3d   bool `json:"expire_3d"`
+	Expired    bool `json:"expired"`
+	Traffic100 bool `json:"traffic_100"`
+	Traffic90  bool `json:"traffic_90"`
+}
+
+type AddonBotTexts struct {
+	Channel    string `json:"channel"`
+	Expired    string `json:"expired"`
+	Expiring   string `json:"expiring"`
+	FreeButton string `json:"free_button"`
+	Main       string `json:"main"`
+	Renew      string `json:"renew"`
+	Traffic90  string `json:"traffic_90"`
+	TrafficEnd string `json:"traffic_end"`
+	Welcome    string `json:"welcome"`
+}
+
+type AddonCampaignInputBody struct {
+	Campaign string `json:"campaign"`
+}
+
+type AddonCampaignOutputBody struct {
+	Tagged bool `json:"tagged"`
+}
+
+type AddonCurrentInputBody struct {
+	User int64 `json:"user"`
+}
+
+type AddonInvoiceInputBody struct {
+	// Known values: new, renew, package, device, trial.
+	Kind   string `json:"kind"`
+	Method string `json:"method"`
+	Offer  string `json:"offer"`
+	User   *int64 `json:"user,omitzero"`
+}
+
+type AddonMenuInputBody struct {
+	MessageID int64 `json:"message_id"`
+}
+
+type AddonOffersOutputBody struct {
+	Items []Offer `json:"items"`
+}
+
+type AddonPromocodesOutputBody struct {
+	Accepts bool `json:"accepts"`
+}
+
+type AddonSubscriptionLinkInputBody struct {
+	User int64 `json:"user"`
+}
+
+type AddonTopupAmountInputBody struct {
+	Amount BalanceAmount `json:"amount"`
+}
+
+type AddonTopupDraftOutputBody struct {
+	Draft *AccountTopup `json:"draft,omitzero"`
+}
+
+type AddonTopupInputBody struct {
+	Amount *BalanceAmount `json:"amount,omitzero"`
+}
+
+type AddonTopupPictureInputBody struct {
+	MessageID int64 `json:"message_id"`
 }
 
 type AppCatalog struct {
@@ -143,6 +376,21 @@ type AutoWhyReports struct {
 	Top []AutoWhyNetwork `json:"top,omitzero"`
 }
 
+type BalanceAmount struct {
+	Currency string `json:"currency"`
+	Exp      int64  `json:"exp"`
+	Minor    int64  `json:"minor"`
+}
+
+type BalanceEntry struct {
+	Amount Money     `json:"amount"`
+	At     time.Time `json:"at"`
+	ID     int64     `json:"id"`
+	// Known values: topup, spend, refund, adjust.
+	Kind string `json:"kind"`
+	Note string `json:"note"`
+}
+
 type BalanceGroupView struct {
 	Group string            `json:"group"`
 	Nodes []BalanceNodeView `json:"nodes"`
@@ -196,6 +444,7 @@ type BoostTriggers struct {
 type BoundDeviceView struct {
 	App       string    `json:"app"`
 	CreatedAt time.Time `json:"created_at"`
+	HWID      string    `json:"hwid"`
 	ID        int64     `json:"id"`
 	// Only where the grant has pii in fields.
 	LastIP   *string   `json:"last_ip,omitzero"`
@@ -426,15 +675,21 @@ type CreateUsersBatchOutputBody struct {
 	Users []BatchUser `json:"users"`
 }
 
+type CreditBalanceInputBody struct {
+	Amount BalanceAmount `json:"amount"`
+	Reason string        `json:"reason"`
+}
+
 type CustomFieldView struct {
-	ID  int64  `json:"id"`
-	Key string `json:"key"`
+	// Known values: public, pii, admin.
+	Class string `json:"class"`
+	ID    int64  `json:"id"`
+	Key   string `json:"key"`
 	// Known values: text, number, bool, date, url.
 	Kind  string `json:"kind"`
 	Label string `json:"label"`
 	// Known values: user, node.
-	Scope  string `json:"scope"`
-	Values int64  `json:"values"`
+	Scope string `json:"scope"`
 }
 
 type DNS struct {
@@ -452,6 +707,7 @@ type DNSPolicy struct {
 type DeviceBanView struct {
 	BannedAt time.Time `json:"banned_at"`
 	Forever  *bool     `json:"forever,omitzero"`
+	HWID     string    `json:"hwid"`
 	ID       int64     `json:"id"`
 	// Only where the grant has pii in fields.
 	Label *string    `json:"label,omitzero"`
@@ -671,6 +927,11 @@ type GrantView struct {
 	Remaining   int64  `json:"remaining"`
 	// Known values: purchase, admin, gift, carry.
 	Source string `json:"source"`
+}
+
+type GrantsLeft struct {
+	Main  int64      `json:"main"`
+	Pools []PoolLeft `json:"pools"`
 }
 
 type Group struct {
@@ -958,6 +1219,7 @@ type ListUsersOutputBody struct {
 	GroupCounts  map[string]int64 `json:"group_counts"`
 	HiddenTotal  int64            `json:"hidden_total"`
 	Items        []UserView       `json:"items"`
+	NextCursor   *string          `json:"next_cursor,omitzero"`
 	SourceCounts map[string]int64 `json:"source_counts"`
 	Total        int64            `json:"total"`
 	UsersTotal   int64            `json:"users_total"`
@@ -969,11 +1231,23 @@ type ListenerStatus struct {
 	OK   bool    `json:"ok"`
 }
 
+type Membership struct {
+	Member   *bool   `json:"member"`
+	Required bool    `json:"required"`
+	URL      *string `json:"url"`
+}
+
 type MihomoServers struct {
 	Interval  *int64 `json:"interval,omitzero"`
 	Tolerance *int64 `json:"tolerance,omitzero"`
 	// Known values: url-test, fallback, load-balance.
 	Type *string `json:"type,omitzero"`
+}
+
+type Money struct {
+	Currency string `json:"currency"`
+	Exp      int64  `json:"exp"`
+	Minor    int64  `json:"minor"`
 }
 
 type NetworkReports struct {
@@ -1038,9 +1312,10 @@ type NodeClientOnline struct {
 }
 
 type NodeClientsOutputBody struct {
-	Items  []NodeClient `json:"items"`
-	Online int64        `json:"online"`
-	Total  int64        `json:"total"`
+	Items      []NodeClient `json:"items"`
+	NextCursor *string      `json:"next_cursor,omitzero"`
+	Online     int64        `json:"online"`
+	Total      int64        `json:"total"`
 }
 
 type NodeDeviceReports struct {
@@ -1164,6 +1439,37 @@ type Note struct {
 
 type NoteText struct {
 	Note string `json:"note"`
+}
+
+type Offer struct {
+	ChangesTariff *bool        `json:"changes_tariff,omitzero"`
+	Contents      []string     `json:"contents,omitzero"`
+	Description   *string      `json:"description,omitzero"`
+	Device        *OfferDevice `json:"device,omitzero"`
+	FirstTerm     *bool        `json:"first_term,omitzero"`
+	ID            string       `json:"id"`
+	// Known values: new, renew, package, device, trial, free.
+	Kind     string       `json:"kind"`
+	Prices   []OfferPrice `json:"prices"`
+	Summary  string       `json:"summary"`
+	TariffID *int64       `json:"tariff_id,omitzero"`
+	TermDays *int64       `json:"term_days,omitzero"`
+	Title    string       `json:"title"`
+	User     *int64       `json:"user,omitzero"`
+}
+
+type OfferDevice struct {
+	Bought int64      `json:"bought"`
+	Kept   bool       `json:"kept"`
+	Limit  int64      `json:"limit"`
+	Max    int64      `json:"max"`
+	Until  *time.Time `json:"until"`
+}
+
+type OfferPrice struct {
+	Amount Money  `json:"amount"`
+	Method string `json:"method"`
+	Title  string `json:"title"`
 }
 
 type OrderFoldersInputBody struct {
@@ -1458,6 +1764,11 @@ type PatchUserInputBody struct {
 	TrafficUnlimited *bool    `json:"traffic_unlimited,omitzero"`
 }
 
+type PayMethod struct {
+	Method string `json:"method"`
+	Title  string `json:"title"`
+}
+
 type PaymentTotal struct {
 	Count    int64  `json:"count"`
 	Currency string `json:"currency"`
@@ -1465,6 +1776,7 @@ type PaymentTotal struct {
 }
 
 type PaymentView struct {
+	Account    *string    `json:"account,omitzero"`
 	Amount     int64      `json:"amount"`
 	AppliedAt  *time.Time `json:"applied_at,omitzero"`
 	CreatedAt  time.Time  `json:"created_at"`
@@ -1491,8 +1803,9 @@ type PaymentView struct {
 }
 
 type PaymentsOutputBody struct {
-	Items  []PaymentView  `json:"items"`
-	Totals []PaymentTotal `json:"totals"`
+	Items      []PaymentView  `json:"items"`
+	NextCursor *string        `json:"next_cursor,omitzero"`
+	Totals     []PaymentTotal `json:"totals"`
 }
 
 type PlatformEdit struct {
@@ -1501,6 +1814,11 @@ type PlatformEdit struct {
 }
 
 type PoolInputBody struct {
+	Name string `json:"name"`
+}
+
+type PoolLeft struct {
+	Left int64  `json:"left"`
 	Name string `json:"name"`
 }
 
@@ -1606,8 +1924,9 @@ type PromoCodeView struct {
 }
 
 type PromoListOutputBody struct {
-	Items []PromoCodeView `json:"items"`
-	Total int64           `json:"total"`
+	Items      []PromoCodeView `json:"items"`
+	NextCursor *string         `json:"next_cursor,omitzero"`
+	Total      int64           `json:"total"`
 }
 
 type PromoRedemptionView struct {
@@ -1629,8 +1948,9 @@ type PromoRedemptionView struct {
 }
 
 type PromoRedemptionsOutputBody struct {
-	Items []PromoRedemptionView `json:"items"`
-	Total int64                 `json:"total"`
+	Items      []PromoRedemptionView `json:"items"`
+	NextCursor *string               `json:"next_cursor,omitzero"`
+	Total      int64                 `json:"total"`
 }
 
 type PromoStatsView struct {
@@ -1652,6 +1972,10 @@ type ProtocolSchema struct {
 	Shared      *bool         `json:"shared,omitzero"`
 	Title       string        `json:"title"`
 	Type        string        `json:"type"`
+}
+
+type PutAnnotationsInputBody struct {
+	Annotations map[string]string `json:"annotations"`
 }
 
 type PutAppIconInputBody struct {
@@ -1764,11 +2088,13 @@ type RegionAnswer struct {
 }
 
 type ReissueResult struct {
-	BillingDay   *int64          `json:"billing_day"`
-	Boost        UserBoostConfig `json:"boost"`
-	BoundDevices int64           `json:"bound_devices"`
-	CreatedAt    time.Time       `json:"created_at"`
-	DeviceLimit  *int64          `json:"device_limit"`
+	Account      *string           `json:"account,omitzero"`
+	BillingDay   *int64            `json:"billing_day"`
+	Boost        UserBoostConfig   `json:"boost"`
+	BoundDevices int64             `json:"bound_devices"`
+	CreatedAt    time.Time         `json:"created_at"`
+	CustomFields map[string]string `json:"custom_fields"`
+	DeviceLimit  *int64            `json:"device_limit"`
 	// Known values: bound, online.
 	DeviceMode       string        `json:"device_mode"`
 	EffectiveGroupID *int64        `json:"effective_group_id"`
@@ -1792,7 +2118,7 @@ type ReissueResult struct {
 	// Known values: none, month_start, period.
 	ResetStrategy string     `json:"reset_strategy"`
 	ResetsAt      *time.Time `json:"resets_at"`
-	// Known values: admin, bot, web, trial, free, import.
+	// Known values: admin, bot, web, trial, free, addon, import.
 	Source          string         `json:"source"`
 	SpeedLimit      *int64         `json:"speed_limit"`
 	SpeedState      SpeedStateView `json:"speed_state"`
@@ -1815,6 +2141,14 @@ type ReissueResult struct {
 	TrafficLimit     *int64     `json:"traffic_limit"`
 	UsedDown         int64      `json:"used_down"`
 	UsedUp           int64      `json:"used_up"`
+}
+
+type ReissueState struct {
+	Days    int64      `json:"days"`
+	Enabled bool       `json:"enabled"`
+	Left    *int64     `json:"left"`
+	Limit   *int64     `json:"limit"`
+	NextAt  *time.Time `json:"next_at"`
 }
 
 type ReissueUserInputBody struct {
@@ -2070,6 +2404,24 @@ type SetExitsInputBody struct {
 type SetNodeBalanceInputBody struct {
 	Capacity *int64 `json:"capacity,omitzero"`
 	Group    string `json:"group"`
+}
+
+type Shop struct {
+	FreePlan         *ShopFreePlan `json:"free_plan,omitzero"`
+	Methods          []PayMethod   `json:"methods"`
+	NewSubscriptions bool          `json:"new_subscriptions"`
+	Selling          bool          `json:"selling"`
+	Trial            *ShopTrial    `json:"trial,omitzero"`
+}
+
+type ShopFreePlan struct {
+	NeedsChannel bool  `json:"needs_channel"`
+	TariffID     int64 `json:"tariff_id"`
+}
+
+type ShopTrial struct {
+	Paid     bool  `json:"paid"`
+	TariffID int64 `json:"tariff_id"`
 }
 
 type SingBoxServers struct {
@@ -2493,8 +2845,8 @@ type TopUser struct {
 }
 
 type TopupView struct {
+	Account   *string    `json:"account,omitzero"`
 	Amount    int64      `json:"amount"`
-	Balance   int64      `json:"balance"`
 	CreatedAt time.Time  `json:"created_at"`
 	Currency  string     `json:"currency"`
 	DecidedAt *time.Time `json:"decided_at,omitzero"`
@@ -2509,8 +2861,9 @@ type TopupView struct {
 }
 
 type TopupsOutputBody struct {
-	Items   []TopupView `json:"items"`
-	Pending int64       `json:"pending"`
+	Items      []TopupView `json:"items"`
+	NextCursor *string     `json:"next_cursor,omitzero"`
+	Pending    int64       `json:"pending"`
 }
 
 type TorrentHitView struct {
@@ -2574,6 +2927,17 @@ type UnbindRules struct {
 	Limit       int64 `json:"limit"`
 	Off         *bool `json:"off,omitzero"`
 	ReturnHours int64 `json:"return_hours"`
+}
+
+type UnbindState struct {
+	Days        int64      `json:"days"`
+	Enabled     bool       `json:"enabled"`
+	Left        *int64     `json:"left"`
+	Limit       *int64     `json:"limit"`
+	NextAt      *time.Time `json:"next_at"`
+	ReturnHours *int64     `json:"return_hours"`
+	// Known values: at_once, later, by_admin.
+	Returns string `json:"returns"`
 }
 
 type UpdateStatus struct {
@@ -2693,11 +3057,13 @@ type UserTemplateView struct {
 }
 
 type UserView struct {
-	BillingDay   *int64          `json:"billing_day"`
-	Boost        UserBoostConfig `json:"boost"`
-	BoundDevices int64           `json:"bound_devices"`
-	CreatedAt    time.Time       `json:"created_at"`
-	DeviceLimit  *int64          `json:"device_limit"`
+	Account      *string           `json:"account,omitzero"`
+	BillingDay   *int64            `json:"billing_day"`
+	Boost        UserBoostConfig   `json:"boost"`
+	BoundDevices int64             `json:"bound_devices"`
+	CreatedAt    time.Time         `json:"created_at"`
+	CustomFields map[string]string `json:"custom_fields"`
+	DeviceLimit  *int64            `json:"device_limit"`
 	// Known values: bound, online.
 	DeviceMode       string        `json:"device_mode"`
 	EffectiveGroupID *int64        `json:"effective_group_id"`
@@ -2721,7 +3087,7 @@ type UserView struct {
 	// Known values: none, month_start, period.
 	ResetStrategy string     `json:"reset_strategy"`
 	ResetsAt      *time.Time `json:"resets_at"`
-	// Known values: admin, bot, web, trial, free, import.
+	// Known values: admin, bot, web, trial, free, addon, import.
 	Source          string         `json:"source"`
 	SpeedLimit      *int64         `json:"speed_limit"`
 	SpeedState      SpeedStateView `json:"speed_state"`

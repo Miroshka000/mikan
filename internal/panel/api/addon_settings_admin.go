@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,7 +39,7 @@ const (
 
 // AddonProblemView is what an addon says of a field of its settings.
 type AddonProblemView struct {
-	Field   string     `json:"field,omitempty" doc:"Поле настроек; нет — о форме целиком"`
+	Field   string     `json:"field,omitempty" doc:"Поле настроек, у способа оплаты и имя секрета; нет — о форме целиком"`
 	Code    string     `json:"code"`
 	Message AddonWords `json:"message" doc:"Слова аддона. Пусто для оператора поддержки, которому не показывают подписчиков"`
 }
@@ -131,7 +132,7 @@ type addonSettingsSaveInput struct {
 		Rev          int64              `json:"rev" minimum:"0" doc:"rev из ответа GET: сохранили с тех пор ещё раз — 409 settings_changed"`
 		Builds       string             `json:"builds,omitempty" maxLength:"200" doc:"builds из ответа GET: у аддона с тех пор другая сборка — 409 settings_changed, ведь её секреты могут уходить на другие хосты. Нет поля — сборка не сверяется"`
 		ApproveHosts []string           `json:"approve_hosts,omitempty" doc:"Новые хосты, которые админ одобряет: имена из ответа host_not_approved"`
-		Force        bool               `json:"force,omitempty" doc:"Сохранить поверх проблем аддона. Проверки панели это не отменяет"`
+		Force        bool               `json:"force,omitempty" doc:"Сохранить поверх проблем аддона. Проверки панели это не отменяет, у включённого способа оплаты не действует"`
 		Password     string             `json:"password,omitempty" maxLength:"256" doc:"Новый хост при host_approval.requires_reauth: пароль админа"`
 		TOTP         string             `json:"totp,omitempty" maxLength:"16" doc:"Там же: код из приложения, если включена 2FA"`
 	}
@@ -159,7 +160,9 @@ func (h *handlers) registerAddonInstallSettings() {
 		"Секрет проверяется так же, его отказ — у `body.secrets.<имя>`, самого значения ни в одном ответе нет; без мастер-ключа панели новое значение секрета — 503 `secrets_unavailable`, остальное сохраняется. " +
 		"Хост, которого у аддона ещё не было, открывается только после одобрения: без него 422 `host_not_approved` у поля, имя хоста — в `value`. " +
 		"Затем значения смотрит сам аддон, до 30 секунд; новый секрет он может проверить запросом, но не прочитать. Его проблемы — 422 `addon_problem` у полей, слова аддона в `value`: значения не сохранены, `force` сохраняет их всё равно. " +
-		"Аддон не ответил — значения сохраняются с `verified: unchecked`."
+		"Аддон не ответил — значения сохраняются с `verified: unchecked`. " +
+		"У способа оплаты вместо аддона отвечает провайдер, до 40 секунд. Выключенный способ сохраняется и заполненным наполовину; включённый — только если провайдер принял ключи: " +
+		"`force` не действует, а без ответа — 503 `addon_unavailable`, и ничего не записано."
 	huma.Register(h.api, save, h.saveAddonInstallSettings)
 	check := op("check-addon-install", http.MethodPost, addonInstallCheckPath, "Проверить аддон с его настройками", 0)
 	check.Description = "Аддон сам проверяет, работает ли он с сохранёнными настройками, до 30 секунд. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, " +
@@ -243,6 +246,8 @@ func settingsRefusal(err error) error {
 		return huma.Error409Conflict("settings_changed")
 	case errors.Is(err, v3secrets.ErrUnavailable):
 		return huma.Error503ServiceUnavailable(string(addonauth.CodeSecretsUnavailable))
+	case errors.Is(err, v3settings.ErrUnverified):
+		return errAddonUnavailable()
 	case errors.As(err, &credential):
 		found, at := credential.Found, valueAt
 		if credential.InSecrets {
@@ -270,7 +275,11 @@ func settingsRefusal(err error) error {
 			return fieldErr(valueAt(""), "addon_problem")
 		}
 		return fieldErrs(fieldDetails(problemViews(refused.Problems), func(p AddonProblemView) *huma.ErrorDetail {
-			return fieldDetail(valueAt(p.Field), "addon_problem", p)
+			at := valueAt
+			if slices.Contains(refused.Secrets, p.Field) {
+				at = secretAt
+			}
+			return fieldDetail(at(p.Field), "addon_problem", p)
 		})...)
 	}
 	return answerRefusal(err)

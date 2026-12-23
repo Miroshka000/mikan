@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/net/idna"
+
 	"mikan/internal/panel/addons/bot/rules"
 	"mikan/internal/panel/settings"
 	"mikan/internal/tgtext"
@@ -56,9 +58,12 @@ type Denied struct {
 
 func (e *Denied) Error() string { return fmt.Sprintf("links: %q is not allowed", e.Host) }
 
-func denied(raw string) error {
+func denied(raw string) error { return &Denied{Host: HostOf(raw)} }
+
+// HostOf is what a refusal tells of the address raw (Denied.Host): nothing of one too long to look through.
+func HostOf(raw string) string {
 	if len(raw) > maxAddress {
-		return &Denied{}
+		return ""
 	}
 	host := ""
 	if a, ok := parse(raw); ok {
@@ -68,7 +73,7 @@ func denied(raw string) error {
 	} else if scheme, _, found := strings.Cut(raw, "://"); found {
 		host = scheme + "://"
 	}
-	return &Denied{Host: strings.ToValidUTF8(host[:min(len(host), maxShownHost)], "")}
+	return strings.ToValidUTF8(host[:min(len(host), maxShownHost)], "")
 }
 
 // Policy says which addresses a message to one chat may have. It is made for one message
@@ -223,7 +228,7 @@ func (p *Policy) whole(ctx context.Context, raw string, use Use) (string, error)
 func (p *Policy) add(addresses ...string) {
 	for _, raw := range addresses {
 		key, ok := keyOf(raw)
-		if !ok || slices.Contains(p.closed, hostOf(key)) {
+		if !ok || p.isClosed(hostOf(key)) {
 			continue
 		}
 		if _, ok := p.exact[key]; ok {
@@ -234,6 +239,15 @@ func (p *Policy) add(addresses ...string) {
 		}
 		p.exact[key] = raw
 	}
+}
+
+// isClosed: host, as an address writes it, is a closed name. Those are kept in ASCII, and an address may have
+// an international one in its own letters.
+func (p *Policy) isClosed(host string) bool {
+	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
+		host = ascii
+	}
+	return slices.Contains(p.closed, host)
 }
 
 // keyOf is what two writings of one address have in common: an @name in small letters, or the

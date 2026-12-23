@@ -17,10 +17,10 @@ type ListFilters interface {
 	ListFilter(ctx context.Context, p v3auth.Principal, scope string) (v3auth.ListFilter, error)
 }
 
-// GivesEvents: the grant of p gives it events of the feed, so its installation has the events
-// lane (inbox.lanes of the handshake).
+// GivesEvents: the grant of p gives it events of the feed or the notices of the bot's holder, so its
+// installation has the events lane (inbox.lanes of the handshake).
 func GivesEvents(p v3auth.Principal) bool {
-	return len(v3auth.SubscribedEvents(p.Events, p.Grant)) > 0
+	return len(v3auth.SubscribedEvents(p.Events, p.Grant)) > 0 || v3auth.GivesNotices(p.Grant)
 }
 
 // eventFilter is which events of the feed p gets (§7.3): the types it subscribes to whose group

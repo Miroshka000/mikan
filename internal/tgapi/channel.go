@@ -1,6 +1,7 @@
 package tgapi
 
 import (
+	"context"
 	"errors"
 	"net/url"
 	"regexp"
@@ -59,6 +60,35 @@ func (ch *Channel) Validate() error {
 		return ErrChannelURL
 	}
 	return nil
+}
+
+// ChatInfo is what the panel reads of getChat's answer: a chat, a group or a channel.
+type ChatInfo struct {
+	ID       int64  `json:"id"`
+	Type     string `json:"type"` // private, group, supergroup or channel
+	Title    string `json:"title"`
+	Username string `json:"username"` // without "@", "" for a chat without a public name
+	// ActiveUsernames are all its public names, when it has any besides Username.
+	ActiveUsernames []string `json:"active_usernames"`
+	IsForum         bool     `json:"is_forum"` // a supergroup with topics
+	// Permissions are those of a member without a role, nil where there are none to tell.
+	Permissions *struct {
+		CanSendMessages bool `json:"can_send_messages"`
+	} `json:"permissions"`
+}
+
+// GetChat is getChat: a numeric id or @username.
+func (c *Client) GetChat(ctx context.Context, chat string) (ChatInfo, error) {
+	var info ChatInfo
+	err := c.call(ctx, "getChat", map[string]any{"chat_id": chat}, &info)
+	return info, err
+}
+
+// ChatMembers is how many members a chat has.
+func (c *Client) ChatMembers(ctx context.Context, chat string) (int64, error) {
+	var n int64
+	err := c.call(ctx, "getChatMemberCount", map[string]any{"chat_id": chat}, &n)
+	return n, err
 }
 
 // SafeURL: links the bot may show — web pages and Telegram links.

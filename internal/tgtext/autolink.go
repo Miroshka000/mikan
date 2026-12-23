@@ -29,10 +29,18 @@ type char struct {
 	zone   int  // the piece of the text between borders of code it is in, odd for code
 	hidden bool // something invisible stands right before it
 	cut    bool // and that ends a path for certain (endsPath)
+	// from and to are where it begins and ends with what is invisible right beside it: Telegram takes
+	// that for a part of a host and of a path, but for what ends one.
+	from, to int
 }
 
 func (c char) end() int     { return c.at + utf8.RuneLen(c.r) }
 func (c char) inCode() bool { return c.zone%2 == 1 }
+
+// follows and leads: something invisible that Telegram takes for a part of an address stands right
+// before it, or right behind.
+func (c char) follows() bool { return c.from < c.at }
+func (c char) leads() bool   { return c.to > c.end() }
 
 // wordJoiner is what Defuse puts behind a dot and "@".
 const wordJoiner = '\u2060'
@@ -44,15 +52,23 @@ func visible(t Text) []char {
 	borders := codeBorders(t)
 	out := make([]char, 0, len(t.Plain))
 	zone, hidden, cut, last := 0, false, false, rune(0)
+	from := 0 // of what is invisible, in one zone and no end of a path, right before i
 	for i, r := range t.Plain {
 		for zone < len(borders) && borders[zone] <= i {
-			zone++
+			zone, from = zone+1, i
 		}
-		if invisible(r) && !(r == wordJoiner && defusable(last)) {
-			hidden, cut = true, cut || endsPath(r)
-		} else {
-			out = append(out, char{r: r, at: i, zone: zone, hidden: hidden, cut: cut})
-			hidden, cut = false, false
+		end := i + utf8.RuneLen(r)
+		switch {
+		case !invisible(r) || r == wordJoiner && defusable(last):
+			out = append(out, char{r: r, at: i, zone: zone, hidden: hidden, cut: cut, from: from, to: end})
+			hidden, cut, from = false, false, end
+		case endsPath(r):
+			hidden, cut, from = true, true, end
+		default:
+			hidden = true
+			if n := len(out); n > 0 && out[n-1].to == i && out[n-1].zone == zone {
+				out[n-1].to = end
+			}
 		}
 		last = r
 	}
@@ -193,7 +209,13 @@ type around struct {
 func (a around) holds(l Link) bool { return a.start <= l.Start && l.End <= a.end }
 
 func (s *search) add(kind LinkKind, from, to int) {
-	l := Link{Kind: kind, Start: s.text[from].at, End: s.text[to-1].end()}
+	l := Link{Kind: kind, Start: s.text[from].from, End: s.text[to-1].to}
+	switch kind {
+	case LinkScheme: // its name begins the link whatever stands before it
+		l.Start = s.text[from].at
+	case LinkMention: // a name is of letters, digits and "_" alone
+		l.Start, l.End = s.text[from].at, s.text[to-1].end()
+	}
 	l.URL = s.plain[l.Start:l.End]
 	if s.scheme.holds(l) {
 		l.Outer = s.scheme.url
@@ -245,7 +267,7 @@ func (s *search) all() {
 		if !ok {
 			continue
 		}
-		s.bare(done, start)
+		s.bare(done, s.nameBefore(done, start, i))
 		from := i + len("://")
 		slashes := text[from-1]
 		e := s.endsOf(from, len(text), slashes.zone, endsNamedHost)
@@ -265,6 +287,19 @@ func (s *search) all() {
 		i = done - 1
 	}
 	s.bare(done, len(text))
+}
+
+// nameBefore is how far to look for a host before the scheme that begins at start, with its "://" at i. The
+// name of the scheme is the end of a host as well when a dot stands before it: "123.tg://user?id=1" is a
+// link to the site 123.tg and one to an account. No host ends with "http" or "https", and "1.https://…" is
+// an item of a list.
+func (s *search) nameBefore(from, start, i int) int {
+	name := s.text[start:i]
+	web := len(name) == 4 && spells(name, "http") || len(name) == 5 && spells(name, "https")
+	if start == from || s.text[start-1].r != '.' || web {
+		return start
+	}
+	return i
 }
 
 // apps finds the links to apps of Telegram's own in an address, between from and to.
@@ -298,7 +333,7 @@ func (s *search) bare(from, to int) {
 			i = host
 			continue
 		}
-		for strings.ContainsRune(marksAround, text[i].r) && !hostAt(text[:host], i) {
+		for strings.ContainsRune(marksAround, text[i].r) && !hostAt(text[:host], i) && (text[i].r != '.' || !text[i].follows()) {
 			i++
 		}
 		e := s.endsOf(i, s.nameEnd(host, to), text[i].zone, endsHost)
@@ -392,16 +427,17 @@ func fullEnd(text []char, from int, stops func(char) bool) (limit, end int) {
 		n := strings.IndexRune(closing, last)
 		if n >= 0 && unopened[n] > 0 {
 			unopened[n]--
-		} else if !strings.ContainsRune(marksAfterPath+marksAfterCode, last) {
+		} else if text[end-1].leads() || !strings.ContainsRune(marksAfterPath+marksAfterCode, last) {
 			break
 		}
 	}
 	return limit, end
 }
 
-// withoutMarks is the end of what is between from and to when the marks at its end are left out.
+// withoutMarks is the end of what is between from and to when the marks at its end are left out. One with
+// something invisible behind it is not at the end to Telegram.
 func withoutMarks(text []char, from, to int, marks string) int {
-	for to > from && strings.ContainsRune(marks, text[to-1].r) {
+	for to > from && strings.ContainsRune(marks, text[to-1].r) && !text[to-1].leads() {
 		to--
 	}
 	return to
@@ -514,12 +550,14 @@ func hasHost(text []char, from int) bool {
 }
 
 // hostAt: the last dot of what Telegram may take for the name of a host stands at i, or an IPv4
-// address begins there. What the name begins with may belong to an address before it already.
+// address begins there. What the name begins with may belong to an address before it already, and all
+// there is before the dot may be invisible.
 func hostAt(text []char, i int) bool {
 	if text[i].r != '.' {
 		return ipv4(text, i)
 	}
-	return i > 0 && text[i-1].zone == text[i].zone && inHost(text[i-1].r) && topLevel(text[i+1:])
+	named := i > 0 && text[i-1].zone == text[i].zone && inHost(text[i-1].r) || text[i].follows()
+	return named && topLevel(text[i+1:])
 }
 
 // inHost: Telegram lets into a host the letters, the digits and three marks of ASCII, and any

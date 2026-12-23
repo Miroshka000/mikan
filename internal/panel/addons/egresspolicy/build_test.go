@@ -13,6 +13,7 @@ import (
 
 	"mikan/internal/egress"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3pay/v3paytest"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
@@ -108,6 +109,29 @@ func TestAddressesInThePolicy(t *testing.T) {
 	f := faults{}
 	if got := reachable(running, f); len(got) != 1 || got["own"].Epoch == 0 || len(f) != 2 {
 		t.Errorf("they go out: %v, faults %v", got, f)
+	}
+}
+
+// A payment adapter goes to the API of its provider by payment.api_hosts alone: the official ones ask
+// for no egress.
+func TestProviderOfAPaymentAdapter(t *testing.T) {
+	w := newWorld(t)
+	v3paytest.Install(t, w.st, "yookassa")
+	w.host.Run("yookassa", v3store.HostRuntime{Epoch: epoch, RunningDigest: v3paytest.Digest, Addr: netip.MustParseAddr(bridgeAddr)}, "", "")
+	w.round()
+	w.wantFile("yookassa api.yookassa.ru[443]")
+	for _, c := range []struct {
+		host string
+		port int
+		open bool
+	}{
+		{"api.yookassa.ru", 443, true},
+		{"api.yookassa.ru", 80, false},
+		{"api.acme.dev", 443, false},
+	} {
+		if _, code := w.keep.Policy().Allow("yookassa", c.host, c.port); (code == egress.CodeOK) != c.open {
+			t.Errorf("%s:%d: %s", c.host, c.port, code)
+		}
 	}
 }
 
@@ -229,6 +253,27 @@ func TestBudgetsInThePolicy(t *testing.T) {
 	w.round()
 	if got := w.file().Installs()[0].Budget; got.Metered != 0 || got.Day != egress.Day(w.now) {
 		t.Errorf("a day later the budget is %+v", got)
+	}
+}
+
+// The limit the admin lowers is in the next policy, for the proxy and for net/fetch alike, and at 0
+// nothing is left of the day; without his word it is the tier's again.
+func TestLoweredBudgetInThePolicy(t *testing.T) {
+	w := newWorld(t)
+	w.install("subs", "running", bridgeAddr)
+	w.round()
+	tier := w.file().Installs()[0].Budget.Limit
+	for _, c := range []struct {
+		left any
+		want int64
+	}{{10, 10 << 20}, {0, 0}, {nil, tier}} {
+		w.exec(`UPDATE addon_installs SET egress_mib_per_day = $1`, c.left)
+		w.round()
+		for way, policy := range map[string]*egress.Policy{"the proxy": w.file(), "net/fetch": w.keep.Policy()} {
+			if got := policy.Installs()[0].Budget; got.Limit != c.want || got.Left(0, noon) != c.want {
+				t.Errorf("left %v: %s has %+v, want %d", c.left, way, got, c.want)
+			}
+		}
 	}
 }
 

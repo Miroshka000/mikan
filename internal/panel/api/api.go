@@ -20,12 +20,17 @@ import (
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/action"
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/bot/ask"
+	"mikan/internal/panel/addons/bot/chats"
+	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/once"
 	"mikan/internal/panel/addons/pages"
+	"mikan/internal/panel/addons/v3alerts"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3index"
 	"mikan/internal/panel/addons/v3install"
+	"mikan/internal/panel/addons/v3pay"
 	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
@@ -77,9 +82,20 @@ type Deps struct {
 	// AddonSettings reads and saves the settings of addons v3 (spec §12.5); nil in tests that do not
 	// need them.
 	AddonSettings *v3settings.Service
+	// AddonPayments are the payment adapters of addons v3 as payment methods (spec §8.14); nil: there
+	// are none.
+	AddonPayments *v3pay.Service
 	// AddonInstalls runs the installations of addons v3 and tells how they do (spec §11.4, §12.4).
 	AddonInstalls AddonInstalls
-	Now           func() time.Time
+	// AddonAlerts keeps what addons v3 tell the admin and sends it to his alert channels (spec §8.8).
+	AddonAlerts *v3alerts.Service
+	// AddonQuestions asks the owner of a subscription what an addon v3 wants done with it (spec §8.5).
+	AddonQuestions *ask.Questions
+	// AddonChats grants addons v3 the chats they post to as the bot's holder (spec §8.9).
+	AddonChats *chats.Service
+	// BotHolder turns the bot from one addon of v3 to another (spec §8.2); nil where they are off (AddonsV3).
+	BotHolder *holder.Holder
+	Now       func() time.Time
 	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): the
 	// UI is told so (local_node), and what would go to node 1 is refused (no_local_node).
 	LocalNodeOff bool
@@ -306,6 +322,7 @@ const (
 	keyClient ctxKey = iota
 	keySession
 	keyOutsideWork // *atomic.Bool of an addon's call: see markOutsideWork
+	keyAddonAction // *addonAction of an addon's change: see h.audit
 	keyAddonCaller // addonCaller of an addon's call
 )
 
@@ -485,6 +502,7 @@ func newAPI(d Deps, gate func(h *handlers, ctx huma.Context, next func(huma.Cont
 	h.registerIdentities()
 	h.registerUsers()
 	h.registerUsersBatch()
+	h.registerUsersBatchGet()
 	h.registerUserTemplates()
 	h.registerFolders()
 	h.registerCustomFields()
@@ -538,6 +556,7 @@ func newAPI(d Deps, gate func(h *handlers, ctx huma.Context, next func(huma.Cont
 	h.registerPayments()
 	h.registerPromocodes()
 	h.registerAddons()
+	h.registerPaymentMethods()
 	h.registerAddonSources()
 	h.registerMarketplace()
 	h.registerBotSlot()
@@ -547,9 +566,19 @@ func newAPI(d Deps, gate func(h *handlers, ctx huma.Context, next func(huma.Cont
 	h.registerAddonSession()
 	h.registerAddonInbox()
 	h.registerAddonStatus()
+	h.registerAddonBot()
+	h.registerAddonLinks()
+	h.registerAddonService()
 	h.registerAddonNetFetch()
 	h.registerAddonOpenAPI()
 	h.registerAddonKV()
+	h.registerAddonShop()
+	h.registerAddonAccount()
+	h.registerAddonBalance()
+	h.registerAddonAnnotations()
+	h.registerAddonAccountActs()
+	h.registerAddonInvoices()
+	h.registerAddonTopups()
 	h.registerAddonUIBundle()
 	h.registerAddonDevMode()
 	h.registerAddonGrantRequests()
@@ -557,6 +586,10 @@ func newAPI(d Deps, gate func(h *handlers, ctx huma.Context, next func(huma.Cont
 	h.registerAddonInstalls()
 	h.registerAddonMarketV3()
 	h.registerAddonLocal()
+	h.registerAddonAlerts()
+	h.registerAddonActivity()
+	h.registerAddonChats()
+	h.registerAddonHolder()
 	h.registerWarp()
 	h.registerCascade()
 	h.registerServerRouting()
@@ -657,6 +690,8 @@ func sessionOf(ctx context.Context) db.Session {
 	return s
 }
 
+// audit writes a line of the journal of what a handler did. The first line of an addon's change
+// goes to the one written in the change's own transaction (addonAction).
 func (h *handlers) audit(ctx context.Context, adminID int64, action, targetType, targetID string, details any) {
 	if who, admins := auditActorOf(ctx); who != nil {
 		if !admins {
@@ -664,17 +699,20 @@ func (h *handlers) audit(ctx context.Context, adminID int64, action, targetType,
 		}
 		details = withAuditActor(details, who)
 	}
-	err := audit.Write(ctx, h.d.Store.Q, h.d.Now(), audit.Entry{
-		AdminID: adminID, Action: action, TargetType: targetType, TargetID: targetID,
-		IP: clientOf(ctx).IP, Details: details,
-	})
-	if err != nil {
-		h.d.Log.Warn("audit write failed", "action", action, "err", err)
+	e := audit.Entry{AdminID: adminID, Action: action, TargetType: targetType, TargetID: targetID, IP: clientOf(ctx).IP, Details: details}
+	if !h.auditAction(ctx, e) {
+		h.auditLine(ctx, e)
 	}
 	// A failed sign-in that used up an allowance locked the sign-in, whichever way it came
 	// (a password, a code, a passkey, GitHub, Telegram): the admin is told.
 	if d, ok := details.(map[string]any); ok && action == "auth.login_failed" && d["blocked"] == true {
 		reason, _ := d["reason"].(string)
 		h.lockedOut(ctx, targetID, reason)
+	}
+}
+
+func (h *handlers) auditLine(ctx context.Context, e audit.Entry) {
+	if err := audit.Write(ctx, h.d.Store.Q, h.d.Now(), e); err != nil {
+		h.d.Log.Warn("audit write failed", "action", e.Action, "err", err)
 	}
 }

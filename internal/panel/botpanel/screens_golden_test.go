@@ -19,9 +19,11 @@ import (
 
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/events/feed"
+	"mikan/internal/panel/notices"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/tgbot"
 	"mikan/internal/tgapi"
+	"mikan/internal/tgtext"
 	"mikan/test/fakes/telegram"
 )
 
@@ -319,8 +321,8 @@ func (s *stage) do(in *input, labels map[int64]string) error {
 	case in.Started:
 		return s.bot.Started(s.ctx)
 	case in.Notify:
-		s.panel.Notify(s.ctx)
-		return nil
+		_, err := notices.New(s.st, nil, s.clock).Round(s.ctx)
+		return err
 	case in.Reissued != 0:
 		if _, err := s.users.Reissue(s.ctx, in.Reissued); err != nil {
 			return err
@@ -575,7 +577,8 @@ func (s *stage) see(c telegram.Call, labels map[int64]string, links map[string]i
 		text = starsInvoice.ReplaceAllString(text, "{{pay_url:stars}}")
 		return adapterInvoice.ReplaceAllString(text, "{{pay_url:$1}}")
 	}
-	seen := seenCall{Method: c.Method, Text: hide(c.Str("text")), Other: map[string]any{}}
+	// What keeps a name in it from being a link is not seen.
+	seen := seenCall{Method: c.Method, Text: hide(tgtext.Undefuse(c.Str("text"))), Other: map[string]any{}}
 	if c.Refused != nil {
 		seen.Refused = c.Refused.Description
 	}

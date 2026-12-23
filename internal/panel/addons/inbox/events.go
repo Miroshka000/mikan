@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"mikan/internal/pace"
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/events"
@@ -20,8 +21,9 @@ const laneEvents = "events"
 
 // The kinds of its items.
 const (
-	eventKind = "event"
-	gapKind   = "gap"
+	eventKind  = "event"
+	noticeKind = "bot.notice" // to the holder of the bot, beside the event or without it (§7.5)
+	gapKind    = "gap"
 )
 
 // EventLane is the source of the events lane: the feed of the panel as each installation's grant
@@ -33,6 +35,7 @@ type EventLane struct {
 	filters ListFilters
 	clock   Clock
 	log     *slog.Logger
+	reads   *activity.Recorder
 }
 
 var _ AckSource = (*EventLane)(nil)
@@ -42,6 +45,10 @@ func NewEventLane(feed v3auth.EventCursors, filters ListFilters, clock Clock, lo
 	return &EventLane{feed: feed, filters: filters, clock: clock, log: log}
 }
 
+// CountReads has what the lane gives out of personal data counted by reads, from before the first poll
+// on; without it nobody counts.
+func (l *EventLane) CountReads(reads *activity.Recorder) { l.reads = reads }
+
 // Take implements LaneSource.
 func (l *EventLane) Take(ctx context.Context, g Grantee, room int) ([]Item, error) {
 	p := g.Principal
@@ -49,12 +56,13 @@ func (l *EventLane) Take(ctx context.Context, g Grantee, room int) ([]Item, erro
 	if err != nil {
 		return nil, err
 	}
-	if filter.Empty() {
+	notices := v3auth.GivesNotices(p.Grant)
+	if filter.Empty() && !notices {
 		return nil, nil
 	}
 	lease, now := newLease(), l.clock.Now()
 	batch, err := l.feed.Take(ctx, v3auth.EventLook{
-		IID: p.IID, Filter: filter, Room: min(room, spec.Lanes[laneEvents].InFlight), Deliveries: actsOnEvents(p.Grant),
+		IID: p.IID, Filter: filter, Notices: notices, Digest: p.Digest, Room: min(room, spec.Lanes[laneEvents].InFlight), Deliveries: actsOnEvents(p.Grant),
 		Earlier: func(earlier []v3auth.EventRights) (v3auth.EventFilter, error) {
 			return eventFilter(ctx, l.filters, p.BoundBy(earlier))
 		},
@@ -66,7 +74,7 @@ func (l *EventLane) Take(ctx context.Context, g Grantee, room int) ([]Item, erro
 	if batch.More {
 		return nil, ErrLookAgain
 	}
-	return l.items(p.BoundBy(batch.Earlier), batch, lease, timeLeft(batch.Until, now))
+	return l.items(p.BoundBy(batch.Earlier), batch, lease, timeLeft(batch.Until, l.clock.Now()))
 }
 
 // items are the items of batch for p under lease, which ends in left: the gap first, as it comes
@@ -86,15 +94,31 @@ func (l *EventLane) items(p v3auth.Principal, batch v3auth.EventBatch, lease str
 			return nil, err
 		}
 	}
+	personal := map[string]int{} // by the scope that gave it
 	for _, e := range batch.Events {
-		body, err := envelopeOf(p, e)
-		if err != nil {
-			// The addon gets the event all the same: held back, it would hold the lane for good.
-			l.log.Error("addons: an event goes without what does not read of its data", "event", e.ID, "type", e.Type, "err", err)
+		if !e.NoticeOnly {
+			body, err := envelopeOf(p, e)
+			if err != nil {
+				// The addon gets the event all the same: held back, it would hold the lane for good.
+				l.log.Error("addons: an event goes without what does not read of its data", "event", e.ID, "type", e.Type, "err", err)
+			}
+			if err := add(e.ID, eventKind, body); err != nil {
+				return nil, err
+			}
+			if body.personal {
+				personal[spec.EventTypes[e.Type].Scope]++
+			}
 		}
-		if err := add(e.ID, eventKind, body); err != nil {
-			return nil, err
+		if e.Notice != nil {
+			// One id with the event itself: one ack is of both.
+			if err := add(e.ID, noticeKind, e.Notice); err != nil {
+				return nil, err
+			}
+			personal[v3auth.ScopeBotNotices]++ // each names its account by tg_id
 		}
+	}
+	for scope, n := range personal {
+		l.reads.Read(p.IID, scope, activity.SelectorOf(p.Grant[scope].Objects, nil), n)
 	}
 	return items, nil
 }
@@ -110,7 +134,7 @@ func (l *EventLane) Extend(ctx context.Context, g Grantee, lease string, by time
 	if err != nil {
 		return 0, err
 	}
-	return timeLeft(until, now), nil
+	return timeLeft(until, l.clock.Now()), nil
 }
 
 // timeLeft is how long is left of a lease that ends at until, in whole seconds as the database

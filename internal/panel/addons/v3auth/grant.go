@@ -12,6 +12,18 @@ import (
 	"mikan/internal/panel/addons/spec"
 )
 
+// ApprovalKind is how a grant came about (addon_grants_v3.approval).
+type ApprovalKind string
+
+const (
+	// ApprovedByAdmin is an admin's consent in a window (§4.8).
+	ApprovedByAdmin ApprovalKind = "admin"
+	// ApprovedAutoInstall: the panel installed the official bot by itself, within its ceiling (§16.3).
+	ApprovedAutoInstall ApprovalKind = "auto_install"
+	// ApprovedMigrated: the rights the admin gave the addon in v2, taken over (§16.7).
+	ApprovedMigrated ApprovalKind = "migrated"
+)
+
 // Approval is the admin's consent to a build of an installation (§4.8, §11.5): the grant of
 // the slot current, for the build the installation runs or installs, or of next, for the build
 // of an update the host has not started yet. Of Grant the approval takes what the admin
@@ -28,8 +40,13 @@ type Approval struct {
 	// version from before a rotation or after it. Without them the manifest is the
 	// installation's key's alone, as another key of the same ref is another addon (T9).
 	ChainFPs []string
-	// By is the admin who approved it: the grant's owner (§4.6, §2.8).
+	// Kind is how the approval came about; "" is an admin's.
+	Kind ApprovalKind
+	// By is the admin who approved it: the grant's owner (§4.6, §2.8). 0 is the panel itself.
 	By int64
+	// Details are what the line of the journal tells besides the build and its slot, which the
+	// approval names itself.
+	Details map[string]any
 }
 
 // Approved is what an approval leaves: the rev of the slot it wrote, and the build the host is
@@ -121,6 +138,9 @@ type Change struct {
 var (
 	// ErrSlot: a grant is the build's that runs (current) or an update's (next), nothing else.
 	ErrSlot = errors.New("v3auth: a grant slot is current or next")
+	// ErrApprovalKind: an approval of no known kind, or one in the developer mode (§2.8) that no
+	// admin gives: the mode is his alone.
+	ErrApprovalKind = errors.New("v3auth: an approval of no such kind")
 	// ErrEmptySegment: a segment holds no list with anything in it. A list left empty narrows
 	// nothing, so it would open every subscription (§4.1).
 	ErrEmptySegment = errors.New("v3auth: an empty segment opens every subscription")
@@ -128,7 +148,8 @@ var (
 	// of contacts.
 	ErrWidens = errors.New("v3auth: the change widens the grant")
 	// ErrSlotsDiffer: a narrowing of a scope the approved update holds otherwise than the build
-	// that runs. The update takes over with its own form, so the admin narrows it once it runs.
+	// that runs. The update takes over with its own form, so the admin narrows it once it runs. A chat
+	// is not granted meanwhile either: he has not confirmed it beside what the update reads.
 	ErrSlotsDiffer = errors.New("v3auth: the approved update holds the scope otherwise")
 	// ErrUpdateWaits: an approved update is to take over with the permissions it was approved with, so
 	// what is given to the build in force would be gone within the minute.
@@ -165,11 +186,20 @@ type SuspendedError struct {
 
 func (e *SuspendedError) Error() string { return "v3auth: the grant is suspended: " + string(e.Reason) }
 
-// Check refuses an approval of no slot, of a scope without the one it needs or with an empty
+// Check refuses an approval of no slot, of no kind, of a scope without the one it needs or with an empty
 // segment before anything is written.
 func (a Approval) Check() error {
 	if a.Slot != SlotCurrent && a.Slot != SlotNext {
 		return ErrSlot
+	}
+	switch a.Kind {
+	case "", ApprovedByAdmin:
+	case ApprovedAutoInstall, ApprovedMigrated:
+		if !a.Grant.DevUntil.IsZero() {
+			return ErrApprovalKind
+		}
+	default:
+		return ErrApprovalKind
 	}
 	if err := a.Grant.checkNeeds(); err != nil {
 		return err

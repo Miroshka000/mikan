@@ -114,6 +114,33 @@ func (w *v3World) left() int64 {
 	return w.count(`SELECT (SELECT count(*) FROM addon_installs WHERE iid <> $1) + (SELECT count(*) FROM addon_grants_v3 WHERE iid <> $1)`, v3IID)
 }
 
+// A refusal quotes no password, whatever is wrong with it.
+func TestARefusalQuotesNoPassword(t *testing.T) {
+	w := newMarketWorld(t)
+	password := strings.Repeat("hunter2-", 40) // longer than any may be
+	for what, got := range map[string]addonAnswer{
+		"an approval": w.approve(notes, notesNew, `, "ack": true, "password": "`+password+`"`),
+		"a login":     w.admin(http.MethodPost, "/api/v1/auth/login", `{"username": "owner", "password": "`+password+`"}`),
+	} {
+		if got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "body.password") || strings.Contains(got.body, "hunter2") {
+			t.Errorf("%s: %d %.300s", what, got.status, got.body)
+		}
+	}
+}
+
+// registryRepo are the numbers the registry's docs of the fixtures have of an author's repository and
+// its owner (v3trusttest), which repo gives of an installation, "-" for none.
+const registryRepo = "812345678 91234567"
+
+func (w *v3World) repo(iid string) string {
+	w.t.Helper()
+	var numbers string
+	if err := w.st.DB.QueryRow(`SELECT COALESCE(repo_id::TEXT, '-') || ' ' || COALESCE(owner_id::TEXT, '-') FROM addon_installs WHERE iid = $1`, iid).Scan(&numbers); err != nil {
+		w.t.Fatal(err)
+	}
+	return numbers
+}
+
 func (w *v3World) lines(action string) int64 {
 	return w.count(`SELECT count(*) FROM audit_log WHERE action = $1`, action)
 }
@@ -126,6 +153,9 @@ func TestInstallAddonVersion(t *testing.T) {
 	if card.IID != "notes" || card.State != "installing" || card.Version != notesNew || card.Tier != "community" || card.SourceKind != "registry" ||
 		card.PublisherFP != v3trusttest.Fingerprint(v3trusttest.Key("beta")) || card.Grant == nil {
 		t.Fatalf("card %+v", card)
+	}
+	if w.repo("notes") != registryRepo {
+		t.Errorf("its repository is %q, the registry says %q", w.repo("notes"), registryRepo)
 	}
 	if calls := w.outside.asked(); !slices.Contains(calls, "host.Apply notes "+notesNew) {
 		t.Errorf("asked %q", calls)
@@ -275,6 +305,9 @@ func TestInstallOfficialAddon(t *testing.T) {
 	if card := decoded[AddonInstallView](t, got); card.IID != "telegram" || card.Tier != "official" {
 		t.Errorf("card %+v", card.AddonInstallBrief)
 	}
+	if got := w.repo("telegram"); got != "- -" {
+		t.Errorf("the catalog tells of no repository, the installation has %q", got)
+	}
 }
 
 // What the host does not take is undone (Р27): a new installation leaves neither a row nor a grant, one
@@ -300,16 +333,20 @@ func TestApprovalTheHostRefusesIsUndone(t *testing.T) {
 	w.installed(notes, notesNew)
 	w.exec(`INSERT INTO addon_kv (addon_id, key, value, version, updated_at) VALUES ('notes', 'k', '"v"', 1, 1)`)
 	expect(t, "remove", w.admin(http.MethodPost, addonInstallsPath+"/notes/remove", ""), http.StatusOK, "")
+	w.exec(`UPDATE addon_installs SET repo_id = 7, owner_id = NULL WHERE iid = 'notes'`) // from before the author moved
 	removedAt := w.count(`SELECT removed_at FROM addon_installs WHERE iid = 'notes'`)
 	refuse(notes, notesNew)
+	if got := w.repo("notes"); got != "7 -" {
+		t.Errorf("removed again it is of the repository %q", got)
+	}
 	if got := w.count(`SELECT removed_at FROM addon_installs WHERE iid = 'notes' AND state = 'removed'`); got != removedAt {
 		t.Errorf("removed at %d, was at %d", got, removedAt)
 	}
 	if n := w.count(`SELECT (SELECT count(*) FROM addon_kv WHERE addon_id = 'notes') * 10 + (SELECT count(*) FROM addon_grants_v3 WHERE iid = 'notes')`); n != 10 {
 		t.Errorf("its KV and grants: %d", n)
 	}
-	if card := w.installed(notes, notesNew); card.IID != "notes" {
-		t.Errorf("taken back as %s", card.IID)
+	if card := w.installed(notes, notesNew); card.IID != "notes" || w.repo("notes") != registryRepo {
+		t.Errorf("taken back as %s of the repository %q", card.IID, w.repo("notes"))
 	}
 
 	r := v3trusttest.Source(w.now())
@@ -322,11 +359,12 @@ func TestApprovalTheHostRefusesIsUndone(t *testing.T) {
 		t.Error("the update refused is still there")
 	}
 	w.installed(tools, "0.2.0")
-	w.exec(`UPDATE addon_grants_v3 SET payment_provider = TRUE WHERE iid = 'tools' AND slot = 'next'`)
+	w.exec(`UPDATE addon_grants_v3 SET payment_provider = TRUE, approval = 'migrated' WHERE iid = 'tools' AND slot = 'next'`)
 	before, _ := w.grantSlot("tools", "next")
 	refuse(tools, "0.3.0")
 	after, _ := w.grantSlot("tools", "next")
-	if after.ManifestSha256 != before.ManifestSha256 || after.State != "active" || after.ConsentSha256 != before.ConsentSha256 || !after.PaymentProvider || after.Rev <= before.Rev {
+	if after.ManifestSha256 != before.ManifestSha256 || after.State != "active" || after.ConsentSha256 != before.ConsentSha256 || !after.PaymentProvider ||
+		after.Approval != before.Approval || after.Rev <= before.Rev {
 		t.Errorf("next is %+v, was %+v", after, before)
 	}
 
@@ -381,7 +419,7 @@ func TestAddonCatalog(t *testing.T) {
 		}
 		told += "; "
 	}
-	if told != "1.9.0 unsafe; 2.0.0-rc.2 revoked; 2.0.0; " {
+	if told != "2.0.0; 2.0.0-rc.2 revoked; 1.9.0 unsafe; " {
 		t.Errorf("versions: %s", told)
 	}
 	w.clock.Add(int64((30 * 24 * time.Hour).Seconds()))

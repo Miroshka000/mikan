@@ -2,7 +2,6 @@ package v3auth
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -77,8 +76,7 @@ const segmentMax = 1000
 var segmentStates = []string{model.StateActive, model.StateExpiring, model.StateLimited, model.StateExpired, model.StateDisabled}
 
 // segmentOf is a segment in one form: each list sorted, every value once, and one left empty not
-// there, which is how it reads (§4.1). It refuses a condition nothing can meet and annotations: the
-// panel keeps none yet, and the resolver opens nothing by a segment it cannot check.
+// there, which is how it reads (§4.1). It refuses a condition nothing can meet.
 func segmentOf(s spec.Segment) (spec.Segment, error) {
 	out := spec.Segment{Tariffs: sortedOnce(s.Tariffs), Groups: sortedOnce(s.Groups), Folders: sortedOnce(s.Folders),
 		Tags: wordsOf(s.Tags), States: wordsOf(s.States)}
@@ -95,8 +93,11 @@ func segmentOf(s spec.Segment) (spec.Segment, error) {
 			return spec.Segment{}, fmt.Errorf("there is no state %q", state)
 		}
 	}
+	if err := spec.CheckAnnotationConditions(s.Annotations); err != nil {
+		return spec.Segment{}, err
+	}
 	if len(s.Annotations) > 0 {
-		return spec.Segment{}, errors.New("the panel keeps no annotations yet")
+		out.Annotations = maps.Clone(s.Annotations)
 	}
 	return out, nil
 }

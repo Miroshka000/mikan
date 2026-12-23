@@ -52,7 +52,7 @@ func (h *handlers) reportAddonStatus(ctx context.Context, in *addonStatusInput) 
 		return nil, localized(err, in.lang)
 	}
 	err = h.d.Store.TxRC(ctx, func(q *db.Queries) error {
-		noted, unnoted, err := h.d.AddonGate.Runtimes.SaveReport(ctx, q, p.IID, report)
+		noted, unnoted, err := h.d.AddonGate.Runtimes.SaveReport(ctx, q, p.IID, p.Epoch, report)
 		if err != nil || !noted {
 			return err
 		}

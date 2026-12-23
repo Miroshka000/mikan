@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -428,5 +429,25 @@ func TestTheValueIsNowhereElse(t *testing.T) {
 				t.Errorf("%s: the error has the value %s: %v", what, form, err)
 			}
 		}
+	}
+}
+
+// Of the secrets installations declare, those without a value to use are told with why, for all of the
+// installations at once; one that was entered and does not open is not one that is there.
+func TestMissing(t *testing.T) {
+	w := newWorld(t)
+	w.mustPut(w.service("0a"), "subs", map[string]string{"old": "a value"})
+	s := w.service("0b")
+	w.mustPut(s, "subs", map[string]string{"key": "a value", "broken": "a value", "wider": "a value", "undeclared": "a value"})
+	w.mustPut(s, "shop", map[string]string{"key": "a value"})
+	w.exec(`UPDATE addon_secrets SET ciphertext = set_byte(ciphertext, 0, get_byte(ciphertext, 0) # 1) WHERE name = 'broken'`)
+	got, err := s.Missing(context.Background(), map[string]map[string]manifest.Secret{
+		"subs": {"key": {}, "old": {}, "broken": {}, "none": {}, "wider": {Hosts: []manifest.Value{{Const: "api.example.com"}}}}, "shop": {"key": {}}, "nobody": {"key": {}}})
+	want := map[string]map[string]State{
+		"subs":   {"old": StateReenter, "broken": StateReenter, "none": StateUnset, "wider": StateUnset},
+		"nobody": {"key": StateUnset},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("%v, %v; want %v", got, err, want)
 	}
 }

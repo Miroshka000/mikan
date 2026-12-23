@@ -53,8 +53,7 @@ func TestGrantedLanesKnowEveryOpenPoint(t *testing.T) {
 		laneControl:     {"", "settings"},
 		laneInteractive: {"ui.pages"},
 		lanePayments:    {v3auth.PaymentPoint},
-		// bot.notice comes with the scope bot:notices, which GivesEvents takes in with step 7.
-		laneEvents: {"", "events", "bot.holder"},
+		laneEvents:      {"", "events", "bot.holder"},
 	}
 	for name, kind := range spec.InboxKinds {
 		if kind.Phase <= spec.OpenPhase && !slices.Contains(points[kind.Lane], kind.Point) {

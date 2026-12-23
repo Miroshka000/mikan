@@ -80,18 +80,25 @@ WITH grants AS (DELETE FROM addon_grants_v3 g WHERE g.iid = $1),
   contacts AS (DELETE FROM addon_contacts c WHERE c.iid = $1),
   cursors AS (DELETE FROM addon_event_cursors e WHERE e.iid = $1),
   deliveries AS (DELETE FROM addon_event_deliveries d WHERE d.iid = $1),
+  addressed AS (DELETE FROM addon_events v WHERE v.iid = $1::TEXT),
   objects AS (DELETE FROM addon_object_access o WHERE o.iid = $1),
   requests AS (DELETE FROM addon_grant_requests n WHERE n.iid = $1),
-  settings AS (DELETE FROM addon_settings_v3 v WHERE v.iid = $1)
+  settings AS (DELETE FROM addon_settings_v3 v WHERE v.iid = $1),
+  updates AS (DELETE FROM addon_updates u WHERE u.holder_iid = $1),
+  messages AS (DELETE FROM addon_bot_messages m WHERE m.iid = $1),
+  chats AS (DELETE FROM addon_chat_grants h WHERE h.iid = $1),
+  alerts AS (DELETE FROM addon_alerts t WHERE t.iid = $1)
 DELETE FROM addon_runtime r WHERE r.iid = $1
 `
 
 // What a removal deletes at once (§9.4) besides the tokens and the interactions: both
 // slots of the grant, the secrets, the kept answers, the budgets spent, the contacts, the
-// objects opened, the requests for scopes, the settings, the event cursor with the events
-// delivered and the runtime. The KV, the key of the handles and their refs stay with the row 30
-// days, and so does the journal of what the addon sent out (addon_egress_log), until its rows'
-// time is up.
+// objects opened, the requests for scopes, the settings, the alerts, the event cursor with the
+// events delivered and those for it alone, the updates of the bot it held with the messages it knew,
+// the chats granted to it and the runtime. The KV, its annotations of subscriptions, the key of the
+// handles and their refs stay with the row 30 days, and so does the journal of what the addon sent out
+// (addon_egress_log) and of what it did as the bot (addon_bot_use), read and was refused
+// (addon_activity), until their rows' time is up.
 func (q *Queries) DeleteAddonInstallData(ctx context.Context, iid string) error {
 	_, err := q.db.ExecContext(ctx, deleteAddonInstallData, iid)
 	return err
@@ -239,22 +246,22 @@ func (q *Queries) MoveRemovedAddonPublisher(ctx context.Context, arg MoveRemoved
 const putAddonGrantSlot = `-- name: PutAddonGrantSlot :execrows
 INSERT INTO addon_grants_v3 (iid, slot, rev, state, suspend_reason, suspended_at, suspended_by, digest, manifest_sha256,
   consent_sha256, permissions, segments, contacts_window_days, denied_optional, inactive, events, ui_bundle,
-  payment_provider, approved_by, approved_at, approved_epoch, dev_until)
+  payment_provider, approval, approved_by, approved_at, approved_epoch, dev_until)
 SELECT i.iid, $1, $2, 'active', '', NULL, NULL, $3, m.sha256,
   $4, $5::TEXT::JSONB, $6::TEXT::JSONB, $7,
   $8::TEXT[], $9::TEXT::JSONB, $10::TEXT[], $11,
-  $12, $13, $14, $15, $16
+  $12, $13, $14, $15, $16, $17
 FROM addon_installs i
-JOIN addon_manifests m ON m.sha256 = $17 AND m.ref = i.ref
-  AND (m.publisher_fp = i.publisher_fp OR m.publisher_fp = ANY($18::TEXT[]))
-WHERE i.iid = $19
+JOIN addon_manifests m ON m.sha256 = $18 AND m.ref = i.ref
+  AND (m.publisher_fp = i.publisher_fp OR m.publisher_fp = ANY($19::TEXT[]))
+WHERE i.iid = $20
 ON CONFLICT (iid, slot) DO UPDATE SET rev = EXCLUDED.rev, asked_rev = NULL, state = 'active', suspend_reason = '', suspended_at = NULL,
   suspended_by = NULL, digest = EXCLUDED.digest, manifest_sha256 = EXCLUDED.manifest_sha256,
   consent_sha256 = EXCLUDED.consent_sha256, permissions = EXCLUDED.permissions, segments = EXCLUDED.segments,
   contacts_window_days = EXCLUDED.contacts_window_days, denied_optional = EXCLUDED.denied_optional,
   inactive = EXCLUDED.inactive, events = EXCLUDED.events, ui_bundle = EXCLUDED.ui_bundle,
-  payment_provider = EXCLUDED.payment_provider, approved_by = EXCLUDED.approved_by, approved_at = EXCLUDED.approved_at, approved_epoch = EXCLUDED.approved_epoch,
-  dev_until = EXCLUDED.dev_until
+  payment_provider = EXCLUDED.payment_provider, approval = EXCLUDED.approval, approved_by = EXCLUDED.approved_by,
+  approved_at = EXCLUDED.approved_at, approved_epoch = EXCLUDED.approved_epoch, dev_until = EXCLUDED.dev_until
 `
 
 type PutAddonGrantSlotParams struct {
@@ -270,6 +277,7 @@ type PutAddonGrantSlotParams struct {
 	Events             []string
 	UiBundle           string
 	PaymentProvider    bool
+	Approval           string
 	ApprovedBy         sql.NullInt64
 	ApprovedAt         int64
 	ApprovedEpoch      int64
@@ -300,6 +308,7 @@ func (q *Queries) PutAddonGrantSlot(ctx context.Context, arg PutAddonGrantSlotPa
 		pq.Array(arg.Events),
 		arg.UiBundle,
 		arg.PaymentProvider,
+		arg.Approval,
 		arg.ApprovedBy,
 		arg.ApprovedAt,
 		arg.ApprovedEpoch,
@@ -356,7 +365,8 @@ UPDATE addon_grants_v3 SET rev = $1,
   permissions = $2::TEXT::JSONB, segments = $4::TEXT::JSONB,
   contacts_window_days = $5, denied_optional = $6::TEXT[],
   events = $7::TEXT[], dev_until = $8,
-  approved_by = COALESCE($9, approved_by), approved_at = COALESCE($10, approved_at)
+  approval = CASE WHEN $9::BIGINT IS NULL THEN approval ELSE 'admin' END,
+  approved_by = COALESCE($10, approved_by), approved_at = COALESCE($9::BIGINT, approved_at)
 WHERE iid = $11 AND slot = $12
 `
 
@@ -369,16 +379,16 @@ type SetAddonGrantScopesParams struct {
 	DeniedOptional     []string
 	Events             []string
 	DevUntil           sql.NullInt64
-	ApprovedBy         sql.NullInt64
 	ApprovedAt         sql.NullInt64
+	ApprovedBy         sql.NullInt64
 	Iid                string
 	Slot               string
 }
 
 // A new form of a slot's scopes the admin approved (narrowed or raised): its state, build and
-// what the handshake tells of the manifest stay. A raise is an approval, so it names who and
-// when; a narrowing keeps them (NULL). The host is asked for the build under the rev it was before,
-// unless the build is to get the bot token now, or to lose it.
+// what the handshake tells of the manifest stay. A raise is an admin's approval, so it names who and
+// when; a narrowing keeps them (NULL) and how the grant came about. The host is asked for the build under
+// the rev it was before, unless the build is to get the bot token now, or to lose it.
 func (q *Queries) SetAddonGrantScopes(ctx context.Context, arg SetAddonGrantScopesParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setAddonGrantScopes,
 		arg.Rev,
@@ -389,8 +399,8 @@ func (q *Queries) SetAddonGrantScopes(ctx context.Context, arg SetAddonGrantScop
 		pq.Array(arg.DeniedOptional),
 		pq.Array(arg.Events),
 		arg.DevUntil,
-		arg.ApprovedBy,
 		arg.ApprovedAt,
+		arg.ApprovedBy,
 		arg.Iid,
 		arg.Slot,
 	)

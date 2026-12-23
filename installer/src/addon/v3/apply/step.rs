@@ -24,6 +24,8 @@ pub enum Step {
     Rest(Status),
     /// The build is to be started, in an epoch of its own.
     Start,
+    /// The build that runs in the place of one that did not come up is down, and is to be brought up again.
+    Raise,
 }
 
 pub fn step(wanted: &WantInstall, found: Found) -> Step {
@@ -37,8 +39,12 @@ pub fn step(wanted: &WantInstall, found: Found) -> Step {
     }
     let Some(entry) = found.entry else { return Step::Start };
     if failed_before(wanted, entry.last.as_ref()) {
-        // The build before runs in its place, whatever became of its own start; or else nothing is to run.
-        return if is_to_run(entry) { Step::Keep } else { Step::Rest(Status::Failed) };
+        // The build before runs in its place, also when its own start was cut short; or else nothing is to run.
+        return match is_to_run(entry) {
+            true if is_up(entry, found.container) => Step::Keep,
+            true => Step::Raise,
+            false => Step::Rest(Status::Failed),
+        };
     }
     if runs(wanted, entry, found.container) { Step::Keep } else { Step::Start }
 }
@@ -65,8 +71,12 @@ fn runs(wanted: &WantInstall, entry: &StateInstall, container: Option<&Container
     if !same || entry.status != Status::Running {
         return false;
     }
-    entry.runtime == Some(RuntimeType::External)
-        || holds_bot(entry) == wanted.holder && container.is_some_and(|container| container.running && container.epoch == entry.epoch)
+    entry.runtime == Some(RuntimeType::External) || holds_bot(entry) == wanted.holder && is_up(entry, container)
+}
+
+/// Whether the build of entry runs, by a container of its epoch. The admin's own process is his to run.
+fn is_up(entry: &StateInstall, container: Option<&Container>) -> bool {
+    entry.runtime == Some(RuntimeType::External) || container.is_some_and(|container| container.running && container.epoch == entry.epoch)
 }
 
 #[cfg(test)]
@@ -208,10 +218,14 @@ mod tests {
         let failed = Failure::new(NO_HANDSHAKE, "x").last(5, &next);
         let refused = Failure::new("image_size", "x").last(5, &next);
         for last in [failed.clone(), refused] {
-            // the build before runs on, and so does one whose start nobody has seen the end of
+            // the build before runs on, and is brought up again when it does not
             let before = StateInstall { last: Some(last.clone()), ..entry("a") };
             is(Step::Keep, &next, Some(&before), Some(&up(7)), None);
-            is(Step::Keep, &next, Some(&StateInstall { status: Status::Starting, ..before.clone() }), None, None);
+            is(Step::Keep, &next, Some(&StateInstall { runtime: Some(RuntimeType::External), ..before.clone() }), None, None);
+            for container in [None, Some(&up(6)), Some(&Container { running: false, ..up(7) })] {
+                is(Step::Raise, &next, Some(&before), container, None);
+                is(Step::Raise, &next, Some(&StateInstall { status: Status::Starting, ..before.clone() }), container, None);
+            }
             // nothing to go back to, or no start at all
             let nothing = StateInstall { status: Status::Failed, last: Some(last), ..entry("b") };
             is(Step::Rest(Status::Failed), &next, Some(&nothing), Some(&up(7)), None);

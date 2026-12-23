@@ -27,10 +27,14 @@ var files embed.FS
 // manifestSchemaFile is the JSON Schema of the manifest, as trust.yaml names it.
 const manifestSchemaFile = "manifest.schema.json"
 
+// fieldPartsKey is the section of fields.yaml that is no schema: Contract.FieldParts.
+const fieldPartsKey = "parts"
+
 // Contract is every file of the contract, parsed.
 type Contract struct {
 	Scopes       ScopesFile
 	Fields       map[string]map[string]string // schema or model -> field -> class
+	FieldParts   map[string]string            // schema -> the scope whose classes open it besides the answer's
 	Events       EventsFile
 	Points       PointsFile
 	Never        []NeverRule
@@ -831,6 +835,8 @@ func LoadFS(fsys fs.FS) (*Contract, error) {
 			return nil, err
 		}
 	}
+	c.FieldParts = c.Fields[fieldPartsKey]
+	delete(c.Fields, fieldPartsKey)
 	var err error
 	if c.Operations, err = loadOperations(fsys); err != nil {
 		return nil, err

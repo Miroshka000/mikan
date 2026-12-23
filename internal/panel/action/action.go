@@ -37,6 +37,14 @@ func With(ctx context.Context, c Call) context.Context {
 	return context.WithValue(ctx, callKey{}, c)
 }
 
+// As is ctx of the same call in which by acts: what a subscriber asks an addon for is his own
+// action, reckoned to the addon's call and kept by the installation it came through.
+func As(ctx context.Context, by Actor) context.Context {
+	c := callOf(ctx)
+	c.Actor, c.AddonRef = by, ""
+	return With(ctx, c)
+}
+
 func callOf(ctx context.Context) Call {
 	c, _ := ctx.Value(callKey{}).(Call)
 	return c
@@ -50,7 +58,16 @@ func By(ctx context.Context) Actor {
 	return Panel
 }
 
-// AddonIID is the installation that acts in ctx, for the journal; "" for any other actor.
+// ByOr is By with who acts in a context nobody marked, for an action whose caller is known.
+func ByOr(ctx context.Context, unmarked Actor) Actor {
+	if by := By(ctx); by != Panel {
+		return by
+	}
+	return unmarked
+}
+
+// AddonIID is the installation that acts in ctx, or that a subscriber acts through (As), for the
+// journal; "" for any other actor.
 func AddonIID(ctx context.Context) string { return callOf(ctx).AddonIID }
 
 // AddonRef is the publisher and the name of the addon that acts in ctx, for the events; "" for

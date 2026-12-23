@@ -4,7 +4,8 @@ import { Link } from "@tanstack/react-router";
 import { ArrowUpCircle, Bot, Info, ListFilter, PackagePlus, RefreshCw, Send, ShieldAlert, ShieldBan, Trash2, Wallet } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
-import { qk, useAddons, useBotSlot, useFilters, usePaymentSettings, useTelegram, useTorrent } from "../../api/hooks";
+import { qk, useAddonInstalls, useAddons, useAddonsV3, useBotSlot, useFilters, usePaymentSettings, useTelegram, useTorrent } from "../../api/hooks";
+import { useSupportMode } from "../../api/support";
 import { Confirm } from "../../components/overlay";
 import { StaleNotice } from "../../components/query";
 import { useToast } from "../../components/toast";
@@ -14,6 +15,7 @@ import { localized } from "../../lib/localized";
 import type { AddonKind } from "../search";
 import { Group, Item, Row, RowMenu, type State } from "./addon-row";
 import { botError, botOrphaned, botSub, installedLoad, marketGroups } from "./addons-installed-model";
+import { InstalledV3 } from "./addons-installed-v3";
 import { StorageRow } from "./addons-storage";
 import { useInstallMarket, useInstallPayment, useRemoveAddon, useRequested } from "./market-dialogs";
 import { KIND_ICONS, botStatus, entryOf, hasPages, installMarket, installPayment, marketName, marketReady, pagesPath, paymentState, queuedIds, sourceLabel, unofficial, type BotPhase, type Market, type MarketEntry, type MarketInstalled } from "./market-common";
@@ -50,6 +52,7 @@ export function InstalledTab({ market, pay, act }: { market: UseQueryResult<Mark
   const ready = marketReady(m);
   const { bots, others } = marketGroups(m, slot);
   const { loading, empty, stale } = installedLoad(market, pay);
+  const v3 = useAddonInstalls(useAddonsV3());
   return (
     <>
       <LoadNotices market={market} pay={pay} stale={stale} />
@@ -57,7 +60,9 @@ export function InstalledTab({ market, pay, act }: { market: UseQueryResult<Mark
       <Updates m={m} p={p} ready={ready} queued={queued} />
       {botOrphaned(tg, slotView) ? <NoBotBanner m={m} ready={ready} queued={queued} act={act} /> : null}
       {loading ? <GroupSkeleton /> : null}
-      {empty ? <NothingInstalled onCatalog={() => act.catalog()} /> : null}
+      <InstalledV3 installs={v3} />
+      <OwnBotHint />
+      {empty && !v3.isLoading && !v3.isError && !v3.data?.length ? <NothingInstalled onCatalog={() => act.catalog()} /> : null}
       {m && bots.length ? (
         <Group title={t("addons.groupBot")} i={1}>
           {bots.map((a) => (
@@ -81,6 +86,21 @@ export function InstalledTab({ market, pay, act }: { market: UseQueryResult<Mark
       ) : null}
       <BuiltinGroup />
     </>
+  );
+}
+
+/** The way to the form of a bot of the admin's own code, on a panel with the addons v3: it is not for a support operator. */
+function OwnBotHint() {
+  const isHere = useAddonsV3();
+  const isOperator = useSupportMode() !== undefined;
+  if (!isHere || isOperator) return null;
+  return (
+    <p className="muted text-[13px]">
+      {t("ownBot.hint")}{" "}
+      <Link to="/addons/own-bot" className="link-btn">
+        {t("ownBot.open")}
+      </Link>
+    </p>
   );
 }
 

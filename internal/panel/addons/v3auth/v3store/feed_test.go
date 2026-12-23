@@ -79,7 +79,7 @@ func TestFeedGivesByTheSelector(t *testing.T) {
 		{"a segment of events of no subject", segment(v3auth.Segment{Tariffs: []int64{3}}, down), nil},
 		{"an empty predicate", segment(v3auth.Segment{}, paid), nil},
 		{"a predicate of empty lists", segment(v3auth.Segment{Tariffs: []int64{}, Tags: []string{}}, paid), nil},
-		{"annotations no event keeps", segment(v3auth.Segment{Annotations: map[string]string{"x.acme.vip": "1"}}, paid), nil},
+		{"annotations the subscription has not", segment(v3auth.Segment{Annotations: map[string]string{"x.acme.vip": "1"}}, paid), nil},
 		{"annotations beside a list that holds", segment(v3auth.Segment{Tariffs: []int64{3}, Annotations: map[string]string{"x.acme.vip": "1"}}, paid), nil},
 		{"two permissions apart", v3auth.EventFilter{All: []string{down}, Segments: []v3auth.EventSegment{
 			{Types: []string{paid}, Segment: v3auth.Segment{Tariffs: []int64{4}}}, {Types: []string{bound}, Segment: v3auth.Segment{Tariffs: []int64{3}}}}},
@@ -117,6 +117,10 @@ func TestSegmentOfAnEventIsThatOfItsMoment(t *testing.T) {
 	w.addUser(23, 0, `tariff_id = 3, traffic_limit = 100, used_down = 100`)
 	exec(t, w.st, `INSERT INTO user_group_members (user_id, group_id) VALUES (23, 7)`)
 	exec(t, w.st, `INSERT INTO traffic_grants (user_id, bytes, remaining, lifetime, source, created_at) VALUES (23, 5, 5, 'used', 'admin', 1)`)
+	exec(t, w.st, `INSERT INTO addon_annotations (iid, user_id, key, value, updated_at) VALUES
+		('subs', 20, 'vip', '1', 1), ('subs', 20, 'tier', 'a=b', 1), ('other', 21, 'vip', '1', 1), ('subs', 22, 'vip', '2', 1), ('subs', 23, 'unasked', 'x', 1)`)
+	addGrant(t, w.st, feedIID, nil)
+	exec(t, w.st, `UPDATE addon_grants_v3 SET segments = '{"users:read": {"annotations": {"x.acme.vip": "1", "x.acme.tier": "a=b"}}}'`)
 
 	type subject struct {
 		kind     string
@@ -127,6 +131,8 @@ func TestSegmentOfAnEventIsThatOfItsMoment(t *testing.T) {
 		{Tariffs: []int64{3}}, {Tariffs: []int64{4}}, {Groups: []int64{7}}, {Groups: []int64{8}}, {Folders: []int64{5}}, {Tags: []string{"vip"}},
 		{States: []string{"active"}}, {States: []string{"expiring"}}, {States: []string{"expired"}}, {States: []string{"limited"}},
 		{Tariffs: []int64{3}, States: []string{"expiring"}}, {Tariffs: []int64{3}, Tags: []string{"vip"}},
+		{Annotations: map[string]string{"x.acme.vip": "1"}}, {Annotations: map[string]string{"x.acme.vip": "1", "x.acme.tier": "a=b"}},
+		{Annotations: map[string]string{"x.acme.vip": "2"}, Folders: []int64{5}}, {Annotations: map[string]string{"x.other.vip": "1"}},
 	}
 	subscriptions := NewSubscriptions(w.st.Q, func() time.Time { return w.now })
 	ids, want := make([]int64, len(subjects)), make([][]bool, len(segments))
@@ -136,13 +142,17 @@ func TestSegmentOfAnEventIsThatOfItsMoment(t *testing.T) {
 	for i, seg := range segments {
 		want[i] = make([]bool, len(subjects))
 		for j, s := range subjects {
-			in, err := subscriptions.InSegment(context.Background(), s.kind, max(s.user, s.tg), seg)
+			in, err := subscriptions.InSegment(context.Background(), feedIID, s.kind, max(s.user, s.tg), seg)
 			if err != nil {
 				t.Fatal(err)
 			}
 			want[i][j] = in
 		}
 	}
+	if n := countRows(t, w.st, `SELECT count(*) FROM addon_events WHERE subject_state::TEXT LIKE '%unasked%'`); n != 0 {
+		t.Errorf("%d events keep an annotation no segment asks for", n)
+	}
+	exec(t, w.st, `UPDATE addon_annotations SET value = '3'`)
 	exec(t, w.st, `UPDATE users SET tariff_id = NULL, tags = '[]', folder_id = NULL, expires_at = NULL, traffic_limit = NULL`)
 	exec(t, w.st, `DELETE FROM users WHERE id = 20`)
 
@@ -444,7 +454,7 @@ func (p *planWatch) check(own int64) {
 	}{
 		{"LookAtAddonEvents", []any{feedIID}, "Index Only Scan Backward using addon_events_pkey"},
 		{"LockAddonEventCursor", []any{feedIID}, "Index Only Scan Backward using addon_events_pkey"},
-		{"ScanAddonEvents", []any{own - lookWindow - 1, own - 1, []string{}, []string{paid}, feedIID, 1, []string{}, "[]", 100},
+		{"ScanAddonEvents", []any{[]string{}, []string{paid}, feedIID, 1, []string{}, "[]", []string{paid}, own - lookWindow - 1, own - 1, 100},
 			"Index Cond: ((id > '" + itoa(own-lookWindow-1) + "'::bigint) AND (id <= '" + itoa(own-1) + "'::bigint))"},
 	} {
 		query, ran := p.queries[c.name]
@@ -560,15 +570,15 @@ func TestDeliveredEvent(t *testing.T) {
 	if n := countRows(t, w.st, `SELECT count(*) FROM addon_event_deliveries`); n != 0 {
 		t.Fatalf("%d deliveries kept with no permission that acts by them", n)
 	}
-	id, account := w.emit(created, 11, 101), w.emit(topup, 0, 102)
-	look := w.look(everything(created, topup))
+	id, account, granted := w.emit(created, 11, 101), w.emit(topup, 0, 102), w.emit(events.UserGranted, 11, 101)
+	look := w.look(everything(created, topup, events.UserGranted))
 	look.Deliveries = true
 	w.take(look)
 	w.now = w.now.Add(time.Minute)
 	look.LeaseSHA256, look.Now = leaseNo(99), w.now
 	w.take(look) // the batch comes again: its rows stay
-	if n := countRows(t, w.st, `SELECT count(*) FROM addon_event_deliveries`); n != 2 {
-		t.Fatalf("%d deliveries kept of two events given twice", n)
+	if n := countRows(t, w.st, `SELECT count(*) FROM addon_event_deliveries`); n != 3 {
+		t.Fatalf("%d deliveries kept of three events given twice", n)
 	}
 
 	user, tg := v3auth.ObjectKey{Kind: "user", ID: "11"}, v3auth.ObjectKey{Kind: "account", ID: "101"}
@@ -579,6 +589,9 @@ func TestDeliveredEvent(t *testing.T) {
 	if got, err := w.feed.DeliveredEvent(ctx, feedIID, itoa(account), w.now); err != nil || got.Scope != "events.payments:read" ||
 		!slices.Equal(got.Objects, []v3auth.ObjectKey{{Kind: "account", ID: "102"}}) {
 		t.Fatalf("the event of an account: %+v, %v", got, err)
+	}
+	if got, err := w.feed.DeliveredEvent(ctx, feedIID, itoa(granted), w.now); err != nil || len(got.Objects) != 0 {
+		t.Fatalf("what an addon gave opens %+v, %v", got, err)
 	}
 	late := w.now.Add(events.Retention)
 	for _, c := range []struct {
@@ -602,6 +615,30 @@ func TestDeliveredEvent(t *testing.T) {
 	w.prune(late.Add(time.Minute))
 	if n := countRows(t, w.st, `SELECT count(*) FROM addon_event_deliveries`); n != 0 {
 		t.Errorf("%d deliveries outlive their events", n)
+	}
+}
+
+// Rights to events taken and given back open nothing of before: the key of such an event lives a day,
+// so its object would open to it anew every day (§4.1).
+func TestDeliveriesEndWithTheCursor(t *testing.T) {
+	w := newFeedWorld(t)
+	w.start()
+	ctx := context.Background()
+	id := w.emit(topup, 0, 102)
+	look := w.look(everything(topup))
+	look.Deliveries = true
+	w.take(look)
+	if err := startCursor(ctx, w.st.Q, feedIID, w.now, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.feed.DeliveredEvent(ctx, feedIID, itoa(id), w.now); err != nil {
+		t.Fatalf("a cursor that stays: %v", err)
+	}
+	if err := StartEventCursor(ctx, w.st.Q, feedIID, w.now); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := w.feed.DeliveredEvent(ctx, feedIID, itoa(id), w.now); !errors.Is(err, v3auth.ErrNotFound) {
+		t.Errorf("a cursor started anew: %+v, %v", got, err)
 	}
 }
 

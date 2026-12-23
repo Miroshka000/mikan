@@ -11,7 +11,8 @@
      "default": {"content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Refusal"}}}}}},
    "post": {"operationId": "create-thing", "tags": ["things"], "x-mikan-scope": "users:write",
     "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Create-thingRequest"}}}},
-    "responses": {"201": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Thing"}}}}}}},
+    "responses": {"201": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Thing"}}}},
+     "202": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Thing"}}}}}}},
   "/things/{id}": {
    "get": {"operationId": "get-thing", "tags": ["things"], "x-mikan-scope": "users:read",
     "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer", "format": "int64"}}],

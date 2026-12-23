@@ -63,7 +63,7 @@ func newFetchWorld(t *testing.T, host http.HandlerFunc) *fetchWorld {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy := func() *egress.Policy {
+	policy := func(context.Context, string) *egress.Policy {
 		rules := []egress.Rule{{Host: fetchHost, Ports: []int{port}}, {Host: fetchOther, Ports: []int{port}}}
 		p, err := egress.NewPolicy(egress.Doc{Format: egress.PolicyFormat, Seq: 1,
 			Installs: []egress.Installation{{IID: v3IID, Rules: rules, Budget: egress.Budget{Limit: w.limit}}}}, netip.Prefix{})
@@ -79,7 +79,7 @@ func newFetchWorld(t *testing.T, host http.HandlerFunc) *fetchWorld {
 		Local:  egress.NewLocal(egress.Options{Allowed: func(a netip.Addr) bool { return a.IsLoopback() }}),
 		Names:  egress.NewNames(egress.NamesOptions{}),
 		Client: netfetch.Client{Roots: roots}})
-	w.gate.Secrets = v3secrets.NewUses(w.secrets, v3settings.New(w.st, w.grants, w.secrets, w.reviewer, w.now), w.now, nil)
+	w.gate.Secrets = v3secrets.NewUses(w.secrets, v3settings.New(w.st, w.grants, w.secrets, w.reviewer, w.now), w.inbox, w.now, nil)
 	w.outside.fetches = w.gate.NetFetch
 	expect(t, "the secrets", w.save(0, `{}`, `, "secrets": {"token": "`+secretValue+`", "socket": "`+socketValue+`"}`), http.StatusOK, "")
 	return w

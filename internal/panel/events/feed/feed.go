@@ -27,9 +27,24 @@ func Emit(ctx context.Context, q *db.Queries, now time.Time, typ string, userID,
 	return subject.Emit(ctx, q, now, typ, data, dedupe)
 }
 
+// EmitTo is Emit of what concerns the installation iid of protocol v3 alone, as the outcome of a
+// transfer it asked for (§8.5): no other addon reads it, and no webhook is told.
+func EmitTo(ctx context.Context, q *db.Queries, iid string, now time.Time, typ string, userID, tgID int64, data any, dedupe string) error {
+	subject, err := SubjectOf(ctx, q, now, userID, tgID)
+	if err != nil {
+		return err
+	}
+	return subject.emit(ctx, q, iid, now, typ, data, dedupe)
+}
+
 // Emit is Emit of the package for a subject read before: a subscription is deleted by the time
 // its removal is told.
 func (s Subject) Emit(ctx context.Context, q *db.Queries, now time.Time, typ string, data any, dedupe string) error {
+	return s.emit(ctx, q, "", now, typ, data, dedupe)
+}
+
+// emit writes the event for the installation iid alone; "": for every reader.
+func (s Subject) emit(ctx context.Context, q *db.Queries, iid string, now time.Time, typ string, data any, dedupe string) error {
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return err
@@ -38,11 +53,12 @@ func (s Subject) Emit(ctx context.Context, q *db.Queries, now time.Time, typ str
 	if err != nil {
 		return err
 	}
-	if err := q.LockAddonEvents(ctx, emitLock); err != nil {
+	if err := Lock(ctx, q); err != nil {
 		return err
 	}
 	return q.AddAddonEvent(ctx, db.AddAddonEventParams{Type: typ, UserID: nullID(s.userID), TgID: nullID(s.tgID), Data: string(raw),
-		DedupeKey: sql.NullString{String: dedupe, Valid: dedupe != ""}, CreatedAt: now.Unix(), SubjectState: state})
+		DedupeKey: sql.NullString{String: dedupe, Valid: dedupe != ""}, CreatedAt: now.Unix(), SubjectState: state,
+		Iid: sql.NullString{String: iid, Valid: iid != ""}})
 }
 
 func nullID(id int64) sql.NullInt64 { return sql.NullInt64{Int64: id, Valid: id != 0} }

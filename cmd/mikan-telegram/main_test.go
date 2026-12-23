@@ -1,216 +1,198 @@
 package main
 
 import (
-	"context"
-	"encoding/json"
-	"io"
-	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
-	"mikan/internal/panel/addons"
-	"mikan/internal/panel/addons/panelapi"
-	"mikan/internal/panel/botpanel"
-	"mikan/internal/panel/domain"
-	"mikan/internal/panel/events"
-	"mikan/internal/panel/events/feed"
-	"mikan/internal/panel/settings"
-	"mikan/internal/panel/store/db"
-	"mikan/internal/panel/store/storetest"
-	"mikan/internal/panel/tgate"
+	"mikan/internal/bottext"
+	"mikan/test/fakes/addonpanel"
+	"mikan/test/fakes/telegram"
 )
 
-// telegram is Telegram for the panel's gateway: it hands out the updates pushed into it
-// and records what the bot sent.
-type telegram struct {
-	mu      sync.Mutex
-	updates []map[string]any
-	seq     int64
-	sent    []string // method: text
-}
-
-func (f *telegram) push(chat int64, text string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.seq++
-	f.updates = append(f.updates, map[string]any{"update_id": f.seq, "message": map[string]any{
-		"message_id": f.seq, "date": 1, "text": text,
-		"chat": map[string]any{"id": chat, "type": "private"}, "from": map[string]any{"id": chat, "first_name": "Anna"}}})
-}
-
-func (f *telegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-	var body map[string]any
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	ok := func(result any) { _ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": result}) }
-	switch method {
-	case "getMe":
-		ok(map[string]any{"id": 1, "is_bot": true, "first_name": "Mikan", "username": "mikan_test_bot"})
-	case "getUpdates":
-		off, _ := body["offset"].(float64)
-		for range 20 {
-			f.mu.Lock()
-			var ups []map[string]any
-			for _, u := range f.updates {
-				if u["update_id"].(int64) >= int64(off) {
-					ups = append(ups, u)
-				}
-			}
-			f.mu.Unlock()
-			if len(ups) > 0 {
-				ok(ups)
-				return
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		ok([]any{})
-	default:
-		text, _ := body["text"].(string)
-		f.mu.Lock()
-		f.sent = append(f.sent, method+": "+text)
-		f.mu.Unlock()
-		ok(map[string]any{"message_id": 99, "date": 1, "chat": map[string]any{"id": body["chat_id"], "type": "private"}})
-	}
-}
-
-func (f *telegram) said() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.sent...)
-}
-
-// The official bot end to end: Telegram → the panel's gateway → the buffer → the Bot API
-// proxy → this addon's screens, which ask the panel over the Panel API → the proxy →
-// Telegram; and a payment message told through the feed of events.
-func TestAddonEndToEnd(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	st, err := storetest.Open(ctx, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	now := func() time.Time { return time.Now() }
-	if err := domain.Seed(ctx, st, now()); err != nil {
-		t.Fatal(err)
-	}
-	set := settings.New(st.Q)
-	tg := &telegram{}
-	tgSrv := httptest.NewServer(tg)
-	defer tgSrv.Close()
-	for k, v := range map[string]any{tgate.KeyEnabled: true, tgate.KeyToken: "123:REAL", "brand": "Mikan VPN", panelapi.SlotKey: "telegram"} {
-		if err := settings.Set(ctx, set, k, v); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := st.Q.UpsertAddonGrant(ctx, db.UpsertAddonGrantParams{AddonID: "telegram", Version: "1", Permissions: `["bot","users:read","users:write","billing:invoice","events","kv"]`, ApprovedAt: 1}); err != nil {
-		t.Fatal(err)
-	}
-	token := strings.Repeat("t", 48)
-	dir := t.TempDir()
-	state, _ := json.Marshal(addons.State{Adapters: map[string]addons.Installed{"telegram": {Protocol: 2, Kind: addons.KindBot, Mode: addons.ModeClient, PanelToken: token, Token: "x", Status: "running"}}})
-	_ = os.MkdirAll(filepath.Join(dir, "addons"), 0o755)
-	_ = os.WriteFile(filepath.Join(dir, "addons", "state.json"), state, 0o600)
-
-	gate := tgate.New(tgate.Deps{Store: st, Settings: set, API: tgSrv.URL, Log: log, Now: now})
-	subBase := func(context.Context) string { return "https://vpn.example.com:21355/sub" }
-	backend := &botpanel.Local{Store: st, Settings: set, Gateway: gate, SubBase: subBase, Now: now, MiniApp: func() bool { return false }}
-	hub := events.NewHub()
-	api := panelapi.New(panelapi.Deps{Addons: addons.New(dir, "", "dev", log, now), Store: st, Hub: hub, Log: log, Now: now,
-		Telegram: gate, Settings: set, SubBase: subBase, Bot: botpanel.RPCHandler(backend)})
-	gate.SetHandler(api.BotSlot())
-	apiSrv := httptest.NewServer(api)
-	defer apiSrv.Close()
-
-	a := newAddon(apiSrv.URL+"/panel/v2", token, apiSrv.URL, "0:"+token, log)
-	a.updatesWait = time.Second
-	done := make(chan struct{})
-	go func() { a.Run(ctx); close(done) }()
-	// The gateway comes up after the addon, as after a restart of the panel: the addon sets up
-	// the chats once the proxy reaches Telegram.
-	time.Sleep(300 * time.Millisecond)
-	go gate.Run(ctx)
-
-	until := func(what string, ok func([]string) bool) []string {
-		t.Helper()
-		for start := time.Now(); time.Since(start) < 20*time.Second; time.Sleep(50 * time.Millisecond) {
-			if s := tg.said(); ok(s) {
-				return s
-			}
-		}
-		t.Fatalf("%s: Telegram got %q", what, tg.said())
-		return nil
-	}
-	// The addon sets up the chats through the proxy.
-	until("the commands", func(s []string) bool { return strings.Contains(strings.Join(s, "\n"), "setMyCommands") })
-	tg.push(555, "/start")
-	said := until("the welcome", func(s []string) bool {
-		for _, m := range s {
-			if strings.HasPrefix(m, "sendMessage: ") && strings.Contains(m, "Mikan VPN") {
-				return true
-			}
-		}
-		return false
+// The bot is stopped while it handles the first of two updates: that one's screen is sent before the
+// process ends and is not drawn again, the other is for the next start.
+func TestRestartMidUpdate(t *testing.T) {
+	w := newWorld(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	w.panel.Answer("get-service", func(addonpanel.Call) addonpanel.Reply {
+		once.Do(func() {
+			close(entered)
+			<-release
+		})
+		return addonpanel.Reply{Body: map[string]any{"brand": "Mikan VPN"}}
 	})
-	_ = said
+	w.say(anna, "/start")
+	w.say(boris, "/start")
 
-	// A payment message comes as an event; the bot tells the buyer, once.
-	u, err := domain.NewUsers(st, domain.NewPool(st, now), noChanges{}, now).Create(ctx, domain.CreateInput{Name: "Anna", TariffID: firstTariff(t, st.Q)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Q.LinkTg(ctx, db.LinkTgParams{UserID: u.ID, TgID: 555, CreatedAt: now().Unix()}); err != nil {
-		t.Fatal(err)
-	}
-	emit := func(typ string, data any) {
-		t.Helper()
-		if err := st.Tx(ctx, func(q *db.Queries) error { return feed.Emit(ctx, q, now(), typ, u.ID, 555, data, typ+":1") }); err != nil {
-			t.Fatal(err)
-		}
-		hub.Kick()
-	}
-	told := func(s []string) (n int) {
-		for _, m := range s {
-			if strings.HasPrefix(m, "sendMessage: ") && strings.Contains(m, "готова") {
-				n++
-			}
-		}
-		return n
-	}
-	emit(events.PaymentPaid, events.Payment{PaymentID: 1, Kind: "new", Provider: "stars", Amount: 100, Currency: "XTR", TariffName: "Month", Created: true})
-	until("the payment message", func(s []string) bool { return told(s) > 0 })
-	time.Sleep(500 * time.Millisecond)
-	if n := told(tg.said()); n != 1 {
-		t.Fatalf("the payment was told %d times: %q", n, tg.said())
-	}
-
-	cancel()
+	first := w.start(nil)
 	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the addon did not stop")
+	case <-entered:
+	case <-time.After(patience):
+		t.Fatal("the update is not handled")
+	}
+	first.stop()
+	close(release)
+	first.ended()
+	if a, b := w.sent(anna), w.sent(boris); !slices.Equal(a, []string{"MENU"}) || b != nil {
+		t.Fatalf("before the restart Anna has got %q and Boris %q, want the menu and nothing", a, b)
+	}
+
+	second := w.start(nil)
+	w.awaitSent(boris, 1)
+	second.end()
+	if a, b := w.sent(anna), w.sent(boris); len(a) != 1 || len(b) != 1 {
+		t.Errorf("after the restart Anna has got %q and Boris %q, want one menu each", a, b)
 	}
 }
 
-func firstTariff(t *testing.T, st interface {
-	ListTariffs(context.Context) ([]db.Tariff, error)
-}) int64 {
-	t.Helper()
-	ts, err := st.ListTariffs(context.Background())
-	if err != nil || len(ts) == 0 {
-		t.Fatalf("tariffs: %v", err)
+func TestUpdatesGoOnAfterFailures(t *testing.T) {
+	doubled := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
+	for name, c := range map[string]struct {
+		fail func(w *world)
+		want []time.Duration
+	}{
+		"409": {func(w *world) { w.tg.Refuse("getUpdates", telegram.Conflict, 3) }, doubled},
+		"502": {func(w *world) {
+			w.tg.Refuse("getUpdates", telegram.Refusal{Code: http.StatusBadGateway, Description: "Bad Gateway: the bot is not running"}, 3)
+		}, doubled},
+		"429": {func(w *world) { w.tg.Refuse("getUpdates", telegram.TooMany(7), 1) }, []time.Duration{7 * time.Second}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			c.fail(w)
+			w.say(anna, "/start")
+			var mu sync.Mutex
+			var rested []time.Duration
+			p := w.start(func(d time.Duration) {
+				mu.Lock()
+				defer mu.Unlock()
+				rested = append(rested, d)
+			})
+			w.awaitSent(anna, 1)
+			p.end()
+			if !slices.Equal(rested, c.want) {
+				t.Errorf("the pauses are %v, want %v", rested, c.want)
+			}
+		})
 	}
-	return ts[0].ID
 }
 
-type noChanges struct{}
+// Calls without an answer fail with an error that could quote the address, which has the token in it: the
+// world looks for it in the journal.
+func TestNoAnswerLeaksNothing(t *testing.T) {
+	w := newWorld(t)
+	w.cut.Store(6)
+	w.say(anna, "/start")
+	p := w.start(func(time.Duration) {})
+	w.awaitSent(anna, 1)
+	p.end()
+}
 
-func (noChanges) PoliciesChanged() {}
-func (noChanges) SlotsChanged()    {}
+// Without the right to the bot the loop stands still in a process that lives, until the grant changes.
+func TestHolderTakenAwayAndBack(t *testing.T) {
+	w := newWorld(t)
+	w.tg.Refuse("getUpdates", telegram.Refusal{Code: http.StatusForbidden, Description: "scope_denied: another addon holds the bot"}, 0)
+	w.say(anna, "/start")
+	stood := make(chan time.Duration, 10)
+	p := w.start(func(d time.Duration) { stood <- d })
+	select {
+	case d := <-stood:
+		if d != pauses.Max {
+			t.Errorf("the loop looks again in %v, want %v", d, pauses.Max)
+		}
+	case <-time.After(patience):
+		t.Fatal("the loop does not stand still")
+	}
+	if got := w.sent(anna); got != nil {
+		t.Errorf("Anna has got %q", got)
+	}
+	w.tg.Allow("getUpdates")
+	w.panel.Grant(scopes...)
+	w.awaitSent(anna, 1)
+	p.end()
+}
+
+// The panel clears what the chats show when it takes the bot away. Given back to the same process, the bot
+// sets it anew.
+func TestChatsSetUpAfterTheGrant(t *testing.T) {
+	w := newWorld(t)
+	setUp := func(n int) {
+		t.Helper()
+		calls, ok := w.tg.Until(0, patience, func(calls []telegram.Call) bool {
+			made := map[string]int{}
+			for _, c := range calls {
+				made[c.Method]++
+			}
+			return made["setMyCommands"] >= n && made["setChatMenuButton"] >= n
+		})
+		if !ok {
+			t.Fatalf("the chats are not set up %d times: %v", n, calls)
+		}
+	}
+	p := w.start(nil)
+	setUp(1)
+	w.panel.Grant(scopes...)
+	setUp(2)
+	p.end()
+}
+
+// The buffer has taps of before the update: the yes to a transfer the bot of 2.x asked about, and a
+// button of a menu this bot cannot edit.
+func TestButtonsOfTheBotBefore(t *testing.T) {
+	w := newWorld(t)
+	w.press(anna, 70001, "ta:17")
+	w.press(anna, 70002, "m")
+	p := w.start(nil)
+	got := w.awaitSent(anna, 2)
+	p.end()
+	slices.Sort(got)
+	want := []string{"MENU", bottext.Words("ru").TransferStale}
+	if slices.Sort(want); !slices.Equal(got, want) {
+		t.Errorf("Anna has got %q, want %q", got, want)
+	}
+}
+
+// A notice is told once and acked, each by its own id. A type of a later panel is passed over.
+func TestNotices(t *testing.T) {
+	w := newWorld(t)
+	paid := map[string]any{"type": "payment.paid", "tg_id": anna.ID, "user": 1, "created": true, "vars": map[string]any{"name": "Sub"}}
+	w.panel.Notify(paid)
+	w.panel.Notify(map[string]any{"type": "later", "tg_id": anna.ID, "vars": map[string]any{}})
+	last := w.panel.Notify(paid)
+	p := w.start(nil)
+	if !w.panel.Acked(last, patience) {
+		t.Fatal("the notices are not acked")
+	}
+	p.end()
+	if got := w.sent(anna); len(got) != 2 {
+		t.Errorf("Anna has got %q, want two messages", got)
+	}
+}
+
+// Without the bot the addon has its session and works on till it is stopped: the host takes one that exits
+// for a build that does not start, and the bot could not come back to it.
+func TestNoBot(t *testing.T) {
+	w := newWorld(t)
+	if err := os.Remove(filepath.Join(filepath.Dir(w.bootstrap), "bot_token")); err != nil {
+		t.Fatal(err)
+	}
+	p := w.start(nil)
+	if !w.panel.Polled(patience) {
+		t.Fatal("the addon does not ask for its queue")
+	}
+	select {
+	case err := <-p.done:
+		t.Fatalf("the addon ended with %v", err)
+	default:
+	}
+	p.end()
+	if calls := w.tg.Calls(0); len(calls) != 0 {
+		t.Errorf("Telegram was asked %d times", len(calls))
+	}
+}

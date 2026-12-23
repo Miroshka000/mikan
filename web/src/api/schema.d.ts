@@ -4,6 +4,387 @@
  */
 
 export interface paths {
+    "/api/v1/accounts/{account}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Аккаунт собеседника
+         * @description Экран бота одним запросом: `expand` называет разделы. Имя подписки приходит с правом `users:read` и полями `pii`, метки устройств — с правом `devices:read` и полями `pii`; ссылок, HWID и адресов в ответе нет.
+         */
+        get: operations["get-account"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Баланс аккаунта
+         * @description Баланс и границы одного пополнения. Админ не включил баланс — `{"enabled": false}` без других полей.
+         */
+        get: operations["get-account-balance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/balance/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * История баланса аккаунта
+         * @description Новое сверху. Следующую страницу даёт `cursor` из `next_cursor`. Баланс выключен — список пуст.
+         */
+        get: operations["list-account-balance-history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/campaign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Метка кампании аккаунта
+         * @description Аккаунт пришёл по ссылке кампании. Остаётся первая метка и только у аккаунта без подписок.
+         */
+        post: operations["tag-account-campaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Сделать подписку текущей
+         * @description Состояние экрана бота: без `Idempotency-Key` и без строки в журнале. Подписка не этого аккаунта — 404 `object_denied`.
+         */
+        put: operations["set-account-current"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/free-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Выдать бесплатный тариф
+         * @description Новая подписка на бесплатный тариф, если он аккаунту сейчас доступен. Отказ — 409 `account_refused`.
+         */
+        post: operations["take-account-free-plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Выставить счёт аккаунту
+         * @description Счёт по офферу аккаунта. Открытый счёт за ту же покупку возвращается ещё раз. С баланса списывает сразу только официальный аддон; у остальных подписчика спрашивает панель, ответ — 202 `confirmation_pending`, вопрос ждёт час, итог — уведомление `payment.paid`. Оффера нет или подписка чужая — 404 `object_denied`, отказ подписчику — 409 `account_refused`, касса не ответила — 503 `payment_unavailable`.
+         */
+        post: operations["create-account-invoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/membership": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Подписка аккаунта на канал
+         * @description Состоит ли аккаунт в канале сервиса. Telegram отвечает не дольше 3 секунд, иначе `member` — `null`.
+         */
+        get: operations["get-account-membership"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/menu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Запомнить сообщение меню
+         * @description Состояние экрана бота: без `Idempotency-Key` и без строки в журнале. Сообщение отправила не эта установка — 404 `object_denied`.
+         */
+        put: operations["set-account-menu"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Офферы аккаунта
+         * @description Что аккаунт может купить или взять сейчас. Цена у каждого способа оплаты своя и такая, какой её выставит счёт. С `user` — только то, что продаётся этой подписке; чужая подписка — 404.
+         */
+        get: operations["list-account-offers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/promocodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Промокоды аккаунта
+         * @description Принимает ли Mini App промокоды у этого подписчика. Самих кодов в ответе нет.
+         */
+        get: operations["list-account-promocodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/topups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Начать пополнение баланса
+         * @description Черновик пополнения переводом: у аккаунта он один, новый заменяет прежний. Баланс выключен, сумма вне границ или заявок на проверке уже слишком много — 409 `account_refused`.
+         */
+        post: operations["create-account-topup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/topups/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Незаконченное пополнение аккаунта
+         * @description Пополнение, которое ждёт суммы или снимка перевода, с реквизитами админа.
+         */
+        get: operations["get-account-topup-draft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/topups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Отменить пополнение
+         * @description Только черновик. Чужое или удалённое пополнение — 404 `object_denied`, уже отправленное — 409 `account_refused` с причиной `topup_gone`.
+         */
+        delete: operations["cancel-account-topup"];
+        options?: never;
+        head?: never;
+        /**
+         * Сменить сумму пополнения
+         * @description Только у черновика. Чужое или удалённое пополнение — 404 `object_denied`, уже отправленное — 409 `account_refused` с причиной `topup_gone`.
+         */
+        patch: operations["update-account-topup"];
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/topups/{id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отправить пополнение на проверку
+         * @description Картинку перевода панель берёт из сообщения подписчика сама, `file_id` операция не принимает. Сообщения нет, оно старше 48 часов, не от подписчика или без картинки — 404 `object_denied`. Картинка уже подана с другой заявкой — 409 `account_refused` с причиной `photo_used`; отклонённую может подать снова тот же аккаунт. Чужое или удалённое пополнение — 404 `object_denied`, уже отправленное — 409 `account_refused` с причиной `topup_gone`.
+         */
+        post: operations["submit-account-topup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/trial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Выдать пробный период
+         * @description Новая подписка на пробный период, если он бесплатный и аккаунту ещё доступен. Отказ — 409 `account_refused`; `trial_paid` — пробный период платный, его покупают счётом.
+         */
+        post: operations["start-account-trial"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/users/{id}/devices/{device}/unbind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отвязать устройство по просьбе подписчика
+         * @description В лимитах, которые админ задал подписчикам. Отвязка выключена или предел исчерпан — 409 `account_refused`.
+         */
+        post: operations["unbind-account-device"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/users/{id}/reissue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Перевыпустить ссылку по просьбе подписчика
+         * @description В лимитах, которые админ задал подписчикам. Новую ссылку владельцу шлёт панель, в ответе её нет. Перевыпуск выключен или предел исчерпан — 409 `account_refused`.
+         */
+        post: operations["reissue-account-user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-alerts/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Непрочитанные алерты аддонов */
+        get: operations["count-addon-alerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon-catalog": {
         parameters: {
             query?: never;
@@ -63,9 +444,29 @@ export interface paths {
         put?: never;
         /**
          * Одобрить свой аддон v3: установить, обновить или откатить
-         * @description Одобряет ровно то, что показало окно с этим `consent_sha256`: другой манифест — 409 `permissions_changed`. Всегда с `ack`, уровень `crit` — с паролем и кодом 2FA. Аддон без подписи не доказывает, что данные удалённой установки с тем же именем его: пока они хранятся, нужен `transfer_data` или `discard_data`, иначе 422 `addon_not_confirmed` у `body.transfer_data`, id установки — в `value`. Тот же образ с другим манифестом до доклада сервера — 409 `host_unknown` с `Retry-After`. Отвечает карточкой установки.
+         * @description Одобряет ровно то, что показало окно с этим `consent_sha256`: другой манифест — 409 `permissions_changed`. Всегда с `ack`, уровень `crit` — с паролем и кодом 2FA. Аддон без подписи не доказывает, что данные удалённой установки с тем же именем его: пока они хранятся, нужен `transfer_data` или `discard_data`, иначе 422 `addon_not_confirmed` у `body.transfer_data`, id установки — в `value`. Аддон с `bot:holder` при другом держателе — 409 `holder_taken`, с `take_holder` он забирает бота. Тот же образ с другим манифестом до доклада сервера — 409 `host_unknown` с `Retry-After`. Отвечает карточкой установки.
          */
         post: operations["install-local-addon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/builds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Образы своих аддонов, собранные на сервере
+         * @description Образы, которые собрала команда `mikan addon build` на этом сервере, с тем, из чего они собраны. Только им и процессам `external` режим разработчика даёт права не для своих аддонов.
+         */
+        get: operations["list-addon-builds"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -112,6 +513,138 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/addon-installs/{iid}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Что делал аддон
+         * @description Изменения, чтения персональных данных, отказы, сообщения бота и хосты за период, расход бюджетов сейчас. Тел запросов и значений секретов здесь нет. Имена хостов и подробности изменений приходят от аддона: показывайте их простым текстом, без ссылок. Удалённая установка — 404.
+         */
+        get: operations["get-addon-activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Алерты аддона */
+        get: operations["list-addon-install-alerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/alerts/out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Отправлять ли алерты аддона в каналы алертов */
+        put: operations["set-addon-install-alerts-out"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/alerts/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отметить алерты аддона прочитанными */
+        post: operations["mark-addon-install-alerts-seen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Чаты, выданные аддону */
+        get: operations["list-addon-install-chats"];
+        put?: never;
+        /**
+         * Выдать аддону чат
+         * @description Панель проверяет чат заново. Чат, права аддона или их уровень уже не те, что показала проверка, — 409 `permissions_changed`. Уровень `crit` — с паролем и кодом 2FA. Пока одобренное обновление не заработало, чаты не выдаются: 409 `update_waiting`.
+         */
+        post: operations["grant-addon-install-chat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/chats/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Проверить чат перед выдачей
+         * @description Панель спрашивает Telegram от имени бота сервиса и ничего не меняет. Бот должен состоять в чате с правом писать, а Telegram-аккаунт админа — чат его уведомлений или личность, привязанная для входа, — быть создателем или администратором. Иначе 400 `chat_not_owned` с причиной. Чаты, которыми пользуется сама панель, не выдаются. Без права `bot:chats` у аддона — 409 `chats_not_given`, бот выключен — 409 `bot_off`, Telegram не ответил — 502 `tg_unreachable`.
+         */
+        post: operations["check-addon-install-chat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/chats/{chat}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Отозвать чат у аддона
+         * @description Действует со следующего запроса аддона. Чат, выдачу которого сняла сама панель, просто уходит из списка.
+         */
+        delete: operations["revoke-addon-install-chat"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon-installs/{iid}/check": {
         parameters: {
             query?: never;
@@ -130,6 +663,26 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/egress-limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Предел трафика аддона наружу
+         * @description Действует со следующего соединения, и для прокси, и для `net/fetch`. Снизить можно всегда. Выше предела уровня — 422 `egress_above_tier`. Поднять сниженный предел или вернуть предел уровня у аддона с правами `crit` — с паролем и кодом 2FA. Предел тем временем изменили — 409 `permissions_changed`.
+         */
+        patch: operations["set-addon-egress-limit"];
         trace?: never;
     };
     "/api/v1/addon-installs/{iid}/grant": {
@@ -167,6 +720,26 @@ export interface paths {
          * @description «Дать» выдаёт право ровно так, как его просит манифест и показывает список просьб: сузить его можно потом. Критичное право берёт пароль и код 2FA, если она включена. Право режима разработчика выдаётся, пока режим включён у отвечающего админа, иначе 409 `dev_mode_off`. Пока одобренное обновление не заработало, права не выдаются: 409 `update_waiting`, просьба остаётся ждать; почему ещё право нельзя дать этим ответом, говорит `refused` в списке. Ответ можно менять, пока права у аддона нет; просьбы нет — 404.
          */
         post: operations["answer-addon-grant-request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/holder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Сделать аддон держателем бота
+         * @description Всегда с паролем и кодом 2FA. Прежний держатель теряет `bot:holder`, `bot:notices`, `bot:chats` и выданные чаты, его взаимодействия и вопросы подписчикам закрываются; остальные права целы, и он работает дальше, а если без бота он не может — ждёт согласия в `pending_consent`. Новый получает эти права, какие просит его манифест, и только новые обновления. Права меняются разом: отказ не меняет ничего. Приостановленному или остановленному аддону бота не отдать — 409 `addon_state`; ждёт одобренное обновление — 409 `update_waiting`.
+         */
+        post: operations["take-bot-holder"];
         delete?: never;
         options?: never;
         head?: never;
@@ -287,7 +860,7 @@ export interface paths {
         get: operations["get-addon-install-settings"];
         /**
          * Сохранить настройки аддона
-         * @description Сначала значения проверяет панель: тип и пределы поля, объект панели, хост — 422 с кодом `setting_…` у поля. Ключ, токен или ссылка подписки в значении — 403 `admin_credential_refused`. Секрет проверяется так же, его отказ — у `body.secrets.<имя>`, самого значения ни в одном ответе нет; без мастер-ключа панели новое значение секрета — 503 `secrets_unavailable`, остальное сохраняется. Хост, которого у аддона ещё не было, открывается только после одобрения: без него 422 `host_not_approved` у поля, имя хоста — в `value`. Затем значения смотрит сам аддон, до 30 секунд; новый секрет он может проверить запросом, но не прочитать. Его проблемы — 422 `addon_problem` у полей, слова аддона в `value`: значения не сохранены, `force` сохраняет их всё равно. Аддон не ответил — значения сохраняются с `verified: unchecked`.
+         * @description Сначала значения проверяет панель: тип и пределы поля, объект панели, хост — 422 с кодом `setting_…` у поля. Ключ, токен или ссылка подписки в значении — 403 `admin_credential_refused`. Секрет проверяется так же, его отказ — у `body.secrets.<имя>`, самого значения ни в одном ответе нет; без мастер-ключа панели новое значение секрета — 503 `secrets_unavailable`, остальное сохраняется. Хост, которого у аддона ещё не было, открывается только после одобрения: без него 422 `host_not_approved` у поля, имя хоста — в `value`. Затем значения смотрит сам аддон, до 30 секунд; новый секрет он может проверить запросом, но не прочитать. Его проблемы — 422 `addon_problem` у полей, слова аддона в `value`: значения не сохранены, `force` сохраняет их всё равно. Аддон не ответил — значения сохраняются с `verified: unchecked`. У способа оплаты вместо аддона отвечает провайдер, до 40 секунд. Выключенный способ сохраняется и заполненным наполовину; включённый — только если провайдер принял ключи: `force` не действует, а без ответа — 503 `addon_unavailable`, и ничего не записано.
          */
         put: operations["update-addon-install-settings"];
         post?: never;
@@ -441,6 +1014,26 @@ export interface paths {
         /** Лимит хранилища аддона или без лимита */
         put: operations["set-addon-storage"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отправить админу алерт
+         * @description Только на слушателе аддонов. Админ видит алерт в панели с именем аддона, и панель передаёт его в каналы алертов, если админ не оставил алерты аддона только в панели: не чаще раза в минуту на установку, остальные склеиваются в одно сообщение. Каналы не настроены — это не ошибка. Хранятся 200 последних алертов установки.
+         */
+        post: operations["send-addon-alert"];
         delete?: never;
         options?: never;
         head?: never;
@@ -961,7 +1554,7 @@ export interface paths {
         };
         /**
          * Отчёт о проблеме с логами приложения
-         * @description Отмечает отчёт прочитанным.
+         * @description Отмечает отчёт прочитанным, если его читает не аддон.
          */
         get: operations["get-app-report"];
         put?: never;
@@ -1484,6 +2077,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/balances/{account}/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Начислить на баланс
+         * @description Только на слушателе аддонов. Сумма тратит бюджет `credit_minor_per_day`. Нового остатка в ответе нет. Подписчик видит в истории баланса имя аддона, причину — только админ в журнале.
+         */
+        post: operations["credit-account-balance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/balances/{tg_id}": {
         parameters: {
             query?: never;
@@ -1512,6 +2125,66 @@ export interface paths {
         put?: never;
         /** Изменить баланс вручную */
         post: operations["adjust-balance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bot/chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Чаты, выданные аддону
+         * @description Только на слушателе аддонов. Группы и каналы, которые админ выдал этой установке; о выдаче и отзыве говорит элемент `grant.changed`.
+         */
+        get: operations["list-bot-chats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bot/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Настройки бота сервиса
+         * @description Только на слушателе аддонов. Настройки страницы «Telegram» без токенов, адреса Mini App и чата админа.
+         */
+        get: operations["get-bot-config"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bot/subscription-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отправить владельцу ссылку подписки
+         * @description Только на слушателе аддонов. Сообщение отправляет панель, аддон ссылку не видит. Не чаще раза в минуту на подписку, иначе 429 `rate_limited` со значением `subscription_link`. Тратит `messages_per_day`, кроме ответа в рамках апдейта или уведомления: с `Mikan-Interaction` владельца подписки, пока не исчерпаны их 30 вызовов. Подписки нет, она без владельца или бот не может ему написать — один и тот же 404 `object_denied`. Бот выключен — 409 `bot_off`, Telegram не принял сообщение — 502 `tg_send_failed`.
+         */
+        post: operations["send-subscription-link"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1603,7 +2276,7 @@ export interface paths {
         delete: operations["delete-custom-field"];
         options?: never;
         head?: never;
-        /** Переименовать своё поле */
+        /** Переименовать своё поле или сменить его класс для аддонов */
         patch: operations["update-custom-field"];
         trace?: never;
     };
@@ -2321,7 +2994,7 @@ export interface paths {
         put?: never;
         /**
          * Одобрить версию аддона v3: установить, обновить или откатить
-         * @description Одобряет ровно то, что показало окно с этим `consent_sha256`. Обновление и откат начинают работать, когда новая сборка пройдёт рукопожатие, до этого работает прежняя. Код не от mikan — только с `ack`, иначе 422 `addon_not_confirmed`; уровень `crit` — с паролем и кодом 2FA. Держатель бота один: 409 `holder_taken`. Сервер не принял запрос — одобрение отменяется целиком. Отвечает карточкой установки.
+         * @description Одобряет ровно то, что показало окно с этим `consent_sha256`. Обновление и откат начинают работать, когда новая сборка пройдёт рукопожатие, до этого работает прежняя. Код не от mikan — только с `ack`, иначе 422 `addon_not_confirmed`; уровень `crit` — с паролем и кодом 2FA. Держатель бота один: 409 `holder_taken`, а с `take_holder` бота получает этот аддон. Сервер не принял запрос — одобрение отменяется целиком. Отвечает карточкой установки.
          */
         post: operations["install-addon-version"];
         delete?: never;
@@ -2983,6 +3656,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/payment-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Способы оплаты: аддоны v3
+         * @description Платёжные адаптеры протокола v3. Их ключи и настройки — в `GET` и `PUT /api/v1/addon-installs/{iid}/settings`.
+         */
+        get: operations["list-payment-methods"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment-methods/{iid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Включить или выключить способ оплаты
+         * @description Включается заполненный способ, ключи которого принял провайдер: панель спрашивает его, до 40 секунд. Не хватает полей — 422 `setting_required` у `body.values.<поле>` и `body.secrets.<имя>`, провайдер отказал — 422 `addon_problem` там же, способ не принимает рубли — 422 `payment_no_rubles`, адаптер не ответил — 503 `addon_unavailable`, настройки за это время сохранили — 409 `settings_changed`. Выключенный способ не выставляет новых счетов, открытые дооплачиваются.
+         */
+        patch: operations["update-payment-method"];
+        trace?: never;
+    };
     "/api/v1/payments": {
         parameters: {
             query?: never;
@@ -3551,6 +4264,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/service": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Сервис
+         * @description Только на слушателе аддонов.
+         */
+        get: operations["get-service"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings": {
         parameters: {
             query?: never;
@@ -3788,6 +4521,26 @@ export interface paths {
         put?: never;
         /** Получить сертификат домена подписки сейчас: ждёт до 90 с и отвечает тем, что вышло */
         post: operations["renew-sub-certificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Магазин
+         * @description Настройки магазина: продаёт ли панель сейчас, какие способы оплаты работают, есть ли пробный период и бесплатный тариф. Тарифы, сроки и цены — в офферах аккаунта: цена продления зависит от подписки.
+         */
+        get: operations["get-shop"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4563,6 +5316,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/telegram/holder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Кто держит бота
+         * @description Кто отвечает в боте сервиса, кто держал его раньше и каким ещё установкам его можно отдать.
+         */
+        get: operations["get-bot-holder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/telegram/infrastructure/connect": {
         parameters: {
             query?: never;
@@ -4857,6 +5630,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/batch-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Подписки по списку id
+         * @description Только на слушателе аддонов.
+         */
+        post: operations["batch-get-users"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/bulk": {
         parameters: {
             query?: never;
@@ -4908,6 +5701,30 @@ export interface paths {
         head?: never;
         /** Изменить пользователя */
         patch: operations["update-user"];
+        trace?: never;
+    };
+    "/api/v1/users/{id}/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Свои пометки аддона на подписке
+         * @description Только на слушателе аддонов. Пометок других аддонов в ответе нет.
+         */
+        get: operations["get-user-annotations"];
+        /**
+         * Заменить свои пометки на подписке
+         * @description Только на слушателе аддонов. Ключ, которого нет в теле, удаляется. В сегменте ключ `tier` — это `x.<ns>.tier`.
+         */
+        put: operations["put-user-annotations"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/users/{id}/app-reports": {
@@ -5083,6 +5900,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{id}/grants-left": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Остаток пакетов трафика подписки
+         * @description Байты: основной трафик и группы серверов со своим лимитом.
+         */
+        get: operations["get-user-grants-left"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{id}/happ-link": {
         parameters: {
             query?: never;
@@ -5184,6 +6021,26 @@ export interface paths {
         put?: never;
         /** Перевыпустить ссылку */
         post: operations["reissue-user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/reissue-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Может ли подписчик перевыпустить ссылку
+         * @description Правила админа и сколько от них осталось.
+         */
+        get: operations["get-user-reissue-state"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5329,6 +6186,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Попросить перенос подписки на аккаунт собеседника
+         * @description Только на слушателе аддонов. Владельца спрашивает панель, без его «Да» подписка остаётся на месте; вопрос ждёт час. Подписки нет, она без владельца, уже у собеседника или бот не может написать владельцу — один и тот же 404 `object_denied`. Владельца уже спрашивают о другом аккаунте, он отказал этому меньше суток назад или у аккаунта предел подписок — 409 `account_refused`. Бюджет `transfers_per_day` тратит и отказ. Бот выключен — 409 `bot_off`.
+         */
+        post: operations["transfer-user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/unbind-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Может ли подписчик отвязать устройство
+         * @description Правила админа и сколько от них осталось.
+         */
+        get: operations["get-user-unbind-state"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/unlink": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Попросить отвязку подписки от аккаунта собеседника
+         * @description Только на слушателе аддонов. Собеседника спрашивает панель, без его «Да» подписка остаётся на месте; вопрос ждёт час. Чужая подписка — 404 `object_denied`. Бюджет `transfers_per_day` тратит и отказ. Бот выключен — 409 `bot_off`.
+         */
+        post: operations["unlink-user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks": {
         parameters: {
             query?: never;
@@ -5453,6 +6370,178 @@ export interface components {
             /** @enum {string} */
             scope: "read" | "full" | "subscription";
         };
+        Account: {
+            /** @description Ручка аккаунта acc_… этой установки */
+            account: string;
+            balance?: components["schemas"]["AccountBalance"];
+            /**
+             * Format: int64
+             * @description Подписка, которую показывает меню; null — подписок нет
+             */
+            current: number | null;
+            /** @description Язык бота: ru или en */
+            lang: string;
+            membership?: components["schemas"]["Membership"];
+            /**
+             * Format: int64
+             * @description Сообщение меню; null — его нет
+             */
+            menu_message_id: number | null;
+            /** @description Продление и новые подписки, как в list-account-offers без kind */
+            offers?: components["schemas"]["Offer"][];
+            subscriptions?: components["schemas"]["AccountSubscription"][];
+        };
+        AccountBalance: {
+            amount?: components["schemas"]["Money"];
+            enabled: boolean;
+            /** @description Не больше этого за одно пополнение; null — границы нет */
+            topup_max?: components["schemas"]["Money"];
+            /** @description Не меньше этого за одно пополнение; null — границы нет */
+            topup_min?: components["schemas"]["Money"];
+        };
+        AccountDevice: {
+            app: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            last_seen_at: string;
+            model: string;
+            /** @description Своё имя устройства; пусто — есть только имя от приложения: модель, система */
+            name: string;
+            os: string;
+            os_version: string;
+            /** @description Общее место приложений, которые не сообщают своего id */
+            shared: boolean;
+            /**
+             * Format: int64
+             * @description Байты в обе стороны с тех пор, как устройство привязано
+             */
+            traffic: number;
+        };
+        AccountGiven: {
+            /** @description Срок и пределы одной строкой на языке бота */
+            summary: string;
+            /**
+             * Format: int64
+             * @description id новой подписки
+             */
+            user: number;
+        };
+        AccountInvoice: {
+            amount: components["schemas"]["Money"];
+            /**
+             * Format: date-time
+             * @description До какого времени ждёт оплаты или ответа
+             */
+            expires_at?: string;
+            /** @description Адрес оплаты, только у pending */
+            pay_url?: string;
+            /**
+             * Format: int64
+             * @description id платежа; у confirmation_pending его ещё нет
+             */
+            payment?: number;
+            /**
+             * @description pending — ждёт оплаты по pay_url, paid — баланс списан, confirmation_pending — панель спросила подписчика
+             * @enum {string}
+             */
+            status: "pending" | "paid" | "confirmation_pending";
+            /** @description Что куплено */
+            title: string;
+        };
+        AccountPool: {
+            /** @description Трафик группы кончился */
+            exhausted: boolean;
+            /** Format: int64 */
+            limit: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description Остаток пакетов этой группы
+             */
+            packages: number;
+            /** Format: int64 */
+            used: number;
+        };
+        AccountSubscription: {
+            /**
+             * Format: int64
+             * @description Сколько устройств привязано
+             */
+            device_count: number;
+            /**
+             * Format: int64
+             * @description null — без предела
+             */
+            device_limit: number | null;
+            /**
+             * @description bound — места занимают привязанные устройства, online — предел на подключённые разом
+             * @enum {string}
+             */
+            device_mode: "bound" | "online";
+            devices?: components["schemas"]["AccountDevice"][];
+            /**
+             * Format: date-time
+             * @description null — без срока
+             */
+            expires_at: string | null;
+            name: string;
+            /** @description Группы серверов со своим лимитом */
+            pools?: components["schemas"]["AccountPool"][];
+            /** @enum {string} */
+            state: "active" | "expiring" | "limited" | "expired" | "off";
+            /** @description Название тарифа; пусто — без тарифа */
+            tariff: string;
+            /**
+             * Format: int64
+             * @description null — без тарифа
+             */
+            tariff_id: number | null;
+            traffic: components["schemas"]["AccountTraffic"];
+            /** Format: int64 */
+            user: number;
+            /** @description Переменные текстов на языке бота, кроме name */
+            vars: {
+                [key: string]: string;
+            };
+        };
+        AccountTopup: {
+            /** @description null — сумму ещё не назвали */
+            amount?: components["schemas"]["Money"];
+            /** @description Реквизиты словами админа */
+            details: string;
+            /** @enum {string} */
+            status: "draft" | "pending" | "approved" | "rejected";
+            /**
+             * Format: int64
+             * @description id пополнения
+             */
+            topup: number;
+        };
+        AccountTraffic: {
+            /**
+             * Format: int64
+             * @description Сколько осталось вместе с пакетами; null — без лимита
+             */
+            left: number | null;
+            /**
+             * Format: int64
+             * @description null — без лимита
+             */
+            limit: number | null;
+            /**
+             * Format: int64
+             * @description Остаток пакетов
+             */
+            packages: number;
+            /**
+             * Format: date-time
+             * @description null — трафик не сбрасывается
+             */
+            resets_at: string | null;
+            /** Format: int64 */
+            used: number;
+        };
         Action: {
             format?: string;
             headers?: components["schemas"]["Header"][];
@@ -5503,6 +6592,27 @@ export interface components {
             /** @description https://…/index.v3.json, https://…/mikan-addon.json, https://…/index.json или github.com/<владелец>/<репозиторий> (последний релиз). Панель с аддонами v3 сначала ищет index.v3.json рядом с этим файлом */
             url: string;
         };
+        AddonAccountReissueOutputBody: {
+            reissued: boolean;
+            /**
+             * Format: int64
+             * @description id подписки
+             */
+            user: number;
+        };
+        AddonAccountUnbindOutputBody: {
+            /**
+             * Format: int64
+             * @description id устройства
+             */
+            device: number;
+            unbound: boolean;
+            /**
+             * Format: int64
+             * @description id подписки
+             */
+            user: number;
+        };
         AddonAckInputBody: {
             /** @enum {string} */
             lane: "events";
@@ -5528,6 +6638,34 @@ export interface components {
             /** @description host_not_stopped — сервер не подтвердил, что остановил аддон: права у него уже отобраны, но процесс может ещё работать; bot_holder — аддон держал бота, и бот молчит, пока он не работает; payment_adapter — аддон принимал оплату, и его способ оплаты пока недоступен */
             warnings: ("host_not_stopped" | "bot_holder" | "payment_adapter")[];
         };
+        AddonActivityView: {
+            /** @description Бюджеты прав с окном от часа и их расход сейчас */
+            budgets: components["schemas"]["AddonBudgetView"][];
+            changes: components["schemas"]["AddonChangesView"];
+            egress: components["schemas"]["AddonEgressLimitView"];
+            /** @description До 200 хостов: сначала с большим объёмом, потом с большим числом отказов */
+            hosts: components["schemas"]["AddonHostView"][];
+            /**
+             * Format: int64
+             * @description Сколько хостов всего
+             */
+            hosts_all: number;
+            /** @description Часы, в которые аддон что-то делал, по порядку */
+            hours: components["schemas"]["AddonHourView"][];
+            /** @description Что аддон делал от имени бота */
+            messages: components["schemas"]["AddonBotUseView"][];
+            /** @description Чтения персональных данных; отстают до минуты */
+            reads: components["schemas"]["AddonReadView"][];
+            /** @description В чём панель аддону отказала: до 200 пар кода и операции, сначала самые частые */
+            refusals: components["schemas"]["AddonRefusedCallView"][];
+            /**
+             * Format: int64
+             * @description Сколько таких пар всего
+             */
+            refusals_all: number;
+            /** Format: date-time */
+            since: string;
+        };
         AddonAgainst: {
             /** @enum {string} */
             by: "catalog" | "registry" | "source";
@@ -5536,6 +6674,60 @@ export interface components {
             min_safe_version?: string;
             /** @description Причина, как она записана в документе */
             note?: string;
+        };
+        AddonAlertInputBody: {
+            /** @enum {string} */
+            level: "info" | "warn" | "error";
+            /** @description Простой текст, до 1000 знаков. Управляющие и невидимые знаки панель убирает, ссылок из текста не делает */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonAlertView: {
+            /** Format: date-time */
+            at: string;
+            /** @description Текст скрыт: в нём могут быть данные подписчиков, а оператору поддержки их не показывают */
+            hidden?: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            level: "info" | "warn" | "error";
+            /**
+             * Format: date-time
+             * @description Нет — админ алерт ещё не видел
+             */
+            seen_at?: string;
+            /** @description Слова аддона, простой текст, строки разделены \n. Показывайте в рамке с именем аддона и без ссылок */
+            text: string;
+        };
+        AddonAlertsOutInputBody: {
+            /** @description false — алерты аддона остаются в панели, и те, что ещё не ушли, тоже */
+            out: boolean;
+        };
+        AddonAlertsOutputBody: {
+            /** @description До 200 последних, новые сверху */
+            alerts: components["schemas"]["AddonAlertView"][];
+            /** @description Алерты аддона уходят и в каналы алертов админа, иначе остаются в панели */
+            out: boolean;
+        };
+        AddonAlertsSeenInputBody: {
+            /**
+             * Format: int64
+             * @description id последнего показанного алерта: пришедшие позже останутся непрочитанными
+             */
+            upto: number;
+        };
+        AddonAlertsUnreadOutputBody: {
+            /** @description Только установки, у которых есть непрочитанные */
+            installs: components["schemas"]["AddonUnreadAlerts"][];
+            /** Format: int64 */
+            total: number;
+        };
+        AddonAnnotations: {
+            /** @description Свои пометки аддона: ключ и текст */
+            annotations: {
+                [key: string]: string;
+            };
         };
         AddonApproveInputBody: {
             /** @description Админ подтвердил, что код не проверен mikan (requires_ack) */
@@ -5558,6 +6750,8 @@ export interface components {
              * @description Источник, если from — source
              */
             source_id?: number;
+            /** @description Забрать бота у нынешнего держателя, если аддон просит bot:holder. Без этого при другом держателе — 409 holder_taken */
+            take_holder?: boolean;
             /** @description Код из приложения вместе с паролем, если включена 2FA */
             totp?: string;
             /** @description Версия; нет — последняя */
@@ -5568,6 +6762,146 @@ export interface components {
             ru?: string;
         } & {
             [key: string]: unknown;
+        };
+        AddonBalanceHistoryOutputBody: {
+            items: components["schemas"]["BalanceEntry"][];
+            /** @description cursor следующей страницы; null — эта последняя */
+            next_cursor: string | null;
+        };
+        AddonBotButton: {
+            /** @description sub, devices, connect, renew, support, app, url или page */
+            action: string;
+            /** @description id премиум-эмодзи перед надписью */
+            icon?: string;
+            /** @description Постоянный id кнопки */
+            id: string;
+            on: boolean;
+            /** @description Текст кнопки page: HTML Telegram с {переменными} */
+            page?: string;
+            /** @description В одном ряду с предыдущей */
+            row: boolean;
+            /** @description Надпись, простой текст */
+            text: string;
+            /** @description Адрес кнопки url */
+            url?: string;
+        };
+        AddonBotChannel: {
+            /**
+             * Format: int64
+             * @description null — канал задан именем, а не числом
+             */
+            id: number | null;
+            /** @description Без подписки на канал бот вместо меню показывает экран канала */
+            required: boolean;
+            /** @description Ссылка, по которой вступают */
+            url: string;
+        };
+        AddonBotChat: {
+            /** Format: date-time */
+            granted_at: string;
+            /**
+             * Format: int64
+             * @description chat_id для методов отправки
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @description Выданная тема форума: message_thread_id обязателен и равен ей. Нет — выдан весь чат
+             */
+            thread_id?: number;
+            title: string;
+            /** @enum {string} */
+            type: "group" | "supergroup" | "channel";
+        };
+        AddonBotChatsOutputBody: {
+            /** @description Чаты, в которые аддон может писать сейчас, новые сверху */
+            items: components["schemas"]["AddonBotChat"][];
+        };
+        AddonBotConfig: {
+            /** @description Канал сервиса; null — не задан */
+            channel: components["schemas"]["AddonBotChannel"];
+            /** @description Удалять сообщения подписчика, чтобы в чате было одно меню */
+            clean_chat: boolean;
+            /** @description Язык бота: ru или en */
+            lang: string;
+            /** @description Кнопки главного меню по порядку */
+            menu: components["schemas"]["AddonBotButton"][];
+            /** @description Mini App работает сейчас: включена и Telegram её откроет */
+            mini_app: boolean;
+            notify: components["schemas"]["AddonBotNotify"];
+            /** @description Кнопка «Промокоды» работает сейчас */
+            promo_button: boolean;
+            /** @description Часы без звука; null — выключены */
+            quiet_night: components["schemas"]["AddonBotNight"];
+            /** @description HTML Telegram с {переменными} */
+            texts: components["schemas"]["AddonBotTexts"];
+        };
+        AddonBotNight: {
+            /**
+             * Format: int64
+             * @description С какого часа
+             */
+            from: number;
+            /**
+             * Format: int64
+             * @description До какого часа
+             */
+            to: number;
+            /** @description Часовой пояс */
+            tz: string;
+        };
+        AddonBotNotify: {
+            expire_1d: boolean;
+            expire_3d: boolean;
+            expired: boolean;
+            traffic_100: boolean;
+            traffic_90: boolean;
+        };
+        AddonBotTexts: {
+            channel: string;
+            expired: string;
+            expiring: string;
+            /** @description Надпись кнопки, простой текст */
+            free_button: string;
+            main: string;
+            renew: string;
+            traffic_90: string;
+            traffic_end: string;
+            welcome: string;
+        };
+        AddonBotUseView: {
+            /** @description sent, edited, deleted или refused:<код или статус Telegram> */
+            kind: string;
+            /** Format: int64 */
+            n: number;
+        };
+        AddonBudgetView: {
+            /**
+             * Format: date-time
+             * @description Когда бюджет снова полон
+             */
+            ends: string;
+            /** Format: int64 */
+            limit: number;
+            name: string;
+            scope: string;
+            unit: string;
+            /** Format: int64 */
+            used: number;
+        };
+        AddonBuildsOutputBody: {
+            /** @description Сначала новые, не больше 32 */
+            builds: components["schemas"]["AddonLocalBuild"][];
+        };
+        AddonCampaignInputBody: {
+            /** @description Параметр /start как есть: c_ и код кампании */
+            campaign: string;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonCampaignOutputBody: {
+            /** @description false — метка не записана: у аккаунта уже есть метка или подписка, или такой кампании нет */
+            tagged: boolean;
         };
         AddonCatalogEntry: {
             description: {
@@ -5615,6 +6949,109 @@ export interface components {
             /** @description Каталог, реестр, затем источники */
             places: components["schemas"]["AddonPlaceView"][];
         };
+        AddonChangesView: {
+            /** @description От новых к старым */
+            items: components["schemas"]["AuditEntry"][];
+            /**
+             * Format: int64
+             * @description Передайте как before за следующей страницей; 0 — это всё
+             */
+            next: number;
+        };
+        AddonChatCard: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Сколько в нём участников; нет — Telegram не сказал
+             */
+            members?: number;
+            /**
+             * Format: int64
+             * @description Тема форума; нет — весь чат
+             */
+            thread_id?: number;
+            /** @description Название из Telegram, простой текст */
+            title: string;
+            /** @enum {string} */
+            type: "group" | "supergroup" | "channel";
+            /** @description Публичное имя без @; нет — чат закрытый. Публичный чат может читать любой */
+            username?: string;
+        };
+        AddonChatCheck: {
+            chat: components["schemas"]["AddonChatCard"];
+            /** @description Хэш показанного: с ним идёт выдача, другой — 409 permissions_changed */
+            chat_sha256: string;
+            /**
+             * @description Уровень прав аддона вместе с этим чатом
+             * @enum {string}
+             */
+            danger: "low" | "sens" | "crit";
+            /** @description Что аддон читает и сможет отправить в этот чат, строка на право, как в парах окна согласия. Пусто — он не читает ничего, или панель не принимает его манифест и не знает этого: тогда danger — crit */
+            reads: components["schemas"]["AddonWords"][];
+            /** @description Выдать — с паролем и кодом 2FA, если она включена */
+            requires_reauth: boolean;
+        };
+        AddonChatGrantInputBody: {
+            /** @description Числовой id, @имя или ссылка t.me на чат или на сообщение в нём; ссылка-приглашение не подходит */
+            chat: string;
+            /** @description Из ответа проверки */
+            chat_sha256: string;
+            /** @description Пароль админа, если requires_reauth */
+            password?: string;
+            /**
+             * Format: int64
+             * @description Тема форума (message_thread_id): аддон сможет писать только в неё. 0 — весь чат
+             */
+            thread_id?: number;
+            /** @description Код из приложения вместе с паролем, если включена 2FA */
+            totp?: string;
+        };
+        AddonChatRef: {
+            /** @description Числовой id, @имя или ссылка t.me на чат или на сообщение в нём; ссылка-приглашение не подходит */
+            chat: string;
+            /**
+             * Format: int64
+             * @description Тема форума (message_thread_id): аддон сможет писать только в неё. 0 — весь чат
+             */
+            thread_id?: number;
+        };
+        AddonChatView: {
+            /** Format: date-time */
+            granted_at: string;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Сколько в нём участников; нет — Telegram не сказал
+             */
+            members?: number;
+            /**
+             * @description Почему аддон сюда не пишет: migrated — группа стала супергруппой с другим id, bot_not_member — бота убрали, bot_cannot_post — боту запретили писать, closed_chat — чат занят самой панелью. Нет — выдача действует
+             * @enum {string}
+             */
+            reason?: "migrated" | "bot_not_member" | "bot_cannot_post" | "closed_chat";
+            /**
+             * Format: date-time
+             * @description Когда панель сама сняла выдачу
+             */
+            revoked_at?: string;
+            /**
+             * Format: int64
+             * @description Тема форума; нет — весь чат
+             */
+            thread_id?: number;
+            /** @description Название из Telegram, простой текст */
+            title: string;
+            /** @enum {string} */
+            type: "group" | "supergroup" | "channel";
+            /** @description Публичное имя без @; нет — чат закрытый. Публичный чат может читать любой */
+            username?: string;
+        };
+        AddonChatsOutputBody: {
+            /** @description Новые сверху, вместе с теми, где выдачу сняла панель */
+            chats: components["schemas"]["AddonChatView"][];
+        };
         AddonCheckOutputBody: {
             /**
              * Format: date-time
@@ -5634,6 +7071,20 @@ export interface components {
             problems: components["schemas"]["AddonProblemView"][];
             /** @enum {string} */
             status: "ok" | "warn" | "fail";
+        };
+        AddonConfirmation: {
+            /**
+             * Format: date-time
+             * @description До какого времени ждёт ответа
+             */
+            expires_at: string;
+            /** @enum {string} */
+            status: "confirmation_pending";
+            /**
+             * Format: int64
+             * @description id подписки
+             */
+            user: number;
         };
         AddonConsentPreviewInputBody: {
             /** @description Что выбрал админ */
@@ -5665,6 +7116,15 @@ export interface components {
              */
             window_days: number;
         };
+        AddonCurrentInputBody: {
+            /**
+             * Format: int64
+             * @description id подписки этого аккаунта
+             */
+            user: number;
+        } & {
+            [key: string]: unknown;
+        };
         AddonDevModeInputBody: {
             /** @description Пароль админа */
             password: string;
@@ -5683,6 +7143,41 @@ export interface components {
              * @description Когда режим выключится сам: через 7 дней после включения или последнего продления
              */
             until: string;
+        };
+        AddonEgressLimitInputBody: {
+            /**
+             * Format: int32
+             * @description МиБ в сутки, не больше предела уровня; 0 закрывает выход, null возвращает предел уровня
+             */
+            mib_per_day: number | null;
+            /** @description Пароль админа, если предел поднимается, а уровень прав аддона — crit */
+            password?: string;
+            /** @description Код из приложения вместе с паролем, если включена 2FA */
+            totp?: string;
+        };
+        AddonEgressLimitView: {
+            /**
+             * Format: int32
+             * @description Предел, который поставил админ; нет — действует предел уровня
+             */
+            lowered_to?: number;
+            /**
+             * Format: int64
+             * @description Сколько МиБ в сутки действует; 0 — наружу нельзя
+             */
+            mib_per_day: number;
+            /** @description Поднять предел — с паролем и кодом 2FA, если она включена */
+            requires_reauth: boolean;
+            /**
+             * Format: int64
+             * @description Предел уровня: больше не дать. 0 — у аддона нет хостов
+             */
+            tier_mib_per_day: number;
+            /**
+             * Format: int64
+             * @description Израсходовано за сутки UTC
+             */
+            used_bytes: number;
         };
         AddonExtendInputBody: {
             /**
@@ -5957,6 +7452,60 @@ export interface components {
             /** @description Сохранение с новым хостом идёт с паролем и кодом 2FA, если она включена */
             requires_reauth: boolean;
         };
+        AddonHostView: {
+            /**
+             * Format: int64
+             * @description Состоявшихся соединений и запросов
+             */
+            conns: number;
+            /** Format: int64 */
+            down: number;
+            /**
+             * Format: int64
+             * @description Отказов и сбоев
+             */
+            failed: number;
+            /** @description Их коды из справочника egress */
+            failures: string[];
+            /** @description Имя от аддона или маска из манифеста; other — имена сверх предела часа */
+            host: string;
+            /**
+             * Format: int32
+             * @description 0 — разные порты
+             */
+            port: number;
+            /** Format: int64 */
+            up: number;
+            /**
+             * Format: int64
+             * @description Запросов с секретом аддона
+             */
+            with_secret: number;
+        };
+        AddonHourView: {
+            /**
+             * Format: int64
+             * @description Трафик наружу в обе стороны
+             */
+            bytes: number;
+            /** Format: date-time */
+            hour: string;
+            /**
+             * Format: int64
+             * @description Сообщений бота: отправлено, изменено и удалено
+             */
+            messages: number;
+            /**
+             * Format: int64
+             * @description Прочитано объектов с персональными данными
+             */
+            objects: number;
+            /**
+             * Format: int64
+             * @description Отказов API и бота, несостоявшихся соединений и запросов наружу
+             */
+            refused: number;
+        };
         AddonInactiveView: {
             point?: string;
             /** @enum {string} */
@@ -5994,8 +7543,8 @@ export interface components {
              * @enum {string}
              */
             danger?: "low" | "sens" | "crit";
-            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер */
-            degraded: string[];
+            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны */
+            degraded: ("session_stale" | "lane_silent" | "migrate_failed" | "reported" | "check_failed" | "restarts" | "out_of_memory" | "not_isolated")[];
             /** @description Аддон — держатель бота: пока он не работает, бот молчит */
             holder: boolean;
             iid: string;
@@ -6038,8 +7587,8 @@ export interface components {
              * @enum {string}
              */
             danger?: "low" | "sens" | "crit";
-            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер */
-            degraded: string[];
+            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны */
+            degraded: ("session_stale" | "lane_silent" | "migrate_failed" | "reported" | "check_failed" | "restarts" | "out_of_memory" | "not_isolated")[];
             /** @description Описание из манифеста, слова автора */
             description: components["schemas"]["AddonWords"];
             /** @description Чем права обновления отличаются от нынешних */
@@ -6090,6 +7639,24 @@ export interface components {
         AddonInstallsOutputBody: {
             /** @description Установки по их id. Удалённых нет: их данные хранятся 30 дней для повторной установки */
             installs: components["schemas"]["AddonInstallBrief"][];
+        };
+        AddonInvoiceInputBody: {
+            /**
+             * @description kind оффера
+             * @enum {string}
+             */
+            kind: "new" | "renew" | "package" | "device" | "trial";
+            /** @description Способ из prices оффера */
+            method: string;
+            /** @description id оффера */
+            offer: string;
+            /**
+             * Format: int64
+             * @description user оффера: у renew, package и device
+             */
+            user?: number;
+        } & {
+            [key: string]: unknown;
         };
         AddonKVBatchInputBody: {
             ops: components["schemas"]["AddonKVOp"][];
@@ -6220,6 +7787,22 @@ export interface components {
             chosen: number[];
             name: string;
         };
+        AddonLocalBuild: {
+            /** Format: date-time */
+            built_at: string;
+            /** @description sha256 архива каталога, из которого собран образ */
+            context_sha256: string;
+            /** @description Другие строки Dockerfile, которые берут что-то не из каталога: COPY --from, ADD с адреса и подобные */
+            external: string[];
+            /** @description Строки FROM из Dockerfile */
+            from: string[];
+            /** @description ID образа, он же digest версии */
+            image_id: string;
+            /** @description Манифест, по которому ставится образ: его принимают окно согласия и установка. Нет — файл манифеста не читается, образ нужно собрать заново */
+            manifest?: string;
+            /** @description ref манифеста в каталоге: local/<имя> */
+            ref: string;
+        };
         AddonLocalInstallInputBody: {
             /** @description Админ подтвердил, что код не проверен mikan (requires_ack) */
             ack?: boolean;
@@ -6237,6 +7820,8 @@ export interface components {
             password?: string;
             /** @description Файл mikan.addon.json.sig как есть. Без подписи ставится только local/<имя> без publisher */
             sig?: string;
+            /** @description Забрать бота у нынешнего держателя, если аддон просит bot:holder. Без этого при другом держателе — 409 holder_taken */
+            take_holder?: boolean;
             /** @description Код из приложения вместе с паролем, если включена 2FA */
             totp?: string;
             /** @description id удалённой установки, данные которой передать аддону */
@@ -6251,6 +7836,15 @@ export interface components {
             manifest: string;
             /** @description Файл mikan.addon.json.sig как есть. Без подписи ставится только local/<имя> без publisher */
             sig?: string;
+        };
+        AddonMenuInputBody: {
+            /**
+             * Format: int64
+             * @description Сообщение, которое эта установка отправила в чат аккаунта
+             */
+            message_id: number;
+        } & {
+            [key: string]: unknown;
         };
         AddonMenuPage: {
             iid: string;
@@ -6274,6 +7868,9 @@ export interface components {
         AddonOfferPair: {
             reads: components["schemas"]["AddonWords"];
             to: components["schemas"]["AddonWords"][];
+        };
+        AddonOffersOutputBody: {
+            items: components["schemas"]["Offer"][];
         };
         AddonOption: {
             label: {
@@ -6430,10 +8027,14 @@ export interface components {
         };
         AddonProblemView: {
             code: string;
-            /** @description Поле настроек; нет — о форме целиком */
+            /** @description Поле настроек, у способа оплаты и имя секрета; нет — о форме целиком */
             field?: string;
             /** @description Слова аддона. Пусто для оператора поддержки, которому не показывают подписчиков */
             message: components["schemas"]["AddonWords"];
+        };
+        AddonPromocodesOutputBody: {
+            /** @description Mini App принимает промокоды у этого подписчика */
+            accepts: boolean;
         };
         AddonRPCInputBody: {
             /** @description Любой JSON для аддона */
@@ -6467,11 +8068,35 @@ export interface components {
             };
             name: string;
         };
+        AddonReadView: {
+            /**
+             * Format: int64
+             * @description Ответов, пачек событий и апдейтов бота, элементов оплаты
+             */
+            calls: number;
+            /**
+             * Format: int64
+             * @description Объектов с персональными данными в них
+             */
+            objects: number;
+            /** @description Область; payment.provider — счета и уведомления платёжного аддона */
+            scope: string;
+            /** @description Селектор, который открыл объекты; нет — у области селекторов нет */
+            selector?: string;
+        };
         AddonRefusalView: {
             /** Format: date-time */
             at: string;
             code: string;
             text: components["schemas"]["AddonWords"];
+        };
+        AddonRefusedCallView: {
+            /** Format: int64 */
+            calls: number;
+            /** @description Код отказа или статус, например 422 */
+            code: string;
+            /** @description operationId; other — не из контракта, вызов без годного токена или операции сверх предела часа */
+            operation: string;
         };
         AddonReportView: {
             /** Format: date-time */
@@ -6662,6 +8287,21 @@ export interface components {
         AddonSecretVerifyOutputBody: {
             valid: boolean;
         };
+        AddonServiceView: {
+            /** @description Название сервиса */
+            brand: string;
+            /** @description Панель привязывает устройства подписчиков */
+            device_binding: boolean;
+            /** @description Языки панели */
+            langs: string[];
+            /**
+             * Format: int64
+             * @description Сколько подписок может быть у одного аккаунта
+             */
+            subscriptions_max: number;
+            /** @description Адрес поддержки; null — не задан */
+            support_url: string | null;
+        };
         AddonSessionAddon: {
             /** Format: int64 */
             epoch: number;
@@ -6738,7 +8378,12 @@ export interface components {
             mutations: number;
             /**
              * Format: int64
-             * @description Запросов в секунду
+             * @description Только у держателя бота: сколько вызовов API и прокси даёт один апдейт или уведомление. Они не тратят обычную частоту, остальные идут по ней
+             */
+            per_interaction?: number;
+            /**
+             * Format: int64
+             * @description Запросов в секунду. У держателя бота — потолок вместе с прокси Bot API
              */
             rps: number;
         };
@@ -6809,7 +8454,7 @@ export interface components {
             approve_hosts?: string[];
             /** @description builds из ответа GET: у аддона с тех пор другая сборка — 409 settings_changed, ведь её секреты могут уходить на другие хосты. Нет поля — сборка не сверяется */
             builds?: string;
-            /** @description Сохранить поверх проблем аддона. Проверки панели это не отменяет */
+            /** @description Сохранить поверх проблем аддона. Проверки панели это не отменяет, у включённого способа оплаты не действует */
             force?: boolean;
             /** @description Новый хост при host_approval.requires_reauth: пароль админа */
             password?: string;
@@ -6893,6 +8538,15 @@ export interface components {
             /** @description Без лимита: аддон может занять весь диск сервера */
             unlimited: boolean;
         };
+        AddonSubscriptionLinkInputBody: {
+            /**
+             * Format: int64
+             * @description id подписки
+             */
+            user: number;
+        } & {
+            [key: string]: unknown;
+        };
         AddonSuspendInputBody: {
             /**
              * @description admin — приостановить; emergency_stop — аварийный стоп: то же самое, и повтор снова просит сервер остановить аддон
@@ -6900,6 +8554,41 @@ export interface components {
              * @enum {string}
              */
             reason: "admin" | "emergency_stop";
+        };
+        AddonTopupAmountInputBody: {
+            amount: components["schemas"]["BalanceAmount"];
+        } & {
+            [key: string]: unknown;
+        };
+        AddonTopupDraftOutputBody: {
+            /** @description Незаконченное пополнение переводом; null — его нет */
+            draft?: components["schemas"]["AccountTopup"];
+        };
+        AddonTopupInputBody: {
+            /** @description Сумма в валюте баланса; без неё черновик ждёт сумму */
+            amount?: components["schemas"]["BalanceAmount"];
+        } & {
+            [key: string]: unknown;
+        };
+        AddonTopupPictureInputBody: {
+            /**
+             * Format: int64
+             * @description Входящее сообщение подписчика с картинкой перевода, не старше 48 часов
+             */
+            message_id: number;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonTransferInputBody: {
+            /** @description Ручка аккаунта из взаимодействия: другому аккаунту подписку не передать */
+            to: string;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonUnreadAlerts: {
+            iid: string;
+            /** Format: int64 */
+            unread: number;
         };
         AddonUpdateBrief: {
             /** @enum {string} */
@@ -6925,7 +8614,7 @@ export interface components {
             /** @description Отпечаток нынешнего ключа издателя */
             publisher_fp: string;
             repo?: string;
-            /** @description В порядке документа */
+            /** @description От новых к старым */
             versions: components["schemas"]["AddonVersionView"][];
         };
         AddonView: {
@@ -7370,6 +9059,37 @@ export interface components {
             /** @description Бэкап делается прямо сейчас */
             sending: boolean;
         };
+        BalanceAmount: {
+            /** @description Валюта баланса */
+            currency: string;
+            /**
+             * Format: int64
+             * @description Сколько знаков после запятой у валюты: у валют баланса 2
+             */
+            exp: number;
+            /**
+             * Format: int64
+             * @description В наименьших единицах валюты
+             */
+            minor: number;
+        } & {
+            [key: string]: unknown;
+        };
+        BalanceEntry: {
+            /** @description У списания меньше нуля */
+            amount: components["schemas"]["Money"];
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description adjust — правка админа
+             * @enum {string}
+             */
+            kind: "topup" | "spend" | "refund" | "adjust";
+            /** @description Пометка для подписчика; пусто — её нет */
+            note: string;
+        };
         BalanceGroupView: {
             group: string;
             nodes: components["schemas"]["BalanceNodeView"][];
@@ -7450,6 +9170,14 @@ export interface components {
             /** Format: int64 */
             tg_id: number;
         };
+        BatchGetUsersInputBody: {
+            /** @description id подписок, до 100 за раз */
+            ids: number[];
+        };
+        BatchGetUsersOutputBody: {
+            /** @description Подписки по порядку id. Тех, которых нет или которые право не открывает, здесь нет */
+            items: components["schemas"]["UserView"][];
+        };
         BatchUser: {
             /** Format: int64 */
             id: number;
@@ -7471,6 +9199,62 @@ export interface components {
             on_reset?: boolean;
             /** @description Выдавать при смене тарифа */
             on_switch?: boolean;
+        };
+        BotHolderAddon: {
+            /** @description Установка; у аддона протокола 2 — его id */
+            iid: string;
+            /** @description Название из манифеста, слова автора; пусто, если его не узнать */
+            name: components["schemas"]["AddonWords"];
+            /** @description Издатель и имя; нет — аддон протокола 2 или уже удалён */
+            ref?: string;
+            /** @enum {string} */
+            state?: "pending_consent" | "installing" | "running" | "suspended" | "stopped" | "crashloop" | "revoked" | "outdated";
+        };
+        BotHolderOffer: {
+            /** @description Хэш показанного вместе с нынешним держателем: с ним идёт смена. Нет — см. refused */
+            consent_sha256?: string;
+            /** @description Что аддон сможет делать с ботом, строка на право, как в окне согласия */
+            gives: components["schemas"]["AddonWords"][];
+            /** @description Установка; у аддона протокола 2 — его id */
+            iid: string;
+            /** @description Название из манифеста, слова автора; пусто, если его не узнать */
+            name: components["schemas"]["AddonWords"];
+            /** @description Издатель и имя; нет — аддон протокола 2 или уже удалён */
+            ref?: string;
+            /** @description Почему отдать бота сейчас нельзя: addon_state — аддон не работает, update_waiting, dev_mode_off, grant_suspended, tier_denied и другие коды прав */
+            refused?: string;
+            /** @enum {string} */
+            state?: "pending_consent" | "installing" | "running" | "suspended" | "stopped" | "crashloop" | "revoked" | "outdated";
+        };
+        BotHolderTakeInputBody: {
+            /** @description Из offers. Держатель, права аддона или его версия с тех пор другие — 409 permissions_changed */
+            consent_sha256: string;
+            /** @description Пароль админа */
+            password?: string;
+            /** @description Код из приложения вместе с паролем, если включена 2FA */
+            totp?: string;
+        };
+        BotHolderTaken: {
+            /** @description Нет — бота не держит никто: обновления сутки ждут официального бота */
+            holder?: components["schemas"]["BotHolderAddon"];
+            /** @description Другие установки, которые просят bot:holder */
+            offers: components["schemas"]["BotHolderOffer"][];
+            /** @description Держателя остановят или удалят — бота сразу возьмёт официальный. false — админ его удалил, бота у него не забирали либо он остановлен или ждёт обновления: тогда возьмёт, как только сможет */
+            official_returns: boolean;
+            /** @description Кто держал бота до него */
+            previous?: components["schemas"]["BotHolderAddon"];
+            /** @description bot_face_kept — Telegram не снял команды или кнопку меню прежнего держателя: панель снимет их, когда Telegram ответит */
+            warnings: "bot_face_kept"[];
+        };
+        BotHolderView: {
+            /** @description Нет — бота не держит никто: обновления сутки ждут официального бота */
+            holder?: components["schemas"]["BotHolderAddon"];
+            /** @description Другие установки, которые просят bot:holder */
+            offers: components["schemas"]["BotHolderOffer"][];
+            /** @description Держателя остановят или удалят — бота сразу возьмёт официальный. false — админ его удалил, бота у него не забирали либо он остановлен или ждёт обновления: тогда возьмёт, как только сможет */
+            official_returns: boolean;
+            /** @description Кто держал бота до него */
+            previous?: components["schemas"]["BotHolderAddon"];
         };
         BotPreview: {
             /**
@@ -7558,7 +9342,7 @@ export interface components {
             app: string;
             /** Format: date-time */
             created_at: string;
-            /** @description ID устройства от приложения; пусто — общее место приложений без ID */
+            /** @description ID устройства от приложения; пусто — общее место приложений без ID. Аддонам — ручка hwid_…, своя у каждой установки: у одного устройства она всегда одна */
             hwid: string;
             /** Format: int64 */
             id: number;
@@ -7638,7 +9422,7 @@ export interface components {
              * @default all
              * @enum {string}
              */
-            source: "all" | "admin" | "bot" | "web" | "trial" | "free" | "import";
+            source: "all" | "admin" | "bot" | "web" | "trial" | "free" | "addon" | "import";
             /**
              * @default all
              * @enum {string}
@@ -8075,6 +9859,18 @@ export interface components {
              */
             status: "ok" | "node_too_old" | "node_unavailable";
         };
+        ConsentBuild: {
+            /** Format: date-time */
+            built_at: string;
+            /** @description sha256 архива каталога, из которого собран образ */
+            context_sha256: string;
+            /** @description Другие строки Dockerfile, которые берут что-то не из каталога: COPY --from, ADD с адреса и подобные */
+            external: string[];
+            /** @description Строки FROM из Dockerfile */
+            from: string[];
+            /** @description ID образа, он же digest версии */
+            image_id: string;
+        };
         ConsentChange: {
             /** @description Что изменилось: scope, objects, fields, limit, contacts, egress, links, secret, contribution, runtime, publisher и их части */
             axis: string;
@@ -8275,6 +10071,8 @@ export interface components {
             title: string;
         };
         ConsentWindow: {
+            /** @description Из чего собран образ, по записи сервера; нет — образ собран не командой mikan addon build на этом сервере */
+            build?: components["schemas"]["ConsentBuild"];
             /** @description Хэш показанного вместе с выбором: с ним идёт одобрение, другой — 409 permissions_changed */
             consent_sha256: string;
             /** @description Окно контактов; нет — ни одно право к контактам не относится */
@@ -8386,6 +10184,11 @@ export interface components {
             name: string;
         };
         CreateCustomFieldInputBody: {
+            /**
+             * @description Что видят аддоны; без поля — admin. Открыть поле аддонам может только сессия админа
+             * @enum {string}
+             */
+            class?: "public" | "pii" | "admin";
             /** @description Латиница в нижнем регистре, цифры и _, с буквы; потом не меняется */
             key: string;
             /**
@@ -8688,7 +10491,19 @@ export interface components {
             /** @description http:// или https:// и адрес получателя. Адреса этого сервера, его сети и облачных метаданных панель не принимает; для адресов сети нужен allow_local */
             url: string;
         };
+        CreditBalanceInputBody: {
+            amount: components["schemas"]["BalanceAmount"];
+            /** @description За что: видит только админ в журнале */
+            reason: string;
+        } & {
+            [key: string]: unknown;
+        };
         CustomFieldView: {
+            /**
+             * @description Что видят аддоны: public — значения открывает право на свои поля, pii — ещё и право на персональные данные, admin — поле закрыто для всех аддонов. Поля нод аддонам не видны при любом классе
+             * @enum {string}
+             */
+            class: "public" | "pii" | "admin";
             /** Format: int64 */
             id: number;
             /** @description Имя поля в API: ключ в custom_fields пользователя или ноды */
@@ -8733,7 +10548,7 @@ export interface components {
             banned_at: string;
             /** @description Подписчик отвязал устройство, а вернуть его может только админ (until не показывается) */
             forever?: boolean;
-            /** @description ID устройства, которому закрыта привязка */
+            /** @description ID устройства, которому закрыта привязка. Аддонам — ручка hwid_…, своя у каждой установки: у одного устройства она всегда одна */
             hwid: string;
             /** Format: int64 */
             id: number;
@@ -9310,6 +11125,15 @@ export interface components {
              * @enum {string}
              */
             source: "purchase" | "admin" | "gift" | "carry";
+        };
+        GrantsLeft: {
+            /**
+             * Format: int64
+             * @description Байты пакетов основного трафика
+             */
+            main: number;
+            /** @description По группе серверов со своим лимитом */
+            pools: components["schemas"]["PoolLeft"][];
         };
         Group: {
             conds: components["schemas"]["Cond"][];
@@ -10114,7 +11938,9 @@ export interface components {
              */
             hidden_total: number;
             items: components["schemas"]["UserView"][];
-            /** @description Пользователи по источникам (admin, bot, web, trial, free, import) среди подходящих под папку, группу и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект */
+            /** @description cursor следующей страницы, только аддонам; нет поля — страница последняя */
+            next_cursor?: string;
+            /** @description Пользователи по источникам (admin, bot, web, trial, free, addon, import) среди подходящих под папку, группу и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект */
             source_counts: {
                 [key: string]: number;
             };
@@ -10321,6 +12147,14 @@ export interface components {
             /** @description На сервере панели работает своя нода (установка «Панель и нода»). false: установлена только панель (MIKAN_LOCAL_NODE=off), VPN работает на удалённых нодах. Своей ноды (id 1) тогда нет, а оставшаяся в базе от бэкапа не запускается и не попадает в подписки; то, что ушло бы на неё (подключение без node_id, GET /api/v1/node без id), отклоняется с кодом no_local_node */
             local_node: boolean;
         };
+        Membership: {
+            /** @description null — Telegram не ответил или канал не задан */
+            member: boolean | null;
+            /** @description Без подписки на канал бот не показывает меню */
+            required: boolean;
+            /** @description Ссылка, по которой вступают; null — канал не задан */
+            url: string | null;
+        };
         MenuButton: {
             /** @enum {string} */
             action: "sub" | "devices" | "connect" | "renew" | "support" | "app" | "url" | "page";
@@ -10353,6 +12187,16 @@ export interface components {
              * @enum {string}
              */
             type?: "url-test" | "fallback" | "load-balance";
+        };
+        Money: {
+            currency: string;
+            /**
+             * Format: int64
+             * @description Сколько знаков после запятой: у XTR 0, у остальных 2
+             */
+            exp: number;
+            /** Format: int64 */
+            minor: number;
         };
         NetworkReports: {
             /** @description Страна, ISO 3166-1 alpha-2 */
@@ -10510,6 +12354,8 @@ export interface components {
         NodeClientsOutputBody: {
             /** @description Последние увиденные сверху */
             items: components["schemas"]["NodeClient"][];
+            /** @description cursor следующей страницы, только аддонам; нет поля — страница последняя */
+            next_cursor?: string;
             /**
              * Format: int64
              * @description Сколько пользователей в сети на ноде сейчас, без учёта запроса
@@ -10882,6 +12728,70 @@ export interface components {
             expired: boolean;
             traffic_100: boolean;
             traffic_90: boolean;
+        };
+        Offer: {
+            /** @description Продление переведёт подписку на этот тариф с другого */
+            changes_tariff?: boolean;
+            /** @description Состав тарифа: группы серверов и подарки, по строке */
+            contents?: string[];
+            /** @description Текст админа о тарифе: простой текст с переводами строк */
+            description?: string;
+            /** @description У kind=device */
+            device?: components["schemas"]["OfferDevice"];
+            /** @description Первый срок тарифа */
+            first_term?: boolean;
+            /** @description Постоянный id: t_<тариф>_<дней>, p_<пакет>, d, trial, free */
+            id: string;
+            /** @enum {string} */
+            kind: "new" | "renew" | "package" | "device" | "trial" | "free";
+            /** @description Цена у каждого способа оплаты; пусто — платить не нужно */
+            prices: components["schemas"]["OfferPrice"][];
+            /** @description Срок и пределы одной строкой на языке бота */
+            summary: string;
+            /** Format: int64 */
+            tariff_id?: number;
+            /**
+             * Format: int64
+             * @description Срок тарифа в днях; 0 — без срока
+             */
+            term_days?: number;
+            title: string;
+            /**
+             * Format: int64
+             * @description Чья подписка: у renew, package и device
+             */
+            user?: number;
+        };
+        OfferDevice: {
+            /**
+             * Format: int64
+             * @description Сколько мест куплено
+             */
+            bought: number;
+            /** @description Место остаётся при продлении */
+            kept: boolean;
+            /**
+             * Format: int64
+             * @description Предел устройств сейчас
+             */
+            limit: number;
+            /**
+             * Format: int64
+             * @description Сколько мест можно купить
+             */
+            max: number;
+            /**
+             * Format: date-time
+             * @description До какого числа место, если оно не остаётся; null — без срока
+             */
+            until: string | null;
+        };
+        OfferPrice: {
+            amount: components["schemas"]["Money"];
+            /** @description stars, balance или id платёжного аддона */
+            method: string;
+            /** @description Название для подписчика на языке бота */
+            title: string;
         };
         OrderCustomFieldsInputBody: {
             /** @description Все поля этого scope, каждое один раз, в том порядке, в каком их показывают карточки */
@@ -11264,6 +13174,11 @@ export interface components {
             name?: string;
         };
         PatchCustomFieldInputBody: {
+            /**
+             * @description Что видят аддоны; без поля остаётся прежним. Открыть поле аддонам может только сессия админа
+             * @enum {string}
+             */
+            class?: "public" | "pii" | "admin";
             label: string;
         };
         PatchFiltersInputBody: {
@@ -11683,6 +13598,12 @@ export interface components {
             name?: string;
             url?: string;
         };
+        PayMethod: {
+            /** @description stars, balance или id платёжного аддона */
+            method: string;
+            /** @description Название для подписчика на языке бота */
+            title: string;
+        };
         PaymentAccess: {
             /** Format: int64 */
             days: number;
@@ -11697,6 +13618,47 @@ export interface components {
             speed_mbps: number;
             /** Format: int64 */
             traffic_mib: number;
+        };
+        PaymentMethodFailure: {
+            /** Format: date-time */
+            at: string;
+            /** @description Код адаптера или панели: addon_unavailable, addon_timeout, adapter_bad_answer, checkout_host_denied */
+            code: string;
+            /** @description При checkout_host_denied: хост страницы оплаты, которого нет в checkout_hosts */
+            host?: string;
+        };
+        PaymentMethodInputBody: {
+            enabled: boolean;
+        };
+        PaymentMethodView: {
+            /** @description Покупатель видит способ прямо сейчас */
+            available: boolean;
+            capabilities: string[];
+            /** @description Хосты страниц оплаты: на другой адаптер покупателя не отправит */
+            checkout_hosts: string[];
+            currencies: string[];
+            enabled: boolean;
+            /** @description Где взять ключи и куда вписать адрес уведомлений */
+            help: components["schemas"]["AddonWords"];
+            iid: string;
+            /** @description Последний сбой с запуска панели */
+            last_error?: components["schemas"]["PaymentMethodFailure"];
+            /** @description Имена незаполненных обязательных полей и секретов: пока они есть, способ не включить */
+            missing: string[];
+            name: components["schemas"]["AddonWords"];
+            /**
+             * @description Почему покупатель не видит способ: suspended — права приостановлены, stopped — аддон остановлен, secrets_reenter — панель не может расшифровать секрет, введите его заново, incomplete — не всё заполнено (missing), no_rubles — не принимает рубли, off — выключен, not_polling — включён, но не отвечает. Причин несколько — названа первая в этом порядке
+             * @enum {string}
+             */
+            reason?: "off" | "incomplete" | "secrets_reenter" | "not_polling" | "suspended" | "stopped" | "no_rubles";
+            /** @enum {string} */
+            state: "pending_consent" | "installing" | "running" | "suspended" | "stopped" | "crashloop" | "revoked" | "outdated" | "removed";
+            version: string;
+            /** @description Адрес для уведомлений в кабинете провайдера. Пусто — у панели нет адреса подписок, или смотрит оператор поддержки: в адресе секретный путь */
+            webhook_url: string;
+        };
+        PaymentMethodsOutputBody: {
+            items: components["schemas"]["PaymentMethodView"][];
         };
         PaymentSettingsView: {
             /** @description Новые люди могут купить подписку в боте; иначе — только продление */
@@ -11771,6 +13733,8 @@ export interface components {
             total: number;
         };
         PaymentView: {
+            /** @description Только аддонам: ручка acc_… Telegram-аккаунта, своя у каждой установки */
+            account?: string;
             /**
              * Format: int64
              * @description Stars или копейки (сотые) валюты
@@ -11816,7 +13780,9 @@ export interface components {
         };
         PaymentsOutputBody: {
             items: components["schemas"]["PaymentView"][];
-            /** @description Применённые платежи за 30 дней */
+            /** @description cursor следующей страницы, только аддонам; нет поля — страница последняя */
+            next_cursor?: string;
+            /** @description Применённые платежи за 30 дней; аддону — только при охвате all, иначе пусто */
             totals: components["schemas"]["PaymentTotal"][];
         };
         PlatformEdit: {
@@ -11829,6 +13795,11 @@ export interface components {
             downloads?: components["schemas"]["AppDownload"][];
         };
         PoolInputBody: {
+            name: string;
+        };
+        PoolLeft: {
+            /** Format: int64 */
+            left: number;
             name: string;
         };
         PoolPatchInputBody: {
@@ -12084,6 +14055,8 @@ export interface components {
         };
         PromoListOutputBody: {
             items: components["schemas"]["PromoCodeView"][];
+            /** @description cursor следующей страницы, только аддонам; нет поля — страница последняя */
+            next_cursor?: string;
             /** Format: int64 */
             total: number;
         };
@@ -12118,6 +14091,8 @@ export interface components {
         };
         PromoRedemptionsOutputBody: {
             items: components["schemas"]["PromoRedemptionView"][];
+            /** @description cursor следующей страницы, только аддонам; нет поля — страница последняя */
+            next_cursor?: string;
             /** Format: int64 */
             total: number;
         };
@@ -12146,6 +14121,14 @@ export interface components {
             shared?: boolean;
             title: string;
             type: string;
+        };
+        PutAnnotationsInputBody: {
+            /** @description Весь набор: до 20 ключей из a-z, 0-9 и _ длиной до 32 знаков, значение — до 256 байт */
+            annotations: {
+                [key: string]: string;
+            };
+        } & {
+            [key: string]: unknown;
         };
         PutAppIconInputBody: {
             /** @description Картинка в base64: PNG, JPEG или WebP до 128 КБ, лучше квадратная. SVG не принимается */
@@ -12330,6 +14313,8 @@ export interface components {
             open?: boolean;
         };
         ReissueResult: {
+            /** @description Только аддонам: ручка acc_… Telegram-аккаунта, к которому привязана подписка, своя у каждой установки; нет поля — подписка не привязана */
+            account?: string;
             /**
              * Format: int64
              * @description День месяца, в который заканчивается срок (1–31); null — продление днями
@@ -12404,10 +14389,10 @@ export interface components {
             /** Format: date-time */
             resets_at: string | null;
             /**
-             * @description Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, import — перенесён из другой панели. Заполняется при создании, не меняется
+             * @description Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, addon — создан аддоном, import — перенесён из другой панели. Заполняется при создании, не меняется
              * @enum {string}
              */
-            source: "admin" | "bot" | "web" | "trial" | "free" | "import";
+            source: "admin" | "bot" | "web" | "trial" | "free" | "addon" | "import";
             /**
              * Format: int64
              * @description Мбит/с в каждую сторону; null — без ограничения
@@ -12469,6 +14454,27 @@ export interface components {
             limit: number;
             /** @description Подписчик не меняет ссылку сам, только админ */
             off?: boolean;
+        };
+        ReissueState: {
+            /** Format: int64 */
+            days: number;
+            /** @description false — перевыпускает только админ */
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Сколько перевыпусков осталось; null — без предела
+             */
+            left: number | null;
+            /**
+             * Format: int64
+             * @description Сколько перевыпусков за days суток; null — без предела
+             */
+            limit: number | null;
+            /**
+             * Format: date-time
+             * @description Когда откроется следующий; null — можно сейчас
+             */
+            next_at: string | null;
         };
         ReissueUserInputBody: {
             /** @description Прислать клиенту новую ссылку в Telegram, если к подписке привязан аккаунт; что вышло, скажут telegram_notified и telegram_error. Оператору поддержки, которому не открыты подписчики, недоступно (403 support_denied) */
@@ -13174,6 +15180,30 @@ export interface components {
             tls_fragment: "off" | "record" | "tcp";
             /** @description Искать сайты маскировки REALITY не только в /24 ноды, но и в соседних /24 её /16, до 20 найденных сайтов или 2 минут. Много подключений: хостер может принять это за сканирование сети */
             wide_sni_scan: boolean;
+        };
+        Shop: {
+            /** @description Бесплатный тариф; null — его нет */
+            free_plan?: components["schemas"]["ShopFreePlan"];
+            /** @description Способы оплаты, которые сейчас работают */
+            methods: components["schemas"]["PayMethod"][];
+            /** @description Продаются ли новые подписки или только продление */
+            new_subscriptions: boolean;
+            /** @description Продаёт ли панель сейчас: продажи включены и работает хотя бы один способ оплаты */
+            selling: boolean;
+            /** @description Пробный период; null — его нет */
+            trial?: components["schemas"]["ShopTrial"];
+        };
+        ShopFreePlan: {
+            /** @description Нужна подписка на канал */
+            needs_channel: boolean;
+            /** Format: int64 */
+            tariff_id: number;
+        };
+        ShopTrial: {
+            /** @description Пробный период платный: его покупают счётом */
+            paid: boolean;
+            /** Format: int64 */
+            tariff_id: number;
         };
         SingBoxServers: {
             /**
@@ -14261,6 +16291,8 @@ export interface components {
             name: string;
         };
         TopupView: {
+            /** @description Только аддонам: ручка acc_… Telegram-аккаунта, своя у каждой установки */
+            account?: string;
             /**
              * Format: int64
              * @description В копейках (сотых) валюты
@@ -14289,7 +16321,12 @@ export interface components {
         };
         TopupsOutputBody: {
             items: components["schemas"]["TopupView"][];
-            /** Format: int64 */
+            /** @description cursor следующей страницы, только аддонам; нет поля — страница последняя */
+            next_cursor?: string;
+            /**
+             * Format: int64
+             * @description Сколько заявок ждёт решения; аддону — только при охвате all, иначе 0
+             */
             pending: number;
         };
         TorrentHitView: {
@@ -14413,6 +16450,37 @@ export interface components {
              * @description Сколько часов отвязанное подписчиком устройство не может привязаться снова; 0 — сразу, -1 — пока админ не разрешит
              */
             return_hours: number;
+        };
+        UnbindState: {
+            /** Format: int64 */
+            days: number;
+            /** @description false — отвязывает только админ */
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Сколько отвязок осталось; null — без предела
+             */
+            left: number | null;
+            /**
+             * Format: int64
+             * @description Сколько отвязок за days суток; null — без предела
+             */
+            limit: number | null;
+            /**
+             * Format: date-time
+             * @description Когда откроется следующая; null — можно сейчас
+             */
+            next_at: string | null;
+            /**
+             * Format: int64
+             * @description Есть у returns=later
+             */
+            return_hours: number | null;
+            /**
+             * @description Вернётся ли отвязанное устройство само: at_once — сразу, later — через return_hours часов, by_admin — когда разрешит админ
+             * @enum {string}
+             */
+            returns: "at_once" | "later" | "by_admin";
         };
         UpdateStatus: {
             /** @description RFC 3339 */
@@ -14691,6 +16759,8 @@ export interface components {
             updated_at: string;
         };
         UserView: {
+            /** @description Только аддонам: ручка acc_… Telegram-аккаунта, к которому привязана подписка, своя у каждой установки; нет поля — подписка не привязана */
+            account?: string;
             /**
              * Format: int64
              * @description День месяца, в который заканчивается срок (1–31); null — продление днями
@@ -14765,10 +16835,10 @@ export interface components {
             /** Format: date-time */
             resets_at: string | null;
             /**
-             * @description Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, import — перенесён из другой панели. Заполняется при создании, не меняется
+             * @description Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, addon — создан аддоном, import — перенесён из другой панели. Заполняется при создании, не меняется
              * @enum {string}
              */
-            source: "admin" | "bot" | "web" | "trial" | "free" | "import";
+            source: "admin" | "bot" | "web" | "trial" | "free" | "addon" | "import";
             /**
              * Format: int64
              * @description Мбит/с в каждую сторону; null — без ограничения
@@ -15143,6 +17213,692 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "get-account": {
+        parameters: {
+            query?: {
+                /** @description Разделы через запятую: subscriptions, offers, balance, membership, devices, pools; devices и pools лежат внутри подписок и приносят их с собой */
+                expand?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-account-balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountBalance"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-account-balance-history": {
+        parameters: {
+            query?: {
+                /** @description next_cursor прошлой страницы */
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonBalanceHistoryOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "tag-account-campaign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonCampaignInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonCampaignOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-account-current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonCurrentInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "take-account-free-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountGiven"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-account-invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonInvoiceInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountInvoice"];
+                };
+            };
+            /** @description Панель спросила подписчика, счёта ещё нет */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountInvoice"];
+                };
+            };
+        };
+    };
+    "get-account-membership": {
+        parameters: {
+            query?: {
+                /** @description Спросить Telegram мимо кэша, для кнопки «Я подписался»; не чаще раза в 3 секунды на аккаунт, чаще — ответ прошлой проверки */
+                fresh?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Membership"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-account-menu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonMenuInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-account-offers": {
+        parameters: {
+            query?: {
+                /** @description Только офферы этой подписки аккаунта */
+                user?: number;
+                /** @description Что ещё можно купить или взять; без него — продление и новые подписки */
+                kind?: "package" | "device" | "trial" | "free";
+            };
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonOffersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-account-promocodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonPromocodesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-account-topup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonTopupInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountTopup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-account-topup-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonTopupDraftOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "cancel-account-topup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+                /** @description id пополнения этого аккаунта */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-account-topup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+                /** @description id пополнения этого аккаунта */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonTopupAmountInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountTopup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "submit-account-topup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+                /** @description id пополнения этого аккаунта */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonTopupPictureInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountTopup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "start-account-trial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountGiven"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "unbind-account-device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+                /** @description id подписки этого аккаунта */
+                id: number;
+                /** @description id устройства этой подписки */
+                device: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonAccountUnbindOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "reissue-account-user": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+                /** @description id подписки этого аккаунта */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonAccountReissueOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "count-addon-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonAlertsUnreadOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-addon-catalog": {
         parameters: {
             query?: {
@@ -15299,6 +18055,35 @@ export interface operations {
             };
         };
     };
+    "list-addon-builds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonBuildsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "preview-local-addon": {
         parameters: {
             query?: {
@@ -15366,6 +18151,272 @@ export interface operations {
             };
         };
     };
+    "get-addon-activity": {
+        parameters: {
+            query?: {
+                /** @description За сколько суток, считая до этого часа */
+                days?: 1 | 7 | 30;
+                /** @description Изменения до этого номера (changes.next). Тогда в ответе только они, остальное пусто; 0 — всё, с самых новых изменений */
+                before?: number;
+            };
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonActivityView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-addon-install-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonAlertsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-addon-install-alerts-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonAlertsOutInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "mark-addon-install-alerts-seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonAlertsSeenInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-addon-install-chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonChatsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "grant-addon-install-chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonChatGrantInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "check-addon-install-chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonChatRef"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonChatCheck"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "revoke-addon-install-chat": {
+        parameters: {
+            query?: {
+                /** @description Выданная тема; 0 — выдан весь чат */
+                thread?: number;
+            };
+            header?: never;
+            path: {
+                iid: string;
+                /** @description id чата */
+                chat: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "check-addon-install": {
         parameters: {
             query?: never;
@@ -15384,6 +18435,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonCheckOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-addon-egress-limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonEgressLimitInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonEgressLimitView"];
                 };
             };
             /** @description Error */
@@ -15485,6 +18571,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonGrantAnswerOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "take-bot-holder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BotHolderTakeInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BotHolderTaken"];
                 };
             };
             /** @description Error */
@@ -16032,6 +19153,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AddonStorageView"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "send-addon-alert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonAlertInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -18039,6 +21191,40 @@ export interface operations {
             };
         };
     };
+    "credit-account-balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreditBalanceInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-balance": {
         parameters: {
             query?: never;
@@ -18093,6 +21279,95 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["BalanceView"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-bot-chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonBotChatsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-bot-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonBotConfig"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "send-subscription-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonSubscriptionLinkInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -21043,7 +24318,10 @@ export interface operations {
                 /** @description Часть имени пользователя. Оператору поддержки без показа подписчиков закрыт: 403 support_denied */
                 q?: string;
                 limit?: number;
+                /** @description Аддонам закрыто: их страницы — по cursor */
                 offset?: number;
+                /** @description Только аддонам: next_cursor прошлой страницы. Порядок у них по id пользователя, новые сверху */
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -21851,6 +25129,70 @@ export interface operations {
             };
         };
     };
+    "list-payment-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentMethodsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-payment-method": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentMethodInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentMethodView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-payments": {
         parameters: {
             query?: {
@@ -21860,6 +25202,8 @@ export interface operations {
                 /** @description id последнего платежа предыдущей страницы */
                 before?: number;
                 limit?: number;
+                /** @description Только аддонам: next_cursor прошлой страницы */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -22240,7 +25584,10 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                /** @description Аддонам закрыто: их страницы — по cursor */
                 offset?: number;
+                /** @description Только аддонам: next_cursor прошлой страницы */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -22305,7 +25652,10 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                /** @description Аддонам закрыто: их страницы — по cursor */
                 offset?: number;
+                /** @description Только аддонам: next_cursor прошлой страницы */
+                cursor?: string;
                 /** @description Часть кода (без учёта регистра) или ID клиента либо его Telegram ID целиком */
                 q?: string;
             };
@@ -23360,6 +26710,35 @@ export interface operations {
             };
         };
     };
+    "get-service": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonServiceView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-settings": {
         parameters: {
             query?: never;
@@ -23920,6 +27299,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Status"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-shop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Shop"];
                 };
             };
             /** @description Error */
@@ -25887,6 +29295,35 @@ export interface operations {
             };
         };
     };
+    "get-bot-holder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BotHolderView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "telegram-infrastructure-connect": {
         parameters: {
             query?: never;
@@ -25983,6 +29420,8 @@ export interface operations {
                 /** @description Следующая страница: заявки старше этой (id последней показанной) */
                 before?: number;
                 limit?: number;
+                /** @description Только аддонам: next_cursor прошлой страницы */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -26525,11 +29964,14 @@ export interface operations {
                 /** @description all — любая; none — ни в какой группе; число — id группы. Группа клиента — своя или его тарифа (effective_group_id) */
                 group?: string;
                 /** @description Откуда пользователь, см. source у пользователя */
-                source?: "all" | "admin" | "bot" | "web" | "trial" | "free" | "import";
+                source?: "all" | "admin" | "bot" | "web" | "trial" | "free" | "addon" | "import";
                 /** @description show — вместе со скрытыми (по умолчанию: скрытие касается только списка в панели); hide — без скрытых; only — только скрытые */
                 hidden?: "hide" | "show" | "only";
                 limit?: number;
+                /** @description Аддонам закрыто: их страницы — по cursor */
                 offset?: number;
+                /** @description Только аддонам: next_cursor прошлой страницы. Порядок у них всегда по id, новые сверху */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -26610,6 +30052,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreateUsersBatchOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "batch-get-users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchGetUsersInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchGetUsersOutputBody"];
                 };
             };
             /** @description Error */
@@ -26772,6 +30247,72 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UserView"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-user-annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id подписки */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonAnnotations"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-user-annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id подписки */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutAnnotationsInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -27205,6 +30746,38 @@ export interface operations {
             };
         };
     };
+    "get-user-grants-left": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id подписки */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantsLeft"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "user-happ-link": {
         parameters: {
             query?: never;
@@ -27450,6 +31023,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReissueResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-user-reissue-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id подписки */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReissueState"];
                 };
             };
             /** @description Error */
@@ -27710,6 +31315,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrafficOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "transfer-user": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id подписки */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonTransferInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonConfirmation"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-user-unbind-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id подписки */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnbindState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "unlink-user": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id подписки */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonConfirmation"];
                 };
             };
             /** @description Error */

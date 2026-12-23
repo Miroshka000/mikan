@@ -34,12 +34,14 @@ var settingsChannels = map[ChannelKind]struct {
 // change is no way out of what it reads, as it reads the objects it changes (a hook's subject,
 // the orders of billing:checkout, the subscription update-user answers with); the holder's
 // messages are, as they reach others than whose messages it reads. A read with no channel but
-// its own change has no pair.
+// its own change has no pair, nor has a change by an event: it answers nothing of the object
+// (§4.1, И5).
 func Pairs(a Assessment, settingsHosts []SettingsHost) []Pair {
 	to := withSettingsHosts(a.Channels, settingsHosts)
 	var out []Pair
 	for _, ap := range a.Permissions {
-		if !flowOf(ap.Scope).reads {
+		flow := flowOf(ap.Scope)
+		if !flow.reads || flow.out == ChannelWrites && ap.Objects == SelectorEvent {
 			continue
 		}
 		own := Channel{Kind: ChannelWrites, Target: ap.Scope}

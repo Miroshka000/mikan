@@ -5,7 +5,11 @@ package item
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -46,8 +50,32 @@ func Update(id int64, interaction string) *Call {
 	return &Call{family: familyUpdate, id: strconv.FormatInt(id, 10), interaction: interaction}
 }
 
-// Outside is a call no item asked for; run is its own id, as nothing brings it again.
-func Outside(run string) *Call { return &Call{family: familyRun, id: run} }
+// Outside is a call no item asked for. It has an id of its own, as nothing brings it again.
+func Outside() *Call {
+	var run [16]byte
+	_, _ = rand.Read(run[:]) // it never fails (crypto/rand)
+	return &Call{family: familyRun, id: hex.EncodeToString(run[:])}
+}
+
+// Tag is the item with the family of its keys, evt:81234, as the relay gives it to an application.
+func (c *Call) Tag() string { return c.family + ":" + c.id }
+
+// itemIDs are the ids a tag may have, short enough for a key.
+var itemIDs = regexp.MustCompile(`^[\x21-\x7e]{1,200}$`)
+
+// Tagged is the item of a tag the application gives back, false for what is none. An update has no
+// tag: nobody but the application knows that it takes one again and has to repeat its keys.
+func Tagged(tag string) (*Call, bool) {
+	family, id, _ := strings.Cut(tag, ":")
+	switch family {
+	case familyEvent:
+		n, err := strconv.ParseInt(id, 10, 64)
+		return Event(n, ""), err == nil && n > 0
+	case familyItem:
+		return Of(id, ""), itemIDs.MatchString(id)
+	}
+	return nil, false
+}
 
 // NamedOutside is the key of a call no item asked for, under a name the author chose: the same
 // name is the same key, so he may repeat the call himself.

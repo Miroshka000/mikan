@@ -63,10 +63,13 @@ var (
 	supportDeniedOps  = []string{"list-audit", "reset-admin-path", "get-telegram-backup", "update-telegram-backup", "send-telegram-backup", "telegram-broadcast",
 		"update-telegram", "telegram-infrastructure-connect", "telegram-infrastructure-disconnect",
 		"enable-addon-dev-mode", "disable-addon-dev-mode", "answer-addon-grant-request",
-		"update-addon-install-settings", "check-addon-install",
+		"update-addon-install-settings", "check-addon-install", "update-payment-method",
 		"update-addon-grant", "suspend-addon-install", "resume-addon-install", "stop-addon-install", "start-addon-install", "remove-addon-install",
 		"preview-addon-consent", "install-addon-version",
-		"preview-local-addon", "install-local-addon"}
+		"preview-local-addon", "install-local-addon", "list-addon-builds",
+		"mark-addon-install-alerts-seen", "set-addon-install-alerts-out",
+		"check-addon-install-chat", "grant-addon-install-chat", "revoke-addon-install-chat",
+		"get-addon-activity", "set-addon-egress-limit", "take-bot-holder"}
 	supportSessionOps = []string{
 		"restart-server", "restart-node",
 		"update-node", "update-node-cascade", "register-node-warp", "order-nodes", "delete-node",
@@ -79,9 +82,11 @@ var (
 		"get-addon-storage", "set-addon-storage", "get-addon-page", "call-addon-page",
 		"get-bot-addon", "get-payment-settings",
 		"list-addon-grant-requests",
-		"get-addon-install-settings",
+		"get-addon-install-settings", "list-payment-methods",
 		"list-addon-installs", "get-addon-install",
 		"list-addon-catalog", "get-addon-consent",
+		"count-addon-alerts", "list-addon-install-alerts",
+		"list-addon-install-chats", "get-bot-holder",
 		"list-addon-menu", "get-addon-pages", "call-addon-page-rpc", "report-addon-page-left",
 	}
 )
@@ -152,7 +157,8 @@ func hidesLinks(ctx context.Context) bool {
 	return ok && !g.ShowPeople
 }
 
-// hidesPeople: a support operator the admin did not let see the subscribers. What would
+// hidesPeople: a support operator the admin did not let see the subscribers, or an addon under a
+// scope that does not show them (addonHidesPeople). What would
 // answer a question about a person by its count or its order (a search) is closed to it.
 func hidesPeople(ctx context.Context) bool {
 	if p, ok := v3auth.PrincipalOf(ctx); ok {

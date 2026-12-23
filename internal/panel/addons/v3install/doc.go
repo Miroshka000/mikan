@@ -26,4 +26,7 @@
 // what the host does not take is undone by a transaction of its own (compensate.go), and nothing of it
 // stays but its lines in the journal and the signed manifest, which holds its version for good (Р26).
 // Data the admin told it to discard do not come back either.
+//
+// An addon that asks to hold the bot gets the bot in the same transaction, from the addon that holds it by
+// the admin's word alone (Order.TakeHolder), and the undoing gives it back (bot/holder.Undo).
 package v3install

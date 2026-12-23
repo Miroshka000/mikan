@@ -23,13 +23,16 @@ const (
 	pathSession = "/api/v1/addon/session"
 	pathPoll    = "/api/v1/addon/inbox/poll"
 	pathStatus  = "/api/v1/addon/status"
+	// pathSettings is asked by an SDK before the first handler, whatever the case is about.
+	pathSettings = "/api/v1/addon/settings"
 )
 
 // Panel is the panel of a case, as the transport of the SDK's HTTP client: no socket is opened, so
 // a test may run on the clock of testing/synctest.
 //
 // What no step takes it answers as a panel with nothing to say: a handshake with a session, a poll
-// with nothing once its wait is over, a status of ok with 204. Any other request fails the case.
+// with nothing once its wait is over, a status of ok with 204, the settings with those of an admin who
+// saved nothing. Any other request fails the case.
 type Panel struct {
 	c         Case
 	bootstrap string
@@ -149,6 +152,9 @@ func (p *Panel) answer(ctx context.Context, r request) (Reply, error) {
 	}
 	p.mu.Lock()
 	i := p.match(r)
+	if i >= 0 {
+		p.served[i]++
+	}
 	p.mu.Unlock()
 	if i >= 0 {
 		return p.serve(ctx, i, r)
@@ -158,6 +164,8 @@ func (p *Panel) answer(ctx context.Context, r request) (Reply, error) {
 		return p.session(Reply{}), nil
 	case r.path == pathStatus && body["status"] == "ok":
 		return Reply{Status: http.StatusNoContent}, nil
+	case r.path == pathSettings:
+		return Reply{Body: map[string]any{"values": map[string]any{}, "secrets": map[string]any{}, "rev": 0, "verified": "unchecked"}}, nil
 	}
 	p.fail("unexpected %s %s %v %s", r.method, r.path, r.header, r.raw)
 	return Reply{Status: http.StatusTeapot}, nil
@@ -191,6 +199,7 @@ func (p *Panel) poll(ctx context.Context, r request) (Reply, error) {
 				early = time.Duration(step.AtMS[0])*time.Millisecond - time.Since(p.began)
 			}
 			if early <= 0 && (step.After == "" || p.ids[step.After]) {
+				p.served[i]++
 				p.mu.Unlock()
 				return p.serve(ctx, i, r)
 			}
@@ -218,6 +227,17 @@ func (p *Panel) match(r request) int {
 		}
 	}
 	return -1
+}
+
+// Fits tells whether an application got what e says.
+func (e *Expect) Fits(req *http.Request) (bool, error) {
+	raw, err := io.ReadAll(req.Body)
+	if err != nil {
+		return false, err
+	}
+	r := request{method: req.Method, path: req.RequestURI, header: req.Header, raw: raw}
+	_ = json.Unmarshal(raw, &r.body) // a request may have none
+	return e.is(r), nil
 }
 
 func (e *Expect) is(r request) bool {
@@ -261,10 +281,11 @@ func includes(got, want any) bool {
 	return true
 }
 
+// serve answers by step i, which the caller has counted in served while it held mu: two polls that
+// wait at once must not both get it.
 func (p *Panel) serve(ctx context.Context, i int, r request) (Reply, error) {
 	step := p.c.Steps[i]
 	p.mu.Lock()
-	p.served[i]++
 	if step.After != "" && !p.ids[step.After] {
 		p.failures = append(p.failures, fmt.Sprintf("step %d came before %s", i+1, step.After))
 	}

@@ -353,17 +353,17 @@ func (b *Bot) paid(ctx context.Context, chat int64, p events.Payment, u model.Us
 	var text string
 	switch {
 	case p.Kind == model.KindPackage:
-		text = fmt.Sprintf(w.PaidPackage, html.EscapeString(p.TariffName), html.EscapeString(u.Name))
+		text = fmt.Sprintf(w.PaidPackage, html.EscapeString(p.TariffName), html.EscapeString(nameOf(u)))
 	case p.Kind == model.KindDevice:
-		text = fmt.Sprintf(w.PaidDevice, html.EscapeString(u.Name), u.DeviceLimit.Int64)
+		text = fmt.Sprintf(w.PaidDevice, html.EscapeString(nameOf(u)), u.DeviceLimit.Int64)
 	case p.Created:
-		text = fmt.Sprintf(w.PaidNew, html.EscapeString(u.Name), html.EscapeString(p.TariffName), html.EscapeString(b.subURL(ctx, u)))
+		text = fmt.Sprintf(w.PaidNew, html.EscapeString(nameOf(u)), html.EscapeString(p.TariffName), html.EscapeString(b.subURL(ctx, u)))
 	default:
 		until := w.Forever
 		if u.ExpiresAt.Valid {
 			until = w.Date(model.Time(u.ExpiresAt.Int64))
 		}
-		text = fmt.Sprintf(w.PaidRenew, html.EscapeString(u.Name), html.EscapeString(until))
+		text = fmt.Sprintf(w.PaidRenew, html.EscapeString(nameOf(u)), html.EscapeString(until))
 	}
 	_ = b.d.Backend.SetCurrent(ctx, chat, u.ID)
 	b.d.Outbox.Notice(chat, func(ctx context.Context, c *tgapi.Client) error {
@@ -382,17 +382,17 @@ func (b *Bot) refunded(ctx context.Context, chat int64, p events.Payment, u mode
 	case u.ID == 0:
 		text = fmt.Sprintf(w.RefundedGone, html.EscapeString(p.TariffName))
 	case p.Kind == model.KindPackage:
-		text = fmt.Sprintf(w.RefundedPackage, html.EscapeString(p.TariffName), html.EscapeString(u.Name))
+		text = fmt.Sprintf(w.RefundedPackage, html.EscapeString(p.TariffName), html.EscapeString(nameOf(u)))
 	case p.Kind == model.KindDevice:
-		text = fmt.Sprintf(w.RefundedDevice, html.EscapeString(u.Name), u.DeviceLimit.Int64)
+		text = fmt.Sprintf(w.RefundedDevice, html.EscapeString(nameOf(u)), u.DeviceLimit.Int64)
 	case p.Disabled:
-		text = fmt.Sprintf(w.RefundedNew, html.EscapeString(p.TariffName), html.EscapeString(u.Name))
+		text = fmt.Sprintf(w.RefundedNew, html.EscapeString(p.TariffName), html.EscapeString(nameOf(u)))
 	default:
 		until := w.Forever
 		if u.ExpiresAt.Valid {
 			until = w.Date(model.Time(u.ExpiresAt.Int64))
 		}
-		text = fmt.Sprintf(w.RefundedRenew, html.EscapeString(p.TariffName), html.EscapeString(u.Name), html.EscapeString(until))
+		text = fmt.Sprintf(w.RefundedRenew, html.EscapeString(p.TariffName), html.EscapeString(nameOf(u)), html.EscapeString(until))
 	}
 	b.d.Outbox.Notice(chat, func(ctx context.Context, c *tgapi.Client) error {
 		_, err := c.Send(ctx, chat, text, nil, false)
@@ -419,7 +419,7 @@ func (b *Bot) takeTrial(ctx context.Context, w *bottext.WordTable, chat int64) (
 		b.d.Log.Warn("telegram: trial", "tg", chat, "err", err)
 		return html.EscapeString(w.TrialFail), home
 	}
-	what := u.Name
+	what := nameOf(u)
 	if t, err := b.d.Backend.Tariff(ctx, u.TariffID.Int64); err == nil {
 		what = model.Describe(t, t.DurationDays, b.lang(ctx))
 	}

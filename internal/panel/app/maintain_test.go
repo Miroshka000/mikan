@@ -42,7 +42,7 @@ func TestMaintainCutsWhatOnlyGrows(t *testing.T) {
 		}
 	}
 	for _, age := range []time.Duration{200 * 24 * time.Hour, 181 * 24 * time.Hour, 179 * 24 * time.Hour, time.Hour} {
-		if err := h.st.Q.InsertAudit(ctx, db.InsertAuditParams{Ts: h.now.Add(-age).Unix(), Action: "test"}); err != nil {
+		if _, err := h.st.Q.InsertAudit(ctx, db.InsertAuditParams{Ts: h.now.Add(-age).Unix(), Action: "test"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -217,7 +217,7 @@ func TestMaintainMovesTheLifecycleOn(t *testing.T) {
 func TestAuditJournalOverHTTP(t *testing.T) {
 	k := newKeyHarness(t)
 	for i := 0; i < 5; i++ {
-		if err := k.st.Q.InsertAudit(context.Background(), db.InsertAuditParams{Ts: k.now.Unix() + int64(i), Action: "test." + strconv.Itoa(i)}); err != nil {
+		if _, err := k.st.Q.InsertAudit(context.Background(), db.InsertAuditParams{Ts: k.now.Unix() + int64(i), Action: "test." + strconv.Itoa(i)}); err != nil {
 			t.Fatal(err)
 		}
 	}

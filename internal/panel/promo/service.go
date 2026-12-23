@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/events/feed"
@@ -355,6 +356,10 @@ func (s *Service) RedeemBonus(ctx context.Context, tgID, userID int64, code stri
 			return ErrTariff
 		}
 		now := s.Now()
+		before, err := domain.LookAtUsers(ctx, q, now, []int64{userID})
+		if err != nil {
+			return err
+		}
 		switch p.Type {
 		case "days":
 			if !u.ExpiresAt.Valid {
@@ -402,7 +407,11 @@ func (s *Service) RedeemBonus(ctx context.Context, tgID, userID int64, code stri
 			return err
 		}
 		out = r
-		return emitRedeemed(ctx, q, now, p, r)
+		if err := emitRedeemed(ctx, q, now, p, r); err != nil {
+			return err
+		}
+		// The code's own event does not say what the bonus changed.
+		return before.Tell(ctx, q, action.ByOr(ctx, action.Subscriber))
 	})
 	if err != nil {
 		return out, err

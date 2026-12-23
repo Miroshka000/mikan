@@ -22,11 +22,24 @@ type PaymentError struct {
 }
 
 // PaymentWebhook bounds a provider's notification before it becomes payment.webhook. BodyMax is a
-// size such as 64KiB; RetryAfterS goes with the 503 of a method that does not answer.
+// size such as 64KiB; RetryAfterS goes with the 503 of a method that does not answer, or has InHandMax
+// notifications in hand, or was given PerSecondMax within a second, or PerAddress of one sender.
 type PaymentWebhook struct {
-	BodyMax     string                `yaml:"body_max"`
-	Headers     PaymentWebhookHeaders `yaml:"headers"`
-	RetryAfterS int                   `yaml:"retry_after_s"`
+	BodyMax      string                `yaml:"body_max"`
+	InHandMax    int                   `yaml:"in_hand_max"`
+	PerSecondMax int                   `yaml:"per_second_max"`
+	PerAddress   PaymentWebhookAddress `yaml:"per_address"`
+	Headers      PaymentWebhookHeaders `yaml:"headers"`
+	RetryAfterS  int                   `yaml:"retry_after_s"`
+}
+
+// PaymentWebhookAddress is the part of InHandMax and PerSecondMax one address takes, an IPv6 one with
+// its /64. For RefusedForS after a refused notification it is RefusedPerSecondMax a second.
+type PaymentWebhookAddress struct {
+	InHandMax           int `yaml:"in_hand_max"`
+	PerSecondMax        int `yaml:"per_second_max"`
+	RefusedPerSecondMax int `yaml:"refused_per_second_max"`
+	RefusedForS         int `yaml:"refused_for_s"`
 }
 
 // PaymentWebhookHeaders bound the headers of a notification once those of Dropped, and those that

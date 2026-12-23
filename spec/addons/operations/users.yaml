@@ -18,7 +18,9 @@ operations:
     fields: [pii]
     note: >-
       объект — подписка отчёта; middleware сверяет селектор по владельцу отчёта (§4.7).
-      ip, device_name и text (слова подписчика) — pii
+      ip, device_name и text (слова подписчика, без ссылок и ключей) — pii. logs приходит, только если
+      подписку отчёта накрывает и users.link:read: в логах бывает её ссылка; иначе пусто. Аддон не
+      отмечает отчёт прочитанным
   - op: list-custom-fields
     method: GET
     path: /api/v1/custom-fields
@@ -210,7 +212,10 @@ operations:
       тарифа (traffic_limit, term_days, starts_on_connect, device_limit, ip_limit, speed_limit, group_id)
       и note, contact (admin) аддону не принимаются: 403. custom_fields — только с users.fields:write
       (body_scopes): созданная подписка для её селектора — own.
-      tariff_id вне limits.tariffs — 403 budget_exhausted
+      tariff_id вне limits.tariffs — 403 budget_exhausted. В ответе custom_fields всегда {}: значения
+      своих полей отдают только чтения под users:read. Имя бот показывает подписчику, поэтому ссылок в
+      нём от аддона не бывает: адрес, голый домен, @имя или схема приложения — 403 link_host_denied, как
+      в текстах create-tariff
   - op: create-users-batch
     method: POST
     path: /api/v1/users/batch
@@ -218,7 +223,7 @@ operations:
     budget: [count]
     idempotency: required
     fields: [credential]
-    note: count списывает users_per_day целиком, в одной транзакции; поправки сверх тарифа и tariff_id вне limits.tariffs — как у create-user
+    note: count списывает users_per_day целиком, в одной транзакции; поправки сверх тарифа и tariff_id вне limits.tariffs — как у create-user. Ссылка в любом из имён, которые даёт name_pattern, — 403 link_host_denied, и не создаётся ни одна подписка
   - op: bulk-users
     method: POST
     path: /api/v1/users/bulk
@@ -244,7 +249,9 @@ operations:
     scope: users:read
     object: {from: path, name: id, resource: user}
     fields: [pii, credential]
-    note: telegram (tg_id, tg_username) — pii; sub_url — только с users.link:read; contact и note — admin
+    note: >-
+      telegram (tg_id, tg_username) — pii; sub_url — только с users.link:read; contact и note — admin;
+      custom_fields — значения полей, которые открывает users.fields:read со своим охватом и классами, иначе {}
   - op: update-user
     method: PATCH
     path: "/api/v1/users/{id}"
@@ -262,7 +269,9 @@ operations:
       (дни и трафик аддон начисляет через extend-user, grant-traffic, set-next-tariff); hidden прячет
       подписку из списка админа; contact и note — класс admin. Каждую область полей тела (body_scopes)
       панель решает отдельно: грант, объект и счётный бюджет, всё до первой записи. Область операции
-      нужна, только если в теле есть её поля
+      нужна, только если в теле есть её поля. В ответе custom_fields всегда {}. Правка одного group_id
+      отвечает 204 без тела: у org:write нет охвата, и карточка открыла бы любую подписку. Ссылка в name —
+      403 link_host_denied, как у create-user; имя, которое вернулось без правки, не проверяется
   - op: user-app-reports
     method: GET
     path: "/api/v1/users/{id}/app-reports"
@@ -313,7 +322,7 @@ operations:
     object: {from: path, name: id, resource: user}
     idempotency: required
     fields: [pii]
-    note: метка устройства — канал вывода, как имя подписки (К1, §4.2); переименование доступа не меняет, поэтому не users:moderate
+    note: метка устройства — канал вывода, как имя подписки (К1, §4.2); переименование доступа не меняет, поэтому не users:moderate. Ссылка в name — 403 link_host_denied, как у create-user
   - op: ban-device
     method: POST
     path: "/api/v1/users/{id}/bound-devices/{device}/ban"
@@ -353,7 +362,10 @@ operations:
     budget: [days, months]
     idempotency: required
     fields: [pii, credential]
-    note: months переводится в дни по фактическому продлению и списывает days_per_day
+    note: >-
+      months переводится в дни по фактическому продлению и списывает days_per_day. Бессрочная подписка —
+      409 no_term_end (продление поставило бы ей срок), выключенная — 409 user_disabled (продление её
+      включило бы, а это users:moderate)
   - op: user-grants
     method: GET
     path: "/api/v1/users/{id}/grants"
@@ -379,10 +391,11 @@ operations:
     object: {from: path, name: id, resource: user}
     budget: [tariff_id]
     idempotency: required
+    excluded_objects: [event]
     note: >-
       снимает и назначенное админом, и оплаченное, поэтому не users:write и стоит одной смены из
-      switches_per_day. tariff_id в budget — снятый тариф, а не поле тела. Пока панель эту смену не
-      списывает, операция аддону закрыта, как другие операции с budget
+      switches_per_day. tariff_id в budget — снятый тариф, а не поле тела. По событию закрыто: событие
+      разрешает одно начисление в бюджете, а снятие — не начисление
   - op: set-next-tariff
     method: PUT
     path: "/api/v1/users/{id}/next-tariff"
@@ -391,7 +404,10 @@ operations:
     budget: [tariff_id, term_days]
     idempotency: required
     fields: [pii, credential]
-    note: tariff_id списывает switches_per_day, term_days — days_per_day; при switched=true тариф применяется сразу
+    note: >-
+      tariff_id списывает switches_per_day, term_days — days_per_day по фактическим дням, без него — первый
+      срок тарифа на момент вызова. Срок 0 (бессрочный) — 403 budget_exhausted. При switched=true тариф
+      применяется сразу
   - op: user-nodes
     method: GET
     path: "/api/v1/users/{id}/nodes"
@@ -417,8 +433,9 @@ operations:
     budget: [pools.traffic_limit]
     idempotency: required
     note: >-
-      mode=unlimited даёт трафик без лимита и bytes_per_day не выражается: без бюджета
-      bytes_per_day без предела такой режим отклоняется (403 budget_exhausted)
+      списывает прирост лимита каждой группы; снижение и закрытие ничего не списывают и не возвращают.
+      mode=unlimited даёт трафик без лимита и bytes_per_day не выражается: 403 budget_exhausted. Так же
+      отвечает mode=main из own или closed, если основной трафик подписки без лимита
   - op: reissue-user
     method: POST
     path: "/api/v1/users/{id}/reissue"
@@ -443,11 +460,14 @@ operations:
     object: {from: path, name: id, resource: user}
     budget: [reset_bytes]
     idempotency: required
+    excluded_objects: [event]
     fields: [pii, credential]
     note: >-
       сброс возвращает израсходованный трафик; полей тела нет, панель списывает bytes_per_day
-      на сброшенный объём сама: reset_bytes в budget — этот объём, а не поле тела. Пока панель
-      его не считает, операция аддону закрыта, как другие операции с budget
+      на сброшенный объём основного трафика и групп сама: reset_bytes в budget — этот объём, а не поле тела.
+      Возвращать нечего — ничего не меняется. Есть трафик до конца периода — 409 period_traffic: сброс закончил
+      бы и его. Буст тарифа за сброс не выдаётся.
+      По событию закрыто: отказ бюджета сказал бы, сколько израсходовала подписка, которую грант не открывает
   - op: user-sites
     method: GET
     path: "/api/v1/users/{id}/sites"

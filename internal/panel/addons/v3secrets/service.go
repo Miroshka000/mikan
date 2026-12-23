@@ -92,23 +92,66 @@ func (s *Service) State(ctx context.Context, iid string, declared map[string]man
 	return states, nil
 }
 
+// Missing are, of the secrets declared by iid, those without a value to use and why: StateUnset or
+// StateReenter. It opens each value as State does, and asks the database once however many
+// installations there are. One that lacks nothing is not there.
+func (s *Service) Missing(ctx context.Context, declared map[string]map[string]manifest.Secret) (map[string]map[string]State, error) {
+	if len(declared) == 0 {
+		return nil, nil
+	}
+	sealed, err := s.store.SealedOf(ctx, slices.Sorted(maps.Keys(declared)))
+	if err != nil {
+		return nil, err
+	}
+	missing := map[string]map[string]State{}
+	for iid, secrets := range declared {
+		lacks := make(map[string]State, len(secrets))
+		for name := range secrets {
+			lacks[name] = StateUnset
+		}
+		usable, err := usableOf(iid, sealed[iid], secrets)
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range usable {
+			if _, asked := secrets[x.Name]; !asked {
+				continue // left of a version before
+			}
+			if _, err := s.keys.Open(iid, x); err != nil {
+				lacks[x.Name] = StateReenter
+			} else {
+				delete(lacks, x.Name)
+			}
+		}
+		if len(lacks) > 0 {
+			missing[iid] = lacks
+		}
+	}
+	return missing, nil
+}
+
 // sealed are the secrets of iid among names whose values are for what declared does with them.
 func (s *Service) sealed(ctx context.Context, iid string, names []string, declared map[string]manifest.Secret) ([]v3store.SealedSecret, error) {
 	all, err := s.store.Sealed(ctx, iid, names)
 	if err != nil {
 		return nil, err
 	}
-	var kept []v3store.SealedSecret
+	return usableOf(iid, all, declared)
+}
+
+// usableOf are those of the secrets all of iid whose values are for what declared does with them.
+func usableOf(iid string, all []v3store.SealedSecret, declared map[string]manifest.Secret) ([]v3store.SealedSecret, error) {
+	var usable []v3store.SealedSecret
 	for _, x := range all {
 		keeps, err := spec.SecretKeeps(x.Terms, declared[x.Name])
 		if err != nil {
 			return nil, fmt.Errorf("v3secrets: the terms of %q of %q: %w", x.Name, iid, err)
 		}
 		if keeps {
-			kept = append(kept, x)
+			usable = append(usable, x)
 		}
 	}
-	return kept, nil
+	return usable, nil
 }
 
 // Values are the values of the secrets of iid that names names, in its order: all of them, or an

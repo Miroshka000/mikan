@@ -36,10 +36,18 @@ func (s *ObjectAccess) Sources(ctx context.Context, iid, kind, objectID string, 
 	return sources, nil
 }
 
-// RecordOwn is idempotent: a retried transaction records the object once.
-func (s *ObjectAccess) RecordOwn(ctx context.Context, q *db.Queries, iid, kind, objectID string) error {
-	if err := q.AddAddonOwnObject(ctx, db.AddAddonOwnObjectParams{Iid: iid, Kind: kind, ObjectID: objectID}); err != nil {
-		return fmt.Errorf("v3store: %q created %s %s: %w", iid, kind, objectID, err)
+// RecordOwn is one statement for any number of objects, and idempotent: an object is recorded
+// once however often the action tells of it.
+func (s *ObjectAccess) RecordOwn(ctx context.Context, q *db.Queries, iid string, objects []v3auth.ObjectKey) error {
+	if len(objects) == 0 {
+		return nil
+	}
+	kinds, ids := make([]string, len(objects)), make([]string, len(objects))
+	for i, o := range objects {
+		kinds[i], ids[i] = o.Kind, o.ID
+	}
+	if err := q.AddAddonOwnObjects(ctx, db.AddAddonOwnObjectsParams{Iid: iid, Kinds: kinds, ObjectIds: ids}); err != nil {
+		return fmt.Errorf("v3store: %d objects %q created: %w", len(objects), iid, err)
 	}
 	return nil
 }

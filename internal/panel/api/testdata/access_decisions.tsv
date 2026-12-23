@@ -17,6 +17,7 @@ call-addon-page	session_only	session_only	support_read_only	support_read_only	ok
 call-addon-page-rpc	session_only	session_only	ok	ok	ok	ok	ok	ok
 change-password	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 check-addon-install	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+check-addon-install-chat	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 check-certificate	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 check-geo	read_only_key	ok	ok	ok	ok	ok	ok	ok
 check-node	read_only_key	ok	ok	ok	ok	ok	ok	ok
@@ -33,6 +34,7 @@ clear-node-certificate	session_only	session_only	support_read_only	support_read_
 clear-sub-certificate	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 clear-traffic-detail	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 copy-inbound	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
+count-addon-alerts	session_only	session_only	ok	ok	ok	ok	ok	ok
 create-api-key	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 create-campaign	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 create-custom-field	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
@@ -99,6 +101,7 @@ doctor-server	read_only_key	ok	ok	ok	ok	ok	ok	ok
 enable-addon-dev-mode	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 enable-promocode	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 extend-user	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
+get-addon-activity	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 get-addon-consent	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-addon-install	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-addon-install-settings	session_only	session_only	ok	ok	ok	ok	ok	ok
@@ -109,6 +112,7 @@ get-app-report	ok	ok	ok	ok	ok	ok	ok	ok
 get-app-report-settings	ok	ok	ok	ok	ok	ok	ok	ok
 get-balance	ok	ok	ok	ok	ok	ok	ok	ok
 get-bot-addon	session_only	session_only	ok	ok	ok	ok	ok	ok
+get-bot-holder	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-exit-dns	ok	ok	ok	ok	ok	ok	ok	ok
 get-filters	ok	ok	ok	ok	ok	ok	ok	ok
 get-group-page	ok	ok	ok	ok	ok	ok	ok	ok
@@ -145,6 +149,7 @@ github-callback	ok	ok	ok	ok	ok	ok	ok	ok
 github-link-begin	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 github-login	ok	ok	ok	ok	ok	ok	ok	ok
 github-login-begin	ok	ok	ok	ok	ok	ok	ok	ok
+grant-addon-install-chat	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 grant-traffic	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 grant-user-boost	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 identity-providers	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
@@ -161,8 +166,11 @@ install-local-addon	session_only	session_only	support_denied	support_denied	supp
 install-marketplace	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 lift-torrent-ban	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 link-telegram	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+list-addon-builds	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 list-addon-catalog	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-grant-requests	session_only	session_only	ok	ok	ok	ok	ok	ok
+list-addon-install-alerts	session_only	session_only	ok	ok	ok	ok	ok	ok
+list-addon-install-chats	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-installs	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-menu	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-sources	session_only	session_only	ok	ok	ok	ok	ok	ok
@@ -186,6 +194,7 @@ list-node-speedtests	ok	ok	ok	ok	ok	ok	ok	ok
 list-nodes	ok	ok	ok	ok	ok	ok	ok	ok
 list-packages	ok	ok	ok	ok	ok	ok	ok	ok
 list-passkeys	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+list-payment-methods	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-payments	ok	ok	ok	ok	ok	ok	ok	ok
 list-pools	ok	ok	ok	ok	ok	ok	ok	ok
 list-presets	ok	ok	ok	ok	ok	ok	ok	ok
@@ -215,6 +224,7 @@ list-webhooks	session_only	session_only	support_extended	ok	support_extended	ok	
 login	ok	ok	ok	ok	ok	ok	ok	ok
 login-methods	ok	ok	ok	ok	ok	ok	ok	ok
 logout	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+mark-addon-install-alerts-seen	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 mark-payment-refunded	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 me	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 metrics	ok	ok	ok	ok	ok	ok	ok	ok
@@ -277,6 +287,7 @@ reset-user-traffic	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok
 restart-node	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 restart-server	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 resume-addon-install	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+revoke-addon-install-chat	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 revoke-session	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 revoke-support-grant	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 revoke-user-boost	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
@@ -287,6 +298,8 @@ run-node-speedtest	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok
 scan-targets	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 seed-node-defaults	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 send-telegram-backup	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+set-addon-egress-limit	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+set-addon-install-alerts-out	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 set-addon-storage	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 set-bot-addon	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 set-certificate	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
@@ -309,6 +322,7 @@ support-enter	ok	ok	ok	ok	ok	ok	ok	ok
 support-leave	read_only_key	ok	ok	ok	ok	ok	ok	ok
 support-whoami	ok	ok	ok	ok	ok	ok	ok	ok
 suspend-addon-install	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+take-bot-holder	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 telegram-broadcast	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 telegram-infrastructure-connect	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 telegram-infrastructure-disconnect	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
@@ -346,6 +360,7 @@ update-node-version	session_only	session_only	support_read_only	support_read_onl
 update-node-warp	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 update-nodes	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 update-package	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
+update-payment-method	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 update-payment-settings	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 update-promocode	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 update-routing-geo	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok

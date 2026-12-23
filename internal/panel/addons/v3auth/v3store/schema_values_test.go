@@ -38,6 +38,7 @@ func TestSchemaTakesTheValuesGoNames(t *testing.T) {
 		{"addon_grants_v3_slot_check", "store.go", "SlotCurrent", nil, nil},
 		{"addon_grants_v3_state_check", "store.go", "GrantActive", nil, nil},
 		{"addon_grants_v3_suspend_reason_check", "store.go", "SuspendAdmin", []string{""}, nil},
+		{"addon_grants_v3_approval_check", "grant.go", "ApprovedByAdmin", nil, nil},
 		{"addon_runtime_reported_status_check", "runtime.go", "ReportOK", []string{""}, nil},
 		{"addon_runtime_check_status_check", "runtime.go", "CheckOK", []string{""}, nil},
 		{"addon_settings_v3_verified_check", "settings.go", "VerifiedOK", nil, nil},

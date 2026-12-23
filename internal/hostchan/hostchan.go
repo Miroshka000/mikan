@@ -97,11 +97,15 @@ func body(id string, at time.Time) []byte {
 }
 
 func (c *Channel) put(sub string, data []byte) error {
+	return c.putBy(fsutil.WriteFileAtomic, sub, data)
+}
+
+func (c *Channel) putBy(write func(path string, data []byte, perm os.FileMode) error, sub string, data []byte) error {
 	dir := filepath.Join(c.dir, sub)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return fsutil.WriteFileAtomic(filepath.Join(dir, request), data, 0o644)
+	return write(filepath.Join(dir, request), data, 0o644)
 }
 
 // Doctor asks the host for `mikan doctor` and waits up to wait for its report. One question

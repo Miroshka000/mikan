@@ -61,7 +61,7 @@ telegram:
 # The two ports of the bridge's gateway, the panel's listener for addons and the proxy, as the
 # host's nftables and the panel hold them for each address.
 gateway:
-  conns_per_address: 64       # at once, on each of the two ports
+  conns_per_address: 128      # at once, on each of the two ports; clients keep up to 100 (aiohttp)
   listener_new_per_s: 50      # new connections to the listener
   listener_new_burst: 100
 

@@ -41,17 +41,21 @@ pub fn raise(runner: &mut Runner, say: &mut dyn FnMut(&str)) -> Result<()> {
     let to_run = runner.host.v3.installs.iter().filter(|(_, entry)| is_to_run(entry)).map(|(iid, _)| iid.clone());
     let mut faults = Faults::default();
     for iid in to_run.collect::<Vec<_>>() {
-        match raise_one(runner, &iid, containers.get(&iid), say) {
-            Ok(true) => {}
-            Ok(false) => runner.set_status(&iid, at_rest(runner.tools.marks.mark(&iid).as_ref())),
-            Err(Trouble::Build(failure)) => say(&format!("{iid} did not start again: {}", failure.error)),
-            Err(Trouble::Server(e)) => {
-                faults.take::<()>(Err(e.context(format!("start {iid}"))));
-            }
-        }
+        faults.take(raise_again(runner, &iid, containers.get(&iid), say));
     }
     faults.take(runner.save());
     faults.settle()
+}
+
+/// raise for one installation that is to run, whose container is this one. The caller saves the state.
+pub(super) fn raise_again(runner: &mut Runner, iid: &str, container: Option<&Container>, say: &mut dyn FnMut(&str)) -> Result<()> {
+    match raise_one(runner, iid, container, say) {
+        Ok(true) => {}
+        Ok(false) => runner.set_status(iid, at_rest(runner.tools.marks.mark(iid).as_ref())),
+        Err(Trouble::Build(failure)) => say(&format!("{iid} did not start again: {}", failure.error)),
+        Err(Trouble::Server(e)) => return Err(e.context(format!("start {iid}"))),
+    }
+    Ok(())
 }
 
 /// Whether iid runs now; a stop may hold it.

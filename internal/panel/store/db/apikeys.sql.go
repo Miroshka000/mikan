@@ -8,6 +8,8 @@ package db
 import (
 	"context"
 	"database/sql"
+
+	"github.com/lib/pq"
 )
 
 const countAPIKeys = `-- name: CountAPIKeys :one
@@ -24,7 +26,7 @@ func (q *Queries) CountAPIKeys(ctx context.Context) (int64, error) {
 const createAPIKey = `-- name: CreateAPIKey :one
 INSERT INTO api_keys (admin_id, name, prefix, hash, scope, created_at, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, admin_id, name, prefix, hash, scope, created_at, expires_at, last_used_at, last_ip
+RETURNING id, admin_id, name, prefix, hash, scope, created_at, expires_at, last_used_at, last_ip, allowed_cidrs
 `
 
 type CreateAPIKeyParams struct {
@@ -59,6 +61,7 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Api
 		&i.ExpiresAt,
 		&i.LastUsedAt,
 		&i.LastIp,
+		pq.Array(&i.AllowedCidrs),
 	)
 	return i, err
 }
@@ -88,7 +91,7 @@ func (q *Queries) DeleteAPIKeysOf(ctx context.Context, adminID int64) (int64, er
 }
 
 const getAPIKeyByHash = `-- name: GetAPIKeyByHash :one
-SELECT id, admin_id, name, prefix, hash, scope, created_at, expires_at, last_used_at, last_ip FROM api_keys WHERE hash = $1
+SELECT id, admin_id, name, prefix, hash, scope, created_at, expires_at, last_used_at, last_ip, allowed_cidrs FROM api_keys WHERE hash = $1
 `
 
 func (q *Queries) GetAPIKeyByHash(ctx context.Context, hash string) (ApiKey, error) {
@@ -105,12 +108,13 @@ func (q *Queries) GetAPIKeyByHash(ctx context.Context, hash string) (ApiKey, err
 		&i.ExpiresAt,
 		&i.LastUsedAt,
 		&i.LastIp,
+		pq.Array(&i.AllowedCidrs),
 	)
 	return i, err
 }
 
 const listAPIKeys = `-- name: ListAPIKeys :many
-SELECT id, admin_id, name, prefix, hash, scope, created_at, expires_at, last_used_at, last_ip FROM api_keys ORDER BY id
+SELECT id, admin_id, name, prefix, hash, scope, created_at, expires_at, last_used_at, last_ip, allowed_cidrs FROM api_keys ORDER BY id
 `
 
 func (q *Queries) ListAPIKeys(ctx context.Context) ([]ApiKey, error) {
@@ -133,6 +137,7 @@ func (q *Queries) ListAPIKeys(ctx context.Context) ([]ApiKey, error) {
 			&i.ExpiresAt,
 			&i.LastUsedAt,
 			&i.LastIp,
+			pq.Array(&i.AllowedCidrs),
 		); err != nil {
 			return nil, err
 		}

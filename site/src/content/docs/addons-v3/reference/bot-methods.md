@@ -102,9 +102,10 @@ description: "Методы и параметры Bot API, которые дер�
 | `mentioned` | `object` | text_mention: только сам получатель. Из объекта User панель берёт id, остальные поля не передаёт |
 | `link_preview` | `object` | url проверяется; в сообщении с подстановкой панель сама ставит is_disabled = true; поля `is_disabled`, `url` (`link`), `prefer_small_media`, `prefer_large_media`, `show_above_text` |
 | `flag` | `boolean` | true или false, передаётся как есть |
-| `plain` | `scalar` | число или строка без ссылок, передаётся как есть |
+| `plain` | `scalar` | число или строка без ссылок, передаётся как есть; до 4096 байт |
+| `said` | `string` | текст, который подписчик отправит от своего имени нажатием: любой адрес и имя в нём, даже без схемы, проверяются, и чужие — отказ, а не снятие ссылки; до 4096 байт |
 | `integer` | `integer` | целое число, передаётся как есть |
-| `effect` | `string` | message_effect_id; Telegram принимает его только в личных чатах |
+| `effect` | `string` | message_effect_id; Telegram принимает его только в личных чатах; до 4096 байт |
 | `custom_emoji` | `string` | id премиум-эмодзи: до 19 цифр; шаблон `^[0-9]{1,19}$` |
 | `reply` | `object` | reply_parameters; поля вне списка — 403 bot_method_denied; поля `message_id` (`reply_message`), `allow_sending_without_reply`; 403 `bot_method_denied`: `chat_id` — отдал бы чужое сообщение в external_reply, `quote` — по отказу Telegram текст чужой ссылки подбирался бы посимвольно, `quote_parse_mode` — часть quote, `quote_entities` — часть quote, `quote_position` — часть quote, `checklist_task_id` — чек-листы бизнес-аккаунтов |
 | `reply_message` | `integer` | своё сообщение этой установки или входящее личное, которое панель отдала этому держателю; в выданном чате — только своё; личные чаты: свои и входящие сообщения; выданные чаты: свои сообщения |
@@ -113,10 +114,10 @@ description: "Методы и параметры Bot API, которые дер�
 | `deletable_messages` | `array` | от 1 до 100 элементов; элементы — по правилу `deletable_message` |
 | `pinnable_message` | `integer` | личные чаты: свои и входящие сообщения |
 | `markup` | `object` | клавиатура ровно одного вида; в выданном чате — только inline_keyboard; `inline_keyboard`: поля `inline_keyboard` (`inline_rows`); `keyboard`: поля `keyboard` (`reply_rows`), `is_persistent`, `resize_keyboard`, `one_time_keyboard`, `input_field_placeholder`, `selective`; `remove_keyboard`: поля `remove_keyboard`, `selective`; `force_reply`: поля `force_reply`, `input_field_placeholder`, `selective`; в выданном чате остаётся `inline_keyboard` |
-| `inline_rows` | `array` | ряды кнопок inline_keyboard; элементы — по правилу `inline_button` |
+| `inline_rows` | `array` | ряды кнопок inline_keyboard; до 300 кнопок во всех рядах; элементы — по правилу `inline_button` |
 | `inline_button` | `object` | кнопка inline_keyboard; web_app в выданном чате закрыт; поля `text`, `icon_custom_emoji_id` (`custom_emoji`), `url` (`button_url`), `callback_data`, `web_app`, `copy_text`; в выданном чате остаётся `text`, `icon_custom_emoji_id`, `url`, `callback_data`, `copy_text`; 403 `bot_method_denied`: `login_url` — Telegram дописывает к адресу подписанный вход аккаунта, той же подписью админ входит в панель, `style` — вне закрытого списка полей кнопки 3.0, `pay` — оплату ведёт панель; sendInvoice в never, `callback_game` — игры не поддерживаются, `switch_inline_query` — inline-режим закрыт, `switch_inline_query_current_chat` — inline-режим закрыт, `switch_inline_query_chosen_chat` — inline-режим закрыт |
-| `reply_rows` | `array` | ряды кнопок keyboard; строка вместо кнопки — это её text; элементы — по правилу `reply_button` |
-| `reply_button` | `object` | кнопка keyboard; поля `text`, `icon_custom_emoji_id` (`custom_emoji`), `web_app`; 403 `bot_method_denied`: `style` — вне закрытого списка полей кнопки 3.0, `request_contact` — телефон подписчика мимо областей и согласия, `request_location` — геопозиция подписчика мимо областей и согласия, `request_users` — id других аккаунтов мимо областей, `request_chat` — id чатов мимо bot:chats, `request_poll` — опросы не в списке методов |
+| `reply_rows` | `array` | ряды кнопок keyboard; строка вместо кнопки — это её text; до 300 кнопок во всех рядах; элементы — по правилу `reply_button` |
+| `reply_button` | `object` | кнопка keyboard; поля `text` (`said`), `icon_custom_emoji_id` (`custom_emoji`), `web_app`; 403 `bot_method_denied`: `style` — вне закрытого списка полей кнопки 3.0, `request_contact` — телефон подписчика мимо областей и согласия, `request_location` — геопозиция подписчика мимо областей и согласия, `request_users` — id других аккаунтов мимо областей, `request_chat` — id чатов мимо bot:chats, `request_poll` — опросы не в списке методов |
 | `button_url` | `string` | адрес по правилу link или плейсхолдер целиком; плейсхолдер целиком: `{{mikan:sub_link[:<user>]}}`, `{{mikan:import:<app>[:<user>]}}` |
 | `callback_data` | `string` | префикс «~» ставит только панель; до 64 байт |
 | `web_app` | `object` | поля `url` (`mini_app_url`) |
@@ -128,17 +129,17 @@ description: "Методы и параметры Bot API, которые дер�
 | `thumbnail` | `input_file` | URL проверяется; файл — по разделу «Файлы»; принимает файл в `multipart/form-data`, адрес `https://` |
 | `input_media` | `object` | InputMedia*: у каждого вида свои поля; `photo`: поля `media` (`photo_media`), `caption`, `parse_mode`, `caption_entities` (`entities`), `show_caption_above_media`, `has_spoiler`; `video`: поля `media`, `thumbnail`, `cover` (`media`), `start_timestamp`, `caption`, `parse_mode`, `caption_entities` (`entities`), `show_caption_above_media`, `width`, `height`, `duration`, `supports_streaming`, `has_spoiler`; `animation`: поля `media`, `thumbnail`, `caption`, `parse_mode`, `caption_entities` (`entities`), `show_caption_above_media`, `width`, `height`, `duration`, `has_spoiler`; `audio`: поля `media`, `thumbnail`, `caption`, `parse_mode`, `caption_entities` (`entities`), `duration`, `performer`, `title`; `document`: поля `media`, `thumbnail`, `caption`, `parse_mode`, `caption_entities` (`entities`), `disable_content_type_detection` |
 | `media_group` | `array` | от 2 до 10 элементов; элементы — по правилу `input_media` |
-| `callback_query` | `string` | id нажатия из апдейта, который панель отдала этому держателю; нажатия кнопок «~» панель не отдаёт |
+| `callback_query` | `string` | id нажатия из апдейта, который панель отдала этому держателю; нажатия кнопок «~» панель не отдаёт; до 256 байт |
 | `callback_url` | `string` | только t.me на бота сервиса |
 | `commands` | `array` | панель сливает команды держателя с командами core; конфликт решается в пользу core; до 100 элементов; элементы — по правилу `command` |
 | `command` | `object` | поля `command` (шаблон `^/?[a-z0-9_]{1,32}$`), `description` (до 256 знаков) |
 | `command_scope` | `object` | только область по умолчанию или без scope; поля `type` (значения: `default`) |
 | `menu_button` | `object` | кнопка Mini App — только плейсхолдером; commands и default ссылок не несут; `web_app`: поля `text`, `web_app`; `commands`: без других полей; `default`: без других полей |
 | `file_id` | `string` | file_id файла этого бота: бот один, поэтому file_id из любого ответа годится для любого чата. Медиа панели (QR) приходят без file_id, а их file_id дают 403 bot_method_denied |
-| `updates_offset` | `integer` | подтверждает все апдейты с меньшим update_id; отрицательный оставляет в буфере столько последних |
+| `updates_offset` | `integer` | подтверждает все уже выданные апдейты с меньшим update_id: ещё не выданный приходит и ниже offset; отрицательный оставляет в буфере столько последних |
 | `updates_limit` | `integer` | от 1 до 100 |
 | `updates_timeout` | `integer` | секунды, панель урезает до своего предела long poll |
-| `allowed_updates` | `array` | типы апдейтов; панель всё равно отдаёт только личные апдейты держателя; элементы — по правилу `plain` |
+| `allowed_updates` | `array` | типы апдейтов; панель всё равно отдаёт только личные апдейты держателя, а ждущие апдейты других типов снимает; элементы — по правилу `plain` |
 
 ## Плейсхолдеры
 

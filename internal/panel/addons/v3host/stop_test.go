@@ -252,6 +252,29 @@ func TestStopOfARemovedInstallation(t *testing.T) {
 	})
 }
 
+// The want.json of the removal cannot be written at first: the one written once it can is the answer.
+func TestStopOfARemovedInstallationAfterAFailedWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newRunning(t, "172.30.0.7")
+		gone := running("subs", "1.4.0", 1)
+		gone.Removed = true
+		a.grants.mu.Lock()
+		a.grants.err = errors.New("no connection")
+		a.grants.mu.Unlock()
+		done := a.stopping()
+		request := a.takes()
+		time.Sleep(2 * time.Second)
+		wantWaiting(t, "the database away", done)
+		a.says(gone)
+		for a.want().Gen <= request.At {
+			time.Sleep(time.Second)
+		}
+		a.applied(a.want().Gen)
+		time.Sleep(2 * time.Second)
+		wantAnswered(t, done)
+	})
+}
+
 // A host that is away is an error after ten seconds, for the admin to know. The request and want.json
 // stand: the host stops the installation once it is back.
 func TestStopThatNobodyTakes(t *testing.T) {

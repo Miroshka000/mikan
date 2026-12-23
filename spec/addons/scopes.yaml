@@ -21,6 +21,11 @@ combos:
     self_writable:
       users:annotate: ["x.<ns>.*"]
       users:write: [tags, folder]
+      # Дни оживляют истёкшую подписку, трафик — исчерпанную; следующий тариф меняет тариф,
+      # а с ним и группу: подписка без своей группы стоит в группе своего тарифа.
+      users:grant: [tariff, state, group]
+      # update-user с disabled выключает и включает подписку.
+      users:moderate: [state]
       # delete-group отпускает своих участников группы в группу их тарифа (ON DELETE CASCADE в user_group_members).
       org:write: [group]
     then: {treat_objects_as: all}
@@ -41,6 +46,15 @@ combos:
     # Без хостов секрет только сверяет подписи (/verify) и уровня не поднимает.
     when: {secret: {delivery_any: [ref], with_hosts: true}}
     then: {danger_min: sens}
+  K7:
+    # Выданный чат с публичным именем читает кто угодно: ПДн уходят туда одним сообщением (§8.9).
+    # Такого условия нет в манифесте: оно появляется, когда админ выдаёт чат.
+    when:
+      all_of:
+        - {permission: {scope: bot:chats}}
+        - {granted_chat: {public: true}}
+        - {permission: {fields_any: [pii]}}
+    then: {danger: crit}
 
 scopes:
   # ── Подписчики ──────────────────────────────────────────────────────────────
@@ -70,12 +84,15 @@ scopes:
     resource: user
     title: {ru: "Подписки: свои пометки", en: "Subscriptions: own annotations"}
     consent:
-      ru: "Ставить свои пометки на {objects} и выбирать подписки по ним"
-      en: "Put own annotations on {objects} and select subscriptions by them"
+      ru: "Ставить свои пометки на {objects} и выбирать подписки по ним: до {changes_per_day} правок в сутки"
+      en: "Put own annotations on {objects} and select subscriptions by them: up to {changes_per_day} changes a day"
     objects: {allowed: [subject, contacts, own, segment, all], default: subject}
     fields: {base: public}
     danger: {base: low, combos: [K2]}
     tiers: [core, official, verified, community, local]
+    limits:
+      # Каждая правка — строка журнала и ключ, даже если ничего не поменяла: без предела они занимают диск.
+      changes_per_day: {default: 5000, max: 50000}
     review: {registry: auto}
     v2: []
 
@@ -118,12 +135,14 @@ scopes:
     resource: user
     title: {ru: "Поля админа: запись", en: "Admin fields: write"}
     consent:
-      ru: "Менять значения полей админа у {objects}{pii:, включая персональные}"
-      en: "Change admin field values for {objects}{pii:, including personal ones}"
+      ru: "Менять значения полей админа у {objects}{pii:, включая персональные}: до {changes_per_day} правок в сутки"
+      en: "Change admin field values for {objects}{pii:, including personal ones}: up to {changes_per_day} changes a day"
     objects: {allowed: [subject, contacts, own, segment, all], default: subject}
     fields: {base: public, optional: [pii]}
     danger: {base: low, fields: {pii: sens}, combos: [K1]}
     tiers: [core, official, verified, community, local]
+    limits:
+      changes_per_day: {default: 5000, max: 50000}
     review: {registry: auto, manual_if: {objects: [all], fields: [pii]}}
     v2: []
 
@@ -517,12 +536,14 @@ scopes:
     resource: campaign
     title: {ru: "Кампании: изменение", en: "Campaigns: write"}
     consent:
-      ru: "Создавать и менять рекламные кампании ({objects}) и их ссылки /start"
-      en: "Create and change ad campaigns ({objects}) and their /start links"
+      ru: "Создавать и менять рекламные кампании ({objects}) и их ссылки /start: до {changes_per_day} правок в сутки"
+      en: "Create and change ad campaigns ({objects}) and their /start links: up to {changes_per_day} changes a day"
     objects: {allowed: [own, all], default: own}
     fields: {base: public}
     danger: {base: sens}
     tiers: [core, official, verified, community, local]
+    limits:
+      changes_per_day: {default: 100, max: 1000}
     review: {registry: auto, manual_if: {objects: [all]}}
     v2: []
 
@@ -574,7 +595,7 @@ scopes:
       en: "Post to chats and channels you grant to the add-on on its page: up to {messages_per_day} messages a day"
     objects: {allowed: [granted], default: granted}
     fields: {base: public}
-    danger: {base: sens}
+    danger: {base: sens, combos: [K7]}
     tiers: [core, official, verified, community, local]
     requires_in_phase_1: [bot:holder]
     limits:
@@ -708,13 +729,15 @@ scopes:
     resource: page
     title: {ru: "Страницы на доменах панели", en: "Pages on panel domains"}
     consent:
-      ru: "Менять страницы на доменах панели: сайт, страницу подписки, документацию и страницы групп"
-      en: "Change pages on panel domains: site, subscription page, docs and group pages"
+      ru: "Менять страницы на доменах панели — сайт, страницу подписки, документацию и страницы групп: до {changes_per_day} правок в сутки"
+      en: "Change pages on panel domains (site, subscription page, docs and group pages): up to {changes_per_day} changes a day"
     objects: {allowed: [], default: null}
     fields: {base: public}
     danger: {base: crit}
     tiers: [core, official, verified]
     dev_mode: true
+    limits:
+      changes_per_day: {default: 100, max: 1000}
     review: {registry: never}
     v2: []
 

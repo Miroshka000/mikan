@@ -22,6 +22,13 @@ const (
 	addonCallsLimit = "calls_at_once"
 )
 
+// An invoice waits for the payment adapter, which may hang: it is one of addonCallsAtOnce of its own, so
+// that the rest of the addon goes on without the ways to pay.
+const (
+	addonInvoiceOp     = "create-account-invoice"
+	addonInvoicesLimit = "invoices_at_once"
+)
+
 // addonWaitingOps are the operations that wait for something other than the database, each with a
 // limit of its own (rate_limited in errors.yaml): a poll for its first item (pending_polls), a
 // request out for its answer (net_fetch), the bundle of the pages for its bytes (ui_bundle_uploads).

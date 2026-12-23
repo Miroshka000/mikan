@@ -33,6 +33,7 @@ const (
 	link          = "https://sub.example.com/s3cret-path/" + token
 	happ          = "happ://crypt5/AAbb+/cc=="
 	panelPhoto    = "AQADpanel"
+	botToken      = "123456:REAL-token_of-the-service-bot"
 	miniApp       = "https://sub.example.com/s3cret-path/tg"
 	sentAt        = 1_800_000_000
 )
@@ -40,7 +41,7 @@ const (
 var codeKey = []byte("0123456789abcdef0123456789abcdef")
 
 // linkCode is a code of the panel's, long expired.
-var linkCode = tgate.LinkCode(codeKey, 1042, time.Unix(1_700_000_000, 0))
+var linkCode = tgate.LinkCode(codeKey, 1042, "token", time.Unix(1_700_000_000, 0))
 
 func isLinkCode(word string) bool {
 	_, err := tgate.ParseLinkCode(codeKey, word, time.Now())
@@ -58,6 +59,7 @@ type panel struct {
 func (p *panel) EchoSecrets(_ context.Context, arg db.EchoSecretsParams) ([]db.EchoSecretsRow, error) {
 	p.asks++
 	rows := []db.EchoSecretsRow{
+		{Source: fromSettings, Name: tgate.KeyToken, Value: `"` + botToken + `"`},
 		{Source: fromSettings, Name: settings.KeySubPath, Value: `"` + p.subPath + `"`},
 		{Source: fromSettings, Name: settings.KeyLegacySubPath, Value: `"api/sub"`},
 		{Source: fromSettings, Name: settings.KeyLegacySubKind, Value: `"` + string(panelimport.Marzban) + `"`},
@@ -167,7 +169,7 @@ func TestSecretsInAString(t *testing.T) {
 		{"two", link + " и " + linkCode, "{{mikan:sub_link}} и /start"},
 
 		{"a word of 24 that is no token", "Zb3dEf6hIj9kLm2nOp5qRs8t", "Zb3dEf6hIj9kLm2nOp5qRs8t"},
-		{"a word of 38 with another signature", "/start " + bad, "/start " + bad},
+		{"a word as long as a code with another signature", "/start " + bad, "/start " + bad},
 		{"a short imported token anywhere else", "ivan https://old.example/ivan", "ivan https://old.example/ivan"},
 		{"a longer word that begins with no token", "https://acme.dev/Zb3dEf6hIj9kLm2nOp5qRs8tx", "https://acme.dev/Zb3dEf6hIj9kLm2nOp5qRs8tx"},
 		{"no text of the database's", "a.example/%00 https://a.example/%2500/%FF?a", "a.example/%00 https://a.example/%2500/%FF?a"},
@@ -241,6 +243,18 @@ func TestKnownValues(t *testing.T) {
 	want := `{"text":"{{mikan:sub_link:1042}} тут","url":"{{mikan:import:happ:1042}}","web_app":"{{mikan:mini_app}}#pay"}`
 	if got != want {
 		t.Fatalf("got %s\nwant %s", got, want)
+	}
+}
+
+// The token of the bot goes to nobody, whatever Telegram or a subscriber writes it into.
+func TestTokenOfTheBotIsMasked(t *testing.T) {
+	raw := `{"ok":false,"description":"Post \"https://api.telegram.org/bot` + botToken + `/sendMessage\": EOF"}`
+	want := `{"ok":false,"description":"Post \"https://api.telegram.org/bot123456:***/sendMessage\": EOF"}`
+	if got := answer(t, raw); got != want {
+		t.Errorf("an answer: %s", got)
+	}
+	if got := update(t, `{"message":{"text":"`+botToken+`"}}`); got != `{"message":{"text":"123456:***"}}` {
+		t.Errorf("an update: %s", got)
 	}
 }
 

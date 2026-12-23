@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/netip"
 	"os"
@@ -62,7 +61,7 @@ var contractPoints = []contractPoint{
 	}},
 	{"2 scope outside the grant, object outside the selector, never, another tier", []contractRule{
 		{"a scope outside the grant is 403 scope_denied", contractScopeOutside, []string{"api.TestAddonScopeOutsideGrantSkipsObject"}},
-		{"an object outside the selector is 404 object_denied, as one that is not there", contractObjectOutside, []string{"api.TestAddonV3ObjectMatrix", "addons/v3auth.TestOperationSelectorObjectMatrix"}},
+		{"an object outside the selector is 404 object_denied, as one that is not there, and in no list", contractObjectOutside, []string{"api.TestAddonV3ObjectMatrix", "addons/v3auth.TestOperationSelectorObjectMatrix", "api.TestAddonListIsWhatMatchOpens"}},
 		{"a segment without a condition is not given and matches nobody", contractEmptySegment, []string{"addons/v3auth.TestSegmentEmpty", "addons/v3auth.TestMatchSegment", "addons/v3auth/v3store.TestSchemaStoresOnlyTheSegmentsGoReadsAsNarrowing"}},
 		{"an operation of the admin's is 403 scope_never", contractNever, []string{"api.TestAddonV3TerminalRefused"}},
 		{"a scope of another tier is 403 tier_denied at the window and the install", contractTier, []string{"addons/spec.TestCheckManifestByTier"}},
@@ -239,7 +238,9 @@ func contractObjectOutside(t *testing.T, w *v3World) {
 	if missing.status != other.status || missing.body != other.body {
 		t.Errorf("one that is not there answers %d %s, one outside %s", missing.status, missing.body, other.body)
 	}
-	expect(t, "the list, which is of everybody", w.addon(http.MethodGet, "/api/v1/users", ""), http.StatusForbidden, "object_denied")
+	if _, ids := readList(t, "the list", w.addon(http.MethodGet, "/api/v1/users", "")); !slices.Equal(ids, []int64{inside}) {
+		t.Errorf("the list shows %v, want the one of the segment, %d", ids, inside)
+	}
 }
 
 func contractEmptySegment(t *testing.T, w *v3World) {
@@ -435,31 +436,36 @@ func contractRedelivery(t *testing.T, w *v3World) {
 	}
 }
 
-// Every action of users:grant gives something a budget counts, and the panel keeps them from addons
-// until it counts them (step 7, part A2). So the event opens its own subscription alone, and what
-// is asked of that one is refused for the budget and not done.
 func contractActionByEvent(t *testing.T, w *v3World) {
 	payer, other := w.addUser("anna"), w.addUser("boris")
-	next := fmt.Sprintf(`{"tariff_id": %d}`, w.firstTariff())
-	for _, id := range []int64{payer, other} {
-		expect(t, "the admin sets the next tariff", w.admin(http.MethodPut, userPath(id)+"/next-tariff", next), http.StatusOK, "")
-	}
+	expires := func(id int64) int64 { return w.count(`SELECT expires_at FROM users WHERE id = $1`, id) }
+	until, others := expires(payer), expires(other)
 	w.paid(payer)
 	items := w.polledEvents()
 	if len(items) != 1 {
 		t.Fatalf("the poll got %+v", items)
 	}
-	unset := func(id int64, key string) addonAnswer {
-		return w.addon(http.MethodDelete, userPath(id)+"/next-tariff", "", idempotencyHeader, key)
+	extend := func(id int64, key string) addonAnswer {
+		return w.addon(http.MethodPost, userPath(id)+"/extend", `{"days": 3}`, idempotencyHeader, key)
 	}
-	key := v3auth.EventKeyPrefix + string(items[0].ID) + ":0"
-	expect(t, "without an event", unset(payer, "job:1"), http.StatusNotFound, "object_denied")
-	expect(t, "of a subscription the event is not of", unset(other, key), http.StatusNotFound, "object_denied")
-	expect(t, "by an event nobody delivered", unset(payer, v3auth.EventKeyPrefix+"9000000:0"), http.StatusNotFound, "object_denied")
-	expect(t, "by the event", unset(payer, key), http.StatusForbidden, "scope_denied")
-	if left := w.count(`SELECT count(*) FROM user_next_tariffs`); left != 2 {
-		t.Errorf("%d next tariffs are left, want both", left)
+	event := v3auth.EventKeyPrefix + string(items[0].ID)
+	expect(t, "without an event", extend(payer, "job:1"), http.StatusNotFound, "object_denied")
+	expect(t, "of a subscription the event is not of", extend(other, event+":0"), http.StatusNotFound, "object_denied")
+	expect(t, "the second action of the event", extend(payer, event+":1"), http.StatusNotFound, "object_denied")
+	for _, try := range []string{"by the event", "for the event delivered again"} {
+		if got := extend(payer, event+":0"); got.status != http.StatusNoContent || got.body != "" {
+			t.Errorf("%s: %d %q, want 204 without a body", try, got.status, got.body)
+		}
+		w.leaseOver()
+		if again := w.polledEvents(); len(again) != 1 || string(again[0].ID) != string(items[0].ID) {
+			t.Fatalf("delivered again: %+v", again)
+		}
 	}
+	if got := expires(payer) - until; got != 3*24*3600 || expires(other) != others {
+		t.Errorf("the payer has %d seconds more, the other %d, want 3 days once", got, expires(other)-others)
+	}
+	expect(t, "by an event nobody delivered", extend(payer, v3auth.EventKeyPrefix+"9000000:0"), http.StatusNotFound, "object_denied")
+	expect(t, "what is no accrual", w.addon(http.MethodDelete, userPath(payer)+"/next-tariff", "", idempotencyHeader, event+":0"), http.StatusForbidden, "object_denied")
 }
 
 func contractGap(t *testing.T, w *v3World) {

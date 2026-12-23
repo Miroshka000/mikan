@@ -46,6 +46,12 @@ func (p *Panel) tellAdminOfAddonRotation(ctx context.Context, n addonRotation) {
 	p.Alerts.Notify(ctx, "addon-key/"+n.iid+"/"+n.to, addonRotationText(p.Gateway.Lang(ctx), n))
 }
 
+// What brings an addon of mikan's own back once its key is revoked: it outlives the key (Install.ApprovalLifts).
+const (
+	ownKeyRu = "Вернёт его обновление под новым ключом mikan: он придёт с новой версией панели."
+	ownKeyEn = "An update under the new key of mikan brings it back: the key comes with a new version of the panel."
+)
+
 // addonTrustWords are the notices' in one language.
 type addonTrustWords struct {
 	addon, version string // the addon with its ref, and the version after it
@@ -118,10 +124,13 @@ func addonSuspensionText(lang string, n addonSuspension) string {
 	if d.MinSafeVersion != "" {
 		lines = append(lines, fmt.Sprintf(w.minSafe, html.EscapeString(d.MinSafeVersion)))
 	}
-	if n.inForce {
-		lines = append(lines, w.cutOff, w.todo[d.Reason])
-	} else {
+	switch {
+	case !n.inForce:
 		lines = append(lines, w.update)
+	case d.Reason == v3auth.SuspendKeyRevoked && v3auth.OfficialNamespace(n.ref):
+		lines = append(lines, w.cutOff, textutil.ByLang(lang, ownKeyRu, ownKeyEn))
+	default:
+		lines = append(lines, w.cutOff, w.todo[d.Reason])
 	}
 	return strings.Join(lines, "\n")
 }

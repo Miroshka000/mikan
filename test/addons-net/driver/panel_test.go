@@ -40,7 +40,7 @@ type addon struct {
 type panel interface {
 	// install has these installations running, and no others.
 	install(addons ...addon) error
-	// want asks for them and waits for no more than the host's answer to it (mikan addon apply).
+	// want asks for them and waits until the host has applied it, and for no more than that.
 	want(addons ...addon) error
 	// stop asks for an emergency stop and does not wait for it.
 	stop(iid string) error
@@ -166,10 +166,7 @@ func (p *driverPanel) write(addons []addon) error {
 	before := p.byIID
 	p.byIID = map[string]addon{}
 	for _, a := range addons {
-		if a.image == "" {
-			a.image = probeImage
-		}
-		manifest, digest := p.manifest(a)
+		manifest, digest := p.images.manifest(a)
 		sum := sha256.Sum256(manifest)
 		hash := hex.EncodeToString(sum[:])
 		if err := writePanelFile(filepath.Join(v3host.ManifestDir, hash), manifest); err != nil {
@@ -191,18 +188,6 @@ func (p *driverPanel) write(addons []addon) error {
 		}
 	}
 	return writeForm(v3host.WantFile, want)
-}
-
-func (p *driverPanel) manifest(a addon) (text []byte, digest string) {
-	digest = p.images.digests[a.image]
-	text, err := json.Marshal(map[string]any{
-		"manifest": 3, "ref": "local/" + a.iid, "version": "1.0.0",
-		"runtime": map[string]any{"type": "container", "image": p.images.name(a.image), "digest": digest, "mem_mb": 64, "cpus": 0.5},
-	})
-	if err != nil {
-		panic(err) // strings and numbers
-	}
-	return text, digest
 }
 
 func (p *driverPanel) stop(iid string) error {

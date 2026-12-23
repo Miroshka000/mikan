@@ -85,6 +85,11 @@ func TestBotChannelGate(t *testing.T) {
 	if menu := e.start(791); strings.Contains(text(menu), "подпишитесь") {
 		t.Fatalf("a restricted member: %q", text(menu))
 	}
+	for account, want := range map[int64]bool{visitor: true, 791: true, anna: false} {
+		if e.gate.Seen("@mikan_news", account) != want || e.gate.Seen("@another", account) {
+			t.Fatalf("%d is remembered otherwise than %v in the channel", account, want)
+		}
+	}
 	// One seen in the channel is not asked about again for a while; the check asks anyway.
 	e.tg.join(visitor, "left")
 	if menu := e.start(visitor); strings.Contains(text(menu), "подпишитесь") {

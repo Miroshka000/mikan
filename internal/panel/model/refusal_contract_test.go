@@ -14,7 +14,7 @@ func TestRefusalsAreInTheAddonContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	reasons := c.Errors.Errors.Items["account_refused"].Values
-	for _, err := range append([]error{ErrPromo, ErrProviderOff, ErrUnbindOff, ErrUnbindCooldown, ErrReissueOff, ErrReissueCooldown}, refusals...) {
+	for _, err := range append([]error{ErrPromo, ErrProviderOff, ErrUnbindOff, ErrUnbindCooldown, ErrReissueOff, ErrReissueCooldown, ErrOwnerBusy, ErrOwnerDeclined}, refusals...) {
 		if _, ok := reasons.Get(err.Error()); !ok {
 			t.Errorf("errors.yaml account_refused has no %s", err)
 		}

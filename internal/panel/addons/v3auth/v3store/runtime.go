@@ -179,13 +179,14 @@ func (s *Runtimes) SaveRefusal(ctx context.Context, q *db.Queries, iid, code str
 // SaveReport notes what iid's addon reports of itself. noted: that changed its status or code and
 // is one of the lines the journal has room for (v3auth.ReportLines), which the caller writes in the
 // same transaction q with unnoted, the changes of the hour before it did not. A report less than
-// v3auth.ReportEvery after the one before is not taken (v3auth.ErrReportTooSoon).
-func (s *Runtimes) SaveReport(ctx context.Context, q *db.Queries, iid string, r v3auth.AddonReport) (noted bool, unnoted int, err error) {
+// v3auth.ReportEvery after the one before is not taken (v3auth.ErrReportTooSoon), nor one of an epoch
+// that another has followed.
+func (s *Runtimes) SaveReport(ctx context.Context, q *db.Queries, iid string, epoch int64, r v3auth.AddonReport) (noted bool, unnoted int, err error) {
 	message, err := json.Marshal(byLanguage(r.Message))
 	if err != nil {
 		return false, 0, fmt.Errorf("v3store: the message %q reports: %w", iid, err)
 	}
-	line, err := q.SaveAddonReport(ctx, db.SaveAddonReportParams{Iid: iid, Status: string(r.Status), Code: r.Code,
+	line, err := q.SaveAddonReport(ctx, db.SaveAddonReportParams{Iid: iid, Epoch: epoch, Status: string(r.Status), Code: r.Code,
 		Message: string(message), At: r.At.Unix(), Before: r.At.Add(-v3auth.ReportEvery).Unix(),
 		HourBefore: r.At.Add(-v3auth.ReportLinesEvery).Unix(), Lines: v3auth.ReportLines})
 	if errors.Is(err, sql.ErrNoRows) {

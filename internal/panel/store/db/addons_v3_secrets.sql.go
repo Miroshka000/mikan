@@ -254,6 +254,52 @@ func (q *Queries) ListAddonSecrets(ctx context.Context, arg ListAddonSecretsPara
 	return items, nil
 }
 
+const listAddonSecretsOfInstalls = `-- name: ListAddonSecretsOfInstalls :many
+SELECT iid, name, key_id, nonce, ciphertext, terms, set_at FROM addon_secrets WHERE iid = ANY($1::TEXT[])
+`
+
+type ListAddonSecretsOfInstallsRow struct {
+	Iid        string
+	Name       string
+	KeyID      string
+	Nonce      []byte
+	Ciphertext []byte
+	Terms      string
+	SetAt      int64
+}
+
+// The secrets of several installations, for what a list of them tells of each.
+func (q *Queries) ListAddonSecretsOfInstalls(ctx context.Context, iids []string) ([]ListAddonSecretsOfInstallsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAddonSecretsOfInstalls, pq.Array(iids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAddonSecretsOfInstallsRow{}
+	for rows.Next() {
+		var i ListAddonSecretsOfInstallsRow
+		if err := rows.Scan(
+			&i.Iid,
+			&i.Name,
+			&i.KeyID,
+			&i.Nonce,
+			&i.Ciphertext,
+			&i.Terms,
+			&i.SetAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const putAddonSecrets = `-- name: PutAddonSecrets :execrows
 WITH install AS (
   UPDATE addon_installs SET updated_at = $1::BIGINT

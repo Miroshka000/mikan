@@ -63,6 +63,12 @@ func (s *Service) PackageOffers(ctx context.Context, userID int64) ([]PackageOff
 	return out, av, nil
 }
 
+// Sells: a provider of av takes one of the prices of p.
+func (av Available) Sells(p db.TrafficPackage) bool {
+	stars, rub := av.prices(p.PriceStars, p.PriceRub)
+	return stars > 0 || rub > 0
+}
+
 // PackageRequest: the owner of subscription UserID buys a package with Provider.
 type PackageRequest struct {
 	TgID      int64

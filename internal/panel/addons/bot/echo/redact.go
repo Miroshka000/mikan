@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"mikan/internal/panel/panelimport"
 	"mikan/internal/panel/settings"
@@ -77,7 +78,7 @@ func (r *Redactor) clean(ctx context.Context, iid string, known []Known, raw [][
 	if err := r.dropForeign(ctx, iid, docs); err != nil {
 		return nil, err
 	}
-	w := &walk{find: finder{known: byLength(known)}}
+	w := &walk{}
 	asked := &candidates{words: map[string]struct{}{}, files: map[string]struct{}{}, chats: map[int64]struct{}{}}
 	for _, doc := range docs {
 		asked.taken = 0
@@ -88,6 +89,7 @@ func (r *Redactor) clean(ctx context.Context, iid string, known []Known, raw [][
 		return nil, err
 	}
 	w.find.judge, w.media, w.lost = secrets, secrets.media, secrets.lost
+	w.find.known = byLength(append(slices.Clone(known), Known{Value: secrets.botSecret, Placeholder: maskedSecret}))
 	out := make([][]byte, len(raw))
 	for i, b := range raw {
 		doc := docs[i]
@@ -99,9 +101,13 @@ func (r *Redactor) clean(ctx context.Context, iid string, known []Known, raw [][
 	return out, nil
 }
 
+// keyBotToken is tgate.KeyToken, the setting with the token of the bot: tgate would bring the billing into
+// this package, and TestTokenOfTheBotIsMasked holds the two names equal.
+const keyBotToken = "tg_token"
+
 // settingKeys are the settings the links of the panel are known by, and those of an old one
-// (panelimport.LoadLegacy).
-var settingKeys = []string{settings.KeySubPath, settings.KeyLegacySubPath, settings.KeyLegacySubKind, settings.KeyLegacySubSecret}
+// (panelimport.LoadLegacy), and the token of the bot.
+var settingKeys = []string{keyBotToken, settings.KeySubPath, settings.KeyLegacySubPath, settings.KeyLegacySubKind, settings.KeyLegacySubSecret}
 
 // Where a row of EchoSecrets comes from, its source.
 const (
@@ -116,7 +122,7 @@ const (
 func (r *Redactor) secrets(ctx context.Context, asked *candidates) (*confirmed, error) {
 	rows, err := r.d.Secrets.EchoSecrets(ctx, db.EchoSecretsParams{
 		SettingKeys: settingKeys, Words: slices.Collect(maps.Keys(asked.words)), Files: slices.Collect(maps.Keys(asked.files)),
-		Chats: slices.Collect(maps.Keys(asked.chats)),
+		Chats: slices.Collect(maps.Keys(asked.chats)), AnyChat: asked.forwarded,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("echo: read the panel's secrets: %w", err)
@@ -146,6 +152,15 @@ func (r *Redactor) secrets(ctx context.Context, asked *candidates) (*confirmed, 
 	return c, nil
 }
 
+// botSecretOf is the part of the bot's token after the colon: the number before it is public. "" is a word
+// too short to be one, which ordinary texts could hold.
+func botSecretOf(token string) string {
+	if _, secret, ok := strings.Cut(token, ":"); ok && len(secret) >= minToken {
+		return secret
+	}
+	return ""
+}
+
 // setting keeps a setting, stored as settings.Set writes it: a JSON string.
 func (c *confirmed) setting(key, raw string) error {
 	var v string
@@ -154,6 +169,8 @@ func (c *confirmed) setting(key, raw string) error {
 		return fmt.Errorf("echo: setting %s holds no string", key)
 	}
 	switch key {
+	case keyBotToken:
+		c.botSecret = botSecretOf(v)
 	case settings.KeySubPath:
 		c.subPath = v
 	case settings.KeyLegacySubPath:

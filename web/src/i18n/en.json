@@ -488,6 +488,7 @@
       "tg_token_invalid": "Telegram refused the token: check it with @BotFather",
       "tg_unreachable": "Telegram is unreachable from this server. Send the bot through a node or a proxy in “Way to Telegram”",
       "tg_no_token": "Paste the bot token first",
+      "tg_send_failed": "Telegram did not accept the message or did not answer in time. In the second case it may still arrive later",
       "discord_webhook_format": "Not a Discord webhook: copy it in the channel's settings, Integrations → Webhooks, it starts with https://discord.com/api/webhooks/",
       "discord_webhook_invalid": "Discord has no such webhook: it was deleted or the address is cut. Copy it again",
       "discord_unreachable": "Discord is unreachable from this server. Try again later",
@@ -575,6 +576,8 @@
       "node_in_use": "The node cannot go yet. Switch this first:",
       "node_in_use_telegram": "the bot's route to Telegram (the Telegram tab)",
       "bad_color": "That colour is not in the palette",
+      "bad_cursor": "The list has no such page: begin it again without cursor",
+      "offset_not_for_addons": "Addons read lists by cursor, not by offset",
       "bad_folder": "The folder in the filter is not valid",
       "ids_or_filter": "Name the clients or a filter, one of the two",
       "filter_changed": "The clients matching the filter changed since they were counted: count again",
@@ -716,11 +719,17 @@
       "limit_required": "Set how much space an addon gets, or turn on \"No limit\".",
       "addon_no_bot": "This addon has no permission to run the bot.",
       "host_outdated": "mikan on the server is too old for addons: update the server with mikan update.",
+      "egress_above_tier": "The addon's tier gives no more than {value} MiB a day.",
       "permissions_changed": "The addon's permissions have changed since. Check the list and confirm again.",
       "addon_not_installed": "The addon is not installed or not running.",
       "addon_setting_invalid": "Check the value.",
       "addon_settings_refused": "The payment provider refused the settings ({value}).",
       "addon_unreachable": "The payment method does not answer.",
+      "checkout_host_denied": "The payment page is at an address this payment method is not allowed to lead to.",
+      "adapter_bad_answer": "The payment method sent an answer the panel cannot read.",
+      "bad_credentials": "The payment provider refused the keys.",
+      "provider_unavailable": "The payment provider is unavailable.",
+      "tribute_no_product": "Tribute has no product at this price: create one.",
       "addon_id_taken": "This name is taken: by an addon of the catalog, of a source, or by another installed addon. Pick another one or remove that addon first.",
       "addon_id_invalid": "Name: 1 to 32 characters, a-z, 0-9 and a hyphen, starting with a letter or a digit.",
       "addon_url_invalid": "The address is http://127.0.0.1:<port>, port 1024 or higher.",
@@ -775,6 +784,7 @@
       "promo_already_applied": "Promo code was already applied",
       "promo_not_bonus": "This code is not a bonus promo",
       "promo_not_discount": "This code cannot be applied to a payment",
+      "payment_no_rubles": "The method does not take rubles, and the panel sells for nothing else",
       "payment_access_inbound": "Select an enabled VLESS inbound without a traffic group",
       "payment_access_domain": "Enter exact domain names without URLs or wildcards",
       "payment_access_limits": "Check the payment access window, traffic limit and speed",
@@ -944,12 +954,16 @@
       "dev_mode_off": "This permission is given in developer mode only: turn the mode on",
       "scope_not_offered": "Nothing to give: the addon has the permission already, or does not ask for it",
       "segment_required": "This permission needs a segment: give it in the addon's permissions and pick the subscriptions",
+      "chat_ref": "Enter the chat's id, @name or t.me link. An invite link will not do",
+      "chat_no_topics": "The chat has no topics: grant it as a whole",
+      "chat_not_owned": "This chat cannot be granted: the bot must be in it and allowed to post, and your Telegram account its creator or an administrator",
+      "chats_not_given": "The addon may not post to chats: give it that permission first",
       "scope_exclusive": "The panel has one bot holder, and it is changed apart",
       "scope_needs_another": "This permission does nothing without another one the addon does not have: the bot's notices, for example, go to its holder alone",
       "grant_suspended": "The addon's permissions are suspended: resume them or approve the addon again first",
       "addon_state": "The addon is in another state by now: reload the page",
       "addon_installed": "The addon of this publisher is installed from another place already ({value}). Update it from there or remove it first",
-      "holder_taken": "The bot already has a holder: {value}. Take this permission from it or remove it",
+      "holder_taken": "Another addon already holds the bot: {value}. You can hand the bot over on the card of an installed addon",
       "catalog_stale": "The catalog of addons is out of date: nothing can be installed or updated for now, what is installed runs on. Try again in a minute; if that does not help, check the server's clock",
       "manifest_signature": "The signature of the manifest does not match: this version cannot be installed",
       "panel_outdated": "The addon needs a newer panel ({value}): update mikan",
@@ -1316,6 +1330,7 @@
       "web": "Website",
       "trial": "Trial",
       "free": "Free plan",
+      "addon": "Addon",
       "import": "Imported"
     },
     "sourceHints": {
@@ -1324,6 +1339,7 @@
       "web": "Bought on the website",
       "trial": "The bot's free trial",
       "free": "The free plan from the bot or the Mini App",
+      "addon": "Made by an addon",
       "import": "Brought over from another panel"
     },
     "hiddenChip": "Hidden: {n}",
@@ -6316,6 +6332,756 @@
     "botTurnOff": "Turn the bot off",
     "botTurnedOff": "The bot is off"
   },
+  "addonCatalog": {
+    "title": "Addons v3",
+    "older": "Addons of the older protocols",
+    "place": {
+      "catalog": "mikan catalog",
+      "registry": "Community registry",
+      "source": "Source"
+    },
+    "stale": "{place}: out of date since {until}. Nothing can be installed or updated from it; what is installed keeps working. Server clock: {now}.",
+    "reading": "The catalog is still being read",
+    "none": "No addons v3 here yet",
+    "noneText": {
+      "catalog": "None are published in the mikan catalog yet. You can install your own from a manifest file.",
+      "community": "None are published in the community registry yet."
+    },
+    "empty": "No addons v3 here",
+    "installed": "v{version} installed",
+    "versions": "Versions",
+    "choose": "Choose",
+    "revoked": "revoked",
+    "unsafe": "unsafe",
+    "minSafe": "Safe versions start at {version}"
+  },
+  "addonLocal": {
+    "open": "Addon from a file",
+    "title": "Your own addon v3",
+    "next": "Show permissions",
+    "warn": "mikan does not check such addons. Install one only if you trust its author.",
+    "manifest": "Manifest",
+    "manifestHint": "The file mikan.addon.json, up to 64 KiB",
+    "sig": "Signature",
+    "sigHint": "The file mikan.addon.json.sig. Without a signature only an addon named local/… can be installed",
+    "pick": "Choose a file",
+    "clear": "Remove",
+    "wrong": {
+      "empty": "The file is empty",
+      "tooLarge": "The file is too large",
+      "notText": "The file could not be read: it has to be UTF-8 text"
+    },
+    "builds": {
+      "title": "Built on this server",
+      "failed": "The list of built images could not be loaded.",
+      "noManifest": "The manifest of the image cannot be read: build the image again."
+    }
+  },
+  "addonConsent": {
+    "title": "Addon permissions",
+    "install": "Approve and install",
+    "approve": "Approve",
+    "approved": "{name} {version}: approved, the server is starting the addon",
+    "approvedStands": "{name} {version}: approved, but the addon is stopped. It will run once you press “Start” on its card",
+    "suspended": {
+      "since": "The addon is suspended now, since {at}.",
+      "lifts": "The approval lifts the suspension, and the addon runs again unless it is stopped."
+    },
+    "danger": {
+      "low": "ordinary",
+      "sens": "sensitive",
+      "crit": "critical"
+    },
+    "tierLabel": "Level",
+    "tier": {
+      "official": "official",
+      "verified": "verified publisher",
+      "community": "community",
+      "local": "your own"
+    },
+    "tierHint": {
+      "official": "An addon by mikan",
+      "verified": "mikan has checked who the publisher is",
+      "community": "A third-party author: mikan has not checked the code",
+      "local": "Installed by you: mikan has not checked it"
+    },
+    "build": {
+      "title": "What the image is built from",
+      "text": "Built on this server {at}. The code of these images is part of the addon, and mikan has not checked it.",
+      "external": "What else does not come from the directory:",
+      "context": "SHA-256 of the build directory:"
+    },
+    "publisher": "Publisher",
+    "noPublisher": "none: the manifest is not signed",
+    "formerKey": "This version is signed with the publisher's former key, which has been replaced since.",
+    "source": "Source code",
+    "runtime": {
+      "container": "Container",
+      "external": "External process",
+      "wasm": "WASM"
+    },
+    "resources": "Resources",
+    "resourcesOf": "{mem} MiB of memory, {cpus} CPU",
+    "storage": "Storage",
+    "storageOf": "up to {n} MiB",
+    "storageNoLimit": "no limit",
+    "changes": "What changes",
+    "noChanges": "The same permissions and access",
+    "baseUnknown": "The panel no longer accepts the manifest of the previous version: all but the permissions is shown as new.",
+    "diff": {
+      "replaced": "Replaced",
+      "added": "Added",
+      "widened": "Widened",
+      "withheld": "The addon asks for it, you do not give it",
+      "narrowed": "Narrowed",
+      "removed": "Removed"
+    },
+    "unfilled": {
+      "setting": "setting",
+      "secret": "secret"
+    },
+    "scopes": "Permissions",
+    "noScopes": "The addon asks for no permissions",
+    "give": "Give",
+    "giveScope": "Give the permission “{scope}”",
+    "required": "required",
+    "why": "Why:",
+    "countsAs": "In effect it counts as “{objects}”: the addon can change the condition itself.",
+    "reset": "Reset choices",
+    "objects": "Whose data",
+    "fields": "Fields with personal data and credentials",
+    "most": "At most {max}",
+    "noTariffs": "The panel has no plans",
+    "noPrices": "Empty: the addon sets no prices in this currency",
+    "price": {
+      "min": "from",
+      "max": "to"
+    },
+    "segment": {
+      "title": "Which subscriptions",
+      "hint": "A subscription fits when it matches every condition you fill in. At least one is required.",
+      "tariffs": "Plans",
+      "groups": "Groups",
+      "folders": "Folders",
+      "states": "State",
+      "tags": "Tags",
+      "tagsHint": "Separated by commas"
+    },
+    "segmentEmpty": "Set at least one condition: without any, every subscription would be open",
+    "wantNumber": "Enter a number from {min} to {max}",
+    "wantPrices": "Both bounds are needed, the first no higher than the second",
+    "contacts": "Days a person stays a contact",
+    "contactsHint": "Since they last wrote to the bot. At most {max}",
+    "devUntil": "The developer mode permissions last until {until}, then the addon stops.",
+    "pairs": "What it reads and where it can send it",
+    "nowhere": "nowhere",
+    "egress": "Where it connects",
+    "noEgress": "It connects to nothing outside",
+    "links": "Links for subscribers",
+    "secrets": "Secrets",
+    "contributions": "What it adds to the panel",
+    "inactive": "Works later",
+    "changed": "The addon or its permissions changed while the window was open. Review it again.",
+    "unchecked": {
+      "local": "This addon comes from a file: mikan has not checked its code.",
+      "other": "This addon is by a third-party author: mikan has not checked its code."
+    },
+    "ack": "I understand that mikan has not checked the code, and I trust the author",
+    "kept": {
+      "title": "Data of the previous installation",
+      "text": "A removed addon of the same name ({iid}) left its data. Without a signature there is no way to tell that the new addon is by the same author.",
+      "transfer": "Give it to this addon",
+      "discard": "Delete it for good. It cannot be restored, even if the addon does not start"
+    },
+    "takeHolder": "Take the bot from {holder}: it will no longer answer subscribers and loses the chats granted to it.",
+    "takeHolderAck": "Hand the bot to this addon",
+    "stopped": "The addon is stopped, so it cannot take the bot from another one. Start it first, then install again.",
+    "openStopped": "Open the addon",
+    "reauth": "The addon has critical permissions: confirm with your password.",
+    "notReady": "It cannot be approved yet: one of the permissions has no conditions set.",
+    "readOnly": "A support operator can see the permissions but cannot approve an addon.",
+    "openDevMode": "Turn on developer mode"
+  },
+  "addonInstall": {
+    "group": "Addons v3",
+    "open": "Open",
+    "updateTo": "updating to {version}",
+    "openLabel": "Open the card: {name}",
+    "loadFailed": "Could not load the addons v3",
+    "gone": "There is no such addon v3",
+    "goneText": "It was removed, or the link is wrong.",
+    "tabs": {
+      "label": "Sections of the addon",
+      "overview": "State",
+      "rights": "Permissions",
+      "activity": "Activity",
+      "chats": "Chats",
+      "alerts": "Alerts",
+      "settings": "Settings"
+    },
+    "state": {
+      "pending_consent": "awaits approval",
+      "installing": "starting",
+      "running": "running",
+      "degraded": "running with errors",
+      "not_isolated": "stopped by the server",
+      "suspended": "suspended",
+      "stopped": "stopped",
+      "crashloop": "crashing",
+      "revoked": "revoked",
+      "outdated": "unsafe version"
+    },
+    "reason": {
+      "admin": "An administrator of the panel decided so.",
+      "emergency_stop": "Emergency stop: pressed in the panel or on the server.",
+      "dev_mode": "The developer mode is over, and the permissions were given in it. A new approval is needed.",
+      "revoked": "The addon or this version was revoked. Only an update to another version brings it back.",
+      "key_revoked": "The publisher's key is revoked. The addon can only be removed.",
+      "outdated": "The version is below the safe one. An update helps.",
+      "crashloop": "The addon crashed several times in a row, and the server stopped it.",
+      "start_failed": "The addon did not start.",
+      "host_refused": "The server refused to run this build.",
+      "host": "The addon was stopped on the server."
+    },
+    "degraded": {
+      "session_stale": "The addon has not been in touch for a while.",
+      "lane_silent": "The addon does not take work from its queue.",
+      "migrate_failed": "The addon did not move its data after an update.",
+      "reported": "The addon itself reported a problem.",
+      "check_failed": "The last check of the settings failed.",
+      "restarts": "The container restarted several times within 10 minutes.",
+      "out_of_memory": "The container ran out of memory.",
+      "not_isolated": "The server stopped the container: the firewall rules that keep addons apart are gone and did not come back. The addon starts by itself once they do."
+    },
+    "from": {
+      "catalog": "mikan catalog",
+      "registry": "community registry",
+      "source": "source",
+      "local": "from a file"
+    },
+    "about": "About the addon",
+    "source": "From",
+    "fingerprint": "Publisher's key",
+    "installedAt": "Installed",
+    "changedAt": "Changed",
+    "role": "Role",
+    "holder": "answers in the bot",
+    "payment": "takes payments",
+    "reenter": "The secrets cannot be read: the panel cannot decrypt them. Enter them again in the settings.",
+    "reenterTab": "enter the secrets again",
+    "outcome": {
+      "failed": "The last start failed",
+      "refused": "The server would not run the build",
+      "version": "version {version}"
+    },
+    "health": {
+      "title": "Link with the panel",
+      "none": "The addon has not been in touch yet.",
+      "session": "Last in touch",
+      "sdk": "Written with",
+      "lanes": "Queues",
+      "laneOk": "takes work",
+      "laneSilent": "silent",
+      "unread": "Does not read events",
+      "unreadSince": "since {when}",
+      "report": "Says of itself",
+      "reportOk": "all is well",
+      "reportDegraded": "there is a problem",
+      "check": "Check of the settings",
+      "checkStatus": {
+        "ok": "passed",
+        "warn": "with remarks",
+        "fail": "failed"
+      },
+      "refusal": "Last refused connection",
+      "migration": "Moving data",
+      "migrationOf": "from {from} to {to}, failures: {n}",
+      "migrationFailed": "The addon does not try again until the next update."
+    },
+    "update": {
+      "title": "Update to {version}",
+      "waiting": "Approved, the server is starting it. Until then version {version} runs.",
+      "starting": "Approved, the server is starting it.",
+      "stopped": "Approved. It takes over once the addon is started.",
+      "suspended": "Approved, but the permissions of the update are suspended.",
+      "changes": "What changes",
+      "do": "Update to {version}",
+      "again": "Approve again"
+    },
+    "rights": {
+      "title": "Permissions",
+      "sub": "Approved {when}, version {version}",
+      "given": "Given",
+      "notGiven": "Not given",
+      "none": "The addon has no permissions",
+      "optional": "optional",
+      "required": "required",
+      "edit": "Change permissions",
+      "contacts": "A person stays a contact for {n, plural, one {# day} other {# days}} after they wrote to the bot",
+      "events": "Receives events",
+      "inactive": "Does not work yet",
+      "inactiveReason": {
+        "phase": "comes in later versions of the panel",
+        "unsupported": "this version of the panel does not know it"
+      },
+      "devUntil": "The developer mode permissions last until {until}.",
+      "refused": "This version of the panel does not accept the addon's manifest: {why}. The permissions can only be narrowed.",
+      "suspended": "The permissions are suspended: the addon can do nothing now."
+    },
+    "edit": {
+      "title": "Permissions of the addon",
+      "sub": "Takes effect from the addon's next request",
+      "save": "Save permissions",
+      "saved": "{name}: permissions changed",
+      "required": "The author calls this permission required: without it the addon may not work.",
+      "textOf": {
+        "given": "Now: {text}",
+        "asked": "As the addon asks: {text}"
+      },
+      "chosen": "New choice: {what}",
+      "unassessed": "The description and the level of the new choice appear once you save.",
+      "narrowOnly": {
+        "update": "The approved update has not taken over yet: until then the permissions can only be narrowed.",
+        "refused": "The panel does not accept the addon's manifest: the permissions can only be narrowed.",
+        "suspended": "The permissions are suspended: for now they can only be narrowed."
+      },
+      "changed": "The permissions have changed since. Load them again: your choices will be lost.",
+      "loadAnew": "Load again",
+      "reauth": "You are giving critical permissions: confirm with your password."
+    },
+    "actions": {
+      "title": "Actions",
+      "suspend": "Suspend",
+      "emergency_stop": "Emergency stop",
+      "resume": "Resume",
+      "stop": "Stop",
+      "start": "Start",
+      "remove": "Remove"
+    },
+    "ask": {
+      "suspend": {
+        "title": "Suspend {name}?",
+        "text": "The permissions end at once and the container stops. The data stay, and you can resume the addon at any time."
+      },
+      "emergency_stop": {
+        "title": "Stop {name} at once?",
+        "text": "The permissions end at once, and the server stops the container out of turn, without letting the addon finish. The data stay. Pressed again, it asks the server again."
+      },
+      "resume": {
+        "title": "Resume {name}?",
+        "text": "The addon gets back all the permissions it had."
+      },
+      "stop": {
+        "title": "Stop {name}?",
+        "text": "The addon gets up to 10 seconds to finish. The permissions stay, and it can be started without a new approval.",
+      "holderText": "The addon gets up to 10 seconds to finish."
+      },
+      "remove": {
+        "title": "Remove {name}?",
+        "text": "The permissions, secrets and settings are erased at once. The addon's data are kept for 30 more days: installing the same addon by the same publisher brings them back."
+      }
+    },
+    "warn": {
+      "holder": "The bot goes silent while the addon does not run.",
+      "payment": "Buyers will not be able to use its payment method.",
+      "paymentRemoved": "Buyers will lose this payment method, the provider keys will be erased, and open invoices will no longer be checked.",
+      "reauth": "The addon has critical permissions: confirm with your password."
+    },
+    "done": {
+      "suspend": "{name}: suspended",
+      "emergency_stop": "{name}: stopped at once",
+      "resume": "{name}: permissions are back",
+      "stop": "{name}: stopped",
+      "start": "{name}: the server is starting the addon",
+      "remove": "{name}: removed"
+    },
+    "stopNotConfirmed": "{name}: the server did not confirm the stop. The addon has no access to the panel already, but its process may still run.",
+    "fromNamed": "source “{title}”",
+    "notStopped": "{name}: the server did not confirm the stop. The addon's permissions are gone already, but its process may still run.",
+    "readOnly": "A support operator can see the addon but cannot change it.",
+    "objects": {
+      "subject": "the person who asked",
+      "contacts": "the addon's contacts",
+      "own": "made by the addon",
+      "segment": "a segment of subscriptions",
+      "all": "all",
+      "event": "of the event",
+      "granted": "the chats given",
+      "bot_contacts": "the bot's contacts",
+      "refs": "those named in the manifest"
+    },
+    "fields": {
+      "pii": "personal data",
+      "credential": "subscription links"
+    },
+    "budgets": {
+      "days_per_day": "Days a day",
+      "bytes_per_day": "Traffic a day",
+      "switches_per_day": "Tariff switches a day",
+      "users_per_day": "Subscriptions a day",
+      "tariffs": "Tariffs to create on",
+      "actions_per_day": "Actions a day",
+      "changes_per_day": "Changes a day",
+      "price_per_30d_bounds": "Price per 30 days",
+      "package_price_per_gib_bounds": "Price per GiB",
+      "transfers_per_day": "Transfer requests a day",
+      "identities_per_day": "Links a day",
+      "checks_per_day": "Node checks a day",
+      "credit_minor_per_day": "Amount a day, in the balance's currency",
+      "discount_pct_max": "Discount at most, %",
+      "codes_per_day": "Promo codes a day",
+      "uses_per_code_max": "Uses of a code at most",
+      "messages_per_day": "Messages a day",
+      "alerts_per_day": "Notifications a day",
+      "recipients_per_day": "Recipients a day"
+    },
+    "axis": {
+      "segment": "other conditions of the segment",
+      "contacts": "Window of contacts, days",
+      "egress": "Connection to a host",
+      "settings": "Hosts from the settings",
+      "settings_hosts": "Setting with a host",
+      "links": "Links in bot messages",
+      "secret": "Secret",
+      "secret_hosts": "Host of a secret",
+      "secret_inject": "Place of a secret in the request",
+      "secret_delivery": "How the addon gets a secret",
+      "contribution": "Contribution to the panel",
+      "runtime": "Runtime",
+      "publisher": "Publisher's key",
+      "payment_api_hosts": "Host of the payment system",
+      "payment_checkout_hosts": "Checkout page",
+      "payment_capabilities": "Payment capability"
+    }
+  },
+  "paymentMethod": {
+    "title": "Payment method",
+    "offer": "Offer to buyers",
+    "offerSub": "Turns on only if the provider accepts the saved keys. A method that is off makes no new invoices; open ones can still be paid.",
+    "asking": "Asking the provider, this may take up to 40 seconds…",
+    "on": "{name}: payment method is on",
+    "offDone": "{name}: payment method is off",
+    "changed": "The settings or the addon itself changed while the provider was answering. Check them and turn the method on again",
+    "availableText": "Buyers see this method while sales are on.",
+    "missing": "Not filled in:",
+    "checkoutHosts": "Checkout pages",
+    "lastError": "Last failure",
+    "webhookHidden": "Only the panel administrator can see the notification address.",
+    "strict": "The provider did not accept these values, the previous keys are kept. While the method is on, only what it accepts can be saved.",
+    "setUp": "Set up",
+    "setUpLabel": "Set up payment method: {name}",
+    "state": {
+      "available": "available",
+      "hidden": "hidden from buyers",
+      "off": "off"
+    },
+    "reason": {
+      "off": "Buyers do not see this method: it is off.",
+      "incomplete": "Buyers do not see this method: some settings or keys are not filled in.",
+      "secrets_reenter": "Buyers do not see this method: the panel cannot decrypt the saved keys. Enter them again.",
+      "not_polling": "Buyers do not see this method: it is on, but the addon does not respond.",
+      "suspended": "Buyers do not see this method: the addon's permissions are suspended.",
+      "stopped": "Buyers do not see this method: the addon is stopped.",
+      "no_rubles": "Buyers do not see this method: it does not accept roubles, and the panel sells only for them."
+    },
+    "failure": {
+      "addon_unavailable": "The addon was not taking requests: it was stopped or restarting",
+      "addon_timeout": "The addon did not answer in time",
+      "adapter_bad_answer": "The addon gave a malformed answer",
+      "checkout_host_denied": "The addon tried to send a buyer to {host}, which is not among its checkout pages; no invoice was created",
+      "bad_credentials": "The provider did not accept the keys",
+      "provider_unavailable": "The provider does not respond"
+    }
+  },
+  "addonActivity": {
+    "title": "What the addon did",
+    "ownerOnly": "Only the panel's owner sees what the addon did.",
+    "count": "Count",
+    "empty": "The addon did nothing in this time",
+    "emptyText": "What it read, sent and connected to shows here. The counts are up to a minute behind.",
+    "period": {
+      "label": "Period",
+      "1": "Day",
+      "7": "7 days",
+      "30": "30 days"
+    },
+    "days": {
+      "title": "By day",
+      "sub": "By your device's clock",
+      "date": "Day",
+      "none": "No reads, messages, refusals or traffic in this time.",
+      "objects": "Records with personal data read",
+      "messages": "Bot messages",
+      "traffic": "Traffic outside",
+      "refused": "Refusals and failures"
+    },
+    "changes": {
+      "title": "Changes",
+      "sub": "What the addon changed in the panel, the latest first",
+      "none": "The addon changed nothing.",
+      "failed": "Could not load more. Try again."
+    },
+    "people": {
+      "title": "Personal data and messages",
+      "sub": "Reads of names, Telegram and other personal data, messages and files that came to the bot",
+      "scope": "Permission",
+      "selector": "Whose",
+      "calls": "Times",
+      "objects": "Records",
+      "noReads": "The addon read no personal data.",
+      "payments": "Payments: invoices and the provider's notifications"
+    },
+    "messages": {
+      "title": "Bot",
+      "none": "The addon did nothing as the bot.",
+      "sent": "Sent",
+      "edited": "Edited",
+      "deleted": "Deleted",
+      "refused": "Refused: {code}"
+    },
+    "refusals": {
+      "title": "Refusals",
+      "sub": "What the addon asked and the panel did not give",
+      "none": "There were no refusals.",
+      "why": "Why",
+      "operation": "Operation",
+      "other": "various",
+      "more": "{n} more kinds of refusals. The most frequent are shown."
+    },
+    "hosts": {
+      "title": "Where it connected",
+      "sub": "The names of the servers come from the addon",
+      "none": "The addon connected to nothing outside.",
+      "host": "Server",
+      "up": "Sent",
+      "down": "Received",
+      "conns": "Connections",
+      "secrets": "With a secret",
+      "failed": "Failed",
+      "other": "the rest",
+      "more": "{n} more servers. Those with the most traffic and refusals are shown."
+    },
+    "failure": {
+      "method": "wrong method",
+      "source": "unknown address",
+      "limit": "too many connections",
+      "budget": "traffic used up",
+      "host": "not on the list",
+      "port": "port not allowed",
+      "telegram": "Telegram is closed",
+      "panel": "address of the panel or a node",
+      "address": "closed address",
+      "sni_missing": "no name in TLS",
+      "sni_mismatch": "another name in TLS",
+      "ech": "hidden name in TLS",
+      "not_tls": "not TLS",
+      "hello_invalid": "broken TLS",
+      "hello_timeout": "TLS did not start",
+      "hello_too_large": "TLS start too large",
+      "dns": "name not found",
+      "connect": "no connection",
+      "timeout": "no answer in time",
+      "tls": "certificate refused",
+      "too_large": "answer too large",
+      "encoding": "unknown compression",
+      "scheme": "not https"
+    },
+    "limit": {
+      "title": "Traffic outside",
+      "sub": "For a UTC day, both ways",
+      "noHosts": "This addon has nowhere to connect: its list has no servers.",
+      "closed": "The way outside is closed.",
+      "used": "Today: {used} of {limit}.",
+      "lowered": "You lowered the limit; the addon's tier gives {max} MiB.",
+      "label": "Limit, MiB a day",
+      "hint": "From 0 to {max}. 0 closes the way outside. Works from the next connection.",
+      "range": "A whole number from 0 to {max}.",
+      "save": "Save the limit",
+      "restore": "Restore the tier's limit",
+      "saved": "{name}: the traffic limit is changed",
+      "reauth": "You raise the limit of an addon with critical permissions: confirm with your password.",
+      "changed": "The limit was changed meanwhile. Check it and save again."
+    },
+    "budgets": {
+      "title": "Budgets now",
+      "sub": "How much of what is allowed is spent",
+      "used": "{used} of {limit}",
+      "ends": "Renews {when}"
+    }
+  },
+  "addonChats": {
+    "title": "Chats to publish in",
+    "sub": "Groups and channels the addon writes to as the bot",
+    "notGiven": "The addon may not publish in chats. The bot's holder gets this permission; you can give it under Permissions.",
+    "none": "No chats yet. The addon writes only to people who wrote to the bot themselves.",
+    "type": {
+      "group": "group",
+      "supergroup": "supergroup",
+      "channel": "channel"
+    },
+    "topic": "topic {n}",
+    "members": "{n, plural, one {# member} other {# members}}",
+    "granted": "Granted {when}",
+    "lostAt": "The grant ended {when}",
+    "lost": "not in force",
+    "reason": {
+      "migrated": "The group became a supergroup with another id. Grant it again.",
+      "bot_not_member": "The bot was removed from the chat.",
+      "bot_cannot_post": "The bot is no longer allowed to post in the chat.",
+      "closed_chat": "The panel uses the chat itself now: notifications, alerts, the status or the required channel.",
+      "other": "The panel ended the grant."
+    },
+    "revoke": "Revoke",
+    "forget": "Remove from the list",
+    "revokeTitle": "Revoke the chat “{title}”?",
+    "revokeText": "The addon cannot write there from its next request on. What it sent stays in the chat.",
+    "revoked": "The chat “{title}” is revoked",
+    "chat": "Chat",
+    "chatHint": "A numeric id, @name or a t.me link to the chat or to a message in it. The bot must be in the chat and allowed to post, and your Telegram account its creator or an administrator.",
+    "thread": "Forum topic",
+    "threadHint": "The topic's number, to allow that topic alone: it is in the link to the topic. Empty means the whole chat.",
+    "threadWrong": "Enter the topic's number: a whole number above zero",
+    "check": "Check",
+    "grantTitle": "Grant the chat to the addon?",
+    "grant": "Grant",
+    "grantedDone": "The chat “{title}” is granted",
+    "public": "The chat is public: anyone can read what the addon writes there.",
+    "reads": "What the addon reads and could send to this chat",
+    "readsNothing": "The addon reads nothing.",
+    "readsUnknown": "The panel does not accept the addon's manifest and does not know what it reads.",
+    "level": "The addon's permissions with this chat",
+    "reauth": "With this chat the addon's permissions are critical: confirm with your password.",
+    "readOnly": "Only the administrator grants chats.",
+    "gone": "{id}: this chat is not granted to the addon",
+    "noChats": "First grant the addon a chat under Chats."
+  },
+  "addonAlerts": {
+    "title": "The addon's alerts",
+    "sub": "The last 200 at most, newest first",
+    "none": "No alerts",
+    "noneText": "What the addon warns the administrator about will show here.",
+    "out": "Send to the alert channels",
+    "outHint": "Once a minute at most, the rest go as one message. When off, the alerts stay here only.",
+    "outOn": "The addon's alerts go to the alert channels too",
+    "outOff": "The addon's alerts stay in the panel",
+    "says": "{name} says",
+    "fresh": "new",
+    "hidden": "The text is hidden: it may hold subscribers' data.",
+    "level": {
+      "info": "info",
+      "warn": "warning",
+      "error": "error"
+    },
+    "unread": "{n, plural, one {# unread alert} other {# unread alerts}}"
+  },
+  "ownBot": {
+    "title": "Your own bot",
+    "sub": "Your code answers subscribers, while the bot's token and payments stay with the panel",
+    "open": "Connect your own bot",
+    "hint": "Your own code on aiogram, grammY or another framework can answer in the bot.",
+    "notHere": "Not available here yet",
+    "notHereText": "Addons v3 are not turned on for this panel. Connect your own bot by the guide on the Telegram page.",
+    "noToken": "Connect the bot first: without a token from @BotFather there is nowhere to answer.",
+    "connect": "Connect the bot",
+    "formTitle": "What the bot will be",
+    "warn": "mikan does not check the code of your own bot. It sees the messages of subscribers and answers on behalf of the service.",
+    "name": "Name",
+    "nameHint": "Latin letters, digits and hyphens. If a bot with this name is installed already, the form updates it.",
+    "runtime": "Where it runs",
+    "external": "Process on the server",
+    "container": "Docker image",
+    "runtimeHint": {
+      "external": "You run the bot yourself on the panel's server. Developer mode is not needed.",
+      "container": "The panel runs the container. It has no internet access and talks to Telegram through the panel."
+    },
+    "image": "Image with its digest",
+    "imageHint": "As in RepoDigests of docker inspect: name@sha256:…",
+    "scopes": "What the bot may do",
+    "scopesHint": "It may always answer subscribers. Turn off what it does not need: the permissions window will show only what is on.",
+    "scope": {
+      "notices": "Notices of payments and expiry",
+      "read": "Subscription and balance of the person it talks to",
+      "act": "Actions on the subscription",
+      "invoice": "Sales and top-ups",
+      "service": "About the service",
+      "catalog": "Tariffs and prices",
+      "link": "Transfer and unlink of a subscription",
+      "chats": "Posting to chats"
+    },
+    "scopeText": {
+      "notices": "The panel tells the bot about payments and expiry of those who wrote to it",
+      "read": "Only of the one who writes to the bot",
+      "act": "Menu, current subscription, a new link and unbinding a device when the subscriber asks",
+      "invoice": "Invoices through the panel's checkout, trials and free plans",
+      "service": "Name, support contact, languages",
+      "catalog": "Tariffs, packages and payment methods",
+      "link": "Critical: the subscription goes to another account. The owner confirms each request with a panel button",
+      "chats": "You grant groups and channels to the bot on its page, all others stay closed to it"
+    },
+    "transfers": "Transfer requests a day",
+    "upTo": "From 1 to {max}",
+    "messages": "Messages on its own initiative a day",
+    "messagesHint": "Up to {max}. Answers to subscribers do not count.",
+    "links": "Sites for links",
+    "linksHint": "Domains separated by commas, up to {max}. The panel's domains are allowed anyway; the bot cannot send links to any others.",
+    "manifest": "Manifest",
+    "manifestSub": "The mikan.addon.json file the form writes for you",
+    "manifestWrong": "It appears once the form is filled in correctly.",
+    "copyManifest": "Copy the manifest",
+    "copied": "Copied",
+    "wrong": {
+      "name": "2 to 32 characters: lowercase Latin letters, digits and hyphens, a letter first",
+      "image": "An image with its digest is needed: ghcr.io/me/bot@sha256:…",
+      "host": "“{host}” is not a domain: write it as shop.example, without https:// or a path",
+      "links": "No more than {max} domains",
+      "owner": "A user name or UID, without spaces or the $ sign"
+    },
+    "credentials": "What is left is to give the bot its token. Run on the server as root:",
+    "owner": "The user the bot runs as",
+    "ownerHint": "A name or UID. Only this user and root can read the files with the tokens.",
+    "copyCommand": "Copy the command",
+    "credentialsNext": "The command prints the paths of the files and the address for the bot, MIKAN_BOT_API. Start your bot with them. If the server has not taken the installation yet, wait a minute and try again.",
+    "handshake": "A bot without an SDK does not tell the panel that it runs. Run this as the bot's user, with the same variables the bot has:",
+    "handshakeNext": "The answer 200: the panel shows it as running, and new permissions take effect. Repeat it at every start of the bot and after an update by the form. A bot on an SDK does this itself.",
+    "openCard": "Open the addon's card"
+  },
+  "botHolder": {
+    "title": "The service bot",
+    "now": "{holder} answers in the bot now.",
+    "nowSilent": "The bot is with {holder}, which does not run: nobody answers the subscribers now.",
+    "nobody": "Nobody answers in the bot now.",
+    "gives": "What the addon will be able to do with the bot",
+    "take": "Make it the holder",
+    "takeTitle": "Hand the bot to {name}?",
+    "takeFrom": "{name} will answer subscribers instead of {holder}. {holder} loses the bot, the chats granted to it and its open questions to subscribers; its other permissions stay.",
+    "takeFree": "{name} will answer subscribers: nobody answers in the bot now.",
+    "reauth": "The bot's holder sees the messages of every subscriber: confirm with your password.",
+    "taken": "{name} answers in the bot now",
+    "faceKept": "Telegram did not remove the previous holder's commands or menu button yet. The panel tries again in a minute.",
+    "refused": {
+      "addon_state": "Only a running addon can get the bot: start it first."
+    },
+    "who": "Who answers in the bot",
+    "whoSub": "The addon that gets the subscribers' messages",
+    "nobodyText": "Nobody: the subscribers' messages are kept for a day, and only the official bot gets them. Another addon answers those that come after it gets the bot.",
+    "previous": "{name} answered before it",
+    "nobodyAfter": "If it is stopped or removed, nobody answers in the bot.",
+    "officialReturns": "If it is stopped or removed, the official addon takes the bot back.",
+    "officialGone": "The official bot is removed: if the holder is stopped, nobody will answer in the bot.",
+    "officialStopped": "The official addon does not run: if this one is stopped or removed, nobody will answer in the bot. Start the official one first.",
+    "officialWaits": "The official addon will not take the bot by itself now: if this one is stopped or removed, nobody will answer in the bot. You can hand the bot to the official one on its card.",
+    "halt": {
+      "stop": {
+        "official": "The bot goes to the official addon, and this one loses the bot's permissions and the chats granted to it. After a start you will have to hand it the bot and grant the chats again.",
+        "nobody": "Nobody answers in the bot until you start this addon or hand the bot to another."
+      },
+      "remove": {
+        "official": "The bot goes to the official addon.",
+        "nobody": "Nobody answers in the bot until you hand it to another addon."
+      }
+    },
+    "offers": "The bot can be handed to"
+  },
   "addonSettings": {
     "title": "Settings of the addon",
     "none": "Nothing is saved yet",
@@ -7599,7 +8365,9 @@
         "next_tariff": "Next plan set",
         "next_tariff_clear": "Next plan removed",
         "remove_inactive": "Inactive subscription deleted",
-        "delete_app_report": "Problem report deleted"
+        "delete_app_report": "Problem report deleted",
+        "trial": "Trial given through an addon",
+        "free_plan": "Free plan given through an addon"
       },
       "lifecycle": {
         "update": "Subscription rules changed"
@@ -7643,11 +8411,15 @@
         "archive": "Plan archived"
       },
       "payment": {
-        "refund": "Payment refunded"
+        "refund": "Payment refunded",
+        "invoice": "Invoice opened by an addon",
+        "asked": "Balance payment requested by an addon"
       },
       "balance": {
         "topup": "Top-up decided",
-        "adjust": "Balance changed by hand"
+        "adjust": "Balance changed by hand",
+        "credit": "Balance credited by an addon",
+        "topup_sent": "Top-up sent for review by an addon"
       },
       "webhook": {
         "create": "Webhook address added",
@@ -7661,6 +8433,8 @@
         "clear": "Traffic by site deleted"
       },
       "addon": {
+        "call": "An addon made a change",
+        "call_refused": "An addon was refused a change",
         "emergency_stop": "Addon stopped by a command on the server",
         "crashloop": "An addon kept crashing and was stopped by the server",
         "update_failed": "An addon's update did not start and is given up",
@@ -7674,10 +8448,20 @@
         "grant_raised_in_dev_mode": "Permissions of an addon widened in developer mode",
         "session": "An addon signed in to the panel",
         "status": "An addon reported its state",
+        "egress_limit": "Limit of an addon's traffic outside changed",
+        "alerts_out": "Sending of an addon's alerts to the admin's channels changed",
+        "chat_granted": "Chat granted to an addon",
+        "chat_revoked": "Chat taken back from an addon",
+        "chat_published": "A chat of an addon became public",
+        "holder_lost": "Addon no longer holds the bot",
+        "holder_returned": "Bot returned to an addon: the new holder did not start",
+        "bot_taken": "Addon became the holder of the bot",
         "grant_requested": "An addon asked for one more permission",
         "grant_request_answered": "Answer to an addon's request for a permission",
         "page_call": "A support operator called an addon from its page",
         "page_left": "An addon left its page",
+        "payment_enabled": "Payment method switched on",
+        "payment_disabled": "Payment method switched off",
         "settings_saved": "Settings of an addon saved",
         "secret_set": "Secret of an addon entered",
         "secret_cleared": "Secret of an addon cleared",
@@ -7693,6 +8477,8 @@
         "resume_undone": "Resume of an addon undone: the server did not take the request",
         "installed": "Addon installed",
         "approved": "Permissions of an addon approved",
+        "auto_installed": "Official bot installed automatically",
+        "migrated": "Addon moved to the new protocol with the rights it had",
         "version_approved": "Another version of an addon approved",
         "updated": "Addon moved to the approved version",
         "install_undone": "Installation of an addon undone: the server did not take the request",
@@ -7764,6 +8550,15 @@
     "labelPlaceholder": "Order number",
     "key": "API key",
     "keyHint": "Latin letters, digits and _, starting with a letter; cannot be changed later",
+    "classLabel": "Addon access",
+    "classOf": "Addon access to “{name}”",
+    "classHint": "Only an addon with the permission for custom fields sees and changes an open field. Personal data also takes the permission for it.",
+    "class": {
+      "admin": "Closed",
+      "pii": "Personal data",
+      "public": "Open"
+    },
+    "classSaved": "Addon access changed",
     "add": "Add field",
     "created": "Field “{label}” added",
     "renameTitle": "Rename field",

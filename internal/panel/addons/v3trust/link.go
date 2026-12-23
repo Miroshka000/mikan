@@ -44,6 +44,9 @@ type Verified struct {
 	Body, Sig []byte
 	// Source is where the version was built from: by the doc that lists it, else by its author.
 	Source *manifest.Source
+	// RepoID and OwnerID are GitHub's numbers of the author's repository and of its owner, by the
+	// registry's doc: of any other origin, or a doc that does not say, 0.
+	RepoID, OwnerID int64
 	// Doc is the doc that lists it, nil for local.
 	Doc *Document
 }
@@ -99,7 +102,7 @@ func Link(doc *Document, version string, body []byte) (Verified, error) {
 	}
 	v := Verified{Kind: o.Kind, SourceID: o.SourceID, Tier: TierOf(o.Kind), IID: doc.Entry.IID, Ref: m.Ref, Version: m.Version,
 		Signer: signer, PublisherFP: addontrust.Fingerprint(signer), Digest: listed.Digest, ManifestSHA256: sha, Manifest: m,
-		Body: body, Sig: sig, Source: listed.Source, Doc: doc}
+		Body: body, Sig: sig, Source: listed.Source, RepoID: doc.RepoID, OwnerID: doc.OwnerID, Doc: doc}
 	if v.Source == nil {
 		v.Source = m.Source
 	}

@@ -48,6 +48,406 @@
         ],
         "type": "object"
       },
+      "Account": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "type": "string"
+          },
+          "balance": {
+            "$ref": "#/components/schemas/AccountBalance"
+          },
+          "current": {
+            "description": "Подписка, которую показывает меню; null — подписок нет",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "lang": {
+            "description": "Язык бота: ru или en",
+            "type": "string"
+          },
+          "membership": {
+            "$ref": "#/components/schemas/Membership"
+          },
+          "menu_message_id": {
+            "description": "Сообщение меню; null — его нет",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "offers": {
+            "description": "Продление и новые подписки, как в list-account-offers без kind",
+            "items": {
+              "$ref": "#/components/schemas/Offer"
+            },
+            "type": "array"
+          },
+          "subscriptions": {
+            "items": {
+              "$ref": "#/components/schemas/AccountSubscription"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "account",
+          "lang",
+          "current",
+          "menu_message_id"
+        ],
+        "type": "object"
+      },
+      "AccountBalance": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "topup_max": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Не больше этого за одно пополнение; null — границы нет"
+          },
+          "topup_min": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Не меньше этого за одно пополнение; null — границы нет"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "AccountDevice": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "name": {
+            "description": "Своё имя устройства; пусто — есть только имя от приложения: модель, система",
+            "type": "string"
+          },
+          "os": {
+            "type": "string"
+          },
+          "os_version": {
+            "type": "string"
+          },
+          "shared": {
+            "description": "Общее место приложений, которые не сообщают своего id",
+            "type": "boolean"
+          },
+          "traffic": {
+            "description": "Байты в обе стороны с тех пор, как устройство привязано",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "model",
+          "os",
+          "os_version",
+          "app",
+          "shared",
+          "traffic",
+          "last_seen_at"
+        ],
+        "type": "object"
+      },
+      "AccountGiven": {
+        "additionalProperties": false,
+        "properties": {
+          "summary": {
+            "description": "Срок и пределы одной строкой на языке бота",
+            "type": "string"
+          },
+          "user": {
+            "description": "id новой подписки",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "AccountInvoice": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "expires_at": {
+            "description": "До какого времени ждёт оплаты или ответа",
+            "format": "date-time",
+            "type": "string"
+          },
+          "pay_url": {
+            "description": "Адрес оплаты, только у pending",
+            "type": "string"
+          },
+          "payment": {
+            "description": "id платежа; у confirmation_pending его ещё нет",
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "description": "pending — ждёт оплаты по pay_url, paid — баланс списан, confirmation_pending — панель спросила подписчика",
+            "enum": [
+              "pending",
+              "paid",
+              "confirmation_pending"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "description": "Что куплено",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "title",
+          "amount"
+        ],
+        "type": "object"
+      },
+      "AccountPool": {
+        "additionalProperties": false,
+        "properties": {
+          "exhausted": {
+            "description": "Трафик группы кончился",
+            "type": "boolean"
+          },
+          "limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "packages": {
+            "description": "Остаток пакетов этой группы",
+            "format": "int64",
+            "type": "integer"
+          },
+          "used": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "used",
+          "limit",
+          "packages",
+          "exhausted"
+        ],
+        "type": "object"
+      },
+      "AccountSubscription": {
+        "additionalProperties": false,
+        "properties": {
+          "device_count": {
+            "description": "Сколько устройств привязано",
+            "format": "int64",
+            "type": "integer"
+          },
+          "device_limit": {
+            "description": "null — без предела",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "device_mode": {
+            "description": "bound — места занимают привязанные устройства, online — предел на подключённые разом",
+            "enum": [
+              "bound",
+              "online"
+            ],
+            "type": "string"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/AccountDevice"
+            },
+            "type": "array"
+          },
+          "expires_at": {
+            "description": "null — без срока",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "pools": {
+            "description": "Группы серверов со своим лимитом",
+            "items": {
+              "$ref": "#/components/schemas/AccountPool"
+            },
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "expiring",
+              "limited",
+              "expired",
+              "off"
+            ],
+            "type": "string"
+          },
+          "tariff": {
+            "description": "Название тарифа; пусто — без тарифа",
+            "type": "string"
+          },
+          "tariff_id": {
+            "description": "null — без тарифа",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "traffic": {
+            "$ref": "#/components/schemas/AccountTraffic"
+          },
+          "user": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "vars": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Переменные текстов на языке бота, кроме name",
+            "type": "object"
+          }
+        },
+        "required": [
+          "user",
+          "name",
+          "tariff_id",
+          "tariff",
+          "state",
+          "expires_at",
+          "traffic",
+          "device_mode",
+          "device_limit",
+          "device_count",
+          "vars"
+        ],
+        "type": "object"
+      },
+      "AccountTopup": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "null — сумму ещё не назвали"
+          },
+          "details": {
+            "description": "Реквизиты словами админа",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "type": "string"
+          },
+          "topup": {
+            "description": "id пополнения",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "topup",
+          "status",
+          "details"
+        ],
+        "type": "object"
+      },
+      "AccountTraffic": {
+        "additionalProperties": false,
+        "properties": {
+          "left": {
+            "description": "Сколько осталось вместе с пакетами; null — без лимита",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "null — без лимита",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "packages": {
+            "description": "Остаток пакетов",
+            "format": "int64",
+            "type": "integer"
+          },
+          "resets_at": {
+            "description": "null — трафик не сбрасывается",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "used": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used",
+          "limit",
+          "left",
+          "packages",
+          "resets_at"
+        ],
+        "type": "object"
+      },
       "Action": {
         "additionalProperties": false,
         "properties": {
@@ -180,6 +580,48 @@
         ],
         "type": "object"
       },
+      "AddonAccountReissueOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "reissued": {
+            "type": "boolean"
+          },
+          "user": {
+            "description": "id подписки",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user",
+          "reissued"
+        ],
+        "type": "object"
+      },
+      "AddonAccountUnbindOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "description": "id устройства",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unbound": {
+            "type": "boolean"
+          },
+          "user": {
+            "description": "id подписки",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user",
+          "device",
+          "unbound"
+        ],
+        "type": "object"
+      },
       "AddonAckInputBody": {
         "additionalProperties": true,
         "properties": {
@@ -255,6 +697,87 @@
         ],
         "type": "object"
       },
+      "AddonActivityView": {
+        "additionalProperties": false,
+        "properties": {
+          "budgets": {
+            "description": "Бюджеты прав с окном от часа и их расход сейчас",
+            "items": {
+              "$ref": "#/components/schemas/AddonBudgetView"
+            },
+            "type": "array"
+          },
+          "changes": {
+            "$ref": "#/components/schemas/AddonChangesView"
+          },
+          "egress": {
+            "$ref": "#/components/schemas/AddonEgressLimitView"
+          },
+          "hosts": {
+            "description": "До 200 хостов: сначала с большим объёмом, потом с большим числом отказов",
+            "items": {
+              "$ref": "#/components/schemas/AddonHostView"
+            },
+            "type": "array"
+          },
+          "hosts_all": {
+            "description": "Сколько хостов всего",
+            "format": "int64",
+            "type": "integer"
+          },
+          "hours": {
+            "description": "Часы, в которые аддон что-то делал, по порядку",
+            "items": {
+              "$ref": "#/components/schemas/AddonHourView"
+            },
+            "type": "array"
+          },
+          "messages": {
+            "description": "Что аддон делал от имени бота",
+            "items": {
+              "$ref": "#/components/schemas/AddonBotUseView"
+            },
+            "type": "array"
+          },
+          "reads": {
+            "description": "Чтения персональных данных; отстают до минуты",
+            "items": {
+              "$ref": "#/components/schemas/AddonReadView"
+            },
+            "type": "array"
+          },
+          "refusals": {
+            "description": "В чём панель аддону отказала: до 200 пар кода и операции, сначала самые частые",
+            "items": {
+              "$ref": "#/components/schemas/AddonRefusedCallView"
+            },
+            "type": "array"
+          },
+          "refusals_all": {
+            "description": "Сколько таких пар всего",
+            "format": "int64",
+            "type": "integer"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "changes",
+          "hours",
+          "reads",
+          "refusals",
+          "refusals_all",
+          "messages",
+          "hosts",
+          "hosts_all",
+          "budgets",
+          "egress"
+        ],
+        "type": "object"
+      },
       "AddonAgainst": {
         "additionalProperties": false,
         "properties": {
@@ -285,6 +808,157 @@
         "required": [
           "code",
           "by"
+        ],
+        "type": "object"
+      },
+      "AddonAlertInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "level": {
+            "enum": [
+              "info",
+              "warn",
+              "error"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "Простой текст, до 1000 знаков. Управляющие и невидимые знаки панель убирает, ссылок из текста не делает",
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "text"
+        ],
+        "type": "object"
+      },
+      "AddonAlertView": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "hidden": {
+            "description": "Текст скрыт: в нём могут быть данные подписчиков, а оператору поддержки их не показывают",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "level": {
+            "enum": [
+              "info",
+              "warn",
+              "error"
+            ],
+            "type": "string"
+          },
+          "seen_at": {
+            "description": "Нет — админ алерт ещё не видел",
+            "format": "date-time",
+            "type": "string"
+          },
+          "text": {
+            "description": "Слова аддона, простой текст, строки разделены \\n. Показывайте в рамке с именем аддона и без ссылок",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "text",
+          "at"
+        ],
+        "type": "object"
+      },
+      "AddonAlertsOutInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "out": {
+            "description": "false — алерты аддона остаются в панели, и те, что ещё не ушли, тоже",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "out"
+        ],
+        "type": "object"
+      },
+      "AddonAlertsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "alerts": {
+            "description": "До 200 последних, новые сверху",
+            "items": {
+              "$ref": "#/components/schemas/AddonAlertView"
+            },
+            "type": "array"
+          },
+          "out": {
+            "description": "Алерты аддона уходят и в каналы алертов админа, иначе остаются в панели",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "out",
+          "alerts"
+        ],
+        "type": "object"
+      },
+      "AddonAlertsSeenInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "upto": {
+            "description": "id последнего показанного алерта: пришедшие позже останутся непрочитанными",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "upto"
+        ],
+        "type": "object"
+      },
+      "AddonAlertsUnreadOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "installs": {
+            "description": "Только установки, у которых есть непрочитанные",
+            "items": {
+              "$ref": "#/components/schemas/AddonUnreadAlerts"
+            },
+            "type": "array"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "installs"
+        ],
+        "type": "object"
+      },
+      "AddonAnnotations": {
+        "additionalProperties": false,
+        "properties": {
+          "annotations": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Свои пометки аддона: ключ и текст",
+            "type": "object"
+          }
+        },
+        "required": [
+          "annotations"
         ],
         "type": "object"
       },
@@ -329,6 +1003,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "take_holder": {
+            "description": "Забрать бота у нынешнего держателя, если аддон просит bot:holder. Без этого при другом держателе — 409 holder_taken",
+            "type": "boolean"
+          },
           "totp": {
             "description": "Код из приложения вместе с паролем, если включена 2FA",
             "maxLength": 16,
@@ -355,6 +1033,404 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "AddonBalanceHistoryOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BalanceEntry"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "cursor следующей страницы; null — эта последняя",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "AddonBotButton": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "sub, devices, connect, renew, support, app, url или page",
+            "type": "string"
+          },
+          "icon": {
+            "description": "id премиум-эмодзи перед надписью",
+            "type": "string"
+          },
+          "id": {
+            "description": "Постоянный id кнопки",
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "page": {
+            "description": "Текст кнопки page: HTML Telegram с {переменными}",
+            "type": "string"
+          },
+          "row": {
+            "description": "В одном ряду с предыдущей",
+            "type": "boolean"
+          },
+          "text": {
+            "description": "Надпись, простой текст",
+            "type": "string"
+          },
+          "url": {
+            "description": "Адрес кнопки url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "text",
+          "on",
+          "row"
+        ],
+        "type": "object"
+      },
+      "AddonBotChannel": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "null — канал задан именем, а не числом",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "required": {
+            "description": "Без подписки на канал бот вместо меню показывает экран канала",
+            "type": "boolean"
+          },
+          "url": {
+            "description": "Ссылка, по которой вступают",
+            "type": "string"
+          }
+        },
+        "required": [
+          "required",
+          "id",
+          "url"
+        ],
+        "type": "object"
+      },
+      "AddonBotChat": {
+        "additionalProperties": false,
+        "properties": {
+          "granted_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "chat_id для методов отправки",
+            "format": "int64",
+            "type": "integer"
+          },
+          "thread_id": {
+            "description": "Выданная тема форума: message_thread_id обязателен и равен ей. Нет — выдан весь чат",
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "group",
+              "supergroup",
+              "channel"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "title",
+          "granted_at"
+        ],
+        "type": "object"
+      },
+      "AddonBotChatsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Чаты, в которые аддон может писать сейчас, новые сверху",
+            "items": {
+              "$ref": "#/components/schemas/AddonBotChat"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "AddonBotConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/AddonBotChannel",
+            "description": "Канал сервиса; null — не задан"
+          },
+          "clean_chat": {
+            "description": "Удалять сообщения подписчика, чтобы в чате было одно меню",
+            "type": "boolean"
+          },
+          "lang": {
+            "description": "Язык бота: ru или en",
+            "type": "string"
+          },
+          "menu": {
+            "description": "Кнопки главного меню по порядку",
+            "items": {
+              "$ref": "#/components/schemas/AddonBotButton"
+            },
+            "type": "array"
+          },
+          "mini_app": {
+            "description": "Mini App работает сейчас: включена и Telegram её откроет",
+            "type": "boolean"
+          },
+          "notify": {
+            "$ref": "#/components/schemas/AddonBotNotify"
+          },
+          "promo_button": {
+            "description": "Кнопка «Промокоды» работает сейчас",
+            "type": "boolean"
+          },
+          "quiet_night": {
+            "$ref": "#/components/schemas/AddonBotNight",
+            "description": "Часы без звука; null — выключены"
+          },
+          "texts": {
+            "$ref": "#/components/schemas/AddonBotTexts",
+            "description": "HTML Telegram с {переменными}"
+          }
+        },
+        "required": [
+          "lang",
+          "menu",
+          "texts",
+          "notify",
+          "mini_app",
+          "promo_button",
+          "clean_chat",
+          "quiet_night",
+          "channel"
+        ],
+        "type": "object"
+      },
+      "AddonBotNight": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "С какого часа",
+            "format": "int64",
+            "type": "integer"
+          },
+          "to": {
+            "description": "До какого часа",
+            "format": "int64",
+            "type": "integer"
+          },
+          "tz": {
+            "description": "Часовой пояс",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "tz"
+        ],
+        "type": "object"
+      },
+      "AddonBotNotify": {
+        "additionalProperties": false,
+        "properties": {
+          "expire_1d": {
+            "type": "boolean"
+          },
+          "expire_3d": {
+            "type": "boolean"
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "traffic_100": {
+            "type": "boolean"
+          },
+          "traffic_90": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expire_3d",
+          "expire_1d",
+          "expired",
+          "traffic_90",
+          "traffic_100"
+        ],
+        "type": "object"
+      },
+      "AddonBotTexts": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "expired": {
+            "type": "string"
+          },
+          "expiring": {
+            "type": "string"
+          },
+          "free_button": {
+            "description": "Надпись кнопки, простой текст",
+            "type": "string"
+          },
+          "main": {
+            "type": "string"
+          },
+          "renew": {
+            "type": "string"
+          },
+          "traffic_90": {
+            "type": "string"
+          },
+          "traffic_end": {
+            "type": "string"
+          },
+          "welcome": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "welcome",
+          "main",
+          "renew",
+          "expiring",
+          "expired",
+          "traffic_90",
+          "traffic_end",
+          "channel",
+          "free_button"
+        ],
+        "type": "object"
+      },
+      "AddonBotUseView": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "sent, edited, deleted или refused:\u003cкод или статус Telegram\u003e",
+            "type": "string"
+          },
+          "n": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "n"
+        ],
+        "type": "object"
+      },
+      "AddonBudgetView": {
+        "additionalProperties": false,
+        "properties": {
+          "ends": {
+            "description": "Когда бюджет снова полон",
+            "format": "date-time",
+            "type": "string"
+          },
+          "limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "used": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope",
+          "name",
+          "used",
+          "limit",
+          "unit",
+          "ends"
+        ],
+        "type": "object"
+      },
+      "AddonBuildsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "builds": {
+            "description": "Сначала новые, не больше 32",
+            "items": {
+              "$ref": "#/components/schemas/AddonLocalBuild"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "builds"
+        ],
+        "type": "object"
+      },
+      "AddonCampaignInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "campaign": {
+            "description": "Параметр /start как есть: c_ и код кампании",
+            "maxLength": 64,
+            "pattern": "^c_",
+            "type": "string"
+          }
+        },
+        "required": [
+          "campaign"
+        ],
+        "type": "object"
+      },
+      "AddonCampaignOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "tagged": {
+            "description": "false — метка не записана: у аккаунта уже есть метка или подписка, или такой кампании нет",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tagged"
+        ],
         "type": "object"
       },
       "AddonCatalogEntry": {
@@ -495,6 +1571,244 @@
         ],
         "type": "object"
       },
+      "AddonChangesView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "От новых к старым",
+            "items": {
+              "$ref": "#/components/schemas/AuditEntry"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "Передайте как before за следующей страницей; 0 — это всё",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
+      "AddonChatCard": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "members": {
+            "description": "Сколько в нём участников; нет — Telegram не сказал",
+            "format": "int64",
+            "type": "integer"
+          },
+          "thread_id": {
+            "description": "Тема форума; нет — весь чат",
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "description": "Название из Telegram, простой текст",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "group",
+              "supergroup",
+              "channel"
+            ],
+            "type": "string"
+          },
+          "username": {
+            "description": "Публичное имя без @; нет — чат закрытый. Публичный чат может читать любой",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "title"
+        ],
+        "type": "object"
+      },
+      "AddonChatCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "chat": {
+            "$ref": "#/components/schemas/AddonChatCard"
+          },
+          "chat_sha256": {
+            "description": "Хэш показанного: с ним идёт выдача, другой — 409 permissions_changed",
+            "type": "string"
+          },
+          "danger": {
+            "description": "Уровень прав аддона вместе с этим чатом",
+            "enum": [
+              "low",
+              "sens",
+              "crit"
+            ],
+            "type": "string"
+          },
+          "reads": {
+            "description": "Что аддон читает и сможет отправить в этот чат, строка на право, как в парах окна согласия. Пусто — он не читает ничего, или панель не принимает его манифест и не знает этого: тогда danger — crit",
+            "items": {
+              "$ref": "#/components/schemas/AddonWords"
+            },
+            "type": "array"
+          },
+          "requires_reauth": {
+            "description": "Выдать — с паролем и кодом 2FA, если она включена",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chat",
+          "reads",
+          "danger",
+          "requires_reauth",
+          "chat_sha256"
+        ],
+        "type": "object"
+      },
+      "AddonChatGrantInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "chat": {
+            "description": "Числовой id, @имя или ссылка t.me на чат или на сообщение в нём; ссылка-приглашение не подходит",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "chat_sha256": {
+            "description": "Из ответа проверки",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "password": {
+            "description": "Пароль админа, если requires_reauth",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "thread_id": {
+            "description": "Тема форума (message_thread_id): аддон сможет писать только в неё. 0 — весь чат",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "totp": {
+            "description": "Код из приложения вместе с паролем, если включена 2FA",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "chat_sha256",
+          "chat"
+        ],
+        "type": "object"
+      },
+      "AddonChatRef": {
+        "additionalProperties": false,
+        "properties": {
+          "chat": {
+            "description": "Числовой id, @имя или ссылка t.me на чат или на сообщение в нём; ссылка-приглашение не подходит",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "thread_id": {
+            "description": "Тема форума (message_thread_id): аддон сможет писать только в неё. 0 — весь чат",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "type": "object"
+      },
+      "AddonChatView": {
+        "additionalProperties": false,
+        "properties": {
+          "granted_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "members": {
+            "description": "Сколько в нём участников; нет — Telegram не сказал",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Почему аддон сюда не пишет: migrated — группа стала супергруппой с другим id, bot_not_member — бота убрали, bot_cannot_post — боту запретили писать, closed_chat — чат занят самой панелью. Нет — выдача действует",
+            "enum": [
+              "migrated",
+              "bot_not_member",
+              "bot_cannot_post",
+              "closed_chat"
+            ],
+            "type": "string"
+          },
+          "revoked_at": {
+            "description": "Когда панель сама сняла выдачу",
+            "format": "date-time",
+            "type": "string"
+          },
+          "thread_id": {
+            "description": "Тема форума; нет — весь чат",
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "description": "Название из Telegram, простой текст",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "group",
+              "supergroup",
+              "channel"
+            ],
+            "type": "string"
+          },
+          "username": {
+            "description": "Публичное имя без @; нет — чат закрытый. Публичный чат может читать любой",
+            "type": "string"
+          }
+        },
+        "required": [
+          "granted_at",
+          "id",
+          "type",
+          "title"
+        ],
+        "type": "object"
+      },
+      "AddonChatsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "chats": {
+            "description": "Новые сверху, вместе с теми, где выдачу сняла панель",
+            "items": {
+              "$ref": "#/components/schemas/AddonChatView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "chats"
+        ],
+        "type": "object"
+      },
       "AddonCheckOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -554,6 +1868,33 @@
         ],
         "type": "object"
       },
+      "AddonConfirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_at": {
+            "description": "До какого времени ждёт ответа",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "confirmation_pending"
+            ],
+            "type": "string"
+          },
+          "user": {
+            "description": "id подписки",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "user",
+          "expires_at"
+        ],
+        "type": "object"
+      },
       "AddonConsentPreviewInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -605,6 +1946,21 @@
         },
         "required": [
           "window_days"
+        ],
+        "type": "object"
+      },
+      "AddonCurrentInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "user": {
+            "description": "id подписки этого аккаунта",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user"
         ],
         "type": "object"
       },
@@ -663,6 +2019,70 @@
         },
         "required": [
           "until"
+        ],
+        "type": "object"
+      },
+      "AddonEgressLimitInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "mib_per_day": {
+            "description": "МиБ в сутки, не больше предела уровня; 0 закрывает выход, null возвращает предел уровня",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "password": {
+            "description": "Пароль админа, если предел поднимается, а уровень прав аддона — crit",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "totp": {
+            "description": "Код из приложения вместе с паролем, если включена 2FA",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "mib_per_day"
+        ],
+        "type": "object"
+      },
+      "AddonEgressLimitView": {
+        "additionalProperties": false,
+        "properties": {
+          "lowered_to": {
+            "description": "Предел, который поставил админ; нет — действует предел уровня",
+            "format": "int32",
+            "type": "integer"
+          },
+          "mib_per_day": {
+            "description": "Сколько МиБ в сутки действует; 0 — наружу нельзя",
+            "format": "int64",
+            "type": "integer"
+          },
+          "requires_reauth": {
+            "description": "Поднять предел — с паролем и кодом 2FA, если она включена",
+            "type": "boolean"
+          },
+          "tier_mib_per_day": {
+            "description": "Предел уровня: больше не дать. 0 — у аддона нет хостов",
+            "format": "int64",
+            "type": "integer"
+          },
+          "used_bytes": {
+            "description": "Израсходовано за сутки UTC",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mib_per_day",
+          "tier_mib_per_day",
+          "used_bytes",
+          "requires_reauth"
         ],
         "type": "object"
       },
@@ -1337,6 +2757,98 @@
         ],
         "type": "object"
       },
+      "AddonHostView": {
+        "additionalProperties": false,
+        "properties": {
+          "conns": {
+            "description": "Состоявшихся соединений и запросов",
+            "format": "int64",
+            "type": "integer"
+          },
+          "down": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Отказов и сбоев",
+            "format": "int64",
+            "type": "integer"
+          },
+          "failures": {
+            "description": "Их коды из справочника egress",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "host": {
+            "description": "Имя от аддона или маска из манифеста; other — имена сверх предела часа",
+            "type": "string"
+          },
+          "port": {
+            "description": "0 — разные порты",
+            "format": "int32",
+            "type": "integer"
+          },
+          "up": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "with_secret": {
+            "description": "Запросов с секретом аддона",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "host",
+          "port",
+          "conns",
+          "failed",
+          "failures",
+          "up",
+          "down",
+          "with_secret"
+        ],
+        "type": "object"
+      },
+      "AddonHourView": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "description": "Трафик наружу в обе стороны",
+            "format": "int64",
+            "type": "integer"
+          },
+          "hour": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "messages": {
+            "description": "Сообщений бота: отправлено, изменено и удалено",
+            "format": "int64",
+            "type": "integer"
+          },
+          "objects": {
+            "description": "Прочитано объектов с персональными данными",
+            "format": "int64",
+            "type": "integer"
+          },
+          "refused": {
+            "description": "Отказов API и бота, несостоявшихся соединений и запросов наружу",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hour",
+          "objects",
+          "refused",
+          "messages",
+          "bytes"
+        ],
+        "type": "object"
+      },
       "AddonInactiveView": {
         "additionalProperties": false,
         "properties": {
@@ -1436,8 +2948,18 @@
             "type": "string"
           },
           "degraded": {
-            "description": "session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер",
+            "description": "session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны",
             "items": {
+              "enum": [
+                "session_stale",
+                "lane_silent",
+                "migrate_failed",
+                "reported",
+                "check_failed",
+                "restarts",
+                "out_of_memory",
+                "not_isolated"
+              ],
               "type": "string"
             },
             "type": "array"
@@ -1552,8 +3074,18 @@
             "type": "string"
           },
           "degraded": {
-            "description": "session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер",
+            "description": "session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны",
             "items": {
+              "enum": [
+                "session_stale",
+                "lane_silent",
+                "migrate_failed",
+                "reported",
+                "check_failed",
+                "restarts",
+                "out_of_memory",
+                "not_isolated"
+              ],
               "type": "string"
             },
             "type": "array"
@@ -1693,6 +3225,46 @@
         },
         "required": [
           "installs"
+        ],
+        "type": "object"
+      },
+      "AddonInvoiceInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "kind": {
+            "description": "kind оффера",
+            "enum": [
+              "new",
+              "renew",
+              "package",
+              "device",
+              "trial"
+            ],
+            "type": "string"
+          },
+          "method": {
+            "description": "Способ из prices оффера",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "offer": {
+            "description": "id оффера",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "user": {
+            "description": "user оффера: у renew, package и device",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "offer",
+          "method"
         ],
         "type": "object"
       },
@@ -1992,6 +3564,54 @@
         ],
         "type": "object"
       },
+      "AddonLocalBuild": {
+        "additionalProperties": false,
+        "properties": {
+          "built_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "context_sha256": {
+            "description": "sha256 архива каталога, из которого собран образ",
+            "type": "string"
+          },
+          "external": {
+            "description": "Другие строки Dockerfile, которые берут что-то не из каталога: COPY --from, ADD с адреса и подобные",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "from": {
+            "description": "Строки FROM из Dockerfile",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "image_id": {
+            "description": "ID образа, он же digest версии",
+            "type": "string"
+          },
+          "manifest": {
+            "description": "Манифест, по которому ставится образ: его принимают окно согласия и установка. Нет — файл манифеста не читается, образ нужно собрать заново",
+            "type": "string"
+          },
+          "ref": {
+            "description": "ref манифеста в каталоге: local/\u003cимя\u003e",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "image_id",
+          "context_sha256",
+          "from",
+          "external",
+          "built_at"
+        ],
+        "type": "object"
+      },
       "AddonLocalInstallInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -2031,6 +3651,10 @@
             "description": "Файл mikan.addon.json.sig как есть. Без подписи ставится только local/\u003cимя\u003e без publisher",
             "maxLength": 256,
             "type": "string"
+          },
+          "take_holder": {
+            "description": "Забрать бота у нынешнего держателя, если аддон просит bot:holder. Без этого при другом держателе — 409 holder_taken",
+            "type": "boolean"
           },
           "totp": {
             "description": "Код из приложения вместе с паролем, если включена 2FA",
@@ -2074,6 +3698,21 @@
         },
         "required": [
           "manifest"
+        ],
+        "type": "object"
+      },
+      "AddonMenuInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "message_id": {
+            "description": "Сообщение, которое эта установка отправила в чат аккаунта",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "message_id"
         ],
         "type": "object"
       },
@@ -2150,6 +3789,21 @@
         "required": [
           "reads",
           "to"
+        ],
+        "type": "object"
+      },
+      "AddonOffersOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Offer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -2537,7 +4191,7 @@
             "type": "string"
           },
           "field": {
-            "description": "Поле настроек; нет — о форме целиком",
+            "description": "Поле настроек, у способа оплаты и имя секрета; нет — о форме целиком",
             "type": "string"
           },
           "message": {
@@ -2548,6 +4202,19 @@
         "required": [
           "code",
           "message"
+        ],
+        "type": "object"
+      },
+      "AddonPromocodesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "accepts": {
+            "description": "Mini App принимает промокоды у этого подписчика",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accepts"
         ],
         "type": "object"
       },
@@ -2627,6 +4294,35 @@
         ],
         "type": "object"
       },
+      "AddonReadView": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "Ответов, пачек событий и апдейтов бота, элементов оплаты",
+            "format": "int64",
+            "type": "integer"
+          },
+          "objects": {
+            "description": "Объектов с персональными данными в них",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "description": "Область; payment.provider — счета и уведомления платёжного аддона",
+            "type": "string"
+          },
+          "selector": {
+            "description": "Селектор, который открыл объекты; нет — у области селекторов нет",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "calls",
+          "objects"
+        ],
+        "type": "object"
+      },
       "AddonRefusalView": {
         "additionalProperties": false,
         "properties": {
@@ -2645,6 +4341,29 @@
           "code",
           "text",
           "at"
+        ],
+        "type": "object"
+      },
+      "AddonRefusedCallView": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "code": {
+            "description": "Код отказа или статус, например 422",
+            "type": "string"
+          },
+          "operation": {
+            "description": "operationId; other — не из контракта, вызов без годного токена или операции сверх предела часа",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "operation",
+          "calls"
         ],
         "type": "object"
       },
@@ -3162,6 +4881,46 @@
         ],
         "type": "object"
       },
+      "AddonServiceView": {
+        "additionalProperties": false,
+        "properties": {
+          "brand": {
+            "description": "Название сервиса",
+            "type": "string"
+          },
+          "device_binding": {
+            "description": "Панель привязывает устройства подписчиков",
+            "type": "boolean"
+          },
+          "langs": {
+            "description": "Языки панели",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "subscriptions_max": {
+            "description": "Сколько подписок может быть у одного аккаунта",
+            "format": "int64",
+            "type": "integer"
+          },
+          "support_url": {
+            "description": "Адрес поддержки; null — не задан",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "brand",
+          "support_url",
+          "device_binding",
+          "langs",
+          "subscriptions_max"
+        ],
+        "type": "object"
+      },
       "AddonSessionAddon": {
         "additionalProperties": false,
         "properties": {
@@ -3376,8 +5135,13 @@
             "format": "int64",
             "type": "integer"
           },
+          "per_interaction": {
+            "description": "Только у держателя бота: сколько вызовов API и прокси даёт один апдейт или уведомление. Они не тратят обычную частоту, остальные идут по ней",
+            "format": "int64",
+            "type": "integer"
+          },
           "rps": {
-            "description": "Запросов в секунду",
+            "description": "Запросов в секунду. У держателя бота — потолок вместе с прокси Bot API",
             "format": "int64",
             "type": "integer"
           }
@@ -3554,7 +5318,7 @@
             "type": "string"
           },
           "force": {
-            "description": "Сохранить поверх проблем аддона. Проверки панели это не отменяет",
+            "description": "Сохранить поверх проблем аддона. Проверки панели это не отменяет, у включённого способа оплаты не действует",
             "type": "boolean"
           },
           "password": {
@@ -3724,6 +5488,21 @@
         ],
         "type": "object"
       },
+      "AddonSubscriptionLinkInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "user": {
+            "description": "id подписки",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user"
+        ],
+        "type": "object"
+      },
       "AddonSuspendInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -3737,6 +5516,85 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "AddonTopupAmountInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/BalanceAmount"
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "type": "object"
+      },
+      "AddonTopupDraftOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/AccountTopup",
+            "description": "Незаконченное пополнение переводом; null — его нет"
+          }
+        },
+        "type": "object"
+      },
+      "AddonTopupInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/BalanceAmount",
+            "description": "Сумма в валюте баланса; без неё черновик ждёт сумму"
+          }
+        },
+        "type": "object"
+      },
+      "AddonTopupPictureInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "message_id": {
+            "description": "Входящее сообщение подписчика с картинкой перевода, не старше 48 часов",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "message_id"
+        ],
+        "type": "object"
+      },
+      "AddonTransferInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "to": {
+            "description": "Ручка аккаунта из взаимодействия: другому аккаунту подписку не передать",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "to"
+        ],
+        "type": "object"
+      },
+      "AddonUnreadAlerts": {
+        "additionalProperties": false,
+        "properties": {
+          "iid": {
+            "type": "string"
+          },
+          "unread": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "iid",
+          "unread"
+        ],
         "type": "object"
       },
       "AddonUpdateBrief": {
@@ -3816,7 +5674,7 @@
             "type": "string"
           },
           "versions": {
-            "description": "В порядке документа",
+            "description": "От новых к старым",
             "items": {
               "$ref": "#/components/schemas/AddonVersionView"
             },
@@ -4983,6 +6841,74 @@
         ],
         "type": "object"
       },
+      "BalanceAmount": {
+        "additionalProperties": true,
+        "properties": {
+          "currency": {
+            "description": "Валюта баланса",
+            "maxLength": 8,
+            "minLength": 1,
+            "type": "string"
+          },
+          "exp": {
+            "description": "Сколько знаков после запятой у валюты: у валют баланса 2",
+            "format": "int64",
+            "type": "integer"
+          },
+          "minor": {
+            "description": "В наименьших единицах валюты",
+            "format": "int64",
+            "maximum": 1000000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "minor",
+          "currency",
+          "exp"
+        ],
+        "type": "object"
+      },
+      "BalanceEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "У списания меньше нуля"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "adjust — правка админа",
+            "enum": [
+              "topup",
+              "spend",
+              "refund",
+              "adjust"
+            ],
+            "type": "string"
+          },
+          "note": {
+            "description": "Пометка для подписчика; пусто — её нет",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "amount",
+          "note",
+          "at"
+        ],
+        "type": "object"
+      },
       "BalanceGroupView": {
         "additionalProperties": false,
         "properties": {
@@ -5206,6 +7132,40 @@
         ],
         "type": "object"
       },
+      "BatchGetUsersInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "description": "id подписок, до 100 за раз",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "BatchGetUsersOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Подписки по порядку id. Тех, которых нет или которые право не открывает, здесь нет",
+            "items": {
+              "$ref": "#/components/schemas/UserView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "BatchUser": {
         "additionalProperties": false,
         "properties": {
@@ -5263,6 +7223,185 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "BotHolderAddon": {
+        "additionalProperties": false,
+        "properties": {
+          "iid": {
+            "description": "Установка; у аддона протокола 2 — его id",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Название из манифеста, слова автора; пусто, если его не узнать"
+          },
+          "ref": {
+            "description": "Издатель и имя; нет — аддон протокола 2 или уже удалён",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending_consent",
+              "installing",
+              "running",
+              "suspended",
+              "stopped",
+              "crashloop",
+              "revoked",
+              "outdated"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "iid",
+          "name"
+        ],
+        "type": "object"
+      },
+      "BotHolderOffer": {
+        "additionalProperties": false,
+        "properties": {
+          "consent_sha256": {
+            "description": "Хэш показанного вместе с нынешним держателем: с ним идёт смена. Нет — см. refused",
+            "type": "string"
+          },
+          "gives": {
+            "description": "Что аддон сможет делать с ботом, строка на право, как в окне согласия",
+            "items": {
+              "$ref": "#/components/schemas/AddonWords"
+            },
+            "type": "array"
+          },
+          "iid": {
+            "description": "Установка; у аддона протокола 2 — его id",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Название из манифеста, слова автора; пусто, если его не узнать"
+          },
+          "ref": {
+            "description": "Издатель и имя; нет — аддон протокола 2 или уже удалён",
+            "type": "string"
+          },
+          "refused": {
+            "description": "Почему отдать бота сейчас нельзя: addon_state — аддон не работает, update_waiting, dev_mode_off, grant_suspended, tier_denied и другие коды прав",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending_consent",
+              "installing",
+              "running",
+              "suspended",
+              "stopped",
+              "crashloop",
+              "revoked",
+              "outdated"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "gives",
+          "iid",
+          "name"
+        ],
+        "type": "object"
+      },
+      "BotHolderTakeInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "consent_sha256": {
+            "description": "Из offers. Держатель, права аддона или его версия с тех пор другие — 409 permissions_changed",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "password": {
+            "description": "Пароль админа",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "totp": {
+            "description": "Код из приложения вместе с паролем, если включена 2FA",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "consent_sha256"
+        ],
+        "type": "object"
+      },
+      "BotHolderTaken": {
+        "additionalProperties": false,
+        "properties": {
+          "holder": {
+            "$ref": "#/components/schemas/BotHolderAddon",
+            "description": "Нет — бота не держит никто: обновления сутки ждут официального бота"
+          },
+          "offers": {
+            "description": "Другие установки, которые просят bot:holder",
+            "items": {
+              "$ref": "#/components/schemas/BotHolderOffer"
+            },
+            "type": "array"
+          },
+          "official_returns": {
+            "description": "Держателя остановят или удалят — бота сразу возьмёт официальный. false — админ его удалил, бота у него не забирали либо он остановлен или ждёт обновления: тогда возьмёт, как только сможет",
+            "type": "boolean"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/BotHolderAddon",
+            "description": "Кто держал бота до него"
+          },
+          "warnings": {
+            "description": "bot_face_kept — Telegram не снял команды или кнопку меню прежнего держателя: панель снимет их, когда Telegram ответит",
+            "items": {
+              "enum": [
+                "bot_face_kept"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "warnings",
+          "official_returns",
+          "offers"
+        ],
+        "type": "object"
+      },
+      "BotHolderView": {
+        "additionalProperties": false,
+        "properties": {
+          "holder": {
+            "$ref": "#/components/schemas/BotHolderAddon",
+            "description": "Нет — бота не держит никто: обновления сутки ждут официального бота"
+          },
+          "offers": {
+            "description": "Другие установки, которые просят bot:holder",
+            "items": {
+              "$ref": "#/components/schemas/BotHolderOffer"
+            },
+            "type": "array"
+          },
+          "official_returns": {
+            "description": "Держателя остановят или удалят — бота сразу возьмёт официальный. false — админ его удалил, бота у него не забирали либо он остановлен или ждёт обновления: тогда возьмёт, как только сможет",
+            "type": "boolean"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/BotHolderAddon",
+            "description": "Кто держал бота до него"
+          }
+        },
+        "required": [
+          "official_returns",
+          "offers"
+        ],
         "type": "object"
       },
       "BotPreview": {
@@ -5424,7 +7563,7 @@
             "type": "string"
           },
           "hwid": {
-            "description": "ID устройства от приложения; пусто — общее место приложений без ID",
+            "description": "ID устройства от приложения; пусто — общее место приложений без ID. Аддонам — ручка hwid_…, своя у каждой установки: у одного устройства она всегда одна",
             "type": "string"
           },
           "id": {
@@ -5594,6 +7733,7 @@
               "web",
               "trial",
               "free",
+              "addon",
               "import"
             ],
             "type": "string"
@@ -6714,6 +8854,45 @@
         ],
         "type": "object"
       },
+      "ConsentBuild": {
+        "additionalProperties": false,
+        "properties": {
+          "built_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "context_sha256": {
+            "description": "sha256 архива каталога, из которого собран образ",
+            "type": "string"
+          },
+          "external": {
+            "description": "Другие строки Dockerfile, которые берут что-то не из каталога: COPY --from, ADD с адреса и подобные",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "from": {
+            "description": "Строки FROM из Dockerfile",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "image_id": {
+            "description": "ID образа, он же digest версии",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "context_sha256",
+          "from",
+          "external",
+          "built_at"
+        ],
+        "type": "object"
+      },
       "ConsentChange": {
         "additionalProperties": false,
         "properties": {
@@ -7374,6 +9553,10 @@
       "ConsentWindow": {
         "additionalProperties": false,
         "properties": {
+          "build": {
+            "$ref": "#/components/schemas/ConsentBuild",
+            "description": "Из чего собран образ, по записи сервера; нет — образ собран не командой mikan addon build на этом сервере"
+          },
           "consent_sha256": {
             "description": "Хэш показанного вместе с выбором: с ним идёт одобрение, другой — 409 permissions_changed",
             "type": "string"
@@ -7683,6 +9866,15 @@
       "CreateCustomFieldInputBody": {
         "additionalProperties": false,
         "properties": {
+          "class": {
+            "description": "Что видят аддоны; без поля — admin. Открыть поле аддонам может только сессия админа",
+            "enum": [
+              "public",
+              "pii",
+              "admin"
+            ],
+            "type": "string"
+          },
           "key": {
             "description": "Латиница в нижнем регистре, цифры и _, с буквы; потом не меняется",
             "pattern": "^[a-z][a-z0-9_]{0,31}$",
@@ -8455,9 +10647,37 @@
         ],
         "type": "object"
       },
+      "CreditBalanceInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/BalanceAmount"
+          },
+          "reason": {
+            "description": "За что: видит только админ в журнале",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "reason"
+        ],
+        "type": "object"
+      },
       "CustomFieldView": {
         "additionalProperties": false,
         "properties": {
+          "class": {
+            "description": "Что видят аддоны: public — значения открывает право на свои поля, pii — ещё и право на персональные данные, admin — поле закрыто для всех аддонов. Поля нод аддонам не видны при любом классе",
+            "enum": [
+              "public",
+              "pii",
+              "admin"
+            ],
+            "type": "string"
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -8501,6 +10721,7 @@
           "key",
           "label",
           "kind",
+          "class",
           "values"
         ],
         "type": "object"
@@ -8587,7 +10808,7 @@
             "type": "boolean"
           },
           "hwid": {
-            "description": "ID устройства, которому закрыта привязка",
+            "description": "ID устройства, которому закрыта привязка. Аддонам — ручка hwid_…, своя у каждой установки: у одного устройства она всегда одна",
             "type": "string"
           },
           "id": {
@@ -10125,6 +12346,28 @@
           "package_name",
           "note",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "GrantsLeft": {
+        "additionalProperties": false,
+        "properties": {
+          "main": {
+            "description": "Байты пакетов основного трафика",
+            "format": "int64",
+            "type": "integer"
+          },
+          "pools": {
+            "description": "По группе серверов со своим лимитом",
+            "items": {
+              "$ref": "#/components/schemas/PoolLeft"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "main",
+          "pools"
         ],
         "type": "object"
       },
@@ -12277,12 +14520,16 @@
             },
             "type": "array"
           },
+          "next_cursor": {
+            "description": "cursor следующей страницы, только аддонам; нет поля — страница последняя",
+            "type": "string"
+          },
           "source_counts": {
             "additionalProperties": {
               "format": "int64",
               "type": "integer"
             },
-            "description": "Пользователи по источникам (admin, bot, web, trial, free, import) среди подходящих под папку, группу и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект",
+            "description": "Пользователи по источникам (admin, bot, web, trial, free, addon, import) среди подходящих под папку, группу и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект",
             "type": "object"
           },
           "total": {
@@ -12826,6 +15073,35 @@
         ],
         "type": "object"
       },
+      "Membership": {
+        "additionalProperties": false,
+        "properties": {
+          "member": {
+            "description": "null — Telegram не ответил или канал не задан",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "required": {
+            "description": "Без подписки на канал бот не показывает меню",
+            "type": "boolean"
+          },
+          "url": {
+            "description": "Ссылка, по которой вступают; null — канал не задан",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "required",
+          "member",
+          "url"
+        ],
+        "type": "object"
+      },
       "MenuButton": {
         "additionalProperties": false,
         "properties": {
@@ -12901,6 +15177,29 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "Money": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "exp": {
+            "description": "Сколько знаков после запятой: у XTR 0, у остальных 2",
+            "format": "int64",
+            "type": "integer"
+          },
+          "minor": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "minor",
+          "currency",
+          "exp"
+        ],
         "type": "object"
       },
       "NetworkReports": {
@@ -13306,6 +15605,10 @@
               "$ref": "#/components/schemas/NodeClient"
             },
             "type": "array"
+          },
+          "next_cursor": {
+            "description": "cursor следующей страницы, только аддонам; нет поля — страница последняя",
+            "type": "string"
           },
           "online": {
             "description": "Сколько пользователей в сети на ноде сейчас, без учёта запроса",
@@ -14273,6 +16576,147 @@
         ],
         "type": "object"
       },
+      "Offer": {
+        "additionalProperties": false,
+        "properties": {
+          "changes_tariff": {
+            "description": "Продление переведёт подписку на этот тариф с другого",
+            "type": "boolean"
+          },
+          "contents": {
+            "description": "Состав тарифа: группы серверов и подарки, по строке",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "description": "Текст админа о тарифе: простой текст с переводами строк",
+            "type": "string"
+          },
+          "device": {
+            "$ref": "#/components/schemas/OfferDevice",
+            "description": "У kind=device"
+          },
+          "first_term": {
+            "description": "Первый срок тарифа",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Постоянный id: t_\u003cтариф\u003e_\u003cдней\u003e, p_\u003cпакет\u003e, d, trial, free",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "new",
+              "renew",
+              "package",
+              "device",
+              "trial",
+              "free"
+            ],
+            "type": "string"
+          },
+          "prices": {
+            "description": "Цена у каждого способа оплаты; пусто — платить не нужно",
+            "items": {
+              "$ref": "#/components/schemas/OfferPrice"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "description": "Срок и пределы одной строкой на языке бота",
+            "type": "string"
+          },
+          "tariff_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "term_days": {
+            "description": "Срок тарифа в днях; 0 — без срока",
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "user": {
+            "description": "Чья подписка: у renew, package и device",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "summary",
+          "prices"
+        ],
+        "type": "object"
+      },
+      "OfferDevice": {
+        "additionalProperties": false,
+        "properties": {
+          "bought": {
+            "description": "Сколько мест куплено",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kept": {
+            "description": "Место остаётся при продлении",
+            "type": "boolean"
+          },
+          "limit": {
+            "description": "Предел устройств сейчас",
+            "format": "int64",
+            "type": "integer"
+          },
+          "max": {
+            "description": "Сколько мест можно купить",
+            "format": "int64",
+            "type": "integer"
+          },
+          "until": {
+            "description": "До какого числа место, если оно не остаётся; null — без срока",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "limit",
+          "bought",
+          "max",
+          "kept",
+          "until"
+        ],
+        "type": "object"
+      },
+      "OfferPrice": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "method": {
+            "description": "stars, balance или id платёжного аддона",
+            "type": "string"
+          },
+          "title": {
+            "description": "Название для подписчика на языке бота",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "method",
+          "title"
+        ],
+        "type": "object"
+      },
       "OrderCustomFieldsInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -14689,6 +17133,8 @@
           },
           "sort": {
             "format": "int64",
+            "maximum": 1000000000,
+            "minimum": -1000000000,
             "type": "integer"
           },
           "tariffs": {
@@ -15423,6 +17869,15 @@
       "PatchCustomFieldInputBody": {
         "additionalProperties": false,
         "properties": {
+          "class": {
+            "description": "Что видят аддоны; без поля остаётся прежним. Открыть поле аддонам может только сессия админа",
+            "enum": [
+              "public",
+              "pii",
+              "admin"
+            ],
+            "type": "string"
+          },
           "label": {
             "maxLength": 64,
             "minLength": 1,
@@ -16501,6 +18956,24 @@
         },
         "type": "object"
       },
+      "PayMethod": {
+        "additionalProperties": false,
+        "properties": {
+          "method": {
+            "description": "stars, balance или id платёжного аддона",
+            "type": "string"
+          },
+          "title": {
+            "description": "Название для подписчика на языке бота",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "title"
+        ],
+        "type": "object"
+      },
       "PaymentAccess": {
         "additionalProperties": false,
         "properties": {
@@ -16543,6 +19016,156 @@
           "traffic_mib",
           "speed_mbps",
           "domains"
+        ],
+        "type": "object"
+      },
+      "PaymentMethodFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "code": {
+            "description": "Код адаптера или панели: addon_unavailable, addon_timeout, adapter_bad_answer, checkout_host_denied",
+            "type": "string"
+          },
+          "host": {
+            "description": "При checkout_host_denied: хост страницы оплаты, которого нет в checkout_hosts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "at"
+        ],
+        "type": "object"
+      },
+      "PaymentMethodInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "PaymentMethodView": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "description": "Покупатель видит способ прямо сейчас",
+            "type": "boolean"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "checkout_hosts": {
+            "description": "Хосты страниц оплаты: на другой адаптер покупателя не отправит",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "currencies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "help": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Где взять ключи и куда вписать адрес уведомлений"
+          },
+          "iid": {
+            "type": "string"
+          },
+          "last_error": {
+            "$ref": "#/components/schemas/PaymentMethodFailure",
+            "description": "Последний сбой с запуска панели"
+          },
+          "missing": {
+            "description": "Имена незаполненных обязательных полей и секретов: пока они есть, способ не включить",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "$ref": "#/components/schemas/AddonWords"
+          },
+          "reason": {
+            "description": "Почему покупатель не видит способ: suspended — права приостановлены, stopped — аддон остановлен, secrets_reenter — панель не может расшифровать секрет, введите его заново, incomplete — не всё заполнено (missing), no_rubles — не принимает рубли, off — выключен, not_polling — включён, но не отвечает. Причин несколько — названа первая в этом порядке",
+            "enum": [
+              "off",
+              "incomplete",
+              "secrets_reenter",
+              "not_polling",
+              "suspended",
+              "stopped",
+              "no_rubles"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending_consent",
+              "installing",
+              "running",
+              "suspended",
+              "stopped",
+              "crashloop",
+              "revoked",
+              "outdated",
+              "removed"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "webhook_url": {
+            "description": "Адрес для уведомлений в кабинете провайдера. Пусто — у панели нет адреса подписок, или смотрит оператор поддержки: в адресе секретный путь",
+            "type": "string"
+          }
+        },
+        "required": [
+          "iid",
+          "name",
+          "help",
+          "version",
+          "state",
+          "enabled",
+          "available",
+          "missing",
+          "webhook_url",
+          "currencies",
+          "capabilities",
+          "checkout_hosts"
+        ],
+        "type": "object"
+      },
+      "PaymentMethodsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentMethodView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -16701,6 +19324,10 @@
       "PaymentView": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "description": "Только аддонам: ручка acc_… Telegram-аккаунта, своя у каждой установки",
+            "type": "string"
+          },
           "amount": {
             "description": "Stars или копейки (сотые) валюты",
             "format": "int64",
@@ -16809,8 +19436,12 @@
             },
             "type": "array"
           },
+          "next_cursor": {
+            "description": "cursor следующей страницы, только аддонам; нет поля — страница последняя",
+            "type": "string"
+          },
           "totals": {
-            "description": "Применённые платежи за 30 дней",
+            "description": "Применённые платежи за 30 дней; аддону — только при охвате all, иначе пусто",
             "items": {
               "$ref": "#/components/schemas/PaymentTotal"
             },
@@ -16854,6 +19485,23 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "PoolLeft": {
+        "additionalProperties": false,
+        "properties": {
+          "left": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "left"
         ],
         "type": "object"
       },
@@ -17529,6 +20177,10 @@
             },
             "type": "array"
           },
+          "next_cursor": {
+            "description": "cursor следующей страницы, только аддонам; нет поля — страница последняя",
+            "type": "string"
+          },
           "total": {
             "format": "int64",
             "type": "integer"
@@ -17626,6 +20278,10 @@
             },
             "type": "array"
           },
+          "next_cursor": {
+            "description": "cursor следующей страницы, только аддонам; нет поля — страница последняя",
+            "type": "string"
+          },
           "total": {
             "format": "int64",
             "type": "integer"
@@ -17717,6 +20373,22 @@
           "network",
           "default_port",
           "fields"
+        ],
+        "type": "object"
+      },
+      "PutAnnotationsInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "annotations": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Весь набор: до 20 ключей из a-z, 0-9 и _ длиной до 32 знаков, значение — до 256 байт",
+            "type": "object"
+          }
+        },
+        "required": [
+          "annotations"
         ],
         "type": "object"
       },
@@ -18318,6 +20990,10 @@
       "ReissueResult": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "description": "Только аддонам: ручка acc_… Telegram-аккаунта, к которому привязана подписка, своя у каждой установки; нет поля — подписка не привязана",
+            "type": "string"
+          },
           "billing_day": {
             "description": "День месяца, в который заканчивается срок (1–31); null — продление днями",
             "format": "int64",
@@ -18470,13 +21146,14 @@
             ]
           },
           "source": {
-            "description": "Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, import — перенесён из другой панели. Заполняется при создании, не меняется",
+            "description": "Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, addon — создан аддоном, import — перенесён из другой панели. Заполняется при создании, не меняется",
             "enum": [
               "admin",
               "bot",
               "web",
               "trial",
               "free",
+              "addon",
               "import"
             ],
             "type": "string"
@@ -18648,6 +21325,51 @@
         "required": [
           "limit",
           "days"
+        ],
+        "type": "object"
+      },
+      "ReissueState": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "enabled": {
+            "description": "false — перевыпускает только админ",
+            "type": "boolean"
+          },
+          "left": {
+            "description": "Сколько перевыпусков осталось; null — без предела",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Сколько перевыпусков за days суток; null — без предела",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "next_at": {
+            "description": "Когда откроется следующий; null — можно сейчас",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "limit",
+          "days",
+          "left",
+          "next_at"
         ],
         "type": "object"
       },
@@ -20667,6 +23389,76 @@
         ],
         "type": "object"
       },
+      "Shop": {
+        "additionalProperties": false,
+        "properties": {
+          "free_plan": {
+            "$ref": "#/components/schemas/ShopFreePlan",
+            "description": "Бесплатный тариф; null — его нет"
+          },
+          "methods": {
+            "description": "Способы оплаты, которые сейчас работают",
+            "items": {
+              "$ref": "#/components/schemas/PayMethod"
+            },
+            "type": "array"
+          },
+          "new_subscriptions": {
+            "description": "Продаются ли новые подписки или только продление",
+            "type": "boolean"
+          },
+          "selling": {
+            "description": "Продаёт ли панель сейчас: продажи включены и работает хотя бы один способ оплаты",
+            "type": "boolean"
+          },
+          "trial": {
+            "$ref": "#/components/schemas/ShopTrial",
+            "description": "Пробный период; null — его нет"
+          }
+        },
+        "required": [
+          "selling",
+          "new_subscriptions",
+          "methods"
+        ],
+        "type": "object"
+      },
+      "ShopFreePlan": {
+        "additionalProperties": false,
+        "properties": {
+          "needs_channel": {
+            "description": "Нужна подписка на канал",
+            "type": "boolean"
+          },
+          "tariff_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tariff_id",
+          "needs_channel"
+        ],
+        "type": "object"
+      },
+      "ShopTrial": {
+        "additionalProperties": false,
+        "properties": {
+          "paid": {
+            "description": "Пробный период платный: его покупают счётом",
+            "type": "boolean"
+          },
+          "tariff_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tariff_id",
+          "paid"
+        ],
+        "type": "object"
+      },
       "SingBoxServers": {
         "additionalProperties": false,
         "properties": {
@@ -22618,6 +25410,8 @@
           "sort": {
             "description": "Место в списке, по возрастанию. Не передано: новый тариф встаёт последним, у существующего место без изменений. Порядок всех тарифов сразу задаёт PUT /api/v1/tariffs/order",
             "format": "int64",
+            "maximum": 1000000000,
+            "minimum": -1000000000,
             "type": "integer"
           },
           "speed_limit": {
@@ -23379,6 +26173,10 @@
       "TopupView": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "description": "Только аддонам: ручка acc_… Telegram-аккаунта, своя у каждой установки",
+            "type": "string"
+          },
           "amount": {
             "description": "В копейках (сотых) валюты",
             "format": "int64",
@@ -23448,7 +26246,12 @@
             },
             "type": "array"
           },
+          "next_cursor": {
+            "description": "cursor следующей страницы, только аддонам; нет поля — страница последняя",
+            "type": "string"
+          },
           "pending": {
+            "description": "Сколько заявок ждёт решения; аддону — только при охвате all, иначе 0",
             "format": "int64",
             "type": "integer"
           }
@@ -23774,6 +26577,70 @@
         "required": [
           "limit",
           "days",
+          "return_hours"
+        ],
+        "type": "object"
+      },
+      "UnbindState": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "enabled": {
+            "description": "false — отвязывает только админ",
+            "type": "boolean"
+          },
+          "left": {
+            "description": "Сколько отвязок осталось; null — без предела",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Сколько отвязок за days суток; null — без предела",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "next_at": {
+            "description": "Когда откроется следующая; null — можно сейчас",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "return_hours": {
+            "description": "Есть у returns=later",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "returns": {
+            "description": "Вернётся ли отвязанное устройство само: at_once — сразу, later — через return_hours часов, by_admin — когда разрешит админ",
+            "enum": [
+              "at_once",
+              "later",
+              "by_admin"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "limit",
+          "days",
+          "left",
+          "next_at",
+          "returns",
           "return_hours"
         ],
         "type": "object"
@@ -24427,6 +27294,10 @@
       "UserView": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "description": "Только аддонам: ручка acc_… Telegram-аккаунта, к которому привязана подписка, своя у каждой установки; нет поля — подписка не привязана",
+            "type": "string"
+          },
           "billing_day": {
             "description": "День месяца, в который заканчивается срок (1–31); null — продление днями",
             "format": "int64",
@@ -24579,13 +27450,14 @@
             ]
           },
           "source": {
-            "description": "Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, import — перенесён из другой панели. Заполняется при создании, не меняется",
+            "description": "Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, addon — создан аддоном, import — перенесён из другой панели. Заполняется при создании, не меняется",
             "enum": [
               "admin",
               "bot",
               "web",
               "trial",
               "free",
+              "addon",
               "import"
             ],
             "type": "string"
@@ -25474,6 +28346,1189 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/accounts/{account}": {
+      "get": {
+        "description": "Экран бота одним запросом: `expand` называет разделы. Имя подписки приходит с правом `users:read` и полями `pii`, метки устройств — с правом `devices:read` и полями `pii`; ссылок, HWID и адресов в ответе нет.",
+        "operationId": "get-account",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Разделы через запятую: subscriptions, offers, balance, membership, devices, pools; devices и pools лежат внутри подписок и приносят их с собой",
+            "explode": false,
+            "in": "query",
+            "name": "expand",
+            "schema": {
+              "description": "Разделы через запятую: subscriptions, offers, balance, membership, devices, pools; devices и pools лежат внутри подписок и приносят их с собой",
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Аккаунт собеседника",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:read"
+      }
+    },
+    "/api/v1/accounts/{account}/balance": {
+      "get": {
+        "description": "Баланс и границы одного пополнения. Админ не включил баланс — `{\"enabled\": false}` без других полей.",
+        "operationId": "get-account-balance",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountBalance"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Баланс аккаунта",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:read"
+      }
+    },
+    "/api/v1/accounts/{account}/balance/history": {
+      "get": {
+        "description": "Новое сверху. Следующую страницу даёт `cursor` из `next_cursor`. Баланс выключен — список пуст.",
+        "operationId": "list-account-balance-history",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          },
+          {
+            "description": "next_cursor прошлой страницы",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "next_cursor прошлой страницы",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonBalanceHistoryOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "История баланса аккаунта",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:read"
+      }
+    },
+    "/api/v1/accounts/{account}/campaign": {
+      "post": {
+        "description": "Аккаунт пришёл по ссылке кампании. Остаётся первая метка и только у аккаунта без подписок.",
+        "operationId": "tag-account-campaign",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonCampaignInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonCampaignOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Метка кампании аккаунта",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:act"
+      }
+    },
+    "/api/v1/accounts/{account}/current": {
+      "put": {
+        "description": "Состояние экрана бота: без `Idempotency-Key` и без строки в журнале. Подписка не этого аккаунта — 404 `object_denied`.",
+        "operationId": "set-account-current",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonCurrentInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Сделать подписку текущей",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:act"
+      }
+    },
+    "/api/v1/accounts/{account}/free-plan": {
+      "post": {
+        "description": "Новая подписка на бесплатный тариф, если он аккаунту сейчас доступен. Отказ — 409 `account_refused`.",
+        "operationId": "take-account-free-plan",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountGiven"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Выдать бесплатный тариф",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "billing:invoice"
+      }
+    },
+    "/api/v1/accounts/{account}/invoices": {
+      "post": {
+        "description": "Счёт по офферу аккаунта. Открытый счёт за ту же покупку возвращается ещё раз. С баланса списывает сразу только официальный аддон; у остальных подписчика спрашивает панель, ответ — 202 `confirmation_pending`, вопрос ждёт час, итог — уведомление `payment.paid`. Оффера нет или подписка чужая — 404 `object_denied`, отказ подписчику — 409 `account_refused`, касса не ответила — 503 `payment_unavailable`.",
+        "operationId": "create-account-invoice",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonInvoiceInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountInvoice"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountInvoice"
+                }
+              }
+            },
+            "description": "Панель спросила подписчика, счёта ещё нет"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Выставить счёт аккаунту",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "billing:invoice"
+      }
+    },
+    "/api/v1/accounts/{account}/membership": {
+      "get": {
+        "description": "Состоит ли аккаунт в канале сервиса. Telegram отвечает не дольше 3 секунд, иначе `member` — `null`.",
+        "operationId": "get-account-membership",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Спросить Telegram мимо кэша, для кнопки «Я подписался»; не чаще раза в 3 секунды на аккаунт, чаще — ответ прошлой проверки",
+            "explode": false,
+            "in": "query",
+            "name": "fresh",
+            "schema": {
+              "description": "Спросить Telegram мимо кэша, для кнопки «Я подписался»; не чаще раза в 3 секунды на аккаунт, чаще — ответ прошлой проверки",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Membership"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Подписка аккаунта на канал",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:read"
+      }
+    },
+    "/api/v1/accounts/{account}/menu": {
+      "put": {
+        "description": "Состояние экрана бота: без `Idempotency-Key` и без строки в журнале. Сообщение отправила не эта установка — 404 `object_denied`.",
+        "operationId": "set-account-menu",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonMenuInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Запомнить сообщение меню",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:act"
+      }
+    },
+    "/api/v1/accounts/{account}/offers": {
+      "get": {
+        "description": "Что аккаунт может купить или взять сейчас. Цена у каждого способа оплаты своя и такая, какой её выставит счёт. С `user` — только то, что продаётся этой подписке; чужая подписка — 404.",
+        "operationId": "list-account-offers",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Только офферы этой подписки аккаунта",
+            "explode": false,
+            "in": "query",
+            "name": "user",
+            "schema": {
+              "description": "Только офферы этой подписки аккаунта",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Что ещё можно купить или взять; без него — продление и новые подписки",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "Что ещё можно купить или взять; без него — продление и новые подписки",
+              "enum": [
+                "package",
+                "device",
+                "trial",
+                "free"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonOffersOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Офферы аккаунта",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:read"
+      }
+    },
+    "/api/v1/accounts/{account}/promocodes": {
+      "get": {
+        "description": "Принимает ли Mini App промокоды у этого подписчика. Самих кодов в ответе нет.",
+        "operationId": "list-account-promocodes",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonPromocodesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Промокоды аккаунта",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:read"
+      }
+    },
+    "/api/v1/accounts/{account}/topups": {
+      "post": {
+        "description": "Черновик пополнения переводом: у аккаунта он один, новый заменяет прежний. Баланс выключен, сумма вне границ или заявок на проверке уже слишком много — 409 `account_refused`.",
+        "operationId": "create-account-topup",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonTopupInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountTopup"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Начать пополнение баланса",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "billing:invoice"
+      }
+    },
+    "/api/v1/accounts/{account}/topups/draft": {
+      "get": {
+        "description": "Пополнение, которое ждёт суммы или снимка перевода, с реквизитами админа.",
+        "operationId": "get-account-topup-draft",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonTopupDraftOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Незаконченное пополнение аккаунта",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:read"
+      }
+    },
+    "/api/v1/accounts/{account}/topups/{id}": {
+      "delete": {
+        "description": "Только черновик. Чужое или удалённое пополнение — 404 `object_denied`, уже отправленное — 409 `account_refused` с причиной `topup_gone`.",
+        "operationId": "cancel-account-topup",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          },
+          {
+            "description": "id пополнения этого аккаунта",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id пополнения этого аккаунта",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Отменить пополнение",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "billing:invoice"
+      },
+      "patch": {
+        "description": "Только у черновика. Чужое или удалённое пополнение — 404 `object_denied`, уже отправленное — 409 `account_refused` с причиной `topup_gone`.",
+        "operationId": "update-account-topup",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          },
+          {
+            "description": "id пополнения этого аккаунта",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id пополнения этого аккаунта",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonTopupAmountInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountTopup"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Сменить сумму пополнения",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "billing:invoice"
+      }
+    },
+    "/api/v1/accounts/{account}/topups/{id}/submit": {
+      "post": {
+        "description": "Картинку перевода панель берёт из сообщения подписчика сама, `file_id` операция не принимает. Сообщения нет, оно старше 48 часов, не от подписчика или без картинки — 404 `object_denied`. Картинка уже подана с другой заявкой — 409 `account_refused` с причиной `photo_used`; отклонённую может подать снова тот же аккаунт. Чужое или удалённое пополнение — 404 `object_denied`, уже отправленное — 409 `account_refused` с причиной `topup_gone`.",
+        "operationId": "submit-account-topup",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          },
+          {
+            "description": "id пополнения этого аккаунта",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id пополнения этого аккаунта",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonTopupPictureInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountTopup"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Отправить пополнение на проверку",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "billing:invoice"
+      }
+    },
+    "/api/v1/accounts/{account}/trial": {
+      "post": {
+        "description": "Новая подписка на пробный период, если он бесплатный и аккаунту ещё доступен. Отказ — 409 `account_refused`; `trial_paid` — пробный период платный, его покупают счётом.",
+        "operationId": "start-account-trial",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountGiven"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Выдать пробный период",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "billing:invoice"
+      }
+    },
+    "/api/v1/accounts/{account}/users/{id}/devices/{device}/unbind": {
+      "post": {
+        "description": "В лимитах, которые админ задал подписчикам. Отвязка выключена или предел исчерпан — 409 `account_refused`.",
+        "operationId": "unbind-account-device",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          },
+          {
+            "description": "id подписки этого аккаунта",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id подписки этого аккаунта",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "id устройства этой подписки",
+            "in": "path",
+            "name": "device",
+            "required": true,
+            "schema": {
+              "description": "id устройства этой подписки",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonAccountUnbindOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Отвязать устройство по просьбе подписчика",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:act"
+      }
+    },
+    "/api/v1/accounts/{account}/users/{id}/reissue": {
+      "post": {
+        "description": "В лимитах, которые админ задал подписчикам. Новую ссылку владельцу шлёт панель, в ответе её нет. Перевыпуск выключен или предел исчерпан — 409 `account_refused`.",
+        "operationId": "reissue-account-user",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          },
+          {
+            "description": "id подписки этого аккаунта",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id подписки этого аккаунта",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonAccountReissueOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Перевыпустить ссылку по просьбе подписчика",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:act"
+      }
+    },
+    "/api/v1/addon-alerts/unread": {
+      "get": {
+        "operationId": "count-addon-alerts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonAlertsUnreadOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Непрочитанные алерты аддонов",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
     "/api/v1/addon-catalog": {
       "get": {
         "description": "Список из подписанных индексов и их свежесть. Просроченный индекс виден, но ставить из него нельзя. На панели без аддонов v3 — 409 `addons_v3_off`.",
@@ -25631,7 +29686,7 @@
         "x-session-only": true
       },
       "post": {
-        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`: другой манифест — 409 `permissions_changed`. Всегда с `ack`, уровень `crit` — с паролем и кодом 2FA. Аддон без подписи не доказывает, что данные удалённой установки с тем же именем его: пока они хранятся, нужен `transfer_data` или `discard_data`, иначе 422 `addon_not_confirmed` у `body.transfer_data`, id установки — в `value`. Тот же образ с другим манифестом до доклада сервера — 409 `host_unknown` с `Retry-After`. Отвечает карточкой установки.",
+        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`: другой манифест — 409 `permissions_changed`. Всегда с `ack`, уровень `crit` — с паролем и кодом 2FA. Аддон без подписи не доказывает, что данные удалённой установки с тем же именем его: пока они хранятся, нужен `transfer_data` или `discard_data`, иначе 422 `addon_not_confirmed` у `body.transfer_data`, id установки — в `value`. Аддон с `bot:holder` при другом держателе — 409 `holder_taken`, с `take_holder` он забирает бота. Тот же образ с другим манифестом до доклада сервера — 409 `host_unknown` с `Retry-After`. Отвечает карточкой установки.",
         "operationId": "install-local-addon",
         "requestBody": {
           "content": {
@@ -25666,6 +29721,40 @@
           }
         },
         "summary": "Одобрить свой аддон v3: установить, обновить или откатить",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/builds": {
+      "get": {
+        "description": "Образы, которые собрала команда `mikan addon build` на этом сервере, с тем, из чего они собраны. Только им и процессам `external` режим разработчика даёт права не для своих аддонов.",
+        "operationId": "list-addon-builds",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonBuildsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Образы своих аддонов, собранные на сервере",
         "tags": [
           "addons-v3"
         ],
@@ -25779,6 +29868,425 @@
         "x-session-only": true
       }
     },
+    "/api/v1/addon-installs/{iid}/activity": {
+      "get": {
+        "description": "Изменения, чтения персональных данных, отказы, сообщения бота и хосты за период, расход бюджетов сейчас. Тел запросов и значений секретов здесь нет. Имена хостов и подробности изменений приходят от аддона: показывайте их простым текстом, без ссылок. Удалённая установка — 404.",
+        "operationId": "get-addon-activity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "За сколько суток, считая до этого часа",
+            "explode": false,
+            "in": "query",
+            "name": "days",
+            "schema": {
+              "default": 7,
+              "description": "За сколько суток, считая до этого часа",
+              "enum": [
+                1,
+                7,
+                30
+              ],
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Изменения до этого номера (changes.next). Тогда в ответе только они, остальное пусто; 0 — всё, с самых новых изменений",
+            "explode": false,
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "default": 0,
+              "description": "Изменения до этого номера (changes.next). Тогда в ответе только они, остальное пусто; 0 — всё, с самых новых изменений",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonActivityView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Что делал аддон",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/alerts": {
+      "get": {
+        "operationId": "list-addon-install-alerts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonAlertsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Алерты аддона",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/alerts/out": {
+      "put": {
+        "operationId": "set-addon-install-alerts-out",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonAlertsOutInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Отправлять ли алерты аддона в каналы алертов",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/alerts/seen": {
+      "post": {
+        "operationId": "mark-addon-install-alerts-seen",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonAlertsSeenInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Отметить алерты аддона прочитанными",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/chats": {
+      "get": {
+        "operationId": "list-addon-install-chats",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonChatsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Чаты, выданные аддону",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      },
+      "post": {
+        "description": "Панель проверяет чат заново. Чат, права аддона или их уровень уже не те, что показала проверка, — 409 `permissions_changed`. Уровень `crit` — с паролем и кодом 2FA. Пока одобренное обновление не заработало, чаты не выдаются: 409 `update_waiting`.",
+        "operationId": "grant-addon-install-chat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonChatGrantInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Выдать аддону чат",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/chats/check": {
+      "post": {
+        "description": "Панель спрашивает Telegram от имени бота сервиса и ничего не меняет. Бот должен состоять в чате с правом писать, а Telegram-аккаунт админа — чат его уведомлений или личность, привязанная для входа, — быть создателем или администратором. Иначе 400 `chat_not_owned` с причиной. Чаты, которыми пользуется сама панель, не выдаются. Без права `bot:chats` у аддона — 409 `chats_not_given`, бот выключен — 409 `bot_off`, Telegram не ответил — 502 `tg_unreachable`.",
+        "operationId": "check-addon-install-chat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonChatRef"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonChatCheck"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Проверить чат перед выдачей",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/chats/{chat}": {
+      "delete": {
+        "description": "Действует со следующего запроса аддона. Чат, выдачу которого сняла сама панель, просто уходит из списка.",
+        "operationId": "revoke-addon-install-chat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "id чата",
+            "in": "path",
+            "name": "chat",
+            "required": true,
+            "schema": {
+              "description": "id чата",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Выданная тема; 0 — выдан весь чат",
+            "explode": false,
+            "in": "query",
+            "name": "thread",
+            "schema": {
+              "description": "Выданная тема; 0 — выдан весь чат",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Отозвать чат у аддона",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
     "/api/v1/addon-installs/{iid}/check": {
       "post": {
         "description": "Аддон сам проверяет, работает ли он с сохранёнными настройками, до 30 секунд. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, взял и не ответил — 504 `addon_timeout`. Последний итог виден на карточке аддона.",
@@ -25817,6 +30325,61 @@
           }
         },
         "summary": "Проверить аддон с его настройками",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/egress-limit": {
+      "patch": {
+        "description": "Действует со следующего соединения, и для прокси, и для `net/fetch`. Снизить можно всегда. Выше предела уровня — 422 `egress_above_tier`. Поднять сниженный предел или вернуть предел уровня у аддона с правами `crit` — с паролем и кодом 2FA. Предел тем временем изменили — 409 `permissions_changed`.",
+        "operationId": "set-addon-egress-limit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonEgressLimitInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonEgressLimitView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Предел трафика аддона наружу",
         "tags": [
           "addons-v3"
         ],
@@ -25969,6 +30532,61 @@
           }
         },
         "summary": "Ответить на просьбу аддона о праве",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/holder": {
+      "post": {
+        "description": "Всегда с паролем и кодом 2FA. Прежний держатель теряет `bot:holder`, `bot:notices`, `bot:chats` и выданные чаты, его взаимодействия и вопросы подписчикам закрываются; остальные права целы, и он работает дальше, а если без бота он не может — ждёт согласия в `pending_consent`. Новый получает эти права, какие просит его манифест, и только новые обновления. Права меняются разом: отказ не меняет ничего. Приостановленному или остановленному аддону бота не отдать — 409 `addon_state`; ждёт одобренное обновление — 409 `update_waiting`.",
+        "operationId": "take-bot-holder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BotHolderTakeInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotHolderTaken"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Сделать аддон держателем бота",
         "tags": [
           "addons-v3"
         ],
@@ -26281,7 +30899,7 @@
         "x-session-only": true
       },
       "put": {
-        "description": "Сначала значения проверяет панель: тип и пределы поля, объект панели, хост — 422 с кодом `setting_…` у поля. Ключ, токен или ссылка подписки в значении — 403 `admin_credential_refused`. Секрет проверяется так же, его отказ — у `body.secrets.\u003cимя\u003e`, самого значения ни в одном ответе нет; без мастер-ключа панели новое значение секрета — 503 `secrets_unavailable`, остальное сохраняется. Хост, которого у аддона ещё не было, открывается только после одобрения: без него 422 `host_not_approved` у поля, имя хоста — в `value`. Затем значения смотрит сам аддон, до 30 секунд; новый секрет он может проверить запросом, но не прочитать. Его проблемы — 422 `addon_problem` у полей, слова аддона в `value`: значения не сохранены, `force` сохраняет их всё равно. Аддон не ответил — значения сохраняются с `verified: unchecked`.",
+        "description": "Сначала значения проверяет панель: тип и пределы поля, объект панели, хост — 422 с кодом `setting_…` у поля. Ключ, токен или ссылка подписки в значении — 403 `admin_credential_refused`. Секрет проверяется так же, его отказ — у `body.secrets.\u003cимя\u003e`, самого значения ни в одном ответе нет; без мастер-ключа панели новое значение секрета — 503 `secrets_unavailable`, остальное сохраняется. Хост, которого у аддона ещё не было, открывается только после одобрения: без него 422 `host_not_approved` у поля, имя хоста — в `value`. Затем значения смотрит сам аддон, до 30 секунд; новый секрет он может проверить запросом, но не прочитать. Его проблемы — 422 `addon_problem` у полей, слова аддона в `value`: значения не сохранены, `force` сохраняет их всё равно. Аддон не ответил — значения сохраняются с `verified: unchecked`. У способа оплаты вместо аддона отвечает провайдер, до 40 секунд. Выключенный способ сохраняется и заполненным наполовину; включённый — только если провайдер принял ключи: `force` не действует, а без ответа — 503 `addon_unavailable`, и ничего не записано.",
         "operationId": "update-addon-install-settings",
         "parameters": [
           {
@@ -26764,6 +31382,47 @@
         ],
         "x-mikan-never": "platform",
         "x-session-only": true
+      }
+    },
+    "/api/v1/addon/alerts": {
+      "post": {
+        "description": "Только на слушателе аддонов. Админ видит алерт в панели с именем аддона, и панель передаёт его в каналы алертов, если админ не оставил алерты аддона только в панели: не чаще раза в минуту на установку, остальные склеиваются в одно сообщение. Каналы не настроены — это не ошибка. Хранятся 200 последних алертов установки.",
+        "operationId": "send-addon-alert",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonAlertInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Отправить админу алерт",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "alerts:send"
       }
     },
     "/api/v1/addon/grant/requests": {
@@ -28256,7 +32915,7 @@
         "x-mikan-never": "support"
       },
       "get": {
-        "description": "Отмечает отчёт прочитанным.",
+        "description": "Отмечает отчёт прочитанным, если его читает не аддон.",
         "operationId": "get-app-report",
         "parameters": [
           {
@@ -29587,6 +34246,67 @@
         "x-mikan-scope": "traffic-control:write"
       }
     },
+    "/api/v1/balances/{account}/credits": {
+      "post": {
+        "description": "Только на слушателе аддонов. Сумма тратит бюджет `credit_minor_per_day`. Нового остатка в ответе нет. Подписчик видит в истории баланса имя аддона, причину — только админ в журнале.",
+        "operationId": "credit-account-balance",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditBalanceInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Начислить на баланс",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-budget": [
+          "amount"
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "account",
+          "resource": "account"
+        },
+        "x-mikan-scope": "balance:credit"
+      }
+    },
     "/api/v1/balances/{tg_id}": {
       "get": {
         "operationId": "get-balance",
@@ -29689,6 +34409,124 @@
         ],
         "x-mikan-never": "money",
         "x-session-only": true
+      }
+    },
+    "/api/v1/bot/chats": {
+      "get": {
+        "description": "Только на слушателе аддонов. Группы и каналы, которые админ выдал этой установке; о выдаче и отзыве говорит элемент `grant.changed`.",
+        "operationId": "list-bot-chats",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonBotChatsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Чаты, выданные аддону",
+        "tags": [
+          "bot"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-lists": "none",
+        "x-mikan-scope": "bot:chats"
+      }
+    },
+    "/api/v1/bot/config": {
+      "get": {
+        "description": "Только на слушателе аддонов. Настройки страницы «Telegram» без токенов, адреса Mini App и чата админа.",
+        "operationId": "get-bot-config",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonBotConfig"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Настройки бота сервиса",
+        "tags": [
+          "bot"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-lists": "none",
+        "x-mikan-scope": "bot:holder"
+      }
+    },
+    "/api/v1/bot/subscription-link": {
+      "post": {
+        "description": "Только на слушателе аддонов. Сообщение отправляет панель, аддон ссылку не видит. Не чаще раза в минуту на подписку, иначе 429 `rate_limited` со значением `subscription_link`. Тратит `messages_per_day`, кроме ответа в рамках апдейта или уведомления: с `Mikan-Interaction` владельца подписки, пока не исчерпаны их 30 вызовов. Подписки нет, она без владельца или бот не может ему написать — один и тот же 404 `object_denied`. Бот выключен — 409 `bot_off`, Telegram не принял сообщение — 502 `tg_send_failed`.",
+        "operationId": "send-subscription-link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonSubscriptionLinkInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Отправить владельцу ссылку подписки",
+        "tags": [
+          "bot"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-lists": "none",
+        "x-mikan-scope": "bot:holder"
       }
     },
     "/api/v1/campaigns": {
@@ -30078,7 +34916,7 @@
             "description": "Error"
           }
         },
-        "summary": "Переименовать своё поле",
+        "summary": "Переименовать своё поле или сменить его класс для аддонов",
         "tags": [
           "users"
         ],
@@ -32783,7 +37621,7 @@
     },
     "/api/v1/marketplace/{ns}/{name}/install": {
       "post": {
-        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`. Обновление и откат начинают работать, когда новая сборка пройдёт рукопожатие, до этого работает прежняя. Код не от mikan — только с `ack`, иначе 422 `addon_not_confirmed`; уровень `crit` — с паролем и кодом 2FA. Держатель бота один: 409 `holder_taken`. Сервер не принял запрос — одобрение отменяется целиком. Отвечает карточкой установки.",
+        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`. Обновление и откат начинают работать, когда новая сборка пройдёт рукопожатие, до этого работает прежняя. Код не от mikan — только с `ack`, иначе 422 `addon_not_confirmed`; уровень `crit` — с паролем и кодом 2FA. Держатель бота один: 409 `holder_taken`, а с `take_holder` бота получает этот аддон. Сервер не принял запрос — одобрение отменяется целиком. Отвечает карточкой установки.",
         "operationId": "install-addon-version",
         "parameters": [
           {
@@ -33901,20 +38739,33 @@
             "schema": {
               "default": 50,
               "format": "int32",
-              "maximum": 200,
+              "maximum": 500,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "Аддонам закрыто: их страницы — по cursor",
             "explode": false,
             "in": "query",
             "name": "offset",
             "schema": {
               "default": 0,
+              "description": "Аддонам закрыто: их страницы — по cursor",
               "format": "int32",
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Только аддонам: next_cursor прошлой страницы. Порядок у них по id пользователя, новые сверху",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Только аддонам: next_cursor прошлой страницы. Порядок у них по id пользователя, новые сверху",
+              "maxLength": 200,
+              "type": "string"
             }
           }
         ],
@@ -35166,6 +40017,95 @@
         "x-mikan-scope": "catalog:write"
       }
     },
+    "/api/v1/payment-methods": {
+      "get": {
+        "description": "Платёжные адаптеры протокола v3. Их ключи и настройки — в `GET` и `PUT /api/v1/addon-installs/{iid}/settings`.",
+        "operationId": "list-payment-methods",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethodsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Способы оплаты: аддоны v3",
+        "tags": [
+          "payments"
+        ],
+        "x-mikan-never": "money",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/payment-methods/{iid}": {
+      "patch": {
+        "description": "Включается заполненный способ, ключи которого принял провайдер: панель спрашивает его, до 40 секунд. Не хватает полей — 422 `setting_required` у `body.values.\u003cполе\u003e` и `body.secrets.\u003cимя\u003e`, провайдер отказал — 422 `addon_problem` там же, способ не принимает рубли — 422 `payment_no_rubles`, адаптер не ответил — 503 `addon_unavailable`, настройки за это время сохранили — 409 `settings_changed`. Выключенный способ не выставляет новых счетов, открытые дооплачиваются.",
+        "operationId": "update-payment-method",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentMethodInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethodView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Включить или выключить способ оплаты",
+        "tags": [
+          "payments"
+        ],
+        "x-mikan-never": "money",
+        "x-session-only": true
+      }
+    },
     "/api/v1/payments": {
       "get": {
         "operationId": "list-payments",
@@ -35225,9 +40165,20 @@
             "schema": {
               "default": 50,
               "format": "int64",
-              "maximum": 200,
+              "maximum": 500,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Только аддонам: next_cursor прошлой страницы",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Только аддонам: next_cursor прошлой страницы",
+              "maxLength": 200,
+              "type": "string"
             }
           }
         ],
@@ -35749,20 +40700,33 @@
             "schema": {
               "default": 50,
               "format": "int64",
-              "maximum": 200,
+              "maximum": 500,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "Аддонам закрыто: их страницы — по cursor",
             "explode": false,
             "in": "query",
             "name": "offset",
             "schema": {
               "default": 0,
+              "description": "Аддонам закрыто: их страницы — по cursor",
               "format": "int64",
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Только аддонам: next_cursor прошлой страницы",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Только аддонам: next_cursor прошлой страницы",
+              "maxLength": 200,
+              "type": "string"
             }
           }
         ],
@@ -35853,20 +40817,33 @@
             "schema": {
               "default": 50,
               "format": "int64",
-              "maximum": 200,
+              "maximum": 500,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "Аддонам закрыто: их страницы — по cursor",
             "explode": false,
             "in": "query",
             "name": "offset",
             "schema": {
               "default": 0,
+              "description": "Аддонам закрыто: их страницы — по cursor",
               "format": "int64",
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Только аддонам: next_cursor прошлой страницы",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Только аддонам: next_cursor прошлой страницы",
+              "maxLength": 200,
+              "type": "string"
             }
           },
           {
@@ -37354,6 +42331,43 @@
         "x-mikan-never": "server"
       }
     },
+    "/api/v1/service": {
+      "get": {
+        "description": "Только на слушателе аддонов.",
+        "operationId": "get-service",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonServiceView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Сервис",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-scope": "service:read"
+      }
+    },
     "/api/v1/settings": {
       "get": {
         "operationId": "get-settings",
@@ -38016,6 +43030,43 @@
           "settings"
         ],
         "x-mikan-never": "node_keys"
+      }
+    },
+    "/api/v1/shop": {
+      "get": {
+        "description": "Настройки магазина: продаёт ли панель сейчас, какие способы оплаты работают, есть ли пробный период и бесплатный тариф. Тарифы, сроки и цены — в офферах аккаунта: цена продления зависит от подписки.",
+        "operationId": "get-shop",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Shop"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Магазин",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-scope": "catalog:read"
       }
     },
     "/api/v1/stats/nodes": {
@@ -40628,6 +45679,40 @@
         "x-session-only": true
       }
     },
+    "/api/v1/telegram/holder": {
+      "get": {
+        "description": "Кто отвечает в боте сервиса, кто держал его раньше и каким ещё установкам его можно отдать.",
+        "operationId": "get-bot-holder",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotHolderView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Кто держит бота",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
     "/api/v1/telegram/infrastructure/connect": {
       "delete": {
         "operationId": "telegram-infrastructure-disconnect",
@@ -40764,9 +45849,20 @@
             "schema": {
               "default": 50,
               "format": "int32",
-              "maximum": 200,
+              "maximum": 500,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Только аддонам: next_cursor прошлой страницы",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Только аддонам: next_cursor прошлой страницы",
+              "maxLength": 200,
+              "type": "string"
             }
           }
         ],
@@ -41019,7 +46115,7 @@
             "schema": {
               "default": 50,
               "format": "int64",
-              "maximum": 200,
+              "maximum": 500,
               "minimum": 1,
               "type": "integer"
             }
@@ -41549,6 +46645,7 @@
                 "web",
                 "trial",
                 "free",
+                "addon",
                 "import"
               ],
               "type": "string"
@@ -41583,14 +46680,27 @@
             }
           },
           {
+            "description": "Аддонам закрыто: их страницы — по cursor",
             "explode": false,
             "in": "query",
             "name": "offset",
             "schema": {
               "default": 0,
+              "description": "Аддонам закрыто: их страницы — по cursor",
               "format": "int64",
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Только аддонам: next_cursor прошлой страницы. Порядок у них всегда по id, новые сверху",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Только аддонам: next_cursor прошлой страницы. Порядок у них всегда по id, новые сверху",
+              "maxLength": 200,
+              "type": "string"
             }
           }
         ],
@@ -41713,6 +46823,54 @@
         ],
         "x-mikan-idempotency": "required",
         "x-mikan-scope": "users:create"
+      }
+    },
+    "/api/v1/users/batch-get": {
+      "post": {
+        "description": "Только на слушателе аддонов.",
+        "operationId": "batch-get-users",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchGetUsersInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchGetUsersOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Подписки по списку id",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-lists": "users",
+        "x-mikan-scope": "users:read"
       }
     },
     "/api/v1/users/bulk": {
@@ -41950,6 +47108,120 @@
           "resource": "user"
         },
         "x-mikan-scope": "users:write"
+      }
+    },
+    "/api/v1/users/{id}/annotations": {
+      "get": {
+        "description": "Только на слушателе аддонов. Пометок других аддонов в ответе нет.",
+        "operationId": "get-user-annotations",
+        "parameters": [
+          {
+            "description": "id подписки",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id подписки",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonAnnotations"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Свои пометки аддона на подписке",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:annotate"
+      },
+      "put": {
+        "description": "Только на слушателе аддонов. Ключ, которого нет в теле, удаляется. В сегменте ключ `tier` — это `x.\u003cns\u003e.tier`.",
+        "operationId": "put-user-annotations",
+        "parameters": [
+          {
+            "description": "id подписки",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id подписки",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutAnnotationsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Заменить свои пометки на подписке",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:annotate"
       }
     },
     "/api/v1/users/{id}/app-reports": {
@@ -42691,6 +47963,62 @@
         "x-mikan-scope": "users:grant"
       }
     },
+    "/api/v1/users/{id}/grants-left": {
+      "get": {
+        "description": "Байты: основной трафик и группы серверов со своим лимитом.",
+        "operationId": "get-user-grants-left",
+        "parameters": [
+          {
+            "description": "id подписки",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id подписки",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantsLeft"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Остаток пакетов трафика подписки",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:read"
+      }
+    },
     "/api/v1/users/{id}/happ-link": {
       "get": {
         "operationId": "user-happ-link",
@@ -43126,6 +48454,62 @@
           "resource": "user"
         },
         "x-mikan-scope": "users:moderate"
+      }
+    },
+    "/api/v1/users/{id}/reissue-state": {
+      "get": {
+        "description": "Правила админа и сколько от них осталось.",
+        "operationId": "get-user-reissue-state",
+        "parameters": [
+          {
+            "description": "id подписки",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id подписки",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReissueState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Может ли подписчик перевыпустить ссылку",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:read"
       }
     },
     "/api/v1/users/{id}/reset-connections": {
@@ -43571,6 +48955,178 @@
           "resource": "user"
         },
         "x-mikan-scope": "traffic:read"
+      }
+    },
+    "/api/v1/users/{id}/transfer": {
+      "post": {
+        "description": "Только на слушателе аддонов. Владельца спрашивает панель, без его «Да» подписка остаётся на месте; вопрос ждёт час. Подписки нет, она без владельца, уже у собеседника или бот не может написать владельцу — один и тот же 404 `object_denied`. Владельца уже спрашивают о другом аккаунте, он отказал этому меньше суток назад или у аккаунта предел подписок — 409 `account_refused`. Бюджет `transfers_per_day` тратит и отказ. Бот выключен — 409 `bot_off`.",
+        "operationId": "transfer-user",
+        "parameters": [
+          {
+            "description": "id подписки",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id подписки",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonTransferInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonConfirmation"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Попросить перенос подписки на аккаунт собеседника",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:link"
+      }
+    },
+    "/api/v1/users/{id}/unbind-state": {
+      "get": {
+        "description": "Правила админа и сколько от них осталось.",
+        "operationId": "get-user-unbind-state",
+        "parameters": [
+          {
+            "description": "id подписки",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id подписки",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnbindState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Может ли подписчик отвязать устройство",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:read"
+      }
+    },
+    "/api/v1/users/{id}/unlink": {
+      "post": {
+        "description": "Только на слушателе аддонов. Собеседника спрашивает панель, без его «Да» подписка остаётся на месте; вопрос ждёт час. Чужая подписка — 404 `object_denied`. Бюджет `transfers_per_day` тратит и отказ. Бот выключен — 409 `bot_off`.",
+        "operationId": "unlink-user",
+        "parameters": [
+          {
+            "description": "id подписки",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id подписки",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonConfirmation"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Попросить отвязку подписки от аккаунта собеседника",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:link"
       }
     },
     "/api/v1/webhooks": {

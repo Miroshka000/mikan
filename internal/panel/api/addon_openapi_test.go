@@ -134,7 +134,7 @@ func TestAddonOpenAPIIsWhatTheProjectionLeaves(t *testing.T) {
 				// An address the panel cannot read is dropped from the answer: the fields are
 				// compared with one it can, the required ones hold with either.
 				for ip, exact := range map[string]bool{"198.51.100.7": true, "": false} {
-					out, err := v3auth.NewProjector(registry).Project(p, mark.Scope, schema, fullAnswer(t, registry, schema, ip))
+					out, _, err := v3auth.NewProjector(registry).Project(p, mark.Scope, schema, fullAnswer(t, registry, schema, ip))
 					if err != nil {
 						t.Fatalf("%s: %s: %v", name, id, err)
 					}
@@ -170,6 +170,9 @@ func fullAnswer(t *testing.T, registry huma.Registry, schema *huma.Schema, text 
 			fields := map[string]any{}
 			for name, field := range s.Properties {
 				fields[name] = value(field, within)
+				if name == "hwid" { // the handlers put the device's handle there, and nothing else passes
+					fields[name] = v3auth.DeviceHandle(make([]byte, v3auth.HandleKeyBytes), "phone")
+				}
 			}
 			return fields
 		case s.Type == huma.TypeString:
@@ -338,9 +341,12 @@ func TestAddonOpenAPILeavesOutWhatIsAlwaysRefused(t *testing.T) {
 		want     bool
 	}{
 		{"an object of its own", "get-user", addonauth.Grant{"users:read": {Objects: own}}, true},
-		{"a list under own", "list-users", addonauth.Grant{"users:read": {Objects: own}}, false},
+		{"a list under own", "list-users", addonauth.Grant{"users:read": {Objects: own}}, true},
+		{"a list under subject", "list-users", addonauth.Grant{"users:read": {Objects: []addonauth.Selector{addonauth.SelectorSubject}}}, false},
 		{"a list under all", "list-users", addonauth.Grant{"users:read": {Objects: []addonauth.Selector{addonauth.SelectorAll}}}, true},
 		{"a budget of zero", "update-user", addonauth.Grant{"users:write": {Objects: own}}, false},
+		{"a field of its body alone", "update-user", addonauth.Grant{"users.fields:write": {Objects: own, Limits: fiveChanges}}, true},
+		{"a field of the body of a create alone", "create-user", addonauth.Grant{"users.fields:write": {Objects: own, Limits: fiveChanges}}, false},
 		{"a budget", "update-user", addonauth.Grant{"users:write": {Objects: own, Limits: map[string]int64{"changes_per_day": 5}}}, true},
 		{"a scope its tier has not", "list-sub-snippets", addonauth.Grant{"traffic-control:write": {}}, false},
 	} {

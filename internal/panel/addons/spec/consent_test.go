@@ -97,8 +97,13 @@ func TestConsentShowsSelfWrittenSegmentAsAll(t *testing.T) {
 		{Scope: "users:read", Objects: SelectorSegment, Segment: Segment{Folders: []int64{1}}},
 		{Scope: "users:write"}}}
 	const want = "Видеть всех подписчиков: состояние, тариф, срок и трафик"
-	if got := consentOf(t, g, TierCommunity, LangRu); got != want {
-		t.Errorf("got %q, want %q", got, want)
+	byState := Grant{Permissions: []Permission{
+		{Scope: "users:read", Objects: SelectorSegment, Segment: Segment{States: []string{"active"}}},
+		{Scope: "users:grant"}}}
+	for _, g := range []Grant{g, byState} {
+		if got := consentOf(t, g, TierCommunity, LangRu); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
 	}
 }
 

@@ -61,6 +61,9 @@ var codesByText = []string{
 	// billing.errCode: payments.error of a paid payment the panel could not apply yet,
 	// and billing.refundTrial for a paid trial it may neither give nor refund.
 	"addon_unreachable", "no_slots", "timeout", "user_gone", "package_gone", "trial_refund_failed", "trial_refund_manual",
+	// payments.error of an adapter of protocol v3: the panel's own codes (v3pay) and those the
+	// official adapters give.
+	"checkout_host_denied", "addon_unavailable", "addon_timeout", "adapter_bad_answer", "bad_credentials", "provider_unavailable", "tribute_no_product",
 	// routing.Routes.Check, as a detail's Message.
 	"routes_service", "routes_target", "routes_direct", "routes_dns", "routes_dns_policy",
 	"routes_lists_many", "routes_list_name", "routes_list_url", "routes_list_behavior", "routes_list_format", "routes_servers",
