@@ -13,8 +13,8 @@ use anyhow::{Context, Result};
 
 use super::{Install, warn};
 use crate::addon::r#gen::CREDENTIALS_HOST_DIR;
-use crate::addon::v3::{self, enable, stops};
-use crate::config::{ADDONS_SUBNET, Config, Kind};
+use crate::addon::v3::{enable, stops};
+use crate::config::Config;
 use crate::terminal::permit;
 use crate::{DIR, addon, docker, host, lock, system};
 
@@ -37,7 +37,7 @@ trait Site {
 
 fn take_away(site: &mut dyn Site, config: &mut Config) -> Result<()> {
     site.stop_mikan()?;
-    if had_addons_v3(config) {
+    if enable::ever_on(config) {
         // Mikan goes either way. Where an addon may still run, the tables that hold it stay.
         for step in [site.switch_addons_v3_off(config), site.drop_addon_traces()] {
             if let Err(e) = step {
@@ -46,13 +46,6 @@ fn take_away(site: &mut dyn Site, config: &mut Config) -> Result<()> {
         }
     }
     site.remove_the_rest()
-}
-
-/// Whether addons v3 are on here or ever were: the subnet stays in the settings when they go off.
-fn had_addons_v3(config: &Config) -> bool {
-    // Only a panel on PostgreSQL has them; an older one's compose.yaml is not this release's to write.
-    let could = config.kind() != Kind::Node && config.get("MIKAN_DATABASE_URL").is_some();
-    could && (v3::enabled(config) || config.get(ADDONS_SUBNET).is_some())
 }
 
 /// This server.

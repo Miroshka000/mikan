@@ -9,13 +9,14 @@
 //!         the panel and the proxy, where the panel runs; a server that is stopped stays so
 //!         the units, last: they run commands that go by all of this
 //!
-//!   off   the units first: the watch and the health check put back what is gone
-//!         the containers, then the proxy: nothing runs without the tables that hold it
+//!   off   the containers, then the proxy: nothing runs without the tables that hold it
+//!         the units, which look after those tables as long as there is something to hold
 //!         the tables, the bridge, the doors
 //!         config.json and compose.yaml, and the panel
 //!
-//! The subnet, the ports and the key stay in the settings, and the marks of the stops where they
-//! are: switched on again, the server is the one it was.
+//! The subnet, the ports and the key stay in the settings, the marks of the stops where they are, and
+//! the users of the external processes on record (alloc::keep_owners): switched on again, the server is
+//! the one it was, with new tokens.
 
 use std::path::Path;
 use std::time::Duration;
@@ -26,7 +27,7 @@ use super::engine::cli::Docker;
 use super::faults::Faults;
 use super::nft::{self, Tables};
 use super::stops::Marks;
-use super::{Net, Subnet, bridge, resume, support};
+use super::{Net, Subnet, bridge, enabled, resume, support};
 use crate::DIR;
 use crate::addon::firewall::{Door, sync_doors};
 use crate::addon::r#gen::{BRIDGE_NAME, BRIDGE_SUBNET};
@@ -93,6 +94,13 @@ pub fn disable(config: &mut Config, say: &mut dyn FnMut(&str)) -> Result<()> {
     disable_on(&mut Here, config, say)
 }
 
+/// Whether addons v3 are on here or ever were: the subnet stays in the settings when they go off.
+pub fn ever_on(config: &Config) -> bool {
+    // Only a panel on PostgreSQL has them; an older one's compose.yaml is not this release's to write.
+    let could = config.kind() != Kind::Node && config.get("MIKAN_DATABASE_URL").is_some();
+    could && (enabled(config) || config.get(ADDONS_SUBNET).is_some())
+}
+
 /// What is changed on a server, a step each; a test has a server of its own.
 trait Site {
     /// Fails, with the reason, where addons v3 cannot run.
@@ -140,10 +148,15 @@ fn enable_on(site: &mut dyn Site, config: &mut Config, port_hint: Option<u16>, s
 
 fn disable_on(site: &mut dyn Site, config: &mut Config, say: &mut dyn FnMut(&str)) -> Result<()> {
     need_panel(config)?;
-    // Each of these holds the next, and the tables hold what runs: after an error all the rest stays.
-    site.remove_units().context("the units of addons v3")?;
+    // The tables hold what runs, and the units the tables: after an error all the rest stays. None of the
+    // units starts a container meanwhile, as that takes the lock the caller holds.
     site.remove_containers()?;
     site.remove_proxy().context("the egress proxy")?;
+    if let Err(e) = site.remove_units() {
+        // Some may be gone, and the next want.json starts the addons again: they are to be watched then.
+        let back = site.put_units().err().map_or_else(String::new, |e| format!("; they do not come back either: {e:#}"));
+        bail!("the units of addons v3: {e:#}{back}");
+    }
 
     let mut faults = Faults::default();
     faults.take(site.remove_tables());
@@ -450,11 +463,12 @@ mod tests {
         }
     }
 
-    // The containers go before the tables that hold them, the watch before what it would put back. It
-    // does the same where the switch went on in part or never did, and keeps the key for the next time.
+    // The containers go before the tables that hold them. The watch holds those tables while there are
+    // containers, and goes right before them, as it would put them back. It is the same where the switch
+    // went on in part or never did, and the key is kept for the next time.
     #[test]
     fn the_switch_goes_off_in_order_whatever_was_on() {
-        let off = ["no units", "no containers", "no proxy", "no tables", "no bridge", "doors ", "write off", "restart"];
+        let off = ["no containers", "no proxy", "no units", "no tables", "no bridge", "doors ", "write off", "restart"];
         let mut site = Noting::new();
         let mut config = panel("");
         on(&mut site, &mut config).unwrap();
@@ -464,12 +478,16 @@ mod tests {
             assert_eq!(site.taken(), off);
             assert!(config.get(ADDONS_V3).is_none() && config.get(ADDON_MASTER_KEY).is_some());
         }
-        // While something may run it stays held and watched for by whoever switches again.
-        for (at, fails) in off.iter().enumerate().take(3) {
+        // While something may run it stays held and watched, also where only some of the units went.
+        for (fails, steps) in [
+            ("no containers", &["no containers"][..]),
+            ("no proxy", &["no containers", "no proxy"]),
+            ("no units", &["no containers", "no proxy", "no units", "units"]),
+        ] {
             site.fails = Some(fails);
             config.set(ADDONS_V3, "on").unwrap();
             assert!(disable_on(&mut site, &mut config, &mut |_| {}).is_err());
-            assert_eq!(site.taken(), off[..=at]);
+            assert_eq!(site.taken(), steps);
             assert_eq!(config.get(ADDONS_V3), Some("on"), "{fails}");
         }
         // A table or a bridge that does not go is told, and the switch is off.

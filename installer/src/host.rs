@@ -611,9 +611,9 @@ fn install_v3_in(dir: &Path, systemctl: Systemctl) -> Result<()> {
     start_units(&addon_units::ENABLED, systemctl)
 }
 
-/// Takes the units of addons v3 away and touches no other. It comes before the tables and the
-/// bridge are taken away, as the watch and the health check put them back. After an error the units
-/// are still there, for another try; where there are none it does nothing.
+/// Takes the units of addons v3 away and touches no other. It comes after the containers, whose tables
+/// they look after, and before the tables and the bridge are taken away, as they put them back. After an
+/// error the files are still there, for another try; where there are none it does nothing.
 pub fn remove_v3_units() -> Result<()> {
     remove_v3_in(Path::new(UNIT_DIR), &mut systemctl)
 }
