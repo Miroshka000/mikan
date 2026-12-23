@@ -11,7 +11,7 @@ import { t } from "../../i18n";
 import { localized } from "../../lib/localized";
 import { useRecordDrawer } from "../../lib/opening";
 import { NO_REAUTH, ReauthFields } from "../reauth-fields";
-import { holderName, offerRefusal, takeRefusalOf, takeText, type BotHolder, type HolderOffer, type TakeRefusal } from "./addon-holder-model";
+import { holderLabel, nowText, offerRefusal, takeRefusalOf, takeText, type BotHolder, type HolderOffer, type TakeRefusal } from "./addon-holder-model";
 
 /** Nothing for an addon the bot is not offered to: one that does not ask for it, or holds it. */
 export function HolderCard({ iid, name, readOnly }: { iid: string; name: string; readOnly: boolean }) {
@@ -21,7 +21,7 @@ export function HolderCard({ iid, name, readOnly }: { iid: string; name: string;
   return (
     <Card title={t("botHolder.title")}>
       <div className="flex flex-col gap-4 text-[13px]">
-        <p>{holder ? t("botHolder.now", { holder: holderName(holder) }) : t("botHolder.nobody")}</p>
+        <p>{nowText(holder)}</p>
         {offer.refused ? <p className="muted">{offerRefusal(offer.refused)}</p> : null}
         {readOnly ? null : <TakeBot offer={offer} holder={holder} name={name} />}
       </div>
@@ -79,7 +79,7 @@ function TakeBot({ offer, holder, name }: { offer: HolderOffer; holder: BotHolde
           open={asked !== null}
           onOpenChange={(v) => !v && !take.isPending && ask(null)}
           title={t("botHolder.takeTitle", { name })}
-          text={takeText(name, record.holder)}
+          text={takeText(holderLabel(record.offer), record.holder)}
           confirm={t("botHolder.take")}
           loading={take.isPending}
           confirmDisabled={reauth.password === ""}

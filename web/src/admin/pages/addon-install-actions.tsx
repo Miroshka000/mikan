@@ -41,9 +41,9 @@ export function InstallActions({ view, name }: { view: AddonInstall; name: strin
       {
         onSuccess: ({ warnings }) => {
           ask(null);
-          toast.ok(t(`addonInstall.done.${action}`, { name }));
           // What the addon did for the bot and the payments the question said beforehand.
-          if (warnings.includes("host_not_stopped")) toast.error(t("addonInstall.notStopped", { name }));
+          if (warnings.includes("host_not_stopped")) toast.error(t(action === "stop" ? "addonInstall.stopNotConfirmed" : "addonInstall.notStopped", { name }));
+          else toast.ok(t(`addonInstall.done.${action}`, { name }));
           if (action === "remove") void navigate({ to: "/addons" });
         },
         onError: (e) => {

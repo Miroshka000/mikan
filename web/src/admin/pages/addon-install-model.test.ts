@@ -4,7 +4,7 @@ import type { AddonInstall } from "../../api/hooks/addons-v3";
 import { ADDON_SCOPES, ADDON_SELECTORS, ADDON_SUSPEND_REASONS } from "../../gen/addons";
 import { t } from "../../i18n";
 import { NO_CHOICES, objectsChoice, withGiven, withScope } from "./addon-consent-model";
-import { actionsOf, approvedText, asksPassword, budgetTitle, changeText, editRefusalOf, narrowOnly, objectsTitle, offeredFor, offerOf, readEdit, reasonsOf, stateOf, tabsOf, updatesTo, type GrantScope, type GrantView } from "./addon-install-model";
+import { actionsOf, approvedText, asksPassword, budgetTitle, changeText, editRefusalOf, narrowOnly, objectsTitle, offeredFor, offerOf, readEdit, reasonsOf, sourceOf, stateOf, tabsOf, updatesTo, updateState, type GrantScope, type GrantView } from "./addon-install-model";
 import type { CatalogV3 } from "./addons-catalog-v3-model";
 
 const scope = (s: Partial<GrantScope> & { scope: string }): GrantScope => ({ title: { ru: s.scope, en: s.scope }, text: {}, why: {}, given: true, optional: true, danger: "sens", ...s });
@@ -108,6 +108,23 @@ describe("the approved update", () => {
     expect(approvedText({ state }, "Subs", "1.5.0")).toBe(t("addonConsent.approvedStands", { name: "Subs", version: "1.5.0" }));
     expect(approvedText({ state: "running" }, "Subs", "1.5.0")).toBe(t("addonConsent.approved", { name: "Subs", version: "1.5.0" }));
   });
+});
+
+describe("what the card says of an approved update", () => {
+  const update = { version: "1.5.0", state: "active" as const };
+  it.each([
+    ["running", "waiting"],
+    ["revoked", "starting"],
+    ["suspended", "starting"],
+    ["stopped", "stopped"],
+  ] as const)("over a version that is %s: %s", (state, want) => {
+    expect(updateState({ state, update })).toBe(want);
+  });
+});
+
+it("a source is told as one, whatever title its file gives it", () => {
+  expect(sourceOf({ source_kind: "catalog" })).toBe(t("addonInstall.from.catalog"));
+  expect(sourceOf({ source_kind: "source", source: t("addonInstall.from.catalog") })).toBe(t("addonInstall.fromNamed", { title: t("addonInstall.from.catalog") }));
 });
 
 describe("the reasons", () => {

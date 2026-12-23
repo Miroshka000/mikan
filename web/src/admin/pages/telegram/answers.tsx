@@ -6,7 +6,7 @@ import { QueryBoundary } from "../../../components/query";
 import { Pill, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
 import type { Schemas } from "../../../api/client";
-import { afterHolder, holderName, type BotHolder } from "../addon-holder-model";
+import { afterHolder, holderLabel, type BotHolder } from "../addon-holder-model";
 import { stateOf } from "../addon-install-model";
 import { rise } from "./shared";
 
@@ -38,7 +38,7 @@ function Answers({ v }: { v: Schemas["BotHolderView"] }) {
       ) : (
         <p>{t("botHolder.nobodyText")}</p>
       )}
-      {previous ? <p className="muted">{t("botHolder.previous", { name: holderName(previous) })}</p> : null}
+      {previous ? <p className="muted">{t("botHolder.previous", { name: holderLabel(previous) })}</p> : null}
       {holder ? <p className="muted">{afterHolder(holder, v)}</p> : null}
       {offers.length > 0 ? (
         <div>
@@ -58,7 +58,7 @@ function Answers({ v }: { v: Schemas["BotHolderView"] }) {
 
 /** The addon with the way to its card; one of protocol v2 has none, and stands among the installed. */
 function AddonName({ addon }: { addon: BotHolder }) {
-  const name = <bdi>{holderName(addon)}</bdi>;
+  const name = <bdi>{holderLabel(addon)}</bdi>;
   return addon.ref ? (
     <Link to="/addons/installed/$iid" params={{ iid: addon.iid }} className="link-btn">
       {name}

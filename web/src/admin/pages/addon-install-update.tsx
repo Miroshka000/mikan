@@ -7,7 +7,7 @@ import { Button } from "../../components/ui";
 import { t } from "../../i18n";
 import { useRecordDrawer } from "../../lib/opening";
 import { AddonConsentDrawer } from "./addon-consent";
-import { changeText, isStanding, offeredFor, reasonText } from "./addon-install-model";
+import { changeText, offeredFor, reasonText, updateState } from "./addon-install-model";
 import { AddonLocalInstall } from "./addon-local-install";
 import { VersionsDrawer } from "./addons-catalog-v3";
 import type { CatalogV3Item } from "./addons-catalog-v3-model";
@@ -20,7 +20,7 @@ export function UpdateCard({ view }: { view: AddonInstall }) {
   if (!update) return null;
   const scopes = [...(next?.scopes ?? []), ...(grant?.scopes ?? [])];
   const groups = CHANGES.filter((kind) => diff?.[kind].length);
-  const state = update.state === "suspended" ? "suspended" : isStanding(view) ? "stopped" : "waiting";
+  const state = updateState(view);
   return (
     <Card title={t("addonInstall.update.title", { version: update.version })}>
       <div className="flex flex-col gap-3 text-[13px]">

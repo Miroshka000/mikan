@@ -6601,6 +6601,7 @@
     "update": {
       "title": "Update to {version}",
       "waiting": "Approved, the server is starting it. Until then version {version} runs.",
+      "starting": "Approved, the server is starting it.",
       "stopped": "Approved. It takes over once the addon is started.",
       "suspended": "Approved, but the permissions of the update are suspended.",
       "changes": "What changes",
@@ -6694,6 +6695,8 @@
       "start": "{name}: the server is starting the addon",
       "remove": "{name}: removed"
     },
+    "stopNotConfirmed": "{name}: the server did not confirm the stop. The addon has no access to the panel already, but its process may still run.",
+    "fromNamed": "source “{title}”",
     "notStopped": "{name}: the server did not confirm the stop. The addon's permissions are gone already, but its process may still run.",
     "readOnly": "A support operator can see the addon but cannot change it.",
     "objects": {
@@ -7045,6 +7048,7 @@
   "botHolder": {
     "title": "The service bot",
     "now": "{holder} answers in the bot now.",
+    "nowSilent": "The bot is with {holder}, which does not run: nobody answers the subscribers now.",
     "nobody": "Nobody answers in the bot now.",
     "gives": "What the addon will be able to do with the bot",
     "take": "Make it the holder",

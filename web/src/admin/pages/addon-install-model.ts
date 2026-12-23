@@ -50,8 +50,9 @@ export function reasonsOf(i: Pick<AddonBrief, "state" | "state_reason" | "degrad
   return i.state_reason ? [reasonText(i.state_reason)] : [];
 }
 
-/** What the installation came from, in the panel's words or by the name the admin gave the source. */
-export const sourceOf = (i: Pick<AddonBrief, "source_kind" | "source">): string => i.source || t(`addonInstall.from.${i.source_kind}`);
+/** What the installation came from: in the panel's words, or a source as one, by the title its own file gives it, which may be any. */
+export const sourceOf = (i: Pick<AddonBrief, "source_kind" | "source">): string =>
+  i.source ? t("addonInstall.fromNamed", { title: i.source }) : t(`addonInstall.from.${i.source_kind}`);
 
 // The sections of the card.
 
@@ -76,6 +77,16 @@ const STANDS: readonly AddonBrief["state"][] = ["stopped", "crashloop"];
 
 /** Whether only the admin's start makes the addon run: an approval of another version does not. */
 export const isStanding = ({ state }: Pick<AddonBrief, "state">): boolean => STANDS.includes(state);
+
+/** The states in which the version in force does not work while the update to it starts. */
+const NO_VERSION_WORKS: readonly AddonBrief["state"][] = ["suspended", "revoked", "outdated"];
+
+/** What the card says of an approved update that has not taken over yet, by `addonInstall.update`. */
+export function updateState({ state, update }: Pick<AddonInstall, "state" | "update">): "suspended" | "stopped" | "starting" | "waiting" {
+  if (update?.state === "suspended") return "suspended";
+  if (isStanding({ state })) return "stopped";
+  return NO_VERSION_WORKS.includes(state) ? "starting" : "waiting";
+}
 
 /** The version the server is moving the addon to. */
 export const updatesTo = (i: Pick<AddonBrief, "state" | "update">): string | undefined => (i.update?.state === "active" && !isStanding(i) ? i.update.version : undefined);

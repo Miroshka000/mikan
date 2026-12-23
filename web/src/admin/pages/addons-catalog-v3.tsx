@@ -63,7 +63,7 @@ function Catalog({ tab, q }: { tab: CatalogV3Tab; q: string }) {
 
 type Ask = (target: ConsentTarget) => void;
 
-const placeName = (p: CatalogPlace): string => p.title || t(`addonCatalog.place.${p.kind}`);
+const placeName = (p: CatalogPlace): string => p.title ? t("addonInstall.fromNamed", { title: p.title }) : t(`addonCatalog.place.${p.kind}`);
 
 function Offer({ view, tab, q, onOpen, onAsk }: { view: CatalogV3; tab: CatalogV3Tab; q: string; onOpen: (item: CatalogV3Item) => void; onAsk: Ask }) {
   const { stale, failed, absent, reading } = placesV3(view, tab);

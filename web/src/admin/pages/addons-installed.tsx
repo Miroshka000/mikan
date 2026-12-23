@@ -62,7 +62,7 @@ export function InstalledTab({ market, pay, act }: { market: UseQueryResult<Mark
       {loading ? <GroupSkeleton /> : null}
       <InstalledV3 installs={v3} />
       <OwnBotHint />
-      {empty && !v3.isLoading && !v3.data?.length ? <NothingInstalled onCatalog={() => act.catalog()} /> : null}
+      {empty && !v3.isLoading && !v3.isError && !v3.data?.length ? <NothingInstalled onCatalog={() => act.catalog()} /> : null}
       {m && bots.length ? (
         <Group title={t("addons.groupBot")} i={1}>
           {bots.map((a) => (

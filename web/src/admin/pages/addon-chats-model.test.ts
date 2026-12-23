@@ -22,6 +22,10 @@ describe("a granted chat", () => {
   });
 
   it("may be picked in the settings while it is in force, once for all its topics", () => {
+    expect(openChats([chat({ id: -1, title: "VPN", type: "channel", username: "vpn" }), chat({ id: -2, title: "VPN", type: "supergroup", username: undefined })]).map((c) => c.name)).toEqual([
+      `VPN · ${t("addonChats.type.channel")} · @vpn · -1`,
+      `VPN · ${t("addonChats.type.supergroup")} · -2`,
+    ]);
     expect(openChats([chat({ thread_id: 5 }), chat({ thread_id: 7 }), chat({ id: -1002, title: "Gone", reason: "bot_not_member" }), chat({ id: -1003, title: "" })])).toEqual([
       { id: -1001, name: "News" },
       { id: -1003, name: "-1003" },

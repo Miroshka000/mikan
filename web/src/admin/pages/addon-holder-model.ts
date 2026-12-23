@@ -10,7 +10,18 @@ export type HolderOffer = Schemas["BotHolderOffer"];
 /** An addon by its name; one of protocol v2, or a removed one, has its id alone. */
 export const holderName = (h: BotHolder): string => localized(h.name, h.ref ?? h.iid);
 
-const isOfficial = (a: BotHolder): boolean => !!a.ref?.startsWith("getmikan/");
+/** The name with the ref beside it: any addon may call itself as another does. */
+export const holderLabel = (h: BotHolder): string => (h.ref && holderName(h) !== h.ref ? `${holderName(h)} (${h.ref})` : holderName(h));
+
+/** The official bot of protocol v2 has no ref, its id alone. */
+const isOfficial = (a: BotHolder): boolean => (a.ref ? a.ref.startsWith("getmikan/") : a.iid === "telegram");
+
+/** Who answers in the bot now. A holder that does not run keeps the bot, and nobody answers. */
+export function nowText(holder: BotHolder | undefined): string {
+  if (!holder) return t("botHolder.nobody");
+  const isSilent = holder.state !== undefined && holder.state !== "running";
+  return t(isSilent ? "botHolder.nowSilent" : "botHolder.now", { holder: holderLabel(holder) });
+}
 
 /** Who answers in the bot once holder is stopped or removed: the official addon takes it from any other, if it can now, and from itself nobody does. */
 export function afterHolder(holder: BotHolder, { official_returns, offers }: Pick<Schemas["BotHolderView"], "official_returns" | "offers">): string {
@@ -28,7 +39,7 @@ export function haltText(action: "stop" | "remove", officialReturns: boolean | u
 
 /** What the admin agrees to: who gets the bot and who loses it. */
 export function takeText(name: string, holder: BotHolder | undefined): string {
-  return holder ? t("botHolder.takeFrom", { name, holder: holderName(holder) }) : t("botHolder.takeFree", { name });
+  return holder ? t("botHolder.takeFrom", { name, holder: holderLabel(holder) }) : t("botHolder.takeFree", { name });
 }
 
 /** Why the bot cannot be handed to the addon now. */

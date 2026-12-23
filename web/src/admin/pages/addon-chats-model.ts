@@ -25,10 +25,15 @@ export function lostText(c: Pick<Chat, "reason" | "revoked_at">): string | undef
   return tMaybe(`addonChats.reason.${c.reason}`) ?? t("addonChats.reason.other");
 }
 
-/** The chats a setting may name: those in force, each once, whatever topics of it are granted. */
+/** The chats a setting may name: those in force, each once, whatever topics of it are granted. Of one title, as a channel and its discussion often are, each is told by its kind and id too. */
 export function openChats(chats: readonly Chat[]): { id: number; name: string }[] {
-  const names = new Map(chats.filter((c) => !lostText(c)).map((c) => [c.id, c.title || String(c.id)]));
-  return [...names].map(([id, name]) => ({ id, name }));
+  const open = [...new Map(chats.filter((c) => !lostText(c)).map((c) => [c.id, c])).values()];
+  const titles = open.map((c) => c.title || String(c.id));
+  return open.map((c, i) => {
+    const title = titles[i] ?? "";
+    const isShared = titles.indexOf(title) !== titles.lastIndexOf(title);
+    return { id: c.id, name: isShared ? [title, t(`addonChats.type.${c.type}`), c.username ? `@${c.username}` : "", c.id].filter(Boolean).join(" · ") : title };
+  });
 }
 
 /** The chat the admin typed, or what is wrong with the number of its topic. An empty one means the whole chat. */
