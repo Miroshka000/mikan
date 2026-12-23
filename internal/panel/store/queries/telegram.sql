@@ -52,12 +52,6 @@ SELECT COUNT(DISTINCT tg_id) FROM tg_links;
 -- Accounts with a linked subscription that did not block the bot.
 SELECT DISTINCT l.tg_id FROM tg_links l LEFT JOIN tg_chats c ON c.tg_id = l.tg_id WHERE COALESCE(c.blocked, 0) = 0;
 
--- name: AddTgNotice :execrows
-INSERT INTO tg_notices (user_id, kind, period, sent_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING;
-
--- name: PruneTgNotices :exec
-DELETE FROM tg_notices WHERE sent_at < $1;
-
 -- name: CountTgLinks :one
 SELECT COUNT(*) FROM tg_links;
 

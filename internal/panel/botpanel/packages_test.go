@@ -122,7 +122,7 @@ func TestBuyTraffic(t *testing.T) {
 		t.Fatal(err)
 	}
 	n = e.tg.count()
-	e.panel.Notify(e.ctx)
+	e.notify()
 	var notice call
 	e.tg.until(t, n, func(cs []call) bool {
 		for _, c := range cs {

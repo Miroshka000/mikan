@@ -19,6 +19,7 @@ import (
 
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/events/feed"
+	"mikan/internal/panel/notices"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/tgbot"
 	"mikan/internal/tgapi"
@@ -319,8 +320,8 @@ func (s *stage) do(in *input, labels map[int64]string) error {
 	case in.Started:
 		return s.bot.Started(s.ctx)
 	case in.Notify:
-		s.panel.Notify(s.ctx)
-		return nil
+		_, err := notices.New(s.st, nil, s.clock).Round(s.ctx)
+		return err
 	case in.Reissued != 0:
 		if _, err := s.users.Reissue(s.ctx, in.Reissued); err != nil {
 			return err

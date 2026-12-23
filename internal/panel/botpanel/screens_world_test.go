@@ -232,7 +232,7 @@ func newStage(t *testing.T, world worldFile, lang string) *stage {
 	t.Cleanup(rpc.Close)
 	s.run()
 	s.bot = tgbot.New(tgbot.Deps{Backend: tgbot.NewRemote(rpc.URL, "token", nil), Client: s.gate.Client(), Outbox: s.gate.Outbox(), Go: s.calls.Go, Log: log, Now: s.clock})
-	s.panel = New(Deps{Backend: local, Outbox: s.gate.Outbox, Emit: s.emit, Log: log, Now: s.clock})
+	s.panel = New(Deps{Backend: local, Outbox: s.gate.Outbox, Log: log, Now: s.clock})
 	return s
 }
 
