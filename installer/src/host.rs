@@ -288,6 +288,10 @@ WantedBy=timers.target
 const UPDATE_REQUEST_SERVICE: &str = "[Unit]
 Description=mikan: update asked for in the panel
 After=docker.service
+# The panel wakes the server by it for its addons too, once for every change. Without a limit of its
+# own, a sixth start in ten seconds would fail this unit and the path unit, for good.
+StartLimitIntervalSec=10s
+StartLimitBurst=30
 
 [Service]
 Type=oneshot
@@ -882,6 +886,21 @@ mod tests {
                 {
                     assert!(!text.contains("$") && !text.contains("%"), "{name}: nothing is expanded from outside");
                 }
+            }
+        }
+    }
+
+    // The panel wakes the server by this unit after every change to its addons, so a few in a row are no
+    // fault: a start too many in the interval fails the path unit as well, and nothing the panel asks for
+    // is heard any more. Some limit stays: a request nobody can take away would start it without a pause.
+    #[test]
+    fn a_few_wakes_in_a_row_do_not_end_the_watch_on_requests() {
+        for panel in [true, false] {
+            let all = units(panel);
+            let (_, text) = all.iter().find(|(name, _)| *name == "mikan-update-request.service").unwrap();
+            let head = text.split("\n[Service]").next().unwrap();
+            for line in ["StartLimitIntervalSec=10s", "StartLimitBurst=30"] {
+                assert!(head.lines().any(|l| l == line), "{line}");
             }
         }
     }

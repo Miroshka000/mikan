@@ -7,7 +7,7 @@
 //!                                them once a minute as well; both run mikan-addon-stop.service
 //!   mikan-addon-health.timer     once a minute runs mikan-addon-health.service, which looks at the
 //!                                containers and the tables, and brings back what is down of the
-//!                                units above
+//!                                units above and of WAKE_PATH
 //!
 //! Only the first takes the lock an update may hold for two hours (crate::lock): a stop, the watch
 //! and the health wait for no other mikan command. The admin's own unit of a bot is to be
@@ -29,6 +29,10 @@ const HEALTH_TIMER: &str = "mikan-addon-health.timer";
 
 /// The units that are enabled and started: all of them are active on a server that is well.
 pub const ENABLED: [&str; 5] = [NET, WATCH, STOP_PATH, STOP_TIMER, HEALTH_TIMER];
+
+/// What the panel wakes the server by for its want.json: the path unit of the updates, which every server
+/// has (host.rs), with addons v3 or without. With it down the panel installs and removes nothing.
+pub const WAKE_PATH: &str = "mikan-update-request.path";
 
 /// Every unit, in the order they are stopped: first the timers, which would start others again.
 pub const NAMES: [&str; 7] = [HEALTH_TIMER, STOP_TIMER, STOP_PATH, WATCH, NET, STOP_SERVICE, HEALTH_SERVICE];
@@ -103,7 +107,7 @@ Description=mikan: look at the containers and the firewall tables of addons v3
 After=docker.service
 # These have to be up all the time: one that failed, or was stopped with nftables.service, comes
 # back within a minute.
-Wants=mikan-addons-net.service mikan-addons-watch.service mikan-addon-stop.path mikan-addon-stop.timer
+Wants=mikan-addons-net.service mikan-addons-watch.service mikan-addon-stop.path mikan-addon-stop.timer mikan-update-request.path
 
 [Service]
 Type=oneshot
@@ -252,7 +256,8 @@ mod tests {
     // A unit that is up already is left alone by a start.
     #[test]
     fn the_health_check_starts_again_what_is_down() {
-        let others: Vec<&str> = ENABLED.into_iter().filter(|name| *name != HEALTH_TIMER).collect();
+        assert!(super::super::WATCHES.contains(&WAKE_PATH), "a server has it whether addons v3 are on or not");
+        let others: Vec<&str> = ENABLED.into_iter().filter(|name| *name != HEALTH_TIMER).chain([WAKE_PATH]).collect();
         assert_eq!(values(HEALTH_SERVICE, "Wants"), others);
         assert_eq!(values(HEALTH_SERVICE, "After"), ["docker.service"], "it waits for none of them");
     }
