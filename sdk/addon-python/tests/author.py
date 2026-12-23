@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx2
 
-from mikan_addon import Addon, ApiError, CheckResult, Ctx, Fail, KvConflict, NoAnswer, Problem, ScopeError, UnsupportedError, kv
+from mikan_addon import Addon, ApiError, CheckResult, Ctx, Fail, KvConflict, NamedKeyError, NoAnswer, Problem, ScopeError, UnsupportedError, kv
 from mikan_addon.gen.api import Operation
 
 from .panel import Asked
@@ -206,5 +206,5 @@ def _shown(result: kv.Result, op: str) -> str:
 def _code_of(err: Exception) -> str:
     if isinstance(err, ApiError):
         return err.code
-    kinds = {LookupError: "not_found", KvConflict: "conflict", ScopeError: "scope", UnsupportedError: "unsupported", NoAnswer: "broken"}
+    kinds = {LookupError: "not_found", KvConflict: "conflict", ScopeError: "scope", UnsupportedError: "unsupported", NamedKeyError: "key", NoAnswer: "broken"}
     return next((code for kind, code in kinds.items() if isinstance(err, kind)), repr(err))

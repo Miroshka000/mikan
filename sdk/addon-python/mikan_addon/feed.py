@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .control import Handle
-from .errors import AddonError, ApiError, Fail, ScopeError, Stopped, UnsupportedError, found_in
+from .errors import AddonError, ApiError, Chain, Fail, NamedKeyError, ScopeError, Stopped, UnsupportedError, chains, first_of
 from .gen import contract
 from .inbox import EVENTS, GAP, Inbox, Item
 from .lease import Lease
@@ -117,14 +117,17 @@ class Feed:
         if self._handling.closed or self._session.ended is not None or isinstance(err, Stopped):
             return 0.0  # the addon stops: the event is for its next start
         reason = str(err) or type(err).__name__
+        spent = [one for chain in chains(err) if (one := first_of(chain, ApiError)) is not None and one.code == _BUDGET]
         if not _comes_again(err):
             self._log.error("%s %s is refused for good and passed over: %s", item.kind, item.id, reason)
+            if spent:  # the admin alone changes it
+                self._status.report(_SKIPPED, _SKIPPED_MESSAGE)
             return None
-        refused = found_in(err, ApiError)
-        if refused is not None and refused.status == 429 and refused.code == _BUDGET:
+        opens = max((one.retry_after for one in spent if one.status == 429), default=0)
+        if opens > 0:
             self._log.warning("%s %s waits for a spent budget: %s", item.kind, item.id, reason)
             self._status.report(_BUDGET, _BUDGET_MESSAGE)
-            return min(refused.retry_after, _BUDGET_PAUSE_MAX)
+            return min(opens, _BUDGET_PAUSE_MAX)
         return self._count(item, reason)
 
     def _count(self, item: Item, reason: str) -> float | None:
@@ -143,11 +146,16 @@ class Feed:
 
 
 def _comes_again(err: Exception) -> bool:
-    """Whether another delivery of the event may not meet the failure."""
-    said = found_in(err, Fail)
+    """Whether another delivery of the event may not meet the failure. Of several at once one that may
+    pass is enough."""
+    return any(_may_pass(chain) for chain in chains(err))
+
+
+def _may_pass(chain: Chain) -> bool:
+    said = first_of(chain, Fail)
     if said is not None:
         return said.retry
-    refused = found_in(err, ApiError)
+    refused = first_of(chain, ApiError)
     if refused is not None:
         return refused.temporary
-    return found_in(err, ScopeError) is None and found_in(err, UnsupportedError) is None
+    return all(first_of(chain, unsent) is None for unsent in (ScopeError, UnsupportedError, NamedKeyError))

@@ -29,8 +29,8 @@ from .author import Author
 from .clock import play
 from .panel import ADDRESS, ROOT, Panel, cases
 
-_CASE_LIMIT = 24 * 3600
-_ARCHIVE = b"the archive of the pages"
+CASE_LIMIT = 24 * 3600
+ARCHIVE = b"the archive of the pages"
 # The credentials, the panel's address and the text all bodies of the scenarios have: a journal must have
 # none of them.
 LEAKS = re.compile(r"m(ab|at|bt)_|10\.77\.0\.1|sekret")
@@ -39,7 +39,7 @@ LEAKS = re.compile(r"m(ab|at|bt)_|10\.77\.0\.1|sekret")
 def manifest(over: dict[str, Any], *, pages: bool = False) -> dict[str, Any]:
     base = json.loads((ROOT / "testdata/addons-v3/manifests/valid/referrals.json").read_text("utf-8"))
     if pages:
-        base["contributes"]["ui"]["bundle"] = "sha256:" + hashlib.sha256(_ARCHIVE).hexdigest()
+        base["contributes"]["ui"]["bundle"] = "sha256:" + hashlib.sha256(ARCHIVE).hexdigest()
     else:
         del base["contributes"]["ui"]
     return {**base, **over}
@@ -75,7 +75,7 @@ def whole(case: dict[str, Any], panel: Panel, bootstrap: Path, author: Author, l
     addon = Addon(manifest(case["manifest"], pages=pages), panel=ADDRESS, bootstrap_file=str(bootstrap), logger=logger)
     addon._network, addon._dirs = panel, [bootstrap.parent]
     if pages:
-        (bootstrap.parent / "ui.tar.gz").write_bytes(_ARCHIVE)
+        (bootstrap.parent / "ui.tar.gz").write_bytes(ARCHIVE)
     author.register(addon)
     return addon
 
@@ -106,7 +106,7 @@ async def perform(case: dict[str, Any], folder: Path) -> list[str]:
     term = asyncio.create_task(terminate())
     exit = ""
     try:
-        async with asyncio.timeout(_CASE_LIMIT):
+        async with asyncio.timeout(CASE_LIMIT):
             await work
     except Refused as err:
         exit = err.code

@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 from . import jsontext
-from .errors import AddonError, BadAnswer, ScopeError, UnsupportedError
+from .errors import AddonError, BadAnswer, NamedKeyError, ScopeError, UnsupportedError
 from .gen.api import Call, Operation, Raw
 from .keys import ItemCall
 from .log import Journal
@@ -75,7 +75,7 @@ class Calls:
         body: Any = None,
         key: str | None = None,
     ) -> Response:
-        """Calls op. ScopeError and UnsupportedError mean that it was not sent."""
+        """Calls op. ScopeError, UnsupportedError and NamedKeyError mean that it was not sent."""
         try:
             address = _path(op.path, path) + (f"?{urlencode(sorted(query.items()))}" if query else "")
             said = {**(headers or {}), **self._item_headers(op, key)}
@@ -84,7 +84,7 @@ class Calls:
             raise AddonError(f"{op.id}: {err}") from None
         async with self._life.within():
             await self._panel.session.token()  # waits for the first session
-            said["Mikan-Api"] = self._check(op, body)
+            said["Mikan-Api"] = self._check(op, body, key)
             answer = await self._panel.transport.send(
                 Request(
                     op=op.id,
@@ -112,15 +112,18 @@ class Calls:
             headers["Idempotency-Key"] = item.key(by_event=op.event, name=name)
         return headers
 
-    def _check(self, op: Operation, body: Any) -> str:
+    def _check(self, op: Operation, body: Any, name: str | None) -> str:
         """Refuses what the panel would, and gives the version of the addon API the call is of."""
         state = self._panel.session.state
         assert state is not None  # there is a token
         if not state.speaks(op.since):
             raise UnsupportedError(f"{op.id} takes addon-api {op.since}")
+        named = op.idempotency and name is not None and self._item is not None and self._item.of_event
         for scope in _scopes(op, body):
             if not state.grants(scope):
                 raise ScopeError(f"{op.id} takes {scope}, which the grant does not have")
+            if named and state.by_event(scope):
+                raise NamedKeyError(f"{op.id}: {scope} is granted by the event, and its call takes no key=")
         return state.addon_api
 
 

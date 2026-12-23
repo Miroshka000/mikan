@@ -25,14 +25,16 @@ from unittest import mock
 import httpx2
 
 import mikan_addon
-from mikan_addon import Addon, AddonError, Ctx, Event, Fail, Gap, Item, ManifestError, Notice, ScopeError, Secret
-from mikan_addon.asgi import Caller, call_app, request_of
+from mikan_addon import Addon, AddonError, ApiError, Ctx, Event, Fail, Gap, Item, ManifestError, Notice, ScopeError, Secret
+from mikan_addon.asgi import AsgiApp, Caller, call_app, request_of
 from mikan_addon.client import Calls
 from mikan_addon.client import Panel as Shared
 from mikan_addon.egress import outside
+from mikan_addon.feed import _comes_again
 from mikan_addon.gen.api import Operation
 from mikan_addon.gen.events import PaymentPaidData
 from mikan_addon.holder import Link, Subject, read_update
+from mikan_addon.inbox import _code_of
 from mikan_addon.keys import ItemCall
 from mikan_addon.log import journal
 from mikan_addon.scope import Scope
@@ -42,7 +44,7 @@ from mikan_addon.transport import Http, Request, Response
 
 from .clock import ClockLoop, play
 from .panel import ADDRESS, Panel
-from .test_scenarios import LEAKS, manifest, recorded
+from .test_scenarios import ARCHIVE, CASE_LIMIT, LEAKS, manifest, recorded
 
 EVENT = {
     "id": 81,
@@ -65,6 +67,10 @@ def polled(lane: str, items: list[dict[str, Any]]) -> dict[str, Any]:
     return {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": [lane]}}, "reply": {"body": {"items": items}}}
 
 
+def answered(lease: str, body: dict[str, Any], **step: Any) -> dict[str, Any]:
+    return {"expect": {"method": "POST", "path": f"/api/v1/addon/inbox/{lease}", "body": body}, "reply": {"status": 204}, **step}
+
+
 def acked(upto: int) -> dict[str, Any]:
     return {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"upto": upto}}, "reply": {"body": {"upto": upto}}}
 
@@ -72,18 +78,22 @@ def acked(upto: int) -> dict[str, Any]:
 class Stand:
     """An addon with a panel that plays steps."""
 
-    def __init__(self, folder: str, steps: list[dict[str, Any]], **session: Any) -> None:
+    def __init__(self, folder: str, steps: list[dict[str, Any]], *, pages: bool = False, **session: Any) -> None:
         bootstrap = Path(folder) / "bootstrap"
         self.panel = Panel({"steps": steps, "session": session}, bootstrap)
         self.logger, self.text = recorded()
-        self.addon = Addon(manifest({}), panel=ADDRESS, bootstrap_file=str(bootstrap), logger=self.logger)
-        self.addon._network = self.panel
+        self.addon = Addon(manifest({}, pages=pages), panel=ADDRESS, bootstrap_file=str(bootstrap), logger=self.logger)
+        self.addon._network, self.addon._dirs = self.panel, [bootstrap.parent]
+        if pages:
+            (bootstrap.parent / "ui.tar.gz").write_bytes(ARCHIVE)
 
     async def play(self) -> None:
-        """Until every step is served."""
-        serving = asyncio.create_task(self.addon.serve())
-        await self.panel.done()
-        await asyncio.sleep(1)
+        """Until every step is served, or the addon fails before."""
+        serving, done = asyncio.create_task(self.addon.serve()), asyncio.create_task(self.panel.done())
+        await asyncio.wait({serving, done}, timeout=CASE_LIMIT, return_when=asyncio.FIRST_COMPLETED)
+        done.cancel()
+        if not serving.done():
+            await asyncio.sleep(1)
         serving.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await serving
@@ -207,6 +217,74 @@ class AddonTest(unittest.TestCase):
 
         play(stand.play())
         self.assertEqual(stand.panel.faults(), [])
+
+    def test_a_mistake_in_an_answer_is_of_its_item_alone(self) -> None:
+        checks = [{"id": f"ctl_{lease}", "lease": lease, "kind": "check", "deadline_ms": 15000, "body": {}} for lease in ("l_a", "l_b", "l_c")]
+        steps = [
+            polled("control", checks),
+            answered("l_a", {"ok": False, "error": {"code": "bad_result", "retry": False}}),
+            answered("l_b", {"ok": False, "error": {"code": "failed", "retry": False}}),
+            answered("l_c", {"ok": True}),
+        ]
+        stand = Stand(self.folder, steps)
+        came: list[int] = []
+
+        @stand.addon.check
+        async def check(ctx: Ctx) -> Any:
+            came.append(1)
+            if len(came) == 1:
+                return [{"field": "", "code": "partner_down"}]  # a Problem is meant
+            if len(came) == 2:
+                raise Fail(404)  # type: ignore[arg-type]
+            return None
+
+        play(stand.play())
+        self.assertEqual(stand.panel.faults(), [])
+
+    def test_a_spent_budget_in_a_group_is_waited_for(self) -> None:
+        tries = 12  # more than a failure gets
+        told = {"status": "degraded", "code": "budget_exhausted"}
+        report = {"expect": {"method": "POST", "path": "/api/v1/addon/status", "body": told}, "reply": {"status": 204}}
+        stand = Stand(self.folder, [{**polled("events", BATCH[:1]), "times": tries}, report, acked(81)], **LANES)
+        came: list[int] = []
+
+        async def grant() -> None:
+            if len(came) < tries:
+                raise ApiError(status=429, code="budget_exhausted", retry_after=36000, temporary=True)
+
+        @stand.addon.on("payment.paid")
+        async def paid(event: Event, ctx: Ctx) -> None:
+            came.append(1)
+            async with asyncio.TaskGroup() as calls:
+                calls.create_task(grant())
+
+        play(stand.play())
+        self.assertEqual((stand.panel.faults(), len(came)), ([], tries))
+
+    def test_a_page_is_answered_before_the_work_behind_it(self) -> None:
+        call = {
+            "id": "ui_1",
+            "lease": "l_u",
+            "kind": "ui.rpc",
+            "deadline_ms": 10000,
+            "ctx": {"page": "stats", "caller": {"admin_ref": "adm_1", "role": "owner", "lang": "ru"}},
+            "body": {"method": "send", "params": {}},
+        }
+        steps = [polled("interactive", [call]), answered("l_u", {"ok": True, "result": "sent"}, at_ms=[0, 0])]
+        stand = Stand(self.folder, steps, pages=True, inbox={"lanes": ["control", "interactive"], "max_wait_ms": 25000})
+        done: list[float] = []
+
+        async def app(scope: Any, receive: Any, send: Any) -> None:
+            await send({"type": "http.response.start", "status": 200})
+            await send({"type": "http.response.body", "body": b"sent"})
+            await asyncio.sleep(5)  # a BackgroundTask of Starlette
+            done.append(asyncio.get_running_loop().time())
+            raise RuntimeError("the mail is not sent")
+
+        stand.addon.page_rpc(app)
+        play(stand.play())  # it stops after a second, and the work has its 8
+        self.assertEqual((stand.panel.faults(), done), ([], [5]))
+        self.assertIn("the mail is not sent", stand.text.getvalue())
 
     def test_mistakes(self) -> None:
         async def handler(*_: Any) -> None: ...
@@ -333,14 +411,49 @@ class Parts(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(AddonError):
                 play(_asked(op, "users:write", path=path))
 
+    def test_a_name_of_a_key(self) -> None:
+        op = Operation(id="op", method="POST", path="/op", scope="users:grant", idempotency=True, event=True, since="3.0")
+        for item, want in ((None, "run:daily"), (ItemCall.item("pay_1", ""), "item:pay_1:daily"), (ItemCall.update(7, ""), "upd:7:daily")):
+            with self.subTest(want):
+                for _ in range(2):  # the author repeats a call without an answer
+                    asked = play(_asked(op, "users:grant", item, key="daily"))
+                    self.assertEqual(asked.headers["Idempotency-Key"] if asked else None, want)
+
+    def test_what_becomes_of_the_failures_of_a_group(self) -> None:
+        def group(*failures: Exception) -> Exception:
+            return ExceptionGroup("of a TaskGroup", failures)
+
+        def after(err: Exception, cause: Exception) -> Exception:
+            err.__cause__ = cause
+            return err
+
+        refused, busy = ApiError(status=404, code="not_found"), ApiError(status=503, code="busy", temporary=True)
+        scope, final, again = ScopeError(), Fail("no", retry=False), Fail("later", retry=True)
+        for name, err, comes, answer in (
+            ("scope", group(scope), False, ("failed", True)),
+            ("a refusal for good", group(refused), False, ("not_found", False)),
+            ("a refusal that passes", group(busy), True, ("busy", True)),
+            ("within another", group(group(refused)), False, ("not_found", False)),
+            ("a cause", after(ValueError(), group(refused)), False, ("not_found", False)),
+            ("Fail goes before the group it is of", after(final, group(busy)), False, ("no", False)),
+            ("one that passes among others", group(final, refused, busy), True, ("busy", True)),
+            ("both pass", group(busy, again), True, ("later", True)),
+            ("both do not", group(refused, final), False, ("no", False)),
+            ("an unknown one", group(refused, ValueError()), True, ("failed", True)),
+            ("the same twice", group(refused, refused), False, ("not_found", False)),
+        ):
+            with self.subTest(name):
+                self.assertEqual((_comes_again(err), _code_of(err)), (comes, answer))
+
     def test_paths_a_page_may_not_ask_for(self) -> None:
         denied = ["", "users", "/mikan/v3/event", "//mikan/v3/event", "/x/../mikan/v3/event", "/./mikan/v3/event", "/%6dikan/v3/event"]
         denied += ["/MIKAN/v3/event", "/mikan", "/mikan?x=1", "/%20mikan/v3/event", "/mi%E2%84%AAan/v3/event", "/..%2fmikan", "/%2e%2e/mikan", "/x%5c..", "/x%252e", "/x\\..\\mikan"]
+        denied += ["/mikan;x=1/v3/event", "/x/..;/mikan/v3/event", "/;/mikan/v3/event", "/mikan%3bx/v3/event", "/%3B/mikan"]
         denied += ["/a\nb", "/a%0ab", "/a%00", "/a b", "/имя", "/a#b", "/%zz", "/%2", "http://panel/x", "/" + "a" * 1024, "/a\n"]
         for path in denied:
             with self.subTest(path), self.assertRaises(Fail):
                 request_of({"method": "http", "params": {"method": "GET", "path": path}})
-        for path in ("/", "/api/orders?from=1&q=a%20b", "/a/%D0%B8", "/mikan-stats", "/x/mikan/", "/" + "a" * 1023):
+        for path in ("/", "/api/orders?from=1;2&q=a%20b", "/a/%D0%B8", "/mikan-stats", "/x/mikan/", "/" + "a" * 1023):
             self.assertEqual(request_of({"method": "http", "params": {"method": "GET", "path": path}}).target, path)
         for call in ({"method": ".."}, {"method": "a/b"}, {"method": "a\n"}, {"method": "http"}, {"method": "http", "params": {"method": "get", "path": "/"}}, None):
             with self.subTest(call), self.assertRaises(Fail):
@@ -366,11 +479,15 @@ class Parts(unittest.TestCase):
 
         request = request_of({"method": "summary", "params": {}})
         caller = Caller(page="stats", admin_ref="adm_1", role="owner", lang="ru")
-        self.assertEqual(play(call_app(streams, request, caller, None)), {"a": 1})
+
+        async def called(app: AsgiApp) -> Any:
+            return await call_app(app, request, caller, None, lambda work: asyncio.ensure_future(work()))
+
+        self.assertEqual(play(called(streams)), {"a": 1})
         with self.assertRaisesRegex(Fail, "result_too_large"):
-            play(call_app(floods, request, caller, None))
+            play(called(floods))
         with self.assertRaises(AddonError):
-            play(call_app(silent, request, caller, None))
+            play(called(silent))
 
 
 async def _until_gone(receive: Callable[[], Awaitable[Any]]) -> None:
@@ -378,7 +495,7 @@ async def _until_gone(receive: Callable[[], Awaitable[Any]]) -> None:
         pass
 
 
-async def _asked(op: Operation, granted: str, **given: Any) -> Request | None:
+async def _asked(op: Operation, granted: str, item: ItemCall | None = None, **given: Any) -> Request | None:
     """The request a call comes to, None for one the grant does not open."""
     state = read_state({"token": "mat_x", "expires_in": 900, "addon_api": "3.0", "grant": {"scopes": [{"scope": granted}]}})
     sent: list[Request] = []
@@ -394,7 +511,7 @@ async def _asked(op: Operation, granted: str, **given: Any) -> Request | None:
     session.state = state
     shared = Shared(session, session, journal(recorded()[0]))
     try:
-        await Calls(shared, Scope(), ItemCall.outside()).request(op, **given)
+        await Calls(shared, Scope(), item).request(op, **given)
     except ScopeError:
         return None
     return sent[0]
