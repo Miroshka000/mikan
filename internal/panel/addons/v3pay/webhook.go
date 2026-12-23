@@ -23,6 +23,10 @@ const (
 	// asked for the status of its invoice. Whoever knows the address sends as many as they like, and the
 	// lane they share with the invoices, refunds and checks of the method takes 16 and as many in its queue.
 	WebhooksMax = 8
+	// WebhooksPerSecond is how many of them an installation is given within a second. A forged one is out
+	// of hand at once, yet its poll and its answer, and a check of its signature, are requests of the 20 a
+	// second the adapter has for everything: more would leave it none to open an invoice with.
+	WebhooksPerSecond = 5
 
 	webhookNamesMax  = 64
 	webhookHeaderMax = 16 << 10

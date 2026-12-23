@@ -1,38 +1,48 @@
 package billing
 
 import (
+	"slices"
 	"sync"
+	"time"
 
 	"mikan/internal/panel/addons/v3pay"
 )
 
-// noticesInHand counts the notifications in hand of each adapter of protocol v3, whose items share
-// one bounded lane: a provider that sends all it kept at once, or a stranger who knows the address,
-// takes a part of the lane and never the buyers' place in it.
-type noticesInHand struct {
+// notices bound the notifications each adapter of protocol v3 is given: a provider that sends all it
+// kept at once, or a stranger who knows the address, takes a part of the adapter's lane and of its
+// requests to the panel, and never what a buyer's invoice needs of them.
+type notices struct {
 	mu sync.Mutex
-	of map[string]int // by adapter; one with none is not there
+	of map[string]*noticesOf // by adapter
+}
+
+type noticesOf struct {
+	inHand int
+	taken  []time.Time // those of the last second, the oldest first
 }
 
 // take gives a place to a notification of the adapter id until done; false: v3pay.WebhooksMax are in
-// hand.
-func (n *noticesInHand) take(id string) (done func(), ok bool) {
+// hand, or v3pay.WebhooksPerSecond were taken within the second before now.
+func (n *notices) take(id string, now time.Time) (done func(), ok bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.of[id] >= v3pay.WebhooksMax {
+	of := n.of[id]
+	if of == nil {
+		if n.of == nil {
+			n.of = map[string]*noticesOf{}
+		}
+		of = &noticesOf{}
+		n.of[id] = of
+	}
+	of.taken = slices.DeleteFunc(of.taken, func(at time.Time) bool { return now.Sub(at) >= time.Second })
+	if of.inHand >= v3pay.WebhooksMax || len(of.taken) >= v3pay.WebhooksPerSecond {
 		return nil, false
 	}
-	if n.of == nil {
-		n.of = map[string]int{}
-	}
-	n.of[id]++
-	return func() { n.leave(id) }, true
-}
-
-func (n *noticesInHand) leave(id string) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.of[id]--; n.of[id] == 0 {
-		delete(n.of, id)
-	}
+	of.inHand++
+	of.taken = append(of.taken, now)
+	return func() {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		of.inHand--
+	}, true
 }

@@ -314,6 +314,7 @@ func (e *env) promoCode(code string) string {
 // less money or another currency is not taken, the buyer's fee on top is, and it applies once.
 func TestPaymentOverBothProtocols(t *testing.T) {
 	overBoth(t, yookassa, func(t *testing.T, e *env, a till) {
+		e.unhurried()
 		p := e.invoice(555, 0, "addon:yookassa")
 		if again := e.invoice(555, 0, "addon:yookassa"); again.ID != p.ID {
 			t.Fatal("a second invoice for the same purchase")

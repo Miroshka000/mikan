@@ -177,6 +177,36 @@ func TestWebhookWithTooManyHeaders(t *testing.T) {
 	}
 }
 
+// An adapter is given so many notifications a second, each let go at once or not; another has a count of
+// its own.
+func TestNotificationsOfASecond(t *testing.T) {
+	var n notices
+	began := time.Unix(1_800_000_000, 0)
+	for _, c := range []struct {
+		id    string
+		after time.Duration
+		sent  int
+		taken int
+	}{
+		{"yookassa", 0, v3pay.WebhooksPerSecond - 1, v3pay.WebhooksPerSecond - 1},
+		{"yookassa", 900 * time.Millisecond, 3, 1},
+		{"cryptobot", 900 * time.Millisecond, 1, 1},
+		{"yookassa", time.Second, v3pay.WebhooksPerSecond, v3pay.WebhooksPerSecond - 1},
+		{"yookassa", 3 * time.Second, v3pay.WebhooksPerSecond + 1, v3pay.WebhooksPerSecond},
+	} {
+		taken := 0
+		for range c.sent {
+			if done, ok := n.take(c.id, began.Add(c.after)); ok {
+				taken++
+				done()
+			}
+		}
+		if taken != c.taken {
+			t.Errorf("%s after %v: %d of %d taken, want %d", c.id, c.after, taken, c.sent, c.taken)
+		}
+	}
+}
+
 // However many notifications come at once, and whether the adapter is slow over them or over the
 // invoices they name, a buyer still gets an invoice; the provider sends the rest again.
 func TestNotificationsLeaveRoomForBuyers(t *testing.T) {
@@ -185,6 +215,7 @@ func TestNotificationsLeaveRoomForBuyers(t *testing.T) {
 		t.Run(slow, func(t *testing.T) {
 			e, _, in := protocolsEnv(t)
 			a := runV3(e, in, yookassa)
+			e.unhurried()
 			p := e.invoice(555, 0, "addon:yookassa")
 			a.silence(slow, true)
 			answers := make(chan *httptest.ResponseRecorder, sent)

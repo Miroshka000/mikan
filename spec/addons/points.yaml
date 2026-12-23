@@ -884,11 +884,13 @@ points:
       checkout_host_denied: {by: panel, retry: false, ru: "pay_url ведёт не на checkout_hosts: счёт не создан", en: "pay_url leads outside checkout_hosts: no invoice is made"}
     # A provider's notification on its way into payment.webhook. A larger body gets 413, more
     # headers 400; the headers are counted without the dropped ones, their names in any case. One
-    # over in_hand_max of the installation, each in hand until the status of its invoice is known,
-    # gets 503 with Retry-After: the rest of the lane stays for the invoices and the refunds.
+    # over in_hand_max of the installation, each in hand until the status of its invoice is known, or
+    # over per_second_max gets 503 with Retry-After: the rest of the lane, and of the requests the
+    # adapter may make in a second, stays for the invoices and the refunds.
     webhook:
       body_max: 64KiB
       in_hand_max: 8
+      per_second_max: 5
       headers:
         names_max: 64
         total_max: 16KiB

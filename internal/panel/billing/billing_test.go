@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -173,6 +174,14 @@ func (e *env) users() int {
 
 func (e *env) hook(provider, token, ip string, body []byte, hdr map[string]string) int {
 	return e.notify(provider, token, ip, body, hdr).Code
+}
+
+// unhurried has a second go by each time the service looks at the clock, so that no notification comes
+// too soon after another.
+func (e *env) unhurried() {
+	var seconds atomic.Int64
+	began := e.now
+	e.s.d.Now = func() time.Time { return began.Add(time.Duration(seconds.Add(1)) * time.Second) }
 }
 
 // notify is the panel's whole answer to a provider's notification.
