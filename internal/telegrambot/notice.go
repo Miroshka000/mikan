@@ -93,8 +93,7 @@ func (b *Bot) Notice(ctx context.Context, id string, n *bot.Notice) error {
 	}
 	b.told.add(id)
 	if f.menu == menuAfter && acc != "" {
-		// The menu waits for the chat's turn, and ctx ends with the notice.
-		b.Fresh(context.WithoutCancel(ctx), acc, n.TgID, cmdMenu, "")
+		b.menuAfterNotice(ctx, asker{acc: acc, chat: n.TgID})
 	}
 	return nil
 }
@@ -110,7 +109,7 @@ func ofUnlink(n *bot.Notice) bool {
 func (b *Bot) unlinked(ctx context.Context, id, acc string, n *bot.Notice) {
 	b.told.add(id)
 	if n.Type == noticeMoved && acc != "" {
-		b.Fresh(context.WithoutCancel(ctx), acc, n.TgID, cmdMenu, "")
+		b.menuAfterNotice(ctx, asker{acc: acc, chat: n.TgID})
 	}
 }
 
@@ -130,32 +129,44 @@ func (b *Bot) tellNotice(ctx context.Context, f form, acc string, n *bot.Notice)
 	return b.Tell(ctx, n.TgID, silent, func(t *Turn) (Screen, error) { return f.write(t, n), nil })
 }
 
-// tellOverMenu sends a new menu with line on top, HTML. Unlike that of Fresh it is told when it does
-// not go through, and no newer menu takes its place: the line is said nowhere else.
+// tellOverMenu sends a new menu with line on top, HTML. Unlike that of menuAfterNotice it is told when it
+// does not go through, and no newer menu takes its place: the line is said nowhere else. When the account
+// does not open, as for an interaction that is over, the line goes alone.
 func (b *Bot) tellOverMenu(ctx context.Context, who asker, line func(t *Turn) string) error {
 	r := b.routes[cmdMenu]
 	place := &menuPlace{b: b, asker: who}
-	p := &parcel{b: b, put: place.put,
-		open: func(ctx context.Context) (*Turn, error) { return b.turn(ctx, who, r, nil) },
-		draw: func(ctx context.Context, t *Turn) (Screen, error) {
-			s, err := b.screen(ctx, t, r, "")
-			s.HTML = line(t) + "\n\n" + s.HTML
-			return s, err
-		}}
-	sent := make(chan error, 1)
-	b.d.Outbox.Notice(who.chat, func(outbox context.Context, c *tgapi.Client) error {
-		ctx, done := joined(ctx, outbox)
-		defer done()
-		return p.deliver(ctx, c)
-	}, func(err error) { sent <- err })
-	select {
-	case err := <-sent:
-		return err
-	case <-b.d.Outbox.Stopped():
-		return context.Canceled
-	case <-ctx.Done():
-		return ctx.Err()
+	alone := false
+	noMenu := func(err error) {
+		alone = true
+		b.d.Log.Warn("a notice goes without the menu", "err", err)
 	}
+	return b.await(ctx, who.chat, &parcel{b: b,
+		open: func(ctx context.Context) (*Turn, error) {
+			t, err := b.turn(ctx, who, r, nil)
+			if err == nil || ctx.Err() != nil {
+				return t, err
+			}
+			noMenu(err)
+			return b.open(ctx, who, nil)
+		},
+		draw: func(ctx context.Context, t *Turn) (Screen, error) {
+			if !alone {
+				s, err := b.screen(ctx, t, r, "")
+				if err == nil {
+					s.HTML = line(t) + "\n\n" + s.HTML
+					return s, nil
+				}
+				noMenu(err)
+			}
+			return Screen{HTML: line(t)}, nil
+		},
+		put: func(ctx context.Context, c *tgapi.Client, t *Turn, s Screen) error {
+			if alone {
+				_, err := c.Send(ctx, who.chat, s.HTML, nil, false)
+				return err
+			}
+			return place.put(ctx, c, t, s)
+		}})
 }
 
 // refusedForGood: the chat or the message is refused, and would be again. Any other answer, such as

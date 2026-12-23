@@ -19,6 +19,8 @@ type parcel struct {
 	put  func(ctx context.Context, c *tgapi.Client, t *Turn, s Screen) error
 	// sorry is what goes when there is nothing else to show; nil: the failure is the answer.
 	sorry func() Screen
+	// unasked: a screen that cannot be drawn is left out, for the journal alone.
+	unasked bool
 
 	screen *Screen
 	turn   *Turn // nil when the panel did not answer
@@ -34,7 +36,7 @@ func (p *parcel) deliver(ctx context.Context, c *tgapi.Client) error {
 			return err
 		}
 	}
-	for {
+	for p.screen != nil {
 		err := p.put(ctx, c, p.turn, *p.screen)
 		if err == nil {
 			if !p.failed {
@@ -51,9 +53,11 @@ func (p *parcel) deliver(ctx context.Context, c *tgapi.Client) error {
 			return err
 		}
 	}
+	return nil // it is left out
 }
 
-// redraw draws the screen from t, or sorry when that fails or err did already.
+// redraw draws the screen from t, or sorry when that fails or err did already. An unasked one is then
+// nil.
 func (p *parcel) redraw(ctx context.Context, t *Turn, err error) error {
 	p.turn = t
 	if err == nil {
@@ -70,6 +74,10 @@ func (p *parcel) redraw(ctx context.Context, t *Turn, err error) error {
 		return err
 	}
 	p.b.d.Log.Warn("a screen is not drawn", "err", err)
+	if p.unasked {
+		p.screen = nil
+		return nil
+	}
 	s := p.sorry()
 	p.screen, p.failed = &s, true
 	return nil
