@@ -505,22 +505,6 @@ CREATE TABLE addon_egress_files (
 );
 CREATE INDEX addon_egress_files_at ON addon_egress_files (at);
 
--- What a source of addons (migration 0029) is to protocol 3 (§2.4). format is 3 once the panel
--- has verified its index of protocol 3 and pinned key_v3, the key that signs it, in the form of
--- the documents (§2.3), which want.json hands to the host as it is; 2 until then. seq is that
--- of the newest index of key_v3 the panel has taken: none below it is, also after the files of
--- the data directory are lost, and another key counts anew. key stays the key of the source's
--- file of protocol 2, '' of an unsigned one and of a source that was added by its index of
--- protocol 3 and has no such file.
-ALTER TABLE addon_sources
-  ADD COLUMN format SMALLINT NOT NULL DEFAULT 2,
-  ADD COLUMN key_v3 TEXT     NOT NULL DEFAULT '',
-  ADD COLUMN seq    BIGINT   NOT NULL DEFAULT 0,
-  ADD CONSTRAINT addon_sources_format CHECK (format IN (2, 3)),
-  ADD CONSTRAINT addon_sources_key_v3 CHECK (key_v3 = '' OR key_v3 ~ '^ed25519:MCowBQYDK2VwAyEA[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'),
-  ADD CONSTRAINT addon_sources_pinned CHECK ((format = 3) = (key_v3 <> '')),
-  ADD CONSTRAINT addon_sources_seq CHECK (seq >= 0 AND (format = 3 OR seq = 0));
-
 -- Why the panel turned a webhook of the admin off by itself: it went to the address of an addon of
 -- v1 or v2 the update stopped, disabled_iid, which another program may take by now (§16.5). '' of
 -- one that is on or that the admin turned off.
@@ -601,6 +585,22 @@ CREATE TABLE addon_found_credentials (
 );
 CREATE INDEX addon_found_credentials_key ON addon_found_credentials (api_key_id) WHERE api_key_id IS NOT NULL;
 CREATE INDEX addon_found_credentials_admin ON addon_found_credentials (decided_by) WHERE decided_by IS NOT NULL;
+
+-- What a source of addons (migration 0029) is to protocol 3 (§2.4). format is 3 once the panel
+-- has verified its index of protocol 3 and pinned key_v3, the key that signs it, in the form of
+-- the documents (§2.3), which want.json hands to the host as it is; 2 until then. seq is that
+-- of the newest index of key_v3 the panel has taken: none below it is, also after the files of
+-- the data directory are lost, and another key counts anew. key stays the key of the source's
+-- file of protocol 2, '' of an unsigned one and of a source that was added by its index of
+-- protocol 3 and has no such file.
+ALTER TABLE addon_sources
+  ADD COLUMN format SMALLINT NOT NULL DEFAULT 2,
+  ADD COLUMN key_v3 TEXT     NOT NULL DEFAULT '',
+  ADD COLUMN seq    BIGINT   NOT NULL DEFAULT 0,
+  ADD CONSTRAINT addon_sources_format CHECK (format IN (2, 3)),
+  ADD CONSTRAINT addon_sources_key_v3 CHECK (key_v3 = '' OR key_v3 ~ '^ed25519:MCowBQYDK2VwAyEA[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'),
+  ADD CONSTRAINT addon_sources_pinned CHECK ((format = 3) = (key_v3 <> '')),
+  ADD CONSTRAINT addon_sources_seq CHECK (seq >= 0 AND (format = 3 OR seq = 0));
 
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
