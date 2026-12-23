@@ -95,7 +95,7 @@ func ReadBotToken(bootstrapFile string) (redact.Secret, error) {
 
 // readCredential is the one word in file.
 func readCredential(file string) (string, error) {
-	f, err := os.Open(file)
+	f, err := os.Open(file) //nolint:gosec // G703: whoever runs the addon names the file in its environment
 	if err != nil {
 		return "", reasonOf(err)
 	}
