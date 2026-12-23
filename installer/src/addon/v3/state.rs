@@ -243,7 +243,8 @@ fn address_in(entry: &Value) -> Option<&str> {
 /// is nobody can tell, so it is neither's.
 fn shared_addresses(installs: &Map<String, Value>) -> BTreeSet<String> {
     let mut seen = BTreeSet::new();
-    let of_containers = installs.values().filter_map(address_in).filter(|addr| *addr != EXTERNAL_ADDR);
+    let addresses = installs.iter().filter(|(iid, _)| valid_id(iid)).filter_map(|(_, entry)| address_in(entry));
+    let of_containers = addresses.filter(|addr| !addr.is_empty() && *addr != EXTERNAL_ADDR);
     of_containers.filter(|addr| !seen.insert(*addr)).map(str::to_owned).collect()
 }
 
