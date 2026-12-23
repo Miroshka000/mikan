@@ -125,6 +125,19 @@ func (s *Secret) Weak() bool {
 	return egress.SecretWeak(s.Value) || s.Inject.URL && egress.AddressWeak(s.Value)
 }
 
+// Repeats: the value, with what the manifest puts around it, repeats itself, and Prepare refuses it
+// (repeats). s has an Inject.
+func (s *Secret) Repeats() bool {
+	switch {
+	case s.Inject.Header != "":
+		header, _ := formatted(s.Inject.Format, s.Value)
+		return repeats(header) || repeats(s.Value)
+	case s.Inject.Basic != nil:
+		return repeats(s.Inject.Basic.User.Const+":"+s.Value) || repeats(s.Value)
+	}
+	return repeats(s.Value)
+}
+
 // short: the value is not looked for, as it would be found where it is not meant.
 func (s *Secret) short() bool {
 	return utf8.RuneCountInString(strings.TrimSpace(s.Value)) < egress.SecretValueMinWithHosts

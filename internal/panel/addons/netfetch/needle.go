@@ -15,7 +15,10 @@ import (
 // search takes or whether it is given up, short of the value itself in the text. So the first
 // headPlaces places of every needle, its head, are moved at every position whatever the text has in
 // common with them, and the work is counted by the text and the number of the needles alone. What is
-// behind a head is compared only where the head is found.
+// behind a head is compared only where the head is found, by one runner for each head found and
+// followed at once. There are more than a few of them only for a value that repeats itself for longer
+// than a head, which Prepare sends to nobody (repeats). They are neither counted nor bounded here: to
+// give a search up for them would tell what the text has in common with a value.
 //
 // needles search one text at a time.
 type needles struct {
@@ -24,22 +27,15 @@ type needles struct {
 	stays []uint64 // the places of the heads a break of the line leaves as they are
 	ends  []uint64 // the bit that stands for the whole head
 
-	ahead   ring                 // the places reached at the positions the text leads to, none between searches
-	inner   [utf8.UTFMax - 1]set // of the bytes inside of a reading, as they were left
-	work    int                  // heads moved since the needles were made, with escapeWork for each escape
-	crowded bool                 // more than runnersMax or runnersEach
+	ahead ring                 // the places reached at the positions the text leads to, none between searches
+	inner [utf8.UTFMax - 1]set // of the bytes inside of a reading, as they were left
+	work  int                  // heads moved since the needles were made, with escapeWork for each escape
 }
 
 const (
 	// headPlaces are the places of a head: in a word of a set bit i stands for "i places are read",
 	// and bit 0, which is so at every position, is not written down.
 	headPlaces = 63
-	// runnersEach bounds the heads of one needle found and followed at once, and runnersMax those of
-	// all. A needle has more than a few only when its value repeats itself for longer than a head, and
-	// all of them some dozens for the tails of a long address too. They cost time that is not counted
-	// in work, where it would tell of a value: this many keep a search near to the time of others.
-	runnersEach = 32
-	runnersMax  = 64
 	// searchMax bounds the heads one set of needles moves, to about a second of work: an answer of
 	// the greatest length for a request with some hundreds of needles.
 	searchMax = 1 << 29
@@ -48,7 +44,7 @@ const (
 )
 
 // tired says that the work was too much: what the needles found is not all there is.
-func (n *needles) tired() bool { return n.work > searchMax || n.crowded }
+func (n *needles) tired() bool { return n.work > searchMax }
 
 // pattern is one way to write a value: place i takes the bytes that stand for want[i] in alphabet,
 // compared in the bits of known[i].
@@ -288,7 +284,6 @@ type set struct {
 	heads   []uint64
 	runners [][]runner // of each needle, the one furthest on first
 	live    []int      // the needles that have runners
-	running int        // runners of all of them
 }
 
 // runner is a needle whose head is found: the place it is at and where its head ended.
@@ -303,7 +298,7 @@ func (s *set) reset() {
 	for _, k := range s.live {
 		s.runners[k] = s.runners[k][:0]
 	}
-	s.live, s.running = s.live[:0], 0
+	s.live = s.live[:0]
 }
 
 // ring holds the sets of the positions around the current one, as far as a reading leads.
@@ -324,14 +319,9 @@ func (n *needles) follow(s *set, k int, r runner) {
 			return
 		}
 	}
-	if s.running == runnersMax || len(runners) == runnersEach {
-		n.crowded = true
-		return
-	}
 	if len(runners) == 0 {
 		s.live = append(s.live, k)
 	}
-	s.running++
 	s.runners[k] = slices.Insert(runners, at, r)
 }
 

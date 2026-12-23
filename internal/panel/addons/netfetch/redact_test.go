@@ -175,6 +175,7 @@ func TestSearchOfLongTexts(t *testing.T) {
 		"and the last one another": {[]string{strings.Repeat("a", 70) + "b"}, strings.Repeat("a", mib), strings.Repeat("a", mib)},
 		"an address of many parts": {parts, strings.Repeat("the address of a part ", mib/22), strings.Repeat("the address of a part ", mib/22)},
 		"a head that repeats":      {[]string{strings.Repeat("a", 92) + "b"}, strings.Repeat("a", mib), strings.Repeat("a", mib)},
+		"one that repeats itself":  {[]string{strings.Repeat("a", 316) + "b"}, strings.Repeat("a", mib/8), strings.Repeat("a", mib/8)},
 		"backslashes alone":        {[]string{long[:32]}, `["` + strings.Repeat(`\\`, mib/2) + long[:32] + `"]`, `["` + strings.Repeat(`\\`, mib/2) + `***"]`},
 		"escapes of escapes":       {parts, strings.Repeat(`\\u005c`, mib/7), strings.Repeat(`\\u005c`, mib/7)},
 		"percent signs":            {parts[:3], strings.Repeat(`%`, mib), strings.Repeat(`%`, mib)},
@@ -207,21 +208,34 @@ func TestGuessesCostTheSame(t *testing.T) {
 	}
 }
 
+// Nor does it by what else the text has: the texts of the author around two keys repeat themselves, so
+// one line of them is many beginnings of both, and a right guess goes on for longer than a wrong one.
+func TestGuessesAmongRepeatsEndTheSame(t *testing.T) {
+	const key, lineEnd = "testkey_9aX0bY1cZ2dW3eV4fU5gT6hS", `\n`
+	before := "u:" + strings.Repeat(lineEnd, 30)
+	hidden := append(egress.HeaderParts("s "+before+key+","), egress.HeaderParts("s n"+strings.Repeat(lineEnd, 61)+"another-long-key,")...)
+	hidden = append(hidden, key, "another-long-key")
+	known := hex.EncodeToString([]byte(before + key[:10]))
+	for _, guess := range "0123456789abcdef" {
+		r := newRedactor(hidden)
+		text := `{"echo":"` + known + string(guess) + strings.Repeat(lineEnd, 70) + `."}`
+		if _, got, err := r.clean(nil, []byte(text)); err != nil || string(got) != text {
+			t.Errorf("the guess %c: %d bytes, %v", guess, len(got), err)
+		}
+	}
+}
+
 // A search that is too much work ends with no answer in place of one half searched.
 func TestSearchGivesUp(t *testing.T) {
-	again, near := strings.Repeat("a", 1000), strings.Repeat("a", 92)
+	const value = "a-value-to-look-for"
 	for name, tt := range map[string]struct {
 		values []string
 		h      http.Header
 		body   string
 		work   int
 	}{
-		"in the body":             {[]string{again + "b"}, nil, "0123456789", searchMax - 20},
-		"in a header":             {[]string{again + "b"}, http.Header{"A": {"0123456789"}}, "", searchMax - 20},
-		"a value that repeats":    {[]string{again + "b"}, nil, again, 0},
-		"and of it in the header": {[]string{again + "b"}, http.Header{"A": {again}}, "", 0},
-		"one of 317 characters":   {[]string{again[:316] + "b"}, nil, again, 0},
-		"three that repeat":       {[]string{near + "b", near + "c", near + "d"}, nil, again, 0},
+		"in the body": {[]string{value}, nil, "0123456789", searchMax - 20},
+		"in a header": {[]string{value}, http.Header{"A": {"0123456789"}}, "", searchMax - 20},
 	} {
 		r := newRedactor(tt.values)
 		r.texts.work = tt.work
@@ -234,10 +248,15 @@ func TestSearchGivesUp(t *testing.T) {
 // What a search needs is made when it is the answer's turn: a call with the longest secrets waits
 // for next to nothing.
 func TestPrepareIsSmall(t *testing.T) {
-	secrets := vault{"u": ref("https://"+apiHost+"/"+strings.Repeat("я", 4000), manifest.Inject{URL: true})}
+	var letters strings.Builder
+	dice := rand.New(rand.NewPCG(1, 0))
+	for range 4000 {
+		letters.WriteRune('а' + rune(dice.IntN(32)))
+	}
+	secrets := vault{"u": ref("https://"+apiHost+"/"+letters.String(), manifest.Inject{URL: true})}
 	r := Request{Method: "POST", Secrets: []string{"u"}}
 	for _, name := range []string{"a", "b", "c"} {
-		secrets[name] = ref(name+strings.Repeat("я", 4000), manifest.Inject{Form: name})
+		secrets[name] = ref(name+letters.String(), manifest.Inject{Form: name})
 		r.Secrets = append(r.Secrets, name)
 	}
 	var before, after runtime.MemStats
