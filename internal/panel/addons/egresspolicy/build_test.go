@@ -175,6 +175,36 @@ func TestClosedToAll(t *testing.T) {
 	}
 }
 
+// A panel that starts while DNS is out has no answer of its own to keep: what the panel before it closed
+// stays closed, over a time with nobody to go out too, until the name answers again.
+func TestClosedWithoutDNSAfterARestart(t *testing.T) {
+	w := newWorld(t)
+	w.install("subs", "running", bridgeAddr)
+	w.exec(`INSERT INTO nodes (name, address, public_host, created_at, updated_at) VALUES ('nl', 'nl.vpn.net:953', '', 1, 1)`)
+	closed := func(when string, want ...string) {
+		t.Helper()
+		w.round()
+		if got := w.file().Doc().Closed.Addrs; !slices.Equal(got, want) {
+			t.Errorf("%s: %q are closed, want %q", when, got, want)
+		}
+	}
+	w.names["nl.vpn.net"] = "198.41.0.9"
+	closed("with DNS", "198.41.0.9")
+	delete(w.names, "nl.vpn.net")
+	running := w.report()
+	w.host.Sync(map[string]v3store.HostEntry{})
+	w.restart()
+	closed("nobody runs", "198.41.0.9")
+	w.host.Sync(running)
+	w.restart()
+	closed("without DNS", "198.41.0.9")
+	w.now = w.now.Add(nodeNamesAgain)
+	closed("a minute later", "198.41.0.9")
+	w.names["nl.vpn.net"] = "198.41.0.10"
+	w.now = w.now.Add(nodeNamesAgain)
+	closed("the name leads elsewhere", "198.41.0.10")
+}
+
 // The budget of the policy has what both ways out spent of the day, and a new day is another policy.
 func TestBudgetsInThePolicy(t *testing.T) {
 	w := newWorld(t)

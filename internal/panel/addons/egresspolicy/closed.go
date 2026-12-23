@@ -36,6 +36,11 @@ type closer struct {
 	lookup func(ctx context.Context, name string) ([]netip.Addr, error)
 	now    func() time.Time
 	nodes  map[string]answer // of the names of the nodes
+	// last is what was closed last, to begin with by the panel before this one.
+	last egress.Closed
+	// left are the addresses that panel closed, for as long as a name of a node has given no answer to
+	// this one: whose address was whose is not known.
+	left []string
 }
 
 // answer is where a name of a node leads.
@@ -50,6 +55,7 @@ func lookupRooted(ctx context.Context, name string) ([]netip.Addr, error) {
 	return net.DefaultResolver.LookupNetIP(ctx, "ip", name+".")
 }
 
+// closed is what is closed now, which last is from then on.
 func (c *closer) closed(ctx context.Context, f faults) (egress.Closed, error) {
 	panel, err := c.panelHosts(ctx)
 	if err != nil {
@@ -66,6 +72,7 @@ func (c *closer) closed(ctx context.Context, f faults) (egress.Closed, error) {
 	out.Addrs = slices.Concat(ofPanel, ofNodes, c.resolve(ctx, out.Nodes, f))
 	slices.Sort(out.Addrs)
 	out.Addrs = slices.Compact(out.Addrs)
+	c.last = out
 	return out, nil
 }
 
@@ -127,7 +134,8 @@ func split(what string, hosts []string, f faults) (names, addrs []string) {
 }
 
 // resolve gives the addresses the names of the nodes lead to and asks DNS for those whose time has come.
-// A name that gives no answer keeps its last one: an outage of DNS opens no address that was closed.
+// A name that gives no answer keeps its last one, and while there is one that never gave any, all that the
+// panel before this one closed stays so: an outage of DNS opens no address that was closed.
 func (c *closer) resolve(ctx context.Context, names []string, f faults) []string {
 	answers := make([]answer, len(names))
 	ctx, cancel := context.WithTimeout(ctx, lookupsTimeout)
@@ -147,16 +155,24 @@ func (c *closer) resolve(ctx context.Context, names []string, f faults) []string
 	_ = group.Wait() // an answer has its own error
 	c.nodes = make(map[string]answer, len(names))
 	var addrs []string
+	silent := false // a name has never given an answer
 	for i, name := range names {
 		c.nodes[name] = answers[i]
-		if err := answers[i].err; err != nil {
+		switch err := answers[i].err; {
+		case err != nil && len(answers[i].addrs) == 0:
+			silent = true
+			f["the node's name "+name] = fmt.Sprintf("it does not resolve, the %d addresses closed before the panel started stay so: %v", len(c.left), err)
+		case err != nil:
 			f["the node's name "+name] = fmt.Sprintf("it does not resolve, its last %d addresses stay closed: %v", len(answers[i].addrs), err)
 		}
 		for _, a := range answers[i].addrs {
 			addrs = append(addrs, a.String())
 		}
 	}
-	return addrs
+	if !silent {
+		c.left = nil
+	}
+	return append(addrs, c.left...)
 }
 
 // ask has DNS answer for name, of which had is the last answer.
