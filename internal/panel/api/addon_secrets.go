@@ -18,6 +18,7 @@ import (
 // any of them, and those with delivery: value it reads and signs with. How they go into a request is
 // addon_net_fetch.go, and how the admin enters them addon_settings_admin.go.
 
+//nolint:gosec // G101 takes the path of the operations for a secret.
 const addonSecretPath = "/api/v1/addon/secrets/{name}"
 
 // AddonSignedData is what a signature is of.

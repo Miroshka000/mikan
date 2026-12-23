@@ -156,32 +156,42 @@ func (r *reading) undone(by escape) *reading {
 // to has no text in it, and is passed over. A nil reading has none.
 func (r *reading) runs() iter.Seq[*reading] {
 	return func(yield func(*reading) bool) {
-		if r == nil {
-			return
+		if r != nil && r.base64Runs(yield) {
+			r.hexRuns(yield)
 		}
-		for run := range base64Any.runs(r.text, minBase64) {
-			chars := standardAlphabet.Replace(r.text[run.from:run.to])
-			for skip := range 4 {
-				end := len(chars)
-				if (end-skip)%4 == 1 {
-					end-- // six bits are no byte
-				}
-				b, err := base64.RawStdEncoding.DecodeString(chars[skip:end])
-				if err == nil && hasText(b) && !yield(r.decoded(encodedRun{run, base64Any, skip, 4, 3}, b)) {
-					return
-				}
+	}
+}
+
+// base64Runs yields what the runs of base64 in r encode; false once yield wants no more.
+func (r *reading) base64Runs(yield func(*reading) bool) bool {
+	for run := range base64Any.runs(r.text, minBase64) {
+		chars := standardAlphabet.Replace(r.text[run.from:run.to])
+		for skip := range 4 {
+			end := len(chars)
+			if (end-skip)%4 == 1 {
+				end-- // six bits are no byte
 			}
-		}
-		for run := range hexDigits.runs(r.text, minHex) {
-			for skip := range 2 {
-				from := run.from + skip
-				b, err := hex.DecodeString(r.text[from : from+(run.to-from)/2*2])
-				if err == nil && hasText(b) && !yield(r.decoded(encodedRun{run, hexDigits, skip, 2, 1}, b)) {
-					return
-				}
+			b, err := base64.RawStdEncoding.DecodeString(chars[skip:end])
+			if err == nil && hasText(b) && !yield(r.decoded(encodedRun{run, base64Any, skip, 4, 3}, b)) {
+				return false
 			}
 		}
 	}
+	return true
+}
+
+// hexRuns yields what the runs of hex in r encode; false once yield wants no more.
+func (r *reading) hexRuns(yield func(*reading) bool) bool {
+	for run := range hexDigits.runs(r.text, minHex) {
+		for skip := range 2 {
+			from := run.from + skip
+			b, err := hex.DecodeString(r.text[from : from+(run.to-from)/2*2])
+			if err == nil && hasText(b) && !yield(r.decoded(encodedRun{run, hexDigits, skip, 2, 1}, b)) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // decoded is what run of r encodes, the bytes b.

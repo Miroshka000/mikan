@@ -182,7 +182,7 @@ func (w world) isLive(c credential) bool {
 var (
 	percents   = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
 	backslash  = regexp.MustCompile(`(\\u[0-9A-Fa-f]{4})+|\\["\\/bfnrt]`)
-	markdown   = regexp.MustCompile("\\\\([^0-9A-Za-z\\s])")
+	markdown   = regexp.MustCompile(`\\([^0-9A-Za-z\s])`)
 	base64Runs = regexp.MustCompile(`[0-9A-Za-z+/_-]{12,}`)
 	hexRuns    = regexp.MustCompile(`[0-9A-Fa-f]{12,}`)
 )
