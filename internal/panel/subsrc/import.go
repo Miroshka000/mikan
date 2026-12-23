@@ -122,6 +122,7 @@ func (h *Handler) importApp(w http.ResponseWriter, r *http.Request, token string
 		return
 	}
 	lang := importLang(r, sub.cfg.Lang)
+	//nolint:gosec // G203: a built-in app's link (subpage.presets) or Happ's, which begins with happ://crypt; nobody's text is its scheme.
 	h.sendImport(w, importPage{Lang: lang, Words: importWordsOf(lang, app.Name), Brand: sub.cfg.Brand, Name: u.Name, Link: template.URL(link), Address: address, Nonce: rand.Text()})
 }
 

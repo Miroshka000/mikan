@@ -919,7 +919,10 @@ func LoadFS(fsys fs.FS) (*Contract, error) {
 	if c.TrustSchemas, err = loadTrustSchemas(fsys); err != nil {
 		return nil, err
 	}
-	return c, c.checkPaymentAlgs()
+	if err := c.checkPaymentAlgs(); err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 func loadOperations(fsys fs.FS) ([]OperationsFile, error) {

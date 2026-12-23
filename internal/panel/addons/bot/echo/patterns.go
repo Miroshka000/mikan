@@ -145,6 +145,12 @@ func (f finder) inRun(run string, layers int, inBase64 bool) []span {
 	if layers == 0 {
 		return out
 	}
+	return append(out, f.encoded(run, layers, inBase64)...)
+}
+
+// encoded finds what a run holds escaped or in base64, by reading it decoded once more.
+func (f finder) encoded(run string, layers int, inBase64 bool) []span {
+	var out []span
 	hidden := func(from, to int, decoded string, inBase64 bool) {
 		if found := f.secrets(decoded, layers-1, inBase64); len(found) > 0 {
 			start, end := address(run, from, to)
@@ -181,7 +187,7 @@ func linkSpan(run string, from, to int) span {
 // address may carry another, or without one from the start of the run, to the run's end. A piece
 // with nothing of an address before it stands alone.
 func address(run string, from, to int) (start, end int) {
-	if at := scheme.FindStringIndex(run[:to]); at != nil && at[0] < from {
+	if at := scheme.FindStringIndex(run[:to]); len(at) > 0 && at[0] < from {
 		return at[0], trimmed(run, to)
 	}
 	if strings.ContainsAny(run[:from], "/?") {
@@ -231,19 +237,30 @@ func words(run string) iter.Seq2[int, int] {
 			if fits(from, to) && !yield(from, to) {
 				return
 			}
-			word := run[from:to]
-			if !strings.ContainsAny(word, "_-") {
-				continue
-			}
-			left := from + len(word) - len(strings.TrimLeft(word, "_-"))
-			right := from + len(strings.TrimRight(word, "_-"))
-			if (left > from || right < to) && fits(left, right) && !yield(left, right) {
-				return
-			}
-			for a, b := range runsOf(word, isAlnum) {
-				if b-a == nativeToken && !yield(from+a, from+b) {
+			for a, b := range marked(run[from:to]) {
+				if fits(a, b) && !yield(from+a, from+b) {
 					return
 				}
+			}
+		}
+	}
+}
+
+// marked yields the pieces of a word with "_" or "-" in it that a token could be: the word
+// without those around it, and between them what is as long as the panel's own.
+func marked(word string) iter.Seq2[int, int] {
+	return func(yield func(from, to int) bool) {
+		if !strings.ContainsAny(word, "_-") {
+			return
+		}
+		left := len(word) - len(strings.TrimLeft(word, "_-"))
+		right := len(strings.TrimRight(word, "_-"))
+		if (left > 0 || right < len(word)) && !yield(left, right) {
+			return
+		}
+		for from, to := range runsOf(word, isAlnum) {
+			if to-from == nativeToken && !yield(from, to) {
+				return
 			}
 		}
 	}
@@ -256,7 +273,8 @@ func segments(run string) iter.Seq2[int, int] {
 			if run[i] != '/' {
 				continue
 			}
-			from, to := i+1, len(run)
+			from := i + 1
+			var to int
 			if n := strings.IndexAny(run[from:], "/?#&\\"); n >= 0 {
 				to = from + n
 			} else {

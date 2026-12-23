@@ -3,7 +3,6 @@ package telegram
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -258,7 +257,7 @@ func (s *Server) serveFile(w http.ResponseWriter, rest string) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
-	_, _ = io.WriteString(w, string(found.data)) // a caller that left reads no answer
+	_, _ = w.Write(found.data) // a caller that left reads no answer
 }
 
 // wake tells everyone who waits that something happened; under the lock.

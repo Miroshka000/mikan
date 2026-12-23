@@ -76,13 +76,12 @@ func (w *world) result(method, params string) map[string]any {
 }
 
 // refused fails unless err is Telegram's refusal with code and a description that has want.
-func refused(t *testing.T, err error, code int, want string) *tgapi.APIError {
+func refused(t *testing.T, err error, code int, want string) {
 	t.Helper()
 	var ae *tgapi.APIError
 	if !errors.As(err, &ae) || ae.Code != code || !strings.Contains(ae.Description, want) {
 		t.Fatalf("got %v, want %d %s", err, code, want)
 	}
-	return ae
 }
 
 func must(t *testing.T, err error) {
@@ -366,8 +365,10 @@ func TestRefusals(t *testing.T) {
 	must(t, send(anna.ID))
 
 	w.Refuse("sendMessage", TooMany(7), 1)
-	if ae := refused(t, send(anna.ID), 429, "retry after 7"); ae.RetryAfter != 7*time.Second {
-		t.Fatalf("the pause: %+v", ae)
+	paused := send(anna.ID)
+	refused(t, paused, 429, "retry after 7")
+	if ae, ok := errors.AsType[*tgapi.APIError](paused); !ok || ae.RetryAfter != 7*time.Second {
+		t.Fatalf("the pause: %v", paused)
 	}
 	must(t, send(anna.ID))
 	w.Refuse("getUpdates", Conflict, 0)
