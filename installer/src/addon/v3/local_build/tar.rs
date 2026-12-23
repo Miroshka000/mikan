@@ -113,7 +113,7 @@ mod tests {
         let mut tar = Tar::new(fs::File::create(dir.join("x.tar")).unwrap());
         tar.put("d", Kind::Dir, 0o755, 1, &mut std::io::empty()).unwrap();
         for (name, text) in [("d/a", "a".repeat(512)), (deep.as_str(), "deep".into()), ("файл", String::new())] {
-            tar.put(name, Kind::File { size: text.len() as u64 }, 0o640, 1_797_920_000, &mut text.as_bytes()).unwrap();
+            tar.put(name, Kind::File { size: text.len() as u64 }, 0o640, 1_700_000_000, &mut text.as_bytes()).unwrap();
         }
         tar.put("l", Kind::Link { target: &target }, 0o777, 1, &mut std::io::empty()).unwrap();
         tar.finish().unwrap();

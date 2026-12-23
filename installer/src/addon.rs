@@ -739,7 +739,7 @@ mod tests {
             let mut s = load_from(&d.join(ROOT_STATE)).unwrap();
             save_in(&d, &mut s).unwrap();
             let mut want: serde_json::Value = serde_json::from_str(STATE_WITH_V3).unwrap();
-            for key in ["installs", "host_features", "bridge", "want_gen"] {
+            for key in ["installs", "host_features", "bridge", "want_gen", "builds"] {
                 assert!(want.as_object_mut().unwrap().remove(key).is_some(), "{key} is in the example");
             }
             want["host_version"] = crate::version().into();

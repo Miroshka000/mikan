@@ -47,13 +47,14 @@ pub fn sources(dockerfile: &[u8]) -> Result<Sources> {
             continue;
         }
         let whole = logical(&lines[at..]);
-        match instruction(&whole) {
-            (word, _) if word == "from" => {
+        let (word, rest) = instruction(&whole);
+        match word.as_str() {
+            "from" => {
                 stages.learn(&whole);
                 from.push(whole);
             }
-            (word, _) if word == "arg" || word == "env" => variables.push(whole),
-            (word, rest) => external.extend(outside(&word, rest, &whole, &stages)),
+            "arg" | "env" => variables.push(whole),
+            _ => external.extend(outside(&word, rest, &whole, &stages)),
         }
         stages.pass(line);
     }
@@ -77,7 +78,7 @@ fn directives(lines: &[&str]) -> Result<Option<String>> {
         let Some((name, value)) = line.trim_start_matches('#').split_once('=') else { continue };
         match name.trim().to_lowercase().as_str() {
             "escape" => bail!("the Dockerfile has # escape=: mikan reads only one with the usual escape character"),
-            "syntax" if own_frontend(value.trim()) => syntax = Some(line.to_owned()),
+            "syntax" if own_frontend(value.trim()) => syntax = Some(plain(line)),
             "syntax" => {
                 bail!("the Dockerfile has # syntax={}: only {FRONTEND} and its versions are taken", head(value.trim()))
             }
@@ -255,7 +256,7 @@ mod tests {
     #[test]
     fn every_from_is_told() {
         let (from, external) = read(concat!(
-            "# syntax=docker/dockerfile:1.7-labs\n# a comment\n\nARG UNUSED=1\n",
+            "#\tsyntax=docker/dockerfile:1.7-labs\n# a comment\n\nARG UNUSED=1\n",
             "from --platform=$BUILDPLATFORM golang:1.27 AS build\nRUN go build\n",
             "  FrOm \\\r\n  # why\r\n\r\n  gcr.io/distroless/static \\\r\n  as Last\r\n",
             "FR\\\nOM build\n",

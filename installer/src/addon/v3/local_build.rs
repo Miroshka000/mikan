@@ -23,7 +23,7 @@ use crate::DIR;
 use crate::addon::PANEL_DIR;
 use crate::addon::r#gen::{BUILT_DIR, BUILT_EXT, BUILT_MAX_BYTES, LOCAL_BUILDS_MAX, LOCAL_IMAGE_PREFIX, LocalBuild};
 use crate::config::{ADDONS_V3, Config};
-use crate::docker::{self, ASK_LIMIT};
+use crate::docker::{self, ASK_LIMIT, COMPOSE_LIMIT};
 use crate::lock::{self, Wait};
 use crate::panelfs::{Dir, Owner};
 use crate::terminal::GRANT_ENV;
@@ -168,7 +168,7 @@ pub fn remove_images() -> Result<()> {
     if names.is_empty() {
         return Ok(());
     }
-    docker::run(&[&["image", "rm"][..], &names].concat(), ASK_LIMIT).map(drop)
+    docker::run(&[&["image", "rm"][..], &names].concat(), COMPOSE_LIMIT).map(drop)
 }
 
 #[cfg(test)]

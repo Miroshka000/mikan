@@ -507,7 +507,7 @@ fn a_local_image_runs_when_mikan_has_built_it() {
     assert_eq!((last.state, last.code.as_str(), stand.docker.calls()), (Outcome::Refused, "image_unavailable", vec![]));
     assert!(last.error.contains("none that mikan addon build made"), "{}", last.error);
     let build = LocalBuild {
-        r#ref: "local/x".into(),
+        r#ref: "local/crm".into(),
         context_sha256: "a".repeat(64),
         from: vec!["FROM a".into()],
         external: Vec::new(),

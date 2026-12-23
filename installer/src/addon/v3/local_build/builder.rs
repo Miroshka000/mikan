@@ -1,6 +1,5 @@
 //! docker build, for an image made on this server.
 
-use std::ffi::OsString;
 use std::io::{self, ErrorKind, Write};
 use std::process::{Command, Stdio};
 
@@ -26,18 +25,19 @@ pub trait Builder {
 
 /// The docker command.
 pub struct Docker {
-    program: OsString,
+    /// It without its arguments; a test has its own.
+    program: Box<dyn Fn() -> Command>,
 }
 
 impl Default for Docker {
     fn default() -> Self {
-        Self { program: "docker".into() }
+        Self { program: Box::new(|| Command::new("docker")) }
     }
 }
 
 impl Docker {
     fn ask(&self, args: &[&str]) -> Result<String> {
-        let mut cmd = Command::new(&self.program);
+        let mut cmd = (self.program)();
         cmd.args(args);
         let out = docker::check(docker::output_within(cmd, ASK_LIMIT)?).with_context(|| format!("docker {}", args.join(" ")))?;
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
@@ -49,7 +49,7 @@ impl Builder for Docker {
     fn build(&self, feed: Feed) -> Result<String> {
         let scratch = Scratch::new(&std::env::temp_dir(), "mikan-build")?;
         let iid = scratch.0.join("iid");
-        let mut child = Command::new(&self.program)
+        let mut child = (self.program)()
             .args(["build", "--iidfile"])
             .arg(&iid)
             .arg("-")
@@ -98,7 +98,6 @@ impl Builder for Docker {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
 
     use super::*;
@@ -110,12 +109,16 @@ mod tests {
     fn docker(name: &str, build: &str) -> (PathBuf, Docker) {
         let dir = tmpdir(name);
         let script = format!(
-            "#!/bin/sh\ndir=$(dirname \"$0\")\ncase $1 in\nbuild) cat >\"$dir/context\" && {build} ;;\nimage) [ \"$5\" = {ID} ] && echo {ID} ;;\nesac\n"
+            "dir=$(dirname \"$0\")\ncase $1 in\nbuild) cat >\"$dir/context\" && {build} ;;\nimage) [ \"$5\" = {ID} ] && echo {ID} ;;\nesac\n"
         );
         file(&dir, "docker", &script);
-        fs::set_permissions(dir.join("docker"), fs::Permissions::from_mode(0o755)).unwrap();
-        let program = dir.join("docker").into();
-        (dir, Docker { program })
+        let script = dir.join("docker");
+        let program = move || {
+            let mut cmd = Command::new("sh");
+            cmd.arg(&script);
+            cmd
+        };
+        (dir, Docker { program: Box::new(program) })
     }
 
     fn feed(out: &mut dyn Write) -> Result<()> {

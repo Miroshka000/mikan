@@ -171,7 +171,9 @@ impl<'a> Runner<'a> {
         if let RunRef::Local { id } = image
             && !self.host.v3.builds.contains_key(id)
         {
-            return Err(ImageFault::Unavailable(format!("the image {id} is none that mikan addon build made on this server")));
+            return Err(ImageFault::Unavailable(format!(
+                "the image {id} is none that mikan addon build made on this server, as its records go: build it again"
+            )));
         }
         image::ready(self.tools.engine, image, say)
     }

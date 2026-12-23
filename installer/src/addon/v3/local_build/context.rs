@@ -7,7 +7,6 @@ use std::fs::File;
 use std::io::{self, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use rustix::fs::{AtFlags, FileType, Mode, OFlags};
@@ -129,7 +128,7 @@ impl Context {
                     let size = file.metadata()?.len();
                     left = left.checked_sub(size).with_context(|| format!("the files are over {BUILD_CONTEXT_MAX_MIB} MiB by now"))?;
                     tar.put(&path, Kind::File { size }, mode, mtime, &mut file)?;
-                    open = Some((&entry.parent, dir));
+                    open = Some((entry.parent.as_str(), dir));
                 }
             }
         }
@@ -225,7 +224,7 @@ impl Write for Hashed<'_> {
 mod tests {
     use std::fs;
     use std::os::unix::fs::symlink;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::process::Command;
 
     use super::*;
