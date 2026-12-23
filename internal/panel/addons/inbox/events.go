@@ -68,7 +68,7 @@ func (l *EventLane) Take(ctx context.Context, g Grantee, room int) ([]Item, erro
 	if batch.More {
 		return nil, ErrLookAgain
 	}
-	return l.items(p.BoundBy(batch.Earlier), batch, lease, timeLeft(batch.Until, now))
+	return l.items(p.BoundBy(batch.Earlier), batch, lease, timeLeft(batch.Until, l.clock.Now()))
 }
 
 // items are the items of batch for p under lease, which ends in left: the gap first, as it comes
@@ -120,7 +120,7 @@ func (l *EventLane) Extend(ctx context.Context, g Grantee, lease string, by time
 	if err != nil {
 		return 0, err
 	}
-	return timeLeft(until, now), nil
+	return timeLeft(until, l.clock.Now()), nil
 }
 
 // timeLeft is how long is left of a lease that ends at until, in whole seconds as the database

@@ -11,7 +11,7 @@ SELECT i.iid, i.ref, i.version, i.tier, i.state, i.state_reason, i.source_kind, 
   g.manifest_sha256 AS grant_manifest_sha256, g.consent_sha256,
   COALESCE(g.permissions::TEXT, '{}')::TEXT AS permissions,
   COALESCE(g.segments::TEXT, '{}')::TEXT AS segments, g.contacts_window_days, g.denied_optional,
-  COALESCE(g.inactive::TEXT, '[]')::TEXT AS inactive, g.events, g.ui_bundle, g.approved_by, g.approved_epoch, g.dev_until,
+  COALESCE(g.inactive::TEXT, '[]')::TEXT AS inactive, g.events, g.ui_bundle, g.payment_provider, g.approved_by, g.approved_epoch, g.dev_until,
   g.approved_at, m.version AS grant_version, m.body AS grant_manifest
 FROM addon_installs i
 LEFT JOIN addon_sources s ON s.id = i.source_id

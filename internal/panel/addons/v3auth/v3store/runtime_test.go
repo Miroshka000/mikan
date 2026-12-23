@@ -16,6 +16,9 @@ import (
 	"mikan/internal/panel/store/db"
 )
 
+// reportEpoch is the epoch the reports are of: no session of these tests has a later one.
+const reportEpoch = 3
+
 // at is a time of the tests, sec seconds after worldStart.
 func at(sec int64) time.Time { return worldStart.Add(time.Duration(sec) * time.Second) }
 
@@ -65,7 +68,7 @@ func TestSessionReplacesTheOneBefore(t *testing.T) {
 
 	report := v3auth.AddonReport{Status: v3auth.ReportDegraded, Code: "partner_api_down",
 		Message: map[string]string{"ru": "Партнёр не отвечает", "en": "The partner is down"}, At: at(5)}
-	if changed, _, err := s.SaveReport(ctx, st.Q, "subs", report); err != nil || !changed {
+	if changed, _, err := s.SaveReport(ctx, st.Q, "subs", reportEpoch, report); err != nil || !changed {
 		t.Fatalf("the first report: changed %t, %v", changed, err)
 	}
 	check := v3auth.CheckOutcome{Status: v3auth.CheckWarn, At: at(6),
@@ -498,7 +501,7 @@ func TestReportOfItself(t *testing.T) {
 		{"after the clock went back", v3auth.ReportDegraded, "db_locked", 50, true, nil},
 	} {
 		message := map[string]string{"en": c.name}
-		changed, _, err := s.SaveReport(ctx, st.Q, "subs", v3auth.AddonReport{Status: c.status, Code: c.code, Message: message, At: at(c.sec)})
+		changed, _, err := s.SaveReport(ctx, st.Q, "subs", reportEpoch, v3auth.AddonReport{Status: c.status, Code: c.code, Message: message, At: at(c.sec)})
 		if changed != c.changed || !errors.Is(err, c.err) {
 			t.Fatalf("%s: changed %t, %v", c.name, changed, err)
 		}
@@ -509,11 +512,29 @@ func TestReportOfItself(t *testing.T) {
 			t.Fatalf("%s: the runtime has %+v", c.name, got)
 		}
 	}
-	if _, _, err := s.SaveReport(ctx, st.Q, "subs", v3auth.AddonReport{Status: v3auth.ReportOK, At: at(100 + 3*every)}); err != nil {
+	if _, _, err := s.SaveReport(ctx, st.Q, "subs", reportEpoch, v3auth.AddonReport{Status: v3auth.ReportOK, At: at(100 + 3*every)}); err != nil {
 		t.Fatal(err)
 	}
 	if got := runtimeOnly(t, s, "subs").Report; len(got.Message) != 0 {
 		t.Fatalf("a report with no message leaves %+v", got)
+	}
+}
+
+// A process whose container has another epoch by now reports nothing on the card, which is that one's.
+func TestReportOfAnEpochThatIsOver(t *testing.T) {
+	st := openStore(t)
+	addInstall(t, st, "subs", 3)
+	saveSession(t, st, "subs", v3auth.RuntimeSession{At: at(0), Epoch: reportEpoch})
+	s := NewRuntimes(st.Q)
+	late := v3auth.AddonReport{Status: v3auth.ReportDegraded, Code: "db_locked", At: at(100)}
+	if _, _, err := s.SaveReport(context.Background(), st.Q, "subs", reportEpoch-1, late); !errors.Is(err, v3auth.ErrReportTooSoon) {
+		t.Errorf("the epoch before: %v", err)
+	}
+	if got := runtimeOnly(t, s, "subs").Report; got.Status != "" || got.Code != "" {
+		t.Errorf("the card has %+v", got)
+	}
+	if noted, _, err := s.SaveReport(context.Background(), st.Q, "subs", reportEpoch, late); err != nil || !noted {
+		t.Errorf("the epoch of the card: noted %t, %v", noted, err)
 	}
 }
 
@@ -529,7 +550,7 @@ func TestReportsAtOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range reports {
 		wg.Go(func() {
-			changes[i], _, results[i] = s.SaveReport(context.Background(), st.Q, "subs",
+			changes[i], _, results[i] = s.SaveReport(context.Background(), st.Q, "subs", reportEpoch,
 				v3auth.AddonReport{Status: v3auth.ReportDegraded, Code: "db_locked", At: at(100)})
 		})
 	}

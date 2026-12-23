@@ -104,14 +104,16 @@ RETURNING COALESCE((SELECT was.session_epoch <> addon_runtime.session_epoch OR w
 
 -- name: SaveAddonRefusal :exec
 -- The code of the last refusal of a handshake of iid, its first one maybe. A removed
--- installation, whose runtime went with it (§9.4), gets none.
+-- installation, whose runtime went with it (§9.4), gets none; one that is being removed is waited for.
 INSERT INTO addon_runtime (iid, refused_code, refused_at)
 SELECT i.iid, sqlc.arg(code), sqlc.arg(at) FROM addon_installs i
 WHERE i.iid = sqlc.arg(iid) AND i.protocol = 3 AND i.state <> 'removed'
+FOR SHARE OF i
 ON CONFLICT (iid) DO UPDATE SET refused_code = EXCLUDED.refused_code, refused_at = EXCLUDED.refused_at;
 
 -- name: SaveAddonReport :one
--- What the addon reports of itself; no row when its last report came later than before. A report
+-- What the addon reports of itself; no row when its last report came later than before, or when a
+-- process of a later epoch than epoch has made its handshake: the card is of that one by now. A report
 -- from past at, which a clock set back since leaves behind, holds none back. noted: the report
 -- changed its status or code, and is among the first lines of an hour of changes, which begins with
 -- the first past hour_before; unnoted counts those of the hour before that were not.
@@ -122,7 +124,7 @@ UPDATE addon_runtime r SET reported_status = sqlc.arg(status), reported_code = s
 FROM (SELECT w.iid, w.noted_changes,
     (w.reported_status <> sqlc.arg(status) OR w.reported_code <> sqlc.arg(code)) AS changed,
     (w.noted_from <= sqlc.arg(hour_before)::BIGINT OR w.noted_from > sqlc.arg(at)) AS anew
-  FROM addon_runtime w WHERE w.iid = sqlc.arg(iid) FOR UPDATE) was
+  FROM addon_runtime w WHERE w.iid = sqlc.arg(iid) AND w.session_epoch <= sqlc.arg(epoch)::BIGINT FOR UPDATE) was
 WHERE r.iid = was.iid AND (r.reported_at <= sqlc.arg(before)::BIGINT OR r.reported_at > sqlc.arg(at))
 RETURNING (was.changed AND r.noted_changes <= sqlc.arg(lines)::INT)::BOOL AS noted,
   (CASE WHEN was.changed AND was.anew THEN GREATEST(was.noted_changes - sqlc.arg(lines)::INT, 0) ELSE 0 END)::INT AS unnoted;

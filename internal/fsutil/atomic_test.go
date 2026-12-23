@@ -1,6 +1,8 @@
 package fsutil
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -21,6 +23,24 @@ func TestWriteFileAtomicReplacesAndLeavesNoTemp(t *testing.T) {
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 1 {
 		t.Fatalf("a temporary file is left behind: %v", entries)
+	}
+}
+
+// Of two who write a new file one is told that it is there, and the file is the other's.
+func TestWriteNewFileAtomicTakesNobodysPlace(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "request")
+	if err := WriteNewFileAtomic(path, []byte("first"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteNewFileAtomic(path, []byte("second"), 0o600); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("over a file that is there: %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "first" {
+		t.Errorf("read %q, %v", got, err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("a temporary file is left behind: %v", entries)
 	}
 }
 
