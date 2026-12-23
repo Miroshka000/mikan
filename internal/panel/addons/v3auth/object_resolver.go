@@ -137,7 +137,7 @@ func (r *StoreObjectResolver) ListFilter(_ context.Context, p Principal, scope s
 		f.ContactsSince = r.now().Add(-p.ContactsWindow)
 	}
 	if seg, ok := p.Segments[scope]; ok && slices.Contains(perm.Objects, addonauth.SelectorSegment) && !seg.Empty() {
-		f.Segment = &seg
+		f.Segment, f.SegmentIID = &seg, p.IID
 	}
 	return f, nil
 }
@@ -296,7 +296,7 @@ func belongsToSegment(ctx context.Context, l *objectLookup) (bool, error) {
 	if !ok || !l.obj.ofSubscriber() || seg.Empty() {
 		return false, nil
 	}
-	in, err := l.stores.Subscriptions.InSegment(ctx, l.obj.kind, l.obj.id, seg)
+	in, err := l.stores.Subscriptions.InSegment(ctx, l.p.IID, l.obj.kind, l.obj.id, seg)
 	if err != nil {
 		return false, fmt.Errorf("segment: %w", err)
 	}

@@ -440,8 +440,8 @@ errors:
     retry: false
     text: {ru: "Ссылка на неразрешённый хост", en: "Link to a host not allowed"}
     hint:
-      ru: "Хост {host} не в списке: добавьте его в contributes.bot.links манифеста. Ссылки на приложения делайте плейсхолдером {{mikan:import:<app>}}. В названиях и описаниях каталога от аддона ссылок не бывает: поле — в errors[0].location"
-      en: "Host {host} is not on the list: add it to contributes.bot.links in the manifest. Make app links with the {{mikan:import:<app>}} placeholder. Names and descriptions of the catalog written by an add-on carry no links: the field is in errors[0].location"
+      ru: "Хост {host} не в списке: добавьте его в contributes.bot.links манифеста. Ссылки на приложения делайте плейсхолдером {{mikan:import:<app>}}. В названиях и описаниях каталога, в именах подписок и устройств от аддона ссылок не бывает: поле — в errors[0].location"
+      en: "Host {host} is not on the list: add it to contributes.bot.links in the manifest. Make app links with the {{mikan:import:<app>}} placeholder. Names and descriptions of the catalog and names of subscriptions and devices written by an add-on carry no links: the field is in errors[0].location"
     refs: ["§8.3"]
   message_too_long:
     status: 400

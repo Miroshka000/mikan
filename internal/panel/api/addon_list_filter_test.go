@@ -181,7 +181,7 @@ func TestAddonListIsWhatMatchOpens(t *testing.T) {
 		{"disabled and expired", []addonauth.Selector{segment}, v3auth.Segment{States: []string{"disabled", "expired"}}, []string{"disabled", "expired"}},
 		{"limited, not with a grant left", []addonauth.Selector{segment}, v3auth.Segment{States: []string{"limited"}}, []string{"limited"}},
 		{"expiring", []addonauth.Selector{segment}, v3auth.Segment{States: []string{"expiring"}}, []string{"expiring"}},
-		{"an annotation of the publisher's addons", []addonauth.Selector{segment}, v3auth.Segment{Annotations: map[string]string{"x.acme.vip": "1"}}, []string{"plain", "other"}},
+		{"an annotation of its own, not the one of another addon of the publisher", []addonauth.Selector{segment}, v3auth.Segment{Annotations: map[string]string{"x.acme.vip": "1"}}, []string{"plain"}},
 		{"every annotation and list holds", []addonauth.Selector{segment}, v3auth.Segment{Annotations: map[string]string{"x.acme.vip": "1", "x.acme.tier": "gold"},
 			Folders: []int64{w.closed}}, []string{"plain"}},
 		{"another publisher's annotation", []addonauth.Selector{segment}, v3auth.Segment{Annotations: map[string]string{"x.other.vip": "1"}}, nil},

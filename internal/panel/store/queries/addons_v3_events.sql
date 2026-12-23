@@ -4,20 +4,20 @@
 -- with the account it is linked to (0: none), its group, its own or its tariff's (0: none), and
 -- what is left of its main grants, which its state goes by. device_limit is no part of that state:
 -- user.updated tells when it changes (domain.UsersBefore). annotations are those AddonObjectInSegment
--- compares, x.<ns>.<key>=<value>, by the names some segment asks for alone: an addon may put kilobytes
--- on a subscription, and each of its events would keep them.
+-- compares, <iid>:x.<ns>.<key>=<value>, by the names a segment of the installation asks for alone: an
+-- addon may put kilobytes on a subscription, and each of its events would keep them.
 SELECT u.id, COALESCE(l.tg_id, 0)::BIGINT AS tg_id, u.name, u.status, COALESCE(u.tariff_id, 0)::BIGINT AS tariff_id,
   COALESCE(m.group_id, gt.group_id, 0)::BIGINT AS group_id, COALESCE(u.folder_id, 0)::BIGINT AS folder_id, u.tags,
   u.expires_at, u.traffic_limit, u.device_limit, u.used_up, u.used_down,
   COALESCE((SELECT SUM(g.remaining) FROM traffic_grants g WHERE g.user_id = u.id AND g.pool_id IS NULL AND g.remaining > 0
     AND (g.expires_at IS NULL OR g.expires_at > sqlc.arg(now)::BIGINT)), 0)::BIGINT AS grants_left,
   ARRAY(
-    SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+    SELECT a.iid || ':x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
     FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
     WHERE a.user_id = u.id AND i.state <> 'removed'
       AND 'x.' || split_part(i.ref, '/', 1) || '.' || a.key IN (
         SELECT jsonb_object_keys(s.value->'annotations') FROM addon_grants_v3 w CROSS JOIN jsonb_each(w.segments) s
-        WHERE jsonb_typeof(s.value->'annotations') = 'object')
+        WHERE w.iid = a.iid AND jsonb_typeof(s.value->'annotations') = 'object')
     ORDER BY 1)::TEXT[] AS annotations
 FROM users u
 LEFT JOIN tg_links l ON l.user_id = u.id

@@ -27,10 +27,11 @@ type SubscriptionStore interface {
 	// OwnerOf is the tg_id of the account a subscription belongs to (tg_links): ErrNotFound
 	// for a subscription without one and for one that does not exist.
 	OwnerOf(ctx context.Context, userID int64) (int64, error)
-	// InSegment says in one SQL query whether the object is in seg: a subscription of kind
+	// InSegment says in one SQL query whether the object is in seg, a segment of iid's grant whose
+	// annotations are those iid itself put: a subscription of kind
 	// user, or an account of kind account with at least one subscription in it. Every
 	// non-empty list of seg must hold; an object that does not exist is in none.
-	InSegment(ctx context.Context, kind string, id int64, seg Segment) (bool, error)
+	InSegment(ctx context.Context, iid, kind string, id int64, seg Segment) (bool, error)
 	// ReportUser is the subscription an app's problem report is of: ErrNotFound for a report
 	// that does not exist.
 	ReportUser(ctx context.Context, reportID int64) (int64, error)

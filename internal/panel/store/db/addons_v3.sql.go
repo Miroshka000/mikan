@@ -34,7 +34,7 @@ SELECT EXISTS (
       WHEN u.expires_at IS NOT NULL AND u.expires_at - $8::BIGINT <= $9::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY($7::TEXT[]))
     AND (cardinality($10::TEXT[]) = 0 OR $10::TEXT[] <@ ARRAY(
-      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      SELECT a.iid || ':x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
       FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
       WHERE a.user_id = u.id AND i.state <> 'removed'))
 ) AS in_segment
@@ -56,8 +56,8 @@ type AddonObjectInSegmentParams struct {
 // Whether a subscription (kind user), or an account (kind account) with at least one
 // subscription, is in the admin's segment (§4.1): every non-empty list must hold. The group
 // is the subscription's own or its tariff's; the state is domain.State's as CountUserStates
-// works it out (keep the three alike). annotations are x.<ns>.<key>=<value>, of which the subscription
-// must carry each, put by an installation of the publisher ns that is not removed.
+// works it out (keep the three alike). annotations are <iid>:x.<ns>.<key>=<value>, of which the subscription
+// must carry each, put by the installation iid, which is not removed: the segment's own (v3store.carriedOf).
 func (q *Queries) AddonObjectInSegment(ctx context.Context, arg AddonObjectInSegmentParams) (bool, error) {
 	row := q.db.QueryRowContext(ctx, addonObjectInSegment,
 		arg.Kind,

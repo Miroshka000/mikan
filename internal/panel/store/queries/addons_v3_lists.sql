@@ -34,7 +34,7 @@ WITH open_users AS (
       WHEN u.expires_at <= sqlc.arg(now)::BIGINT + sqlc.arg(expiring_within)::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY(sqlc.arg(segment_states)::TEXT[]))
     AND (cardinality(sqlc.arg(annotations)::TEXT[]) = 0 OR sqlc.arg(annotations)::TEXT[] <@ ARRAY(
-      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      SELECT a.iid || ':x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
       FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
       WHERE a.user_id = u.id AND i.state <> 'removed'))
 ),
@@ -97,7 +97,7 @@ WITH open_users AS (
       WHEN u.expires_at <= sqlc.arg(now)::BIGINT + sqlc.arg(expiring_within)::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY(sqlc.arg(segment_states)::TEXT[]))
     AND (cardinality(sqlc.arg(annotations)::TEXT[]) = 0 OR sqlc.arg(annotations)::TEXT[] <@ ARRAY(
-      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      SELECT a.iid || ':x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
       FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
       WHERE a.user_id = u.id AND i.state <> 'removed'))
 )
@@ -133,7 +133,7 @@ WITH open_users AS (
       WHEN u.expires_at <= sqlc.arg(now)::BIGINT + sqlc.arg(expiring_within)::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY(sqlc.arg(segment_states)::TEXT[]))
     AND (cardinality(sqlc.arg(annotations)::TEXT[]) = 0 OR sqlc.arg(annotations)::TEXT[] <@ ARRAY(
-      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      SELECT a.iid || ':x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
       FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
       WHERE a.user_id = u.id AND i.state <> 'removed'))
 )
@@ -175,7 +175,7 @@ WITH open_users AS (
       WHEN u.expires_at <= sqlc.arg(now)::BIGINT + sqlc.arg(expiring_within)::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY(sqlc.arg(segment_states)::TEXT[]))
     AND (cardinality(sqlc.arg(annotations)::TEXT[]) = 0 OR sqlc.arg(annotations)::TEXT[] <@ ARRAY(
-      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      SELECT a.iid || ':x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
       FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
       WHERE a.user_id = u.id AND i.state <> 'removed'))
 ),
@@ -225,7 +225,7 @@ WITH open_users AS (
       WHEN u.expires_at <= sqlc.arg(now)::BIGINT + sqlc.arg(expiring_within)::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY(sqlc.arg(segment_states)::TEXT[]))
     AND (cardinality(sqlc.arg(annotations)::TEXT[]) = 0 OR sqlc.arg(annotations)::TEXT[] <@ ARRAY(
-      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      SELECT a.iid || ':x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
       FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
       WHERE a.user_id = u.id AND i.state <> 'removed'))
 )

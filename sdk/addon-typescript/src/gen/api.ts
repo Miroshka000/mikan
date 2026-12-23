@@ -2767,7 +2767,6 @@ export interface TopUser {
 export interface TopupView {
   account?: string;
   amount: number;
-  balance: number;
   created_at: string;
   currency: string;
   decided_at?: string;

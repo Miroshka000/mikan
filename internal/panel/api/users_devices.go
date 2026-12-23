@@ -110,6 +110,9 @@ type renameDeviceOutput struct {
 }
 
 func (h *handlers) renameDevice(ctx context.Context, in *renameDeviceInput) (*renameDeviceOutput, error) {
+	if err := addonShownName(ctx, "name", in.Body.Name, ""); err != nil {
+		return nil, err
+	}
 	name, err := h.d.Devices.Rename(ctx, in.ID, in.Device, in.Body.Name)
 	if err != nil {
 		return nil, mapDomainErr(err)

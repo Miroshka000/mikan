@@ -44,12 +44,14 @@ func ReplaceAnnotations(ctx context.Context, q *db.Queries, iid string, userID i
 	return nil
 }
 
-// carriedOf are the annotations of a segment as the queries compare them, x.<ns>.<key>=<value>: no
-// name has an equals sign, so no two of them read alike.
-func carriedOf(seg v3auth.Segment) []string {
+// carriedOf are the annotations of a segment of the installation iid as the queries compare them,
+// <iid>:x.<ns>.<key>=<value>: no name has an equals sign, so no two of them read alike. Those another
+// installation put do not count, one of the same publisher neither: it would open to this addon what
+// it marks, and the consent of neither would tell so (К2 looks at the grant of one addon).
+func carriedOf(iid string, seg v3auth.Segment) []string {
 	out := make([]string, 0, len(seg.Annotations))
 	for _, name := range slices.Sorted(maps.Keys(seg.Annotations)) {
-		out = append(out, name+"="+seg.Annotations[name])
+		out = append(out, iid+":"+name+"="+seg.Annotations[name])
 	}
 	return out
 }

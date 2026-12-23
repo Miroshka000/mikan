@@ -142,7 +142,7 @@ func TestSegmentOfAnEventIsThatOfItsMoment(t *testing.T) {
 	for i, seg := range segments {
 		want[i] = make([]bool, len(subjects))
 		for j, s := range subjects {
-			in, err := subscriptions.InSegment(context.Background(), s.kind, max(s.user, s.tg), seg)
+			in, err := subscriptions.InSegment(context.Background(), feedIID, s.kind, max(s.user, s.tg), seg)
 			if err != nil {
 				t.Fatal(err)
 			}

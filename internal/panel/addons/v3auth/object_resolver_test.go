@@ -89,9 +89,12 @@ func (w *objWorld) OwnerOf(_ context.Context, userID int64) (int64, error) {
 	return tg, nil
 }
 
-func (w *objWorld) InSegment(_ context.Context, kind string, id int64, seg Segment) (bool, error) {
+func (w *objWorld) InSegment(_ context.Context, iid, kind string, id int64, seg Segment) (bool, error) {
 	if err := w.call(); err != nil {
 		return false, err
+	}
+	if iid != objIID {
+		return false, nil
 	}
 	w.seenSeg = append(w.seenSeg, seg)
 	return w.segment[ObjectKey{Kind: kind, ID: strconv.FormatInt(id, 10)}], nil
@@ -532,7 +535,7 @@ func TestListFilter(t *testing.T) {
 	}{
 		{"all", grant(addonauth.SelectorOwn, addonauth.SelectorAll), ListFilter{All: true}},
 		{"own, contacts and segment", grant(addonauth.SelectorOwn, addonauth.SelectorContacts, addonauth.SelectorSegment),
-			ListFilter{OwnIID: objIID, ContactsIID: objIID, ContactsSince: objNow.Add(-objWindow), Segment: &objSegment}},
+			ListFilter{OwnIID: objIID, ContactsIID: objIID, ContactsSince: objNow.Add(-objWindow), Segment: &objSegment, SegmentIID: objIID}},
 		{"subject and event show nothing", grant(addonauth.SelectorSubject, addonauth.SelectorEvent), ListFilter{}},
 		{"no grant of the scope", Principal{IID: objIID}, ListFilter{}},
 	}
@@ -572,5 +575,5 @@ func sameFilter(a, b ListFilter) bool {
 	if a.Segment != nil && (len(a.Segment.Tags) != len(b.Segment.Tags) || len(a.Segment.Tariffs) != len(b.Segment.Tariffs)) {
 		return false
 	}
-	return a.All == b.All && a.OwnIID == b.OwnIID && a.ContactsIID == b.ContactsIID && a.ContactsSince.Equal(b.ContactsSince)
+	return a.All == b.All && a.OwnIID == b.OwnIID && a.ContactsIID == b.ContactsIID && a.SegmentIID == b.SegmentIID && a.ContactsSince.Equal(b.ContactsSince)
 }
