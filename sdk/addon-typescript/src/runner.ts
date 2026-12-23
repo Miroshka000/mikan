@@ -105,7 +105,7 @@ export class Runner {
    * FatalError then. On a stop the items at hand are finished first. It runs once.
    */
   async run(stop: AbortSignal): Promise<void> {
-    const off = this.session.news.on(() => this.#turn.fire());
+    const off = this.session.news.on(() => (this.session.fatal === undefined ? this.#turn.fire() : this.#fail(this.session.fatal)));
     const life = [this.#live(this.session.run(this.#work))];
     try {
       if (!(await this.#awaitSession(stop))) return;

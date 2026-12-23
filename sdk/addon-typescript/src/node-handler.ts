@@ -46,7 +46,7 @@ function exchange(socketPath: string, request: Request): Promise<Response> {
     const sent = httpRequest({ socketPath, method: request.method, path: pathname + search, headers, signal: request.signal, agent: false }, (answer) => {
       resolve(responseOf(answer));
     });
-    sent.once("error", reject);
+    sent.on("error", reject); // it may come once more, after the answer
     if (request.body === null) sent.end();
     else Readable.fromWeb(request.body as Parameters<typeof Readable.fromWeb>[0]).on("error", reject).pipe(sent);
   });
