@@ -49,6 +49,15 @@ const (
 	PromoRedeemed = "promo.redeemed"
 )
 
+// The outcome of a transfer an installation of protocol v3 asked the owner of a subscription for
+// (§8.5): the envelope's user_id is the subscription, tg_id the account it was asked for. They have no
+// data and are not in Docs: feed.EmitTo writes them for that installation alone, which gets them as
+// notices of the holder of the bot.
+const (
+	TransferConfirmed = "account.transfer.confirmed"
+	TransferDeclined  = "account.transfer.declined"
+)
+
 // Payment is the data of payment.*: enough to thank, notify or count, nothing of the provider's
 // secrets, of its own words on a failure or of the page to pay at. The envelope's user_id is the
 // subscription the payment is for (0 before it makes one, and on a refund when it is gone), tg_id

@@ -80,6 +80,7 @@ WITH grants AS (DELETE FROM addon_grants_v3 g WHERE g.iid = $1),
   contacts AS (DELETE FROM addon_contacts c WHERE c.iid = $1),
   cursors AS (DELETE FROM addon_event_cursors e WHERE e.iid = $1),
   deliveries AS (DELETE FROM addon_event_deliveries d WHERE d.iid = $1),
+  addressed AS (DELETE FROM addon_events v WHERE v.iid = $1::TEXT),
   objects AS (DELETE FROM addon_object_access o WHERE o.iid = $1),
   requests AS (DELETE FROM addon_grant_requests n WHERE n.iid = $1),
   settings AS (DELETE FROM addon_settings_v3 v WHERE v.iid = $1),
@@ -91,7 +92,8 @@ DELETE FROM addon_runtime r WHERE r.iid = $1
 // What a removal deletes at once (§9.4) besides the tokens and the interactions: both
 // slots of the grant, the secrets, the kept answers, the budgets spent, the contacts, the
 // objects opened, the requests for scopes, the settings, the event cursor with the events
-// delivered, the updates of the bot it held with the messages it knew, and the runtime. The KV, the
+// delivered and those for it alone, the updates of the bot it held with the messages it knew, and
+// the runtime. The KV, the
 // key of the handles and their refs stay with the row 30
 // days, and so does the journal of what the addon sent out (addon_egress_log), until its rows'
 // time is up.

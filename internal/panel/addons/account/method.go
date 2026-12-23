@@ -64,14 +64,14 @@ func pricesOf(tills []till, stars, rub int64) []OfferPrice {
 	out := []OfferPrice{}
 	for _, t := range tills {
 		if n := t.amount(stars, rub); n > 0 {
-			out = append(out, OfferPrice{t.PayMethod, moneyOf(n, t.currency)})
+			out = append(out, OfferPrice{t.PayMethod, MoneyOf(n, t.currency)})
 		}
 	}
 	return out
 }
 
-// moneyOf is an amount as the panel counts it: Stars whole and every other currency in hundredths.
-func moneyOf(minor int64, currency string) Money {
+// MoneyOf is an amount as the panel counts it: Stars whole and every other currency in hundredths.
+func MoneyOf(minor int64, currency string) Money {
 	if currency == currencyStars {
 		return Money{Minor: minor, Currency: currency}
 	}

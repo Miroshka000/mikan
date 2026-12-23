@@ -86,6 +86,7 @@ type AddonEvent struct {
 	DedupeKey    sql.NullString
 	CreatedAt    int64
 	SubjectState sql.NullString
+	Iid          sql.NullString
 }
 
 type AddonEventCursor struct {

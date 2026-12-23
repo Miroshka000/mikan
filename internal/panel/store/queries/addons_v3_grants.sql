@@ -103,7 +103,8 @@ RETURNING i.version;
 -- What a removal deletes at once (§9.4) besides the tokens and the interactions: both
 -- slots of the grant, the secrets, the kept answers, the budgets spent, the contacts, the
 -- objects opened, the requests for scopes, the settings, the event cursor with the events
--- delivered, the updates of the bot it held with the messages it knew, and the runtime. The KV, the
+-- delivered and those for it alone, the updates of the bot it held with the messages it knew, and
+-- the runtime. The KV, the
 -- key of the handles and their refs stay with the row 30
 -- days, and so does the journal of what the addon sent out (addon_egress_log), until its rows'
 -- time is up.
@@ -114,6 +115,7 @@ WITH grants AS (DELETE FROM addon_grants_v3 g WHERE g.iid = sqlc.arg(iid)),
   contacts AS (DELETE FROM addon_contacts c WHERE c.iid = sqlc.arg(iid)),
   cursors AS (DELETE FROM addon_event_cursors e WHERE e.iid = sqlc.arg(iid)),
   deliveries AS (DELETE FROM addon_event_deliveries d WHERE d.iid = sqlc.arg(iid)),
+  addressed AS (DELETE FROM addon_events v WHERE v.iid = sqlc.arg(iid)::TEXT),
   objects AS (DELETE FROM addon_object_access o WHERE o.iid = sqlc.arg(iid)),
   requests AS (DELETE FROM addon_grant_requests n WHERE n.iid = sqlc.arg(iid)),
   settings AS (DELETE FROM addon_settings_v3 v WHERE v.iid = sqlc.arg(iid)),

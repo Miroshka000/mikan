@@ -20,8 +20,9 @@ const laneEvents = "events"
 
 // The kinds of its items.
 const (
-	eventKind = "event"
-	gapKind   = "gap"
+	eventKind  = "event"
+	noticeKind = "bot.notice" // to the holder of the bot, beside the event or without it (§7.5)
+	gapKind    = "gap"
 )
 
 // EventLane is the source of the events lane: the feed of the panel as each installation's grant
@@ -48,12 +49,13 @@ func (l *EventLane) Take(ctx context.Context, g Grantee, room int) ([]Item, erro
 	if err != nil {
 		return nil, err
 	}
-	if filter.Empty() {
+	notices := v3auth.GivesNotices(g.Principal.Grant)
+	if filter.Empty() && !notices {
 		return nil, nil
 	}
 	lease, now := newLease(), l.clock.Now()
 	batch, err := l.feed.Take(ctx, v3auth.EventLook{
-		IID: g.Principal.IID, Filter: filter, Room: min(room, spec.Lanes[laneEvents].InFlight), Deliveries: actsOnEvents(g.Principal.Grant),
+		IID: g.Principal.IID, Filter: filter, Notices: notices, Digest: g.Principal.Digest, Room: min(room, spec.Lanes[laneEvents].InFlight), Deliveries: actsOnEvents(g.Principal.Grant),
 		LeaseSHA256: secure.SHA256Hex(lease), LeaseFor: millis(spec.Lanes[laneEvents].LeaseMS), Now: now,
 	})
 	if err != nil {
@@ -83,13 +85,21 @@ func (l *EventLane) items(p v3auth.Principal, batch v3auth.EventBatch, lease str
 		}
 	}
 	for _, e := range batch.Events {
-		body, err := envelopeOf(p, e)
-		if err != nil {
-			// The addon gets the event all the same: held back, it would hold the lane for good.
-			l.log.Error("addons: an event goes without what does not read of its data", "event", e.ID, "type", e.Type, "err", err)
+		if !e.NoticeOnly {
+			body, err := envelopeOf(p, e)
+			if err != nil {
+				// The addon gets the event all the same: held back, it would hold the lane for good.
+				l.log.Error("addons: an event goes without what does not read of its data", "event", e.ID, "type", e.Type, "err", err)
+			}
+			if err := add(e.ID, eventKind, body); err != nil {
+				return nil, err
+			}
 		}
-		if err := add(e.ID, eventKind, body); err != nil {
-			return nil, err
+		if e.Notice != nil {
+			// One id with the event itself: one ack is of both.
+			if err := add(e.ID, noticeKind, e.Notice); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return items, nil
