@@ -118,7 +118,7 @@ func (t *Turn) briefly(whole, short func() string) string {
 	if html := whole(); fits(html) {
 		return html
 	}
-	maps.DeleteFunc(t.used, func(name string, _ bool) bool { return strings.HasPrefix(name, WordsDescription+".") })
+	maps.DeleteFunc(t.used, func(name, _ string) bool { return strings.HasPrefix(name, WordsDescription+".") })
 	return short()
 }
 

@@ -403,6 +403,51 @@ func TestTariffDescription(t *testing.T) {
 	}
 }
 
+// Of the descriptions of a list the card names the one with the link, until it is without words or the
+// tariff is off sale. A refusal that names none of them is of any.
+func TestRefusedDescription(t *testing.T) {
+	const list = " is not on the list of the links this message may have"
+	for _, c := range []struct{ words, hint, want string }{
+		{"https://Evil.dev/a", "text: evil.dev" + list, "degraded bot_text.description.3"},
+		{"tg://user?id=1", `text: "tg://"` + list, "degraded bot_text.description.3"},
+		{"https://пример.рф", "text: xn--e1afmkfd.xn--p1ai" + list, "degraded bot_text.description.3"},
+		{"https://evil.dev", "text: this is no address a message may have", "degraded bot_text.description.2, degraded bot_text.description.3, degraded bot_text.description.4"},
+	} {
+		s := heldStage(t)
+		s.panel.account.Offers = worldOffers(false)
+		describe := func(id int64, words string) {
+			for i, o := range s.panel.account.Offers {
+				if *o.TariffID == id {
+					s.panel.account.Offers[i].Description = &words
+				}
+			}
+		}
+		describe(2, "Good, see https://example.com")
+		describe(3, c.words)
+		describe(4, "Good too")
+		s.bot.d.API = &till{panel: s.panel, shop: api.Shop{Selling: true, NewSubscriptions: true}}
+		turn, _ := tap(t, s.bot, "b")
+		if err := s.bot.withoutWords(turn, c.hint, errors.New("refused")); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.card.is(); got != c.want {
+			t.Errorf("%s: the card has %s, want %s", c.hint, got, c.want)
+		}
+		if c.want != "degraded bot_text.description.3" {
+			continue
+		}
+		tap(t, s.bot, "b")
+		if got := s.card.is(); got != c.want {
+			t.Errorf("the description is as it was, and the card has %s", got)
+		}
+		describe(3, "")
+		tap(t, s.bot, "b")
+		if got := s.card.is(); got != c.want+", recovered bot_text.description.3" {
+			t.Errorf("without the description the card has %s", got)
+		}
+	}
+}
+
 // A notice's button shows the packages of its subscription, and of no other account's.
 func TestPackagesOfNotice(t *testing.T) {
 	b, p := newShop(t)

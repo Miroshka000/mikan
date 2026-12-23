@@ -45,6 +45,7 @@ func (b *Bot) config(ctx context.Context) (BotConfig, error) {
 	b.mu.Lock()
 	b.lang = cfg.Lang
 	b.mu.Unlock()
+	b.mended(cfg.hasNo)
 	b.follow(ctx, cfg)
 	return cfg, nil
 }

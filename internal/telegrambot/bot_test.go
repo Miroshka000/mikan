@@ -140,6 +140,42 @@ func TestRefusedText(t *testing.T) {
 	}
 }
 
+// The complaint goes with the words: a text that is the built-in one again, a page that is off, a link that
+// is gone.
+func TestRefusedWordsTakenOut(t *testing.T) {
+	s := newStage(t)
+	menu := s.menu()
+	builtin, buttons := s.panel.cfg.Texts.Main, s.panel.cfg.Menu
+	page := MenuButton{ID: "c3", Action: "page", Text: "Rules", On: true, Page: "https://evil.dev"}
+	off := page
+	off.On = false
+	for name, c := range map[string]struct {
+		text      string
+		has, then []MenuButton
+		data      string
+		denied    telegram.Refusal
+	}{
+		"main":      {"https://evil.dev", buttons, buttons, "m", linkDenied},
+		"page.c3":   {builtin, append(slices.Clone(buttons), page), append(slices.Clone(buttons), off), "p:c3", linkDenied},
+		"button.c4": {builtin, append(slices.Clone(buttons), MenuButton{ID: "c4", Action: "url", Text: "Site", On: true, URL: "https://evil.dev"}), buttons, "m", linkDeniedInButton},
+	} {
+		before := s.card.is()
+		if before != "" {
+			before += ", "
+		}
+		s.panel.set(func() { s.panel.cfg.Texts.Main, s.panel.cfg.Menu = c.text, c.has })
+		s.tg.Refuse("editMessageText", c.denied, 1)
+		s.press(menu, c.data)
+		s.settle()
+		s.panel.set(func() { s.panel.cfg.Texts.Main, s.panel.cfg.Menu = builtin, c.then })
+		s.press(menu, "m")
+		s.settle()
+		if got, want := s.card.is(), before+"degraded bot_text."+name+", recovered bot_text."+name; got != want {
+			t.Errorf("%s: the card has %s, want %s", name, got, want)
+		}
+	}
+}
+
 // Telegram asks to wait: the same screen goes after that, drawn once.
 func TestWaitsAsAsked(t *testing.T) {
 	s := newStage(t)

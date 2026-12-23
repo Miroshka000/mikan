@@ -53,7 +53,7 @@ func TestValuesStayText(t *testing.T) {
 
 // The admin's own words keep their addresses, which the panel knows, and get no placeholder in.
 func TestWordsKeepAddresses(t *testing.T) {
-	turn := &Turn{used: map[string]bool{}}
+	turn := &Turn{used: map[string]string{}}
 	got := turn.Words(WordsDescription+".3", "<b> https://example.com {{mikan:sub_link}}")
 	if !strings.Contains(got, "&lt;b&gt; https://example.com ") || strings.Contains(got, "{{") {
 		t.Errorf("the words are %q", got)

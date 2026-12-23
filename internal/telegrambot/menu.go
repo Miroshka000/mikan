@@ -89,7 +89,7 @@ func (t *Turn) menuButton(mb MenuButton) (btn tgapi.Button, ok bool) {
 		if t.bare {
 			return btn, false
 		}
-		t.uses(wordsButton + "." + mb.ID)
+		t.uses(wordsButton+"."+mb.ID, mb.URL)
 		btn.URL = mb.URL
 	default:
 		return btn, false

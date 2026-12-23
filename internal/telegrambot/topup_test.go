@@ -167,6 +167,11 @@ func TestTopupDetailsRefused(t *testing.T) {
 	if got := s.card.is(); got != "degraded bot_text.details" {
 		t.Errorf("the card has %s", got)
 	}
+	p.set(func() { p.draft = &api.AccountTopup{Topup: 58, Amount: rub(50000)} })
+	s.tapped(menu, "ba:50000")
+	if got := s.card.is(); got != "degraded bot_text.details, recovered bot_text.details" {
+		t.Errorf("without details the card has %s", got)
+	}
 }
 
 // A top-up that was submitted meanwhile is not said to be cancelled.
