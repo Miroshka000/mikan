@@ -87,6 +87,40 @@ func (s *Service) State(ctx context.Context, iid string, names []string) (map[st
 	return states, nil
 }
 
+// Missing are, of the secrets declared names by iid, those without a value to use and why: StateUnset
+// or StateReenter. It opens each value as State does, and asks the database once however many
+// installations there are. One that lacks nothing is not there.
+func (s *Service) Missing(ctx context.Context, declared map[string][]string) (map[string]map[string]State, error) {
+	if len(declared) == 0 {
+		return nil, nil
+	}
+	sealed, err := s.store.SealedOf(ctx, slices.Sorted(maps.Keys(declared)))
+	if err != nil {
+		return nil, err
+	}
+	missing := map[string]map[string]State{}
+	for iid, names := range declared {
+		lacks := map[string]State{}
+		for _, name := range names {
+			lacks[name] = StateUnset
+		}
+		for _, x := range sealed[iid] {
+			if _, ok := lacks[x.Name]; !ok {
+				continue
+			}
+			if _, err := s.keys.Open(iid, x); err != nil {
+				lacks[x.Name] = StateReenter
+			} else {
+				delete(lacks, x.Name)
+			}
+		}
+		if len(lacks) > 0 {
+			missing[iid] = lacks
+		}
+	}
+	return missing, nil
+}
+
 // Values are the values of the secrets of iid that names names, in its order: all of them, or an
 // *UnsetError for the first there is none to give for. They are for the very use they are asked
 // for: whoever takes them keeps them out of logs, answers and errors.

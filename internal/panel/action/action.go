@@ -50,6 +50,14 @@ func By(ctx context.Context) Actor {
 	return Panel
 }
 
+// ByOr is By with who acts in a context nobody marked, for an action whose caller is known.
+func ByOr(ctx context.Context, unmarked Actor) Actor {
+	if by := By(ctx); by != Panel {
+		return by
+	}
+	return unmarked
+}
+
 // AddonIID is the installation that acts in ctx, for the journal; "" for any other actor.
 func AddonIID(ctx context.Context) string { return callOf(ctx).AddonIID }
 

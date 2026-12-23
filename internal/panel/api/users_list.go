@@ -19,7 +19,7 @@ type listUsersInput struct {
 	Query  string `query:"q" maxLength:"100" doc:"Поиск по имени, контакту, заметке и меткам. Оператору поддержки без показа подписчиков закрыт: 403 support_denied"`
 	Folder string `query:"folder" maxLength:"20" default:"all" doc:"all — любая; none — вне папок; число — id папки"`
 	Group  string `query:"group" maxLength:"20" default:"all" doc:"all — любая; none — ни в какой группе; число — id группы. Группа клиента — своя или его тарифа (effective_group_id)"`
-	Source string `query:"source" enum:"all,admin,bot,web,trial,free,import" default:"all" doc:"Откуда пользователь, см. source у пользователя"`
+	Source string `query:"source" enum:"all,admin,bot,web,trial,free,addon,import" default:"all" doc:"Откуда пользователь, см. source у пользователя"`
 	Hidden string `query:"hidden" enum:"hide,show,only" default:"show" doc:"show — вместе со скрытыми (по умолчанию: скрытие касается только списка в панели); hide — без скрытых; only — только скрытые"`
 	Limit  int    `query:"limit" minimum:"1" maximum:"500" default:"100"`
 	Offset int    `query:"offset" minimum:"0" default:"0"`
@@ -43,7 +43,7 @@ type listUsersOutput struct {
 		// chip says how many users it would show.
 		FolderCounts map[string]int `json:"folder_counts" doc:"Пользователи по папкам (ключ — id папки, none — вне папок) среди подходящих под группу, источник и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект"`
 		GroupCounts  map[string]int `json:"group_counts" doc:"Пользователи по группам (ключ — id группы, none — ни в какой) среди подходящих под папку, источник и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект"`
-		SourceCounts map[string]int `json:"source_counts" doc:"Пользователи по источникам (admin, bot, web, trial, free, import) среди подходящих под папку, группу и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект"`
+		SourceCounts map[string]int `json:"source_counts" doc:"Пользователи по источникам (admin, bot, web, trial, free, addon, import) среди подходящих под папку, группу и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект"`
 		UsersTotal   int            `json:"users_total" doc:"Все пользователи панели, как бы ни был задан фильтр. Только на первой странице (offset = 0), на следующих — 0"`
 		HiddenTotal  int            `json:"hidden_total" doc:"Сколько из них скрыто. Только на первой странице (offset = 0), на следующих — 0"`
 	}

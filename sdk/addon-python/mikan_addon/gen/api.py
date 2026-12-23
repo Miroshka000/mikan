@@ -6756,7 +6756,7 @@ class ReissueResult:
     # Known values: none, month_start, period.
     reset_strategy: str
     resets_at: datetime | None
-    # Known values: admin, bot, web, trial, free, import.
+    # Known values: admin, bot, web, trial, free, addon, import.
     source: str
     speed_limit: int | None
     speed_state: SpeedStateView
@@ -10240,7 +10240,7 @@ class UserView:
     # Known values: none, month_start, period.
     reset_strategy: str
     resets_at: datetime | None
-    # Known values: admin, bot, web, trial, free, import.
+    # Known values: admin, bot, web, trial, free, addon, import.
     source: str
     speed_limit: int | None
     speed_state: SpeedStateView

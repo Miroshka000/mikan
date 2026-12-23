@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/events/feed"
 	"mikan/internal/panel/filters"
@@ -95,10 +96,11 @@ const (
 	UserFromTrial  = "trial"  // the bot's free trial
 	UserFromImport = "import" // brought over from another panel
 	UserFromFree   = "free"   // the free plan, taken in the bot or the Mini App
+	UserFromAddon  = "addon"  // made by an addon
 )
 
 // UserOrigins lists them in the order the list shows them.
-var UserOrigins = []string{UserFromAdmin, UserFromBot, UserFromWeb, UserFromTrial, UserFromFree, UserFromImport}
+var UserOrigins = []string{UserFromAdmin, UserFromBot, UserFromWeb, UserFromTrial, UserFromFree, UserFromAddon, UserFromImport}
 
 // ValidOrigin tells a source the database accepts.
 func ValidOrigin(s string) bool { return slices.Contains(UserOrigins, s) }
@@ -363,8 +365,14 @@ func (s *Users) CreateOn(ctx context.Context, q *db.Queries, in CreateInput, p P
 	return s.updateOn(ctx, q, u.ID, p)
 }
 
-// Changed tells the nodes about users changed on a transaction of the caller's.
-func (s *Users) Changed() { s.changes.PoliciesChanged() }
+// Changed tells the nodes and the addons about users changed on a transaction of the caller's.
+func (s *Users) Changed() {
+	s.Told()
+	s.changes.PoliciesChanged()
+}
+
+// Told wakes the addons that read the feed, after a transaction of the caller's that wrote to it.
+func (s *Users) Told() { s.hub.Kick() }
 
 func expiry(from, days int64) sql.NullInt64 {
 	if days <= 0 {
@@ -408,18 +416,19 @@ func (s *Users) Reissue(ctx context.Context, id int64) (db.User, error) {
 	if err != nil {
 		return db.User{}, err
 	}
-	s.hub.Kick() // the devices it unbound
+	s.hub.Kick()
 	s.changes.PoliciesChanged()
 	return s.Get(ctx, id)
 }
 
 func (s *Users) reissue(ctx context.Context, id int64) error {
 	now := s.now().Unix()
-	return s.st.Tx(ctx, func(q *db.Queries) error { return s.reissueOn(ctx, q, id, now) })
+	return s.st.Tx(ctx, func(q *db.Queries) error { return s.reissueOn(ctx, q, id, now, action.ByOr(ctx, action.Admin)) })
 }
 
-// reissueOn gives the user a new slot and token on q's transaction; the caller tells the nodes.
-func (s *Users) reissueOn(ctx context.Context, q *db.Queries, id, now int64) error {
+// reissueOn gives the user a new slot and token on q's transaction and tells the addons of it; by
+// is who asked. The caller tells the nodes.
+func (s *Users) reissueOn(ctx context.Context, q *db.Queries, id, now int64, by action.Actor) error {
 	u, err := q.GetUser(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
@@ -447,7 +456,10 @@ func (s *Users) reissueOn(ctx context.Context, q *db.Queries, id, now int64) err
 	if err := q.DeleteLegacySubTokensOf(ctx, id); err != nil {
 		return err
 	}
-	return q.SetUserCredentials(ctx, db.SetUserCredentialsParams{SlotID: sql.NullInt64{Int64: slot.ID, Valid: true}, SubToken: secure.Token(24), UpdatedAt: now, ID: id})
+	if err := q.SetUserCredentials(ctx, db.SetUserCredentialsParams{SlotID: sql.NullInt64{Int64: slot.ID, Valid: true}, SubToken: secure.Token(24), UpdatedAt: now, ID: id}); err != nil {
+		return err
+	}
+	return toldReissued(ctx, q, id, now, by)
 }
 
 func (s *Users) Delete(ctx context.Context, id int64) error {

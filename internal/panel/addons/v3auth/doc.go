@@ -89,7 +89,8 @@
 //	addon_settings_v3(iid PK → addon_installs ON DELETE CASCADE, rev, values jsonb (by the
 //	    field of the form), grant_rev, verified 'ok'|'unchecked'|'forced', problems jsonb (of a
 //	    forced one alone), enabled bool (a payment adapter the admin offers), updated_by bigint
-//	    NULL → admins, updated_at): v3store.Settings writes it but for enabled     §3.3, §12.5
+//	    NULL → admins, updated_at): v3store.Settings writes it but for enabled,
+//	    which is v3pay.SetEnabled's                                                    §3.3, §12.5
 //
 // v3store.Sweep, run by app.maintain every ten minutes, deletes what these tables keep past
 // its term, a batch at a time: answers past expires_at, windows of budgets that ended over a

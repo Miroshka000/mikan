@@ -206,7 +206,7 @@ func (q *Queries) GetDeliveredAddonEvent(ctx context.Context, arg GetDeliveredAd
 const listEventSubjects = `-- name: ListEventSubjects :many
 SELECT u.id, COALESCE(l.tg_id, 0)::BIGINT AS tg_id, u.name, u.status, COALESCE(u.tariff_id, 0)::BIGINT AS tariff_id,
   COALESCE(m.group_id, gt.group_id, 0)::BIGINT AS group_id, COALESCE(u.folder_id, 0)::BIGINT AS folder_id, u.tags,
-  u.expires_at, u.traffic_limit, u.used_up, u.used_down,
+  u.expires_at, u.traffic_limit, u.device_limit, u.used_up, u.used_down,
   COALESCE((SELECT SUM(g.remaining) FROM traffic_grants g WHERE g.user_id = u.id AND g.pool_id IS NULL AND g.remaining > 0
     AND (g.expires_at IS NULL OR g.expires_at > $1::BIGINT)), 0)::BIGINT AS grants_left
 FROM users u
@@ -237,6 +237,7 @@ type ListEventSubjectsRow struct {
 	Tags         string
 	ExpiresAt    sql.NullInt64
 	TrafficLimit sql.NullInt64
+	DeviceLimit  sql.NullInt64
 	UsedUp       int64
 	UsedDown     int64
 	GrantsLeft   int64
@@ -245,7 +246,8 @@ type ListEventSubjectsRow struct {
 // What the subscribers of events are now, for the state an event keeps of its subject
 // (events.SubjectState): the subscriptions user_ids and all those of the accounts tg_ids, each
 // with the account it is linked to (0: none), its group, its own or its tariff's (0: none), and
-// what is left of its main grants, which its state goes by.
+// what is left of its main grants, which its state goes by. device_limit is no part of that state:
+// user.updated tells when it changes (domain.UsersBefore).
 func (q *Queries) ListEventSubjects(ctx context.Context, arg ListEventSubjectsParams) ([]ListEventSubjectsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listEventSubjects, arg.Now, pq.Array(arg.UserIds), pq.Array(arg.TgIds))
 	if err != nil {
@@ -266,6 +268,7 @@ func (q *Queries) ListEventSubjects(ctx context.Context, arg ListEventSubjectsPa
 			&i.Tags,
 			&i.ExpiresAt,
 			&i.TrafficLimit,
+			&i.DeviceLimit,
 			&i.UsedUp,
 			&i.UsedDown,
 			&i.GrantsLeft,

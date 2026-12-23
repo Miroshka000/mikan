@@ -99,7 +99,7 @@ type Notice struct {
 // (a bulk move from another panel has no one to welcome). The envelope's user_id is the new
 // subscription; tg_id is the Telegram account that bought or took it, when there is one.
 type User struct {
-	Source   string `json:"source"` // admin | bot | trial | free
+	Source   string `json:"source"` // admin | bot | web | trial | free | addon
 	TariffID int64  `json:"tariff_id,omitempty"`
 }
 
@@ -166,8 +166,16 @@ type Reissued struct {
 // envelope's tg_id).
 type Linked struct {
 	Via      string `json:"via"`                  // code | link | transfer | admin
-	FromTgID int64  `json:"from_tg_id,omitempty"` // a transfer: the account it was linked to before
+	FromTgID int64  `json:"from_tg_id,omitempty"` // the account it was linked to before
 }
+
+// How a subscription came to be linked (Linked.Via).
+const (
+	LinkedByCode     = "code"     // a code the panel gave the subscriber
+	LinkedByLink     = "link"     // the subscription's address
+	LinkedByTransfer = "transfer" // its owner let it go to another account
+	LinkedByAdmin    = "admin"
+)
 
 // Trial is the data of TrialStarted: a subscription made as an account's trial (free, or
 // bought: a paid trial also has its PaymentPaid, kind trial). The envelope's user_id is the

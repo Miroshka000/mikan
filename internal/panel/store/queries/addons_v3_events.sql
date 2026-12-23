@@ -2,10 +2,11 @@
 -- What the subscribers of events are now, for the state an event keeps of its subject
 -- (events.SubjectState): the subscriptions user_ids and all those of the accounts tg_ids, each
 -- with the account it is linked to (0: none), its group, its own or its tariff's (0: none), and
--- what is left of its main grants, which its state goes by.
+-- what is left of its main grants, which its state goes by. device_limit is no part of that state:
+-- user.updated tells when it changes (domain.UsersBefore).
 SELECT u.id, COALESCE(l.tg_id, 0)::BIGINT AS tg_id, u.name, u.status, COALESCE(u.tariff_id, 0)::BIGINT AS tariff_id,
   COALESCE(m.group_id, gt.group_id, 0)::BIGINT AS group_id, COALESCE(u.folder_id, 0)::BIGINT AS folder_id, u.tags,
-  u.expires_at, u.traffic_limit, u.used_up, u.used_down,
+  u.expires_at, u.traffic_limit, u.device_limit, u.used_up, u.used_down,
   COALESCE((SELECT SUM(g.remaining) FROM traffic_grants g WHERE g.user_id = u.id AND g.pool_id IS NULL AND g.remaining > 0
     AND (g.expires_at IS NULL OR g.expires_at > sqlc.arg(now)::BIGINT)), 0)::BIGINT AS grants_left
 FROM users u
