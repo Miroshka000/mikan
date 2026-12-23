@@ -592,6 +592,65 @@ model.TgChat:
   CampaignID: public
   CampaignAt: public
 
+# Магазин и офферы аккаунта (catalog:read, accounts:read): то, что подписчик и так видит в магазине.
+# Цены и пределы — общие, своя у аккаунта только подписка, к которой относится оффер.
+openapi.Shop:
+  selling: public
+  new_subscriptions: public
+  methods: public           # openapi.PayMethod
+  trial: public             # openapi.ShopTrial
+  free_plan: public         # openapi.ShopFreePlan
+
+openapi.PayMethod:
+  method: public
+  title: public
+
+openapi.ShopTrial:
+  tariff_id: public
+  paid: public
+
+openapi.ShopFreePlan:
+  tariff_id: public
+  needs_channel: public
+
+openapi.AddonOffersOutputBody:
+  items: public             # openapi.Offer
+
+openapi.Offer:
+  id: public
+  kind: public
+  user: public
+  tariff_id: public
+  term_days: public
+  first_term: public
+  changes_tariff: public
+  title: public
+  description: public
+  summary: public
+  contents: public
+  device: public            # openapi.OfferDevice
+  prices: public            # openapi.OfferPrice
+
+openapi.OfferDevice:
+  limit: public
+  bought: public
+  max: public
+  kept: public
+  until: public
+
+openapi.OfferPrice:
+  method: public
+  title: public
+  amount: public            # openapi.Money
+
+openapi.Money:
+  minor: public
+  currency: public
+  exp: public
+
+openapi.AddonPromocodesOutputBody:
+  accepts: public
+
 # ---------------------------------------------------------------- платежи и счета (billing.*, balance:read)
 
 model.Payment:

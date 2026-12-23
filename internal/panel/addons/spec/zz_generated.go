@@ -1382,8 +1382,14 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"value_base64": FieldPublic,
 		"version":      FieldPublic,
 	},
+	"openapi.AddonOffersOutputBody": {
+		"items": FieldPublic,
+	},
 	"openapi.AddonPollOutputBody": {
 		"items": FieldPublic,
+	},
+	"openapi.AddonPromocodesOutputBody": {
+		"accepts": FieldPublic,
 	},
 	"openapi.AddonSecretHMACOutputBody": {
 		"mac": FieldPublic,
@@ -2052,6 +2058,11 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"name":  FieldPublic,
 		"ok":    FieldPublic,
 	},
+	"openapi.Money": {
+		"currency": FieldPublic,
+		"exp":      FieldPublic,
+		"minor":    FieldPublic,
+	},
 	"openapi.NetworkReports": {
 		"country":  FieldPii,
 		"counts":   FieldPublic,
@@ -2231,6 +2242,33 @@ var FieldClasses = map[string]map[string]FieldClass{
 	"openapi.NoteText": {
 		"note": FieldPublic,
 	},
+	"openapi.Offer": {
+		"changes_tariff": FieldPublic,
+		"contents":       FieldPublic,
+		"description":    FieldPublic,
+		"device":         FieldPublic,
+		"first_term":     FieldPublic,
+		"id":             FieldPublic,
+		"kind":           FieldPublic,
+		"prices":         FieldPublic,
+		"summary":        FieldPublic,
+		"tariff_id":      FieldPublic,
+		"term_days":      FieldPublic,
+		"title":          FieldPublic,
+		"user":           FieldPublic,
+	},
+	"openapi.OfferDevice": {
+		"bought": FieldPublic,
+		"kept":   FieldPublic,
+		"limit":  FieldPublic,
+		"max":    FieldPublic,
+		"until":  FieldPublic,
+	},
+	"openapi.OfferPrice": {
+		"amount": FieldPublic,
+		"method": FieldPublic,
+		"title":  FieldPublic,
+	},
 	"openapi.OverviewOutputBody": {
 		"expiring_7d":       FieldPublic,
 		"generated_at":      FieldPublic,
@@ -2340,6 +2378,10 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"description": FieldPublic,
 		"image":       FieldPublic,
 		"title":       FieldPublic,
+	},
+	"openapi.PayMethod": {
+		"method": FieldPublic,
+		"title":  FieldPublic,
 	},
 	"openapi.PaymentTotal": {
 		"count":    FieldPublic,
@@ -2730,6 +2772,21 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"ipv4":     FieldAdmin,
 		"ipv6":     FieldAdmin,
 		"services": FieldPublic,
+	},
+	"openapi.Shop": {
+		"free_plan":         FieldPublic,
+		"methods":           FieldPublic,
+		"new_subscriptions": FieldPublic,
+		"selling":           FieldPublic,
+		"trial":             FieldPublic,
+	},
+	"openapi.ShopFreePlan": {
+		"needs_channel": FieldPublic,
+		"tariff_id":     FieldPublic,
+	},
+	"openapi.ShopTrial": {
+		"paid":      FieldPublic,
+		"tariff_id": FieldPublic,
 	},
 	"openapi.SiteBytes": {
 		"down": FieldPublic,
