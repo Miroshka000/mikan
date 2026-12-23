@@ -23,10 +23,13 @@ type Bot struct {
 	retryAt time.Time
 	faulty  map[string]bool // the admin's words the panel refused, as the card tells
 
-	told toldNotices
+	told  toldNotices
+	kassa chan struct{} // the places of the invoices that wait for a payment addon
 }
 
-func New(d Deps) *Bot { return &Bot{d: d, routes: table(), faulty: map[string]bool{}} }
+func New(d Deps) *Bot {
+	return &Bot{d: d, routes: table(), faulty: map[string]bool{}, kassa: make(chan struct{}, kassaCalls)}
+}
 
 // words are the bot's words in the language it had last.
 func (b *Bot) words() *bottext.WordTable {

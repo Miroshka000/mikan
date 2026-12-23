@@ -117,7 +117,7 @@ func (b *Bot) pay(ctx context.Context, t *Turn, p purchase) Screen {
 	if !ok {
 		return t.said(t.W.PayUnavailable, p.back)
 	}
-	inv, err := b.d.API.Invoice(ctx, t.Acc, InvoiceRequest{Kind: p.offer.Kind, Offer: p.offer.ID, User: p.user, Method: method})
+	inv, err := b.invoice(ctx, t.Acc, InvoiceRequest{Kind: p.offer.Kind, Offer: p.offer.ID, User: p.user, Method: method})
 	if err != nil {
 		why := t.payRefusal(err)
 		switch why {

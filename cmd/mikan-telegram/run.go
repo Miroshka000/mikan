@@ -30,6 +30,9 @@ const (
 	idleLook = 20 * time.Millisecond
 
 	dialTimeout = 10 * time.Second
+
+	// screensAtOnce is how many chats have a screen drawn at once: some of them wait for a payment addon.
+	screensAtOnce = 16
 )
 
 // pauses are between calls that fail in a row.
@@ -76,7 +79,7 @@ func newHolder(app *addon.App) (*holder, error) {
 func toPanel() http.RoundTripper {
 	return &http.Transport{
 		DialContext:         (&net.Dialer{Timeout: dialTimeout}).DialContext,
-		MaxIdleConnsPerHost: tgapi.DefaultLimits.Workers + 1, // and getUpdates
+		MaxIdleConnsPerHost: screensAtOnce + 1, // and getUpdates
 		IdleConnTimeout:     time.Minute,
 	}
 }
@@ -87,7 +90,9 @@ func (h *holder) updates(c *addon.Ctx) error {
 	life, end := outlive(c, finishTime)
 	defer end()
 	h.api = telegrambot.NewAPI(c.API)
-	h.out = tgapi.NewOutbox(h.client, tgapi.DefaultLimits, time.Now, nil, func(err error) { c.Log.Warn("a message is not sent", "err", err) })
+	limits := tgapi.DefaultLimits
+	limits.Workers = screensAtOnce
+	h.out = tgapi.NewOutbox(h.client, limits, time.Now, nil, func(err error) { c.Log.Warn("a message is not sent", "err", err) })
 	h.bot = telegrambot.New(telegrambot.Deps{API: h.api, Client: h.client, Outbox: h.out, Status: c, Go: h.work.run, Log: c.Log, Now: time.Now})
 	close(h.ready)
 	sent := make(chan struct{})
