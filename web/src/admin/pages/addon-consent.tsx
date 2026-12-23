@@ -16,7 +16,7 @@ import { same } from "../../lib/draft";
 import { dateTime } from "../../lib/format";
 import { useRecordDrawer } from "../../lib/opening";
 import { ReauthFields } from "../reauth-fields";
-import { BuildFacts, Changes, Contributions, Outside, Pairs, Unfilled } from "./addon-consent-facts";
+import { BuildFacts, Changes, Contributions, ImageOrigin, Outside, Pairs, Unfilled } from "./addon-consent-facts";
 import {
   approvalOf,
   consentRefusalOf,
@@ -193,6 +193,7 @@ function WindowBody({ id, w, consent, approval, target, readOnly }: { id: string
     <>
       {refusal?.changed ? <ChangedNote /> : null}
       <BuildFacts w={w} />
+      <ImageOrigin build={w.build} />
       <Changes w={w} />
       <Unfilled unfilled={w.unfilled} />
       <section key={consent.resets}>

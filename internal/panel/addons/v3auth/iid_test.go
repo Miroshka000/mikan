@@ -104,6 +104,13 @@ func TestIIDCandidatesKeepTheOfficialNames(t *testing.T) {
 	}
 }
 
+// The API has the list of builds where the card of an installation of that name would be.
+func TestIIDCandidatesKeepThePathsOfTheAPI(t *testing.T) {
+	if got, ok := v3auth.IIDCandidates("local/builds", "", v3auth.SourceLocal); !ok || !strings.HasPrefix(got[0], "builds-") {
+		t.Errorf("local/builds: candidates %q", got)
+	}
+}
+
 // A ref of no publisher or no name by §2.1 has no iid.
 func TestIIDCandidatesRefuseWhatIsNoRef(t *testing.T) {
 	for _, ref := range []string{"", "referrals", "acme/", "/referrals", "acme/Referrals", "acme/1referrals", "acme/r",

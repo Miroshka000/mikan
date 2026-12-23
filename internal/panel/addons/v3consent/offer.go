@@ -50,8 +50,8 @@ func newOffer(in WindowInput) (*offer, error) {
 		return nil, errors.New("v3consent: a version without its manifest")
 	}
 	tier := spec.Tier(in.Version.Tier)
-	checked, refused := spec.CheckManifest(m, spec.CheckEnv{Tier: tier, DevMode: !in.DevUntil.IsZero(), PanelFeatures: spec.PanelFeatures(),
-		HostFeatures: in.HostFeatures, PanelHosts: in.PanelHosts})
+	checked, refused := spec.CheckManifest(m, spec.CheckEnv{Tier: tier, DevMode: !in.DevUntil.IsZero(), HostBuilt: in.Build != nil,
+		PanelFeatures: spec.PanelFeatures(), HostFeatures: in.HostFeatures, PanelHosts: in.PanelHosts})
 	if refused != nil {
 		return nil, refused
 	}
@@ -226,7 +226,7 @@ func (o *offer) inDevMode(g spec.Grant) bool {
 		return false
 	}
 	return slices.ContainsFunc(g.Permissions, func(p spec.Permission) bool {
-		return spec.Eligible(p, o.tier, false, g.Runtime.Type) != nil
+		return spec.Eligible(p, o.tier, false, g.Runtime.Type, false) != nil
 	}) || slices.ContainsFunc(g.Contributes, func(path string) bool {
 		c := spec.Contributions[path]
 		p := spec.Points[c.Point]

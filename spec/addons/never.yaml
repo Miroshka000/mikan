@@ -213,6 +213,7 @@
     ops:
       - preview-local-addon
       - install-local-addon
+      - list-addon-builds
   reason: platform
 
 # Аддоны v3: алерты аддонов для админа (§8.8). Аддон шлёт их через POST /api/v1/addon/alerts

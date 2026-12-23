@@ -82,6 +82,7 @@ func (s *addonShelf) resolve(_ context.Context, host string) ([]netip.Addr, erro
 // installer is v3install as app wires it, over the host of w.outside.
 func (w *v3World) installer() *v3install.Service {
 	return v3install.New(v3install.Deps{Store: w.st, Grants: w.grants, Host: outsideHost{w.outside}, HostFeatures: func() []string { return w.shelf.features },
+		Build:   w.outside.builds.Build,
 		HostIDs: func() ([]string, error) { return w.shelf.hostIDs, nil }, Resolve: w.shelf.resolve, Log: slog.New(slog.DiscardHandler), Now: w.now})
 }
 

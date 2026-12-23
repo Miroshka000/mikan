@@ -229,6 +229,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/addon-installs/builds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Образы своих аддонов, собранные на сервере
+         * @description Образы, которые собрала команда `mikan addon build` на этом сервере, с тем, из чего они собраны. Только им и процессам `external` режим разработчика даёт права не для своих аддонов.
+         */
+        get: operations["list-addon-builds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon-installs/consent": {
         parameters: {
             query?: never;
@@ -6237,6 +6257,10 @@ export interface components {
             traffic_end: string;
             welcome: string;
         };
+        AddonBuildsOutputBody: {
+            /** @description Сначала новые, не больше 32 */
+            builds: components["schemas"]["AddonLocalBuild"][];
+        };
         AddonCatalogEntry: {
             description: {
                 [key: string]: string;
@@ -6887,6 +6911,22 @@ export interface components {
         AddonListView: {
             chosen: number[];
             name: string;
+        };
+        AddonLocalBuild: {
+            /** Format: date-time */
+            built_at: string;
+            /** @description sha256 архива каталога, из которого собран образ */
+            context_sha256: string;
+            /** @description Другие строки Dockerfile, которые берут что-то не из каталога: COPY --from, ADD с адреса и подобные */
+            external: string[];
+            /** @description Строки FROM из Dockerfile */
+            from: string[];
+            /** @description ID образа, он же digest версии */
+            image_id: string;
+            /** @description Манифест, по которому ставится образ: его принимают окно согласия и установка. Нет — файл манифеста не читается, образ нужно собрать заново */
+            manifest?: string;
+            /** @description ref манифеста в каталоге: local/<имя> */
+            ref: string;
         };
         AddonLocalInstallInputBody: {
             /** @description Админ подтвердил, что код не проверен mikan (requires_ack) */
@@ -8760,6 +8800,18 @@ export interface components {
              */
             status: "ok" | "node_too_old" | "node_unavailable";
         };
+        ConsentBuild: {
+            /** Format: date-time */
+            built_at: string;
+            /** @description sha256 архива каталога, из которого собран образ */
+            context_sha256: string;
+            /** @description Другие строки Dockerfile, которые берут что-то не из каталога: COPY --from, ADD с адреса и подобные */
+            external: string[];
+            /** @description Строки FROM из Dockerfile */
+            from: string[];
+            /** @description ID образа, он же digest версии */
+            image_id: string;
+        };
         ConsentChange: {
             /** @description Что изменилось: scope, objects, fields, limit, contacts, egress, links, secret, contribution, runtime, publisher и их части */
             axis: string;
@@ -8954,6 +9006,8 @@ export interface components {
             title: string;
         };
         ConsentWindow: {
+            /** @description Из чего собран образ, по записи сервера; нет — образ собран не командой mikan addon build на этом сервере */
+            build?: components["schemas"]["ConsentBuild"];
             /** @description Хэш показанного вместе с выбором: с ним идёт одобрение, другой — 409 permissions_changed */
             consent_sha256: string;
             /** @description Окно контактов; нет — ни одно право к контактам не относится */
@@ -16387,6 +16441,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonInstallView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-addon-builds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonBuildsOutputBody"];
                 };
             };
             /** @description Error */

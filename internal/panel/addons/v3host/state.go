@@ -23,6 +23,7 @@ type hostState struct {
 	status   map[string]Status
 	last     map[string]Last
 	wantGen  int64
+	builds   map[string]LocalBuild // by the image's ID
 }
 
 // parseState reads the keys of v3 in state.json and passes over the entries that are not sound.
@@ -58,7 +59,9 @@ func parseState(data []byte) (hostState, []fault, error) {
 			s.last[iid] = *in.Last
 		}
 	}
-	return s, faults, nil
+	var unsound []fault
+	s.builds, unsound = readBuilds(file.Builds)
+	return s, append(faults, unsound...), nil
 }
 
 // readInstall reads the entry of iid by itself (types.state_install of host.yaml).

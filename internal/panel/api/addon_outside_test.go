@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"io/fs"
 	"slices"
 	"sync"
 
@@ -21,6 +22,7 @@ type addonOutside struct {
 	healths map[string]inbox.Health
 	fetches v3auth.FetchCanceler // nil: the world makes no requests of net/fetch
 	last    map[string]v3host.Last
+	builds  outsideBuilds
 	// applyErr, stopErr and controlErr are the answers of the host to Apply and to Stop and of the addon.
 	applyErr, stopErr, controlErr error
 	// onApply runs while the host is asked to run a build, onStop while the addon is asked to stop.
@@ -32,7 +34,7 @@ func (o *addonOutside) hooks() v3auth.Hooks {
 }
 
 func (o *addonOutside) installs() AddonInstalls {
-	return AddonInstalls{Host: outsideHost{o}, Health: o, Control: outsideControl{o}, Last: func(iid string) (v3host.Last, bool) {
+	return AddonInstalls{Host: outsideHost{o}, Health: o, Control: outsideControl{o}, Builds: &o.builds, Last: func(iid string) (v3host.Last, bool) {
 		o.mu.Lock()
 		defer o.mu.Unlock()
 		last, ok := o.last[iid]
@@ -67,6 +69,29 @@ func (o *addonOutside) HealthList(_ context.Context, iids []string) (map[string]
 		}
 	}
 	return out, nil
+}
+
+// outsideBuilds are the images built on the server, each with its manifest, "" for one that does not read.
+type outsideBuilds struct {
+	records   []v3host.Build
+	manifests map[string]string
+}
+
+func (b *outsideBuilds) Builds() []v3host.Build { return b.records }
+
+func (b *outsideBuilds) BuiltManifest(imageID string) (string, error) {
+	if m := b.manifests[imageID]; m != "" {
+		return m, nil
+	}
+	return "", fs.ErrNotExist
+}
+
+func (b *outsideBuilds) Build(imageID string) (v3host.Build, bool) {
+	i := slices.IndexFunc(b.records, func(r v3host.Build) bool { return r.ImageID == imageID })
+	if i < 0 {
+		return v3host.Build{}, false
+	}
+	return b.records[i], true
 }
 
 type outsideInbox struct{ *addonOutside }

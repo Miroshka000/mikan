@@ -66,7 +66,7 @@ var (
 		"update-addon-install-settings", "check-addon-install", "update-payment-method",
 		"update-addon-grant", "suspend-addon-install", "resume-addon-install", "stop-addon-install", "start-addon-install", "remove-addon-install",
 		"preview-addon-consent", "install-addon-version",
-		"preview-local-addon", "install-local-addon",
+		"preview-local-addon", "install-local-addon", "list-addon-builds",
 		"mark-addon-install-alerts-seen", "set-addon-install-alerts-out"}
 	supportSessionOps = []string{
 		"restart-server", "restart-node",

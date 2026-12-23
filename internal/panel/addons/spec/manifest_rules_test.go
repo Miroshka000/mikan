@@ -83,7 +83,7 @@ func TestWhyIsWantedByTheDanger(t *testing.T) {
 			s := Scopes[scope]
 			for _, objects := range append([]Selector{""}, s.Objects...) {
 				for _, fields := range [][]FieldClass{nil, s.OptionalFields} {
-					if slices.Contains([]Selector{SelectorGranted, SelectorBotContacts, SelectorRefs}, objects) || Eligible(Permission{Scope: scope}, in.tier, in.devMode, in.runtime) != nil {
+					if slices.Contains([]Selector{SelectorGranted, SelectorBotContacts, SelectorRefs}, objects) || Eligible(Permission{Scope: scope}, in.tier, in.devMode, in.runtime, false) != nil {
 						continue // the schema has no such selector, or the tier is refused
 					}
 					p := manifest.Permission{Scope: scope, Objects: string(objects)}
@@ -93,7 +93,7 @@ func TestWhyIsWantedByTheDanger(t *testing.T) {
 					if slices.Contains(s.Objects, SelectorRefs) {
 						p.Refs = []string{"acme/other"}
 					}
-					a, err := Assess(Grant{Permissions: []Permission{{Scope: scope, Objects: objects, Fields: fields}}}, in.tier, inDevMode(in.tier, in.devMode, in.runtime))
+					a, err := Assess(Grant{Permissions: []Permission{{Scope: scope, Objects: objects, Fields: fields}}}, in.tier, inDevMode(in.tier, in.devMode, in.runtime, false))
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -559,21 +559,23 @@ func TestPhases(t *testing.T) {
 func TestEligible(t *testing.T) {
 	for _, scope := range ScopeNames {
 		for name, in := range installs {
-			err := Eligible(Permission{Scope: scope}, in.tier, in.devMode, in.runtime)
-			s := Scopes[scope]
-			want := slices.Contains(s.Tiers, in.tier) || s.DevMode && name == "local external, dev"
-			if (err == nil) != want {
-				t.Errorf("%s, %s: %v, want eligible %t", scope, name, err, want)
+			for _, hostBuilt := range []bool{false, true} {
+				err := Eligible(Permission{Scope: scope}, in.tier, in.devMode, in.runtime, hostBuilt)
+				s := Scopes[scope]
+				want := slices.Contains(s.Tiers, in.tier) || s.DevMode && (name == "local external, dev" || hostBuilt && name == "local, dev")
+				if (err == nil) != want {
+					t.Errorf("%s, %s, built here %t: %v, want eligible %t", scope, name, hostBuilt, err, want)
+				}
 			}
 		}
 	}
-	if err := Eligible(Permission{Scope: "users:everything"}, TierOfficial, false, "container"); err == nil {
+	if err := Eligible(Permission{Scope: "users:everything"}, TierOfficial, false, "container", false); err == nil {
 		t.Error("an unknown scope is eligible")
 	}
-	if err := Eligible(Permission{Scope: "users.link:read"}, TierCommunity, true, "external"); err == nil {
+	if err := Eligible(Permission{Scope: "users.link:read"}, TierCommunity, true, "external", true); err == nil {
 		t.Error("the developer mode opens an ov scope to community")
 	}
-	if s := fmt.Sprint(Eligible(Permission{Scope: "users.link:read"}, TierLocal, true, "container")); !strings.Contains(s, "external") {
+	if s := fmt.Sprint(Eligible(Permission{Scope: "users.link:read"}, TierLocal, true, "container", false)); !strings.Contains(s, "external") {
 		t.Errorf("the refusal does not say what the mode covers: %s", s)
 	}
 }

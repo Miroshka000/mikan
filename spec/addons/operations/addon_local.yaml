@@ -12,3 +12,7 @@ operations:
     path: /api/v1/addon-installs
     never: platform
     note: права аддону даёт только собственная сессия админа, по окну согласия
+  - op: list-addon-builds
+    method: GET
+    path: /api/v1/addon-installs/builds
+    never: platform

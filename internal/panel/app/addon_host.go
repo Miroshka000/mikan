@@ -108,7 +108,7 @@ func (w *wiring) addonInstalls() api.AddonInstalls {
 		installs.Health, installs.Control = p.AddonHealths, p.AddonControl
 	}
 	if p.addonV3Host != nil {
-		installs.Host, installs.Last = p.watchedHost(), p.addonReader.Last
+		installs.Host, installs.Last, installs.Builds = p.watchedHost(), p.addonReader.Last, p.addonReader
 	}
 	return installs
 }
@@ -120,7 +120,7 @@ func (w *wiring) addonInstaller() {
 		return
 	}
 	w.deps.AddonInstaller = v3install.New(v3install.Deps{Store: w.st, Grants: p.AddonGrants, Host: w.deps.AddonInstalls.Host,
-		HostFeatures: p.addonReader.HostFeatures, HostIDs: p.oldAddonIDs, Settings: w.savedSettings, Resolve: w.deps.Resolve, Log: w.o.Log, Now: w.o.Now})
+		HostFeatures: p.addonReader.HostFeatures, Build: p.addonReader.Build, HostIDs: p.oldAddonIDs, Settings: w.savedSettings, Resolve: w.deps.Resolve, Log: w.o.Log, Now: w.o.Now})
 }
 
 // savedSettings are the values the admin saved in the form of the installation iid, nil for none.

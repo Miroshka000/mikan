@@ -60,6 +60,16 @@ export const consentQuery = (target: ConsentTarget, choices: Choices) =>
     refetchOnReconnect: false,
   });
 
+/** The images `mikan addon build` made on the server. They come from its console, so each opening of the list asks anew. */
+export function useAddonBuilds() {
+  return useQuery({
+    queryKey: qk.addonBuilds,
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/addon-installs/builds", { signal })),
+    select: (r) => r.builds,
+    staleTime: 0,
+  });
+}
+
 /** The admin's word on a window; the data of a removed addon are asked about for one of his own alone. */
 export type Approval = Omit<Schemas["AddonLocalInstallInputBody"], "manifest" | "sig" | "iid" | "$schema">;
 

@@ -1079,6 +1079,22 @@
         ],
         "type": "object"
       },
+      "AddonBuildsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "builds": {
+            "description": "Сначала новые, не больше 32",
+            "items": {
+              "$ref": "#/components/schemas/AddonLocalBuild"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "builds"
+        ],
+        "type": "object"
+      },
       "AddonCatalogEntry": {
         "additionalProperties": false,
         "properties": {
@@ -2711,6 +2727,54 @@
         "required": [
           "name",
           "chosen"
+        ],
+        "type": "object"
+      },
+      "AddonLocalBuild": {
+        "additionalProperties": false,
+        "properties": {
+          "built_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "context_sha256": {
+            "description": "sha256 архива каталога, из которого собран образ",
+            "type": "string"
+          },
+          "external": {
+            "description": "Другие строки Dockerfile, которые берут что-то не из каталога: COPY --from, ADD с адреса и подобные",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "from": {
+            "description": "Строки FROM из Dockerfile",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "image_id": {
+            "description": "ID образа, он же digest версии",
+            "type": "string"
+          },
+          "manifest": {
+            "description": "Манифест, по которому ставится образ: его принимают окно согласия и установка. Нет — файл манифеста не читается, образ нужно собрать заново",
+            "type": "string"
+          },
+          "ref": {
+            "description": "ref манифеста в каталоге: local/\u003cимя\u003e",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "image_id",
+          "context_sha256",
+          "from",
+          "external",
+          "built_at"
         ],
         "type": "object"
       },
@@ -7501,6 +7565,45 @@
         ],
         "type": "object"
       },
+      "ConsentBuild": {
+        "additionalProperties": false,
+        "properties": {
+          "built_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "context_sha256": {
+            "description": "sha256 архива каталога, из которого собран образ",
+            "type": "string"
+          },
+          "external": {
+            "description": "Другие строки Dockerfile, которые берут что-то не из каталога: COPY --from, ADD с адреса и подобные",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "from": {
+            "description": "Строки FROM из Dockerfile",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "image_id": {
+            "description": "ID образа, он же digest версии",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "context_sha256",
+          "from",
+          "external",
+          "built_at"
+        ],
+        "type": "object"
+      },
       "ConsentChange": {
         "additionalProperties": false,
         "properties": {
@@ -8136,6 +8239,10 @@
       "ConsentWindow": {
         "additionalProperties": false,
         "properties": {
+          "build": {
+            "$ref": "#/components/schemas/ConsentBuild",
+            "description": "Из чего собран образ, по записи сервера; нет — образ собран не командой mikan addon build на этом сервере"
+          },
           "consent_sha256": {
             "description": "Хэш показанного вместе с выбором: с ним идёт одобрение, другой — 409 permissions_changed",
             "type": "string"
@@ -27286,6 +27393,40 @@
           }
         },
         "summary": "Одобрить свой аддон v3: установить, обновить или откатить",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/builds": {
+      "get": {
+        "description": "Образы, которые собрала команда `mikan addon build` на этом сервере, с тем, из чего они собраны. Только им и процессам `external` режим разработчика даёт права не для своих аддонов.",
+        "operationId": "list-addon-builds",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonBuildsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Образы своих аддонов, собранные на сервере",
         "tags": [
           "addons-v3"
         ],
