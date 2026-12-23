@@ -50,6 +50,11 @@ impl FileKeys {
         let installs = self.installs.as_object().into_iter().flatten().filter(|(iid, _)| valid_id(iid));
         installs.filter(|(_, entry)| is_external(entry)).filter_map(move |(iid, entry)| Some((iid.clone(), owner(entry)?)))
     }
+
+    /// The images made on this server.
+    pub(super) fn builds(&self) -> Map<String, Value> {
+        self.builds.as_object().cloned().unwrap_or_default()
+    }
 }
 
 /// The state at hand: load gives it, alloc and its holder change it, save writes it.
@@ -74,17 +79,20 @@ pub struct HostState {
 /// said on stderr and kept out of installs: its addon has none until it is started anew.
 pub fn load(root: &Path, net: &Net) -> Result<HostState> {
     let file = load_from(&root.join(ROOT_STATE))?.v3;
+    let floor = Floor::load(root)?;
+    let mut builds = floor.builds.clone();
+    builds.extend(readable::<Map<String, Value>>("builds", file.builds));
     let mut host = HostState {
         v3: StateV3 {
             installs: BTreeMap::new(),
             host_features: readable("host_features", file.host_features),
             bridge: Some(net.in_state()),
             want_gen: readable("want_gen", file.want_gen),
-            builds: builds_in(readable("builds", file.builds)),
+            builds: builds_in(builds),
         },
         unsound: Map::new(),
         given: BTreeMap::new(),
-        floor: Floor::load(root)?,
+        floor,
         net: *net,
         root: root.to_path_buf(),
     };
@@ -157,6 +165,7 @@ impl HostState {
             }
             self.unsound.remove(iid);
         }
+        self.floor.builds.retain(|id, _| self.v3.builds.contains_key(id));
         Ok(())
     }
 
@@ -297,6 +306,28 @@ mod tests {
 
     fn example() -> Value {
         serde_json::from_str(EXAMPLE).unwrap()
+    }
+
+    // Their images stay on the server when the switch goes off: an addon that runs by one runs again
+    // when it is on. What makes room for another later is gone for good.
+    #[test]
+    fn the_builds_outlive_the_switch() {
+        let (root, net) = server("switch", "172.30.0.0/24");
+        file(&root, ROOT_STATE, EXAMPLE);
+        let builds = load(&root, &net).unwrap().v3.builds;
+        assert!(!builds.is_empty());
+        let settings = fs::read_to_string(root.join(crate::config::FILE)).unwrap();
+        file(&root, crate::config::FILE, r#"{"MIKAN_ADDONS_V3":"off"}"#);
+        save_in(&root, &mut load_from(&root.join(ROOT_STATE)).unwrap()).unwrap();
+        assert!(written(&root).get("builds").is_none(), "the panel is not told of them meanwhile");
+        file(&root, crate::config::FILE, &settings);
+        let mut host = load(&root, &net).unwrap();
+        assert_eq!(host.v3.builds, builds);
+        save(&mut host).unwrap();
+        host.v3.builds.clear();
+        save(&mut host).unwrap();
+        assert!(load(&root, &net).unwrap().v3.builds.is_empty());
+        fs::remove_dir_all(&root).unwrap();
     }
 
     /// Both copies of the state, which are one text.
