@@ -12,7 +12,7 @@ func AddressHost(address string) (string, error) {
 	if d.setURL(address) != nil || d.normalizeHost() != nil {
 		return "", errSecretAddress
 	}
-	if _, err := addressParts(address); err != nil {
+	if _, err := d.addressParts(address); err != nil {
 		return "", errSecretAddress
 	}
 	return d.host, nil

@@ -20,7 +20,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -108,7 +107,7 @@ func (w *world) newServer(policyDir, spoolDir string) *Server {
 	}
 	s.local = egress.NewLocal(egress.Options{Subnet: testSubnet, Names: s.panelNames, Lookup: w.lookup, Interfaces: w.interfaces, Log: log})
 	s.bind = func(context.Context) (net.Listener, error) { return w.ln, nil }
-	s.dial = w.connectHost
+	s.names = egress.NewNames(egress.NamesOptions{Lookup: w.lookupHost, Dial: w.connectHost, Closed: s.journal.Close})
 	return s
 }
 
@@ -204,46 +203,33 @@ func (w *world) interfaces() ([]net.Addr, error) {
 	return own, nil
 }
 
-// connectHost stands in for safefetch.Dialer: it asks DNS, then tries each address, the ones the
-// policy lets it.
+// lookupHost is lookup for the hosts of the addons, which the tests count.
+func (w *world) lookupHost(_ context.Context, name string) ([]netip.Addr, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.asked = append(w.asked, name)
+	return w.resolve(name)
+}
+
+// connectHost stands in for safefetch.Dialer: it connects to an address the policy lets it.
 func (w *world) connectHost(ctx context.Context, policy safefetch.Policy, address string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(address)
+	to, err := netip.ParseAddrPort(address)
+	if err == nil {
+		err = policy(to.Addr())
+	}
 	if err != nil {
 		return nil, err
 	}
 	w.mu.Lock()
-	name, rooted := strings.CutSuffix(host, ".")
-	if !rooted {
-		w.t.Errorf("%s would be tried in the search domains", host)
-	}
-	w.asked = append(w.asked, name)
-	list, err := w.resolve(name)
-	delay := w.delay
+	delay, down := w.delay, w.down[to.Addr().String()]
 	w.mu.Unlock()
-	if !pace.Sleep(ctx, min(delay, egress.DialTimeout)) {
+	if !pace.Sleep(ctx, delay) {
 		return nil, ctx.Err()
 	}
-	if delay >= egress.DialTimeout {
-		return nil, &net.OpError{Op: "dial", Err: os.ErrDeadlineExceeded}
+	if down {
+		return nil, &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}
 	}
-	for _, a := range list {
-		if bad := policy(a); bad != nil {
-			err = errors.Join(err, fmt.Errorf("%w: %s", bad, a))
-			continue
-		}
-		if w.isDown(a) {
-			err = errors.Join(err, &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED})
-			continue
-		}
-		return w.connected(net.JoinHostPort(a.String(), port)), nil
-	}
-	return nil, err
-}
-
-func (w *world) isDown(a netip.Addr) bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.down[a.String()]
+	return w.connected(address), nil
 }
 
 func (w *world) connected(address string) net.Conn {
@@ -390,7 +376,7 @@ func takeSpool(t *testing.T, dir string) egress.Batch {
 		if err != nil {
 			t.Fatal(err)
 		}
-		all.Rows, all.Readings = append(all.Rows, b.Rows...), append(all.Readings, b.Readings...)
+		all.Rows, all.Readings, all.Closed = append(all.Rows, b.Rows...), append(all.Readings, b.Readings...), append(all.Closed, b.Closed...)
 		all.Lost, all.Bad = all.Lost+b.Lost, all.Bad+b.Bad
 	}
 	if all.Lost != 0 || all.Bad != 0 {

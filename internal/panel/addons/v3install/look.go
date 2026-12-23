@@ -57,19 +57,10 @@ func (s *Service) look(ctx context.Context, q *db.Queries, r Request) (look, err
 	return l, err
 }
 
-// judge refuses a version the documents of trust speak against (Р34), or whose own index is out of
-// date by now.
+// judge refuses a version the documents of trust speak against, those out of date too (Р34), and any
+// while one of them that has a say on it is out of date by now or was not read.
 func judge(v v3trust.Verified, indexes []*v3trust.Index, now time.Time) error {
-	if v.Doc != nil {
-		own := slices.IndexFunc(indexes, func(x *v3trust.Index) bool { return x != nil && x.Root != nil && x.Root.SHA256 == v.Doc.Root.SHA256 })
-		if own < 0 {
-			return fmt.Errorf("v3install: the index that lists %s %s has not been given", v.Ref, v.Version)
-		}
-		if err := indexes[own].CheckFresh(now); err != nil {
-			return err
-		}
-	}
-	decision, err := v3trust.Verdict(v.Build(), now, indexes...)
+	decision, err := v3trust.InstallVerdict(v.Build(), now, indexes...)
 	if refused := decision.Refusal(); refused != nil { // what is known counts before what is not
 		return refused
 	}
@@ -94,12 +85,13 @@ func (s *Service) target(ctx context.Context, q *db.Queries, r Request, now time
 	}
 	// The one of the very key comes before those the key's chain leads to.
 	slices.SortStableFunc(cards, func(a, b v3store.InstallCard) int { return ofKey(b, v) - ofKey(a, v) })
-	keys, err := heldKeys(ctx, q, cards[0], v)
+	keys, err := publisherKeys(ctx, q, cards, v)
 	if err != nil {
 		return nil, nil, err
 	}
-	for i := range cards {
-		chain, err := v3trust.ChainFPs(v, cards[i].PublisherFP, keys, now, r.Indexes...)
+	for i, c := range cards {
+		installed := v3trust.Installed{FP: c.PublisherFP, Key: keys[c.Install.IID], Former: c.FormerFPs}
+		chain, err := v3trust.ChainFPs(v, installed, now, r.Indexes...)
 		switch {
 		case err == nil && !cameFrom(cards[i].Install, v):
 			return nil, nil, &ElsewhereError{IID: cards[i].Install.IID}
@@ -130,25 +122,31 @@ func otherPublisher(err error) bool {
 	return errors.As(err, &refused) && (refused.Code == spec.CodePublisherMismatch || refused.Code == v3trust.CodePublisherRevoked)
 }
 
-// heldKeys are the keys that signed the versions of the ref the panel has taken, which a version of
-// another key than that of first is held to.
-func heldKeys(ctx context.Context, q *db.Queries, first v3store.InstallCard, v v3trust.Verified) ([]ed25519.PublicKey, error) {
-	if first.PublisherFP == v.PublisherFP {
+// publisherKeys are the keys the installations of cards belong to, by iid, from the manifests they
+// signed: a chain of rotations has its first key by the fingerprint alone. None is read for v's own key.
+func publisherKeys(ctx context.Context, q *db.Queries, cards []v3store.InstallCard, v v3trust.Verified) (map[string]ed25519.PublicKey, error) {
+	var iids []string
+	for _, c := range cards {
+		if c.PublisherFP != v.PublisherFP {
+			iids = append(iids, c.Install.IID)
+		}
+	}
+	if len(iids) == 0 {
 		return nil, nil
 	}
-	bodies, err := q.ListAddonPublisherManifests(ctx, v.Ref)
+	rows, err := q.ListInstallPublisherManifests(ctx, iids)
 	if err != nil {
-		return nil, fmt.Errorf("v3install: the manifests of %s: %w", v.Ref, err)
+		return nil, fmt.Errorf("v3install: the publishers' keys of %s: %w", v.Ref, err)
 	}
-	var keys []ed25519.PublicKey
-	for _, body := range bodies {
-		// One a later panel no longer reads tells no key: the chain has to do without it.
-		m, err := manifest.Parse(body)
+	keys := map[string]ed25519.PublicKey{}
+	for _, r := range rows {
+		// One this panel no longer reads tells no key: the chain has to do without it.
+		m, err := manifest.Parse(r.Body)
 		if err != nil || m.Publisher == nil {
 			continue
 		}
 		if key, err := addontrust.ParsePublisherKey(m.Publisher.Key); err == nil {
-			keys = append(keys, key)
+			keys[r.Iid] = key
 		}
 	}
 	return keys, nil

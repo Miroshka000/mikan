@@ -1,8 +1,11 @@
 -- name: RemovedAddonOfPair :one
 -- The removed installation of the pair that is kept since a time still: its data wait for the pair
--- to install again (§9.4).
+-- to install again (§9.4). An official addon has one under any key, as LockAddonInstallOfPair finds it.
 SELECT iid FROM addon_installs
-WHERE ref = $1 AND publisher_fp = $2 AND state = 'removed' AND removed_at > sqlc.arg(since)::BIGINT;
+WHERE ref = sqlc.arg(ref) AND (publisher_fp = sqlc.arg(publisher_fp) OR (sqlc.arg(official)::BOOLEAN AND protocol = 3))
+  AND state = 'removed' AND removed_at > sqlc.arg(since)::BIGINT
+ORDER BY publisher_fp <> sqlc.arg(publisher_fp), iid
+LIMIT 1;
 
 -- name: DiscardAddonKept :exec
 -- Deletes what a removed installation left behind for its 30 days: the KV, the refs of the account

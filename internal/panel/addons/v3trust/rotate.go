@@ -11,64 +11,89 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
 
 	"mikan/internal/panel/addons/spec"
+	"mikan/internal/panel/addons/v3auth"
 )
 
-// VerifyRotation follows doc's publisher from the key from to its key now (§2.6) and gives the
-// fingerprints of from and of each key after it, the current one last: each signed the change to
-// the next, and none that did is revoked at now by indexes (Verdict's). A key that is no key of
-// the publisher is refused with publisher_mismatch: its owner has not signed the change, so to
-// an installation of that key this is another publisher (T9). A revoked key on the way is
-// publisher_revoked. The index doc is of must be among indexes and in force: a document out of
-// date changes no key.
-//
-// from is a key the panel itself has taken before, never one a document alone tells of: what the
-// chain says of a key before from is what that key says itself, and whoever holds the registry's
-// key could put his own in front. The installation's own key is one: its publisher_fp moves to
-// the last of the fingerprints. Which versions it takes says ChainFPs.
-func VerifyRotation(doc *Document, from ed25519.PublicKey, now time.Time, indexes ...*Index) ([]string, error) {
-	if err := checkOwnIndex(doc, now, indexes); err != nil {
-		return nil, err
-	}
-	speak := inForce(doc.build(), now, indexes)
-	return doc.successors(from, func(fp string) bool {
-		return slices.ContainsFunc(speak, func(x *Index) bool { _, revoked := x.Root.RevokedKeys[fp]; return revoked })
-	})
+// Installed is an installation by the keys it has belonged to: whose rotations carry it along.
+type Installed struct {
+	// FP is the fingerprint of the key it belongs to now (addon_installs.publisher_fp).
+	FP string
+	// Key is the publisher.key of the manifest it runs by. The documents have the first key of a
+	// chain by its fingerprint alone, and the signature under its rotation is checked by the key
+	// itself. One whose fingerprint is not FP, or none, is no help and no harm.
+	Key ed25519.PublicKey
+	// Former are the fingerprints this very installation belonged to before, each kept as a rotation
+	// moved it along: those VerifyRotation gives before the last. That the panel has held a manifest
+	// of the ref by some key makes that key none of them: it may have been another installation, of
+	// another publisher with the same name for his addon (T9).
+	Former []string
 }
 
-// ChainFPs are the fingerprints by which an installation takes the version v (v3auth.Approval):
-// installed, the fingerprint it belongs to (addon_installs.publisher_fp), and v's signer are both
-// among them, as the older of the two led to the newer by the chain of v's publisher. A signer
-// after installed is an update. One before it is a rollback to a version from before a rotation
-// (§2.6), and it is taken only when the panel has approved a manifest of the ref by that key
-// before: held are the keys of those manifests (publisher.key of addon_manifests), which also
-// give the key of installed when the chain has its fingerprint alone. Whatever else signed v is
-// another publisher's to this installation: publisher_mismatch.
-func ChainFPs(v Verified, installed string, held []ed25519.PublicKey, now time.Time, indexes ...*Index) ([]string, error) {
-	if v.PublisherFP == installed {
-		return []string{installed}, nil
+// key is the key inst belongs to: as the chain of d has it, else as its own manifest does. nil when
+// neither has it.
+func (inst Installed) key(d *Document) ed25519.PublicKey {
+	if key := d.KeyOf(inst.FP); key != nil {
+		return key
 	}
-	mismatch := refuse(spec.CodePublisherMismatch, "", "%q signed the version, the installation belongs to %q", v.PublisherFP, installed)
+	if len(inst.Key) == ed25519.PublicKeySize && addontrust.Fingerprint(inst.Key) == inst.FP {
+		return inst.Key
+	}
+	return nil
+}
+
+// VerifyRotation follows doc's publisher from the key inst belongs to, to his key now (§2.6) and
+// gives the fingerprints of the two and of each key between them, the current one last: each signed
+// the change to the next, and none that did is revoked by indexes. A key that is no key of the
+// publisher is refused with publisher_mismatch: its owner has not signed the change, so to an
+// installation of that key this is another publisher (T9). A revoked key on the way is
+// publisher_revoked, whether the root that revokes it is in force or out of date (InstallVerdict).
+//
+// An official addon is getmikan's by definition, and which key getmikan signs with is the word of
+// the build (§2.4). So an installation from the catalog goes over to the key the build pins, and on
+// by the rotations of that one, from whatever key it belongs to: a release of mikan replaces a key
+// that is lost or stolen, when no signature of it can be had or trusted.
+//
+// The index doc is of must be among indexes, and each of them that has a say on the addon in force
+// (catalog_stale): the one that has not come, out of date or Unread, may be what revokes a key, and
+// an installation that has moved on does not come back. Until then it stays with the key it has. The
+// fingerprints move it to the last of them, and make the others its Former.
+func VerifyRotation(doc *Document, inst Installed, now time.Time, indexes ...*Index) ([]string, error) {
+	b, speak := doc.build(), ruling(doc.build(), indexes)
+	ofDoc := func(x *Index) bool { return x.Root != nil && x.Root.SHA256 == doc.Root.SHA256 && x.Root.Origin.owns(b) }
+	if !slices.ContainsFunc(speak, ofDoc) {
+		return nil, doc.Root.Origin.kind().fault(ErrIncomplete, "the index of %s has not been given", doc.Entry.Ref)
+	}
+	fps, err := doc.follow(inst, revokedBy(speak))
+	if err != nil {
+		return nil, err
+	}
+	if err := checkInForce(b, speak, now); err != nil {
+		return nil, err
+	}
+	return fps, nil
+}
+
+// ChainFPs are the fingerprints by which inst takes the version v (v3auth.Approval): inst.FP and v's
+// signer are both among them, as the older of the two led to the newer by the chain of v's
+// publisher (VerifyRotation). A signer after inst.FP is an update. One before it is a rollback to a
+// version from before a rotation (§2.6), and it is taken only when inst belonged to that very key
+// (Installed.Former). What the chain says of a key before inst.FP is what that key says itself: its
+// owner signs that the author of another addon of the same name comes after him, or whoever holds the
+// registry's key puts his own in front. Of an official addon Link has held the signer to the keys
+// the build vouches for, and each of them is getmikan's. Whatever else signed v is another
+// publisher's to this installation: publisher_mismatch.
+func ChainFPs(v Verified, inst Installed, now time.Time, indexes ...*Index) ([]string, error) {
+	if v.PublisherFP == inst.FP {
+		return []string{inst.FP}, nil
+	}
+	mismatch := refuse(spec.CodePublisherMismatch, "", "%q signed the version, the installation belongs to %q", v.PublisherFP, inst.FP)
 	if v.Doc == nil {
 		return nil, mismatch
 	}
-	heldKey := func(fp string) ed25519.PublicKey {
-		i := slices.IndexFunc(held, func(key ed25519.PublicKey) bool {
-			return len(key) == ed25519.PublicKeySize && addontrust.Fingerprint(key) == fp
-		})
-		if i < 0 {
-			return nil
-		}
-		return held[i]
-	}
-	older, newer := v.Doc.KeyOf(installed), v.PublisherFP
-	if older == nil {
-		older = heldKey(installed)
-	}
-	if key := heldKey(v.PublisherFP); key != nil && v.Doc.isBefore(v.PublisherFP, installed) {
-		older, newer = key, installed
-	}
-	if older == nil {
-		return nil, mismatch
+	older, newer := inst, v.PublisherFP
+	former := v.Kind == v3auth.SourceCatalog || slices.Contains(inst.Former, v.PublisherFP)
+	if former && v.Doc.isBefore(v.PublisherFP, inst.FP) {
+		older, newer = Installed{FP: v.PublisherFP, Key: v.Signer}, inst.FP
 	}
 	fps, err := VerifyRotation(v.Doc, older, now, indexes...)
 	if err != nil {
@@ -80,13 +105,13 @@ func ChainFPs(v Verified, installed string, held []ed25519.PublicKey, now time.T
 	return fps, nil
 }
 
-// isBefore says whether the chain has the key of the fingerprint a before that of b.
+// isBefore says whether a and b are fingerprints of two keys of the chain, a's the earlier.
 func (d *Document) isBefore(a, b string) bool {
 	at := func(fp string) int {
 		return slices.IndexFunc(d.rotations, func(r rotation) bool { return r.oldFP == fp })
 	}
 	i, j := at(a), at(b)
-	return i >= 0 && (j < 0 || i < j)
+	return i >= 0 && (i < j || j < 0 && addontrust.Fingerprint(d.Key) == b)
 }
 
 // build is any build of the doc's addon, as far as whose documents have a say on it goes.
@@ -94,15 +119,30 @@ func (d *Document) build() Build {
 	return Build{Kind: d.Root.Origin.Kind, SourceID: d.Root.Origin.SourceID, Ref: d.Entry.Ref}
 }
 
-// checkOwnIndex wants the index doc is of among indexes and in force at now.
-func checkOwnIndex(doc *Document, now time.Time, indexes []*Index) error {
-	own := slices.IndexFunc(indexes, func(x *Index) bool {
-		return x != nil && x.Root != nil && x.Root.SHA256 == doc.Root.SHA256 && x.Root.Origin.owns(doc.build())
-	})
-	if own < 0 {
-		return doc.Root.Origin.kind().fault(ErrIncomplete, "the index of %s has not been given", doc.Entry.Ref)
+// follow are the fingerprints from the key inst belongs to, to the publisher's current one: by the
+// word of the build for an official addon, else by the rotations alone.
+func (d *Document) follow(inst Installed, revoked func(fp string) bool) ([]string, error) {
+	if d.Root.Origin.Kind != v3auth.SourceCatalog {
+		return d.successors(inst.key(d), revoked)
 	}
-	return indexes[own].CheckFresh(now)
+	fps, err := d.officialKeys(revoked)
+	if err != nil {
+		return nil, err
+	}
+	if i := slices.Index(fps, inst.FP); i >= 0 {
+		return fps[i:], nil
+	}
+	return append([]string{inst.FP}, fps...), nil
+}
+
+// officialKeys are the fingerprints of the keys of getmikan the build vouches for: the one it pins
+// and those after it by the chain, the current one last.
+func (d *Document) officialKeys(revoked func(fp string) bool) ([]string, error) {
+	pinned := d.Root.Origin.Publisher
+	if len(pinned) == 0 {
+		return nil, refuse(spec.CodePublisherMismatch, "", "this build of mikan pins no key of getmikan yet")
+	}
+	return d.successors(pinned, revoked)
 }
 
 // successors are the fingerprints of key and of the keys after it, the publisher's current one

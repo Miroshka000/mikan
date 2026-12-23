@@ -246,9 +246,29 @@ func TestAddonTrustFollowsThePublisher(t *testing.T) {
 		moved := 0
 		if c.want == last {
 			moved = 1
+			former := first + " " + v3trusttest.Fingerprint(v3trusttest.Key("acme 2"))
+			if got := l.text(`SELECT array_to_string(former_fps, ' ') FROM addon_installs WHERE iid = 'referrals'`); got != former {
+				t.Errorf("%s: it belonged to %q before, want %q", c.name, got, former)
+			}
 		}
 		if n := l.text(`SELECT count(*) FROM audit_log WHERE action = 'addon.publisher_rotated'`); n != itoa(int64(moved)) || len(l.rotated) != moved {
 			t.Errorf("%s: %s lines in the journal, told %+v", c.name, n, l.rotated)
+		}
+	}
+}
+
+// An index that could not be read has no root: nothing is suspended by it, and nobody follows a
+// publisher while it may be what revokes a key.
+func TestAddonTrustWithAnIndexThatWasNotRead(t *testing.T) {
+	l := newTrustLab(t)
+	first := v3trusttest.Fingerprint(v3trusttest.Key("acme"))
+	l.approve(v3auth.SourceRegistry, "referrals", v3trusttest.Referrals, "1.2.0", v3trusttest.Key("acme"), v3auth.SlotCurrent)
+	registry := l.registry.Index(t, l.now)
+	for _, indexes := range [][]*v3trust.Index{{v3trust.Unread(v3trust.Catalog()), registry}, {l.catalog.Index(t, l.now), v3trust.Unread(v3trust.Registry())}} {
+		l.scanner.snapshot = func(context.Context, ...string) ([]*v3trust.Index, error) { return indexes, nil }
+		l.scan()
+		if fp, states := l.text(`SELECT publisher_fp FROM addon_installs`), l.states("referrals"); fp != first || states != "running current:active" {
+			t.Errorf("it belongs to %s, %s", fp, states)
 		}
 	}
 }

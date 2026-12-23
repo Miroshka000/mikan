@@ -13,8 +13,8 @@ import (
 )
 
 // addonNetFetch wires the requests the panel makes for the addons (spec §9.3). They go by the policy the
-// egress proxy goes by, in memory: without one (addonEgress) nobody goes out. The names of the panel are
-// resolved here a second time, as the proxy is another process.
+// egress proxy goes by, in memory: without one (addonEgress) nobody goes out. The names of the panel and
+// of the hosts are resolved here a second time, as the proxy is another process.
 func (w *wiring) addonNetFetch() {
 	p := w.p
 	policy := func() *egress.Policy {
@@ -26,7 +26,8 @@ func (w *wiring) addonNetFetch() {
 	local := egress.NewLocal(egress.Options{Subnet: w.o.AddonsSubnet, Names: func() []string { return policy().PanelNames() }, Log: w.o.Log})
 	journal := egresslog.NewStore(w.st, w.o.Now)
 	journal.OnExhausted(p.addonEgressExhausted)
-	p.addonFetches = netfetch.NewRunner(netfetch.Options{Policy: policy, Local: local, Journal: journal,
+	names := egress.NewNames(egress.NamesOptions{})
+	p.addonFetches = netfetch.NewRunner(netfetch.Options{Policy: policy, Local: local, Names: names, Journal: journal,
 		Client: netfetch.Client{Agent: "mikan-addons/" + w.o.Version}, Log: w.o.Log, Now: w.o.Now})
 	if w.o.AddonsV3 {
 		p.addonV3Workers = append(p.addonV3Workers, local.Run)

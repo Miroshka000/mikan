@@ -3,7 +3,7 @@
   "$id": "https://getmikan.dev/spec/addons/3/trust/source_index.schema.json",
   "title": "Mikan third-party source index v3",
   "description": "index.v3.json of a third-party source (§2.4): signed with the source's key, pinned when the admin adds it, in the context \"mikan source index v3\\n\", at most 1 MiB, expires at most 30 days ahead (trust.yaml). Parsed strictly.",
-  "$comment": "Rules in code: seq never goes back; key, when it is there, is the very key that signed the index; a ref that comes twice in addons refuses the whole index, so no reader picks one of the two; every version is signed by its author; the ceiling is community and payment entries are refused; an entry whose ns is reserved or pinned by the registry to another key is refused (§2.1). A source's revocations act on its own entries alone.",
+  "$comment": "Rules in code: seq never goes back and an equal seq comes only with the same bytes; key, when it is there, is the very key that signed the index; a ref that comes twice in addons refuses the whole index, so no reader picks one of the two; every time in it is one the calendar has, so 31 November refuses the whole index; doc is addon.<ns>.<name>.json of the entry's ref; every version is signed by its author; the ceiling is community and payment entries are refused; an entry whose ns is reserved or pinned by the registry to another key is refused (§2.1). A source's revocations act on its own entries alone. Past its expires the index suspends nothing that runs, and what it revoked stays closed to an install, an update, a rollback and a rotation.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "seq", "expires", "addons"],

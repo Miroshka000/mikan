@@ -22,6 +22,7 @@ func TestFeedSchemaRefusesBadRows(t *testing.T) {
 		{"a floor below the feed", `UPDATE addon_event_cursors SET floor_id = -1`, nil, "addon_event_cursors_floor_id_check"},
 		{"a cursor past what was given", `UPDATE addon_event_cursors SET delivered_id = 5, lease = NULL, lease_upto = NULL, leased_at = NULL, lease_expires_at = NULL`,
 			nil, "addon_event_cursors_delivered"},
+		{"rights of before that are no list", `UPDATE addon_event_cursors SET earlier = '{}'`, nil, "addon_event_cursors_earlier_check"},
 		{"a lease without its end", `UPDATE addon_event_cursors SET lease_expires_at = NULL`, nil, "addon_event_cursors_lease"},
 		{"the end of no lease", `UPDATE addon_event_cursors SET lease = NULL`, nil, "addon_event_cursors_lease"},
 		{"a lease kept as it is", `UPDATE addon_event_cursors SET lease = 'l_0123456789abcdef'`, nil, "addon_event_cursors_lease_check"},

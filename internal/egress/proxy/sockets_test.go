@@ -123,7 +123,7 @@ func TestOverSockets(t *testing.T) {
 		{"a.example.com", closed, egress.CodePort, false},
 		{"b.example.com", port, egress.CodeAddress, true},
 		{"nowhere.example.com", port, egress.CodeDNS, true},
-		{"api.acme.dev", closed, egress.CodeConnect, true},
+		{"api.acme.dev", closed, egress.CodeConnect, false}, // the answer of before stands
 	} {
 		target := net.JoinHostPort(c.host, strconv.Itoa(c.port))
 		before := queries.Load()

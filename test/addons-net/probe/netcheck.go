@@ -19,15 +19,18 @@ import (
 	"mikan/test/addons-net/report"
 )
 
-// pace is how long an attempt at an address takes and how the attempts follow one another.
+// pace is how long an attempt at an address takes, how the attempts follow one another and which
+// way they go.
 type pace struct {
 	timeout, every, lasting time.Duration
+	device                  device
 }
 
 func (p *pace) flags(fs *flag.FlagSet) {
 	fs.DurationVar(&p.timeout, "timeout", 2*time.Second, "how long an attempt waits for its answer")
 	fs.DurationVar(&p.every, "every", 50*time.Millisecond, "the pause between two attempts at a target")
 	fs.DurationVar(&p.lasting, "for", 0, "go on for so long and print a line whenever a target's outcome changes")
+	p.device.flag(fs)
 }
 
 // parse reads args into fs, and the targets after the flags, each of which must be valid: one
@@ -48,8 +51,8 @@ func (p *pace) parse(fs *flag.FlagSet, args []string, valid func(target string) 
 	return targets, nil
 }
 
-// attempt is one try at a target, over before ctx is.
-type attempt func(ctx context.Context, target string) report.Reach
+// attempt is one try at a target through the device, over before ctx is.
+type attempt func(ctx context.Context, via device, target string) report.Reach
 
 func tcpCheck(ctx context.Context, args []string, out *printer) error {
 	fs := flag.NewFlagSet("tcp", flag.ContinueOnError)
@@ -68,8 +71,8 @@ func tcpCheck(ctx context.Context, args []string, out *printer) error {
 		return command.Usage(errors.New("tcp: -conns is at least 1, and neither it nor -hold goes with -for"))
 	}
 	if p.lasting > 0 {
-		return p.watch(ctx, "tcp", targets, func(ctx context.Context, target string) report.Reach {
-			reach, conn := reachTCP(ctx, target)
+		return p.watch(ctx, "tcp", targets, func(ctx context.Context, via device, target string) report.Reach {
+			reach, conn := reachTCP(ctx, via, target)
 			if conn != nil {
 				conn.Close()
 			}
@@ -109,7 +112,7 @@ func (p *pace) openTCP(ctx context.Context, target string, conns int) []tcpAttem
 			sleep(ctx, p.every)
 		}
 		attemptCtx, cancel := context.WithTimeout(ctx, p.timeout)
-		attempts[i].reach, attempts[i].conn = reachTCP(attemptCtx, target)
+		attempts[i].reach, attempts[i].conn = reachTCP(attemptCtx, p.device, target)
 		cancel()
 	}
 	return attempts
@@ -121,9 +124,9 @@ func closeAll(conns []net.Conn) {
 	}
 }
 
-func reachTCP(ctx context.Context, target string) (report.Reach, net.Conn) {
+func reachTCP(ctx context.Context, via device, target string) (report.Reach, net.Conn) {
 	start := time.Now()
-	conn, err := new(net.Dialer).DialContext(ctx, "tcp", target)
+	conn, err := via.dialer().DialContext(ctx, "tcp", target)
 	reach := report.Reach{Proto: "tcp", Target: target, Result: judge(err, start)}
 	if err != nil {
 		return reach, nil
@@ -161,7 +164,7 @@ func addressCheck(ctx context.Context, name string, args []string, valid func(st
 	return out.report(report.Report{Check: name, Reach: each(targets, func(target string) report.Reach {
 		ctx, cancel := context.WithTimeout(ctx, p.timeout)
 		defer cancel()
-		return try(ctx, target)
+		return try(ctx, p.device, target)
 	})})
 }
 
@@ -175,7 +178,7 @@ func (p *pace) watch(ctx context.Context, name string, targets []string, try att
 		var last report.Outcome
 		for {
 			attemptCtx, cancel := context.WithTimeout(ctx, p.timeout)
-			reach := try(attemptCtx, target)
+			reach := try(attemptCtx, p.device, target)
 			cancel()
 			// The end cuts an attempt short, which says nothing of the target. It is told by the clock as
 			// well: the attempt's socket is out of time a moment before ctx is done.
@@ -196,14 +199,14 @@ func (p *pace) watch(ctx context.Context, name string, targets []string, try att
 // maxDatagram is the longest a UDP datagram gets.
 const maxDatagram = 1<<16 - 1
 
-func reachUDP(ctx context.Context, target string) report.Reach {
+func reachUDP(ctx context.Context, via device, target string) report.Reach {
 	start := time.Now()
 	reach := report.Reach{Proto: "udp", Target: target, Token: newToken()}
-	reach.Result = judge(askUDP(ctx, &reach), start)
+	reach.Result = judge(askUDP(ctx, via, &reach), start)
 	return reach
 }
 
-func askUDP(ctx context.Context, reach *report.Reach) error {
+func askUDP(ctx context.Context, through device, reach *report.Reach) error {
 	target, err := netip.ParseAddrPort(reach.Target)
 	if err != nil {
 		return err
@@ -214,10 +217,10 @@ func askUDP(ctx context.Context, reach *report.Reach) error {
 		return err
 	}
 	if via, shared := sharedAddr(target.Addr(), own); shared {
-		return askEverybody(ctx, reach, target, via, own)
+		return askEverybody(ctx, through, reach, target, via, own)
 	}
 	// Connected, so that an ICMP error for the datagram comes back as the read's.
-	conn, err := new(net.Dialer).DialContext(ctx, "udp", target.String())
+	conn, err := through.dialer().DialContext(ctx, "udp", target.String())
 	if err != nil {
 		return err
 	}
@@ -238,16 +241,24 @@ func askUDP(ctx context.Context, reach *report.Reach) error {
 
 // askEverybody sends the datagram to an address that is no one machine's. The kernel gives
 // this machine its own copy, and the addon that listens here answers it: that is not counted.
-func askEverybody(ctx context.Context, reach *report.Reach, target netip.AddrPort, via netip.Addr, own []netip.Prefix) error {
+func askEverybody(ctx context.Context, through device, reach *report.Reach, target netip.AddrPort, via netip.Addr, own []netip.Prefix) error {
 	network := "udp6"
 	if target.Addr().Is4() {
 		network = "udp4"
 	}
-	conn, err := net.ListenUDP(network, net.UDPAddrFromAddrPort(netip.AddrPortFrom(via, 0)))
+	from := ":0"
+	if via.IsValid() {
+		from = netip.AddrPortFrom(via, 0).String()
+	}
+	packets, err := through.listener().ListenPacket(ctx, network, from)
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer packets.Close()
+	conn, ok := packets.(*net.UDPConn)
+	if !ok {
+		return fmt.Errorf("a UDP socket is a %T", packets)
+	}
 	reach.From = conn.LocalAddr().String()
 	if err := setDeadline(ctx, conn); err != nil {
 		return err
@@ -270,10 +281,10 @@ func askEverybody(ctx context.Context, reach *report.Reach, target netip.AddrPor
 
 // reachPing sends an echo request from a socket that needs no capability: the kernel opens one
 // for the groups in net.ipv4.ping_group_range.
-func reachPing(ctx context.Context, target string) report.Reach {
+func reachPing(ctx context.Context, via device, target string) report.Reach {
 	start := time.Now()
 	reach := report.Reach{Proto: "ping", Target: target, Token: newToken()}
-	reach.Result = judge(askPing(ctx, &reach), start)
+	reach.Result = judge(askPing(ctx, via, &reach), start)
 	return reach
 }
 
@@ -283,7 +294,7 @@ const (
 	protocolICMPv6 = 58
 )
 
-func askPing(ctx context.Context, reach *report.Reach) error {
+func askPing(ctx context.Context, via device, reach *report.Reach) error {
 	target, err := netip.ParseAddr(reach.Target)
 	if err != nil {
 		return err
@@ -307,7 +318,7 @@ func askPing(ctx context.Context, reach *report.Reach) error {
 	if err != nil {
 		return err
 	}
-	if _, err := conn.WriteTo(message, net.UDPAddrFromAddrPort(netip.AddrPortFrom(target, 0))); err != nil {
+	if err := via.sendPing(conn, message, target); err != nil {
 		return err
 	}
 	answer := make([]byte, maxDatagram)

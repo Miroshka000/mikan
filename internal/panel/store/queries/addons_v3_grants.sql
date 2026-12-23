@@ -123,8 +123,18 @@ WHERE iid = sqlc.arg(iid);
 
 -- name: LockAddonInstallOfPair :one
 -- The installation of the pair, any protocol and state, its row locked until the transaction
--- ends: an installation of the pair takes it back or finds the pair installed.
-SELECT iid, state, removed_at FROM addon_installs WHERE ref = $1 AND publisher_fp = $2 FOR UPDATE;
+-- ends: an installation of the pair takes it back or finds the pair installed. An official addon
+-- (official) is getmikan's under any key (§2.4), so its installation of protocol 3 is the pair's
+-- whatever key it has: one that is not removed first, then that of the very key.
+SELECT iid, publisher_fp, state, removed_at FROM addon_installs
+WHERE ref = sqlc.arg(ref) AND (publisher_fp = sqlc.arg(publisher_fp) OR (sqlc.arg(official)::BOOLEAN AND protocol = 3))
+ORDER BY state = 'removed', publisher_fp <> sqlc.arg(publisher_fp), iid
+LIMIT 1 FOR UPDATE;
+
+-- name: MoveRemovedAddonPublisher :exec
+-- A removed installation of an official addon goes over to the key it is installed anew under.
+UPDATE addon_installs SET publisher_fp = sqlc.arg(publisher_fp), updated_at = sqlc.arg(at)::BIGINT
+WHERE iid = sqlc.arg(iid) AND state = 'removed';
 
 -- name: TakenAddonIIDs :many
 -- The candidates something holds already (§2.2): an installation of any pair, removed ones

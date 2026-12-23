@@ -78,10 +78,13 @@ pub fn ask(command: &[&str], limit: Duration) -> anyhow::Result<String> {
 }
 
 pub fn is_root() -> bool {
-    fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|s| s.lines().find_map(|l| l.strip_prefix("Uid:").map(|r| r.split_whitespace().nth(1) == Some("0"))))
-        .unwrap_or(false)
+    process_uid(Path::new("/proc/self")) == Some(0)
+}
+
+/// The user a process acts as, by its directory in /proc; None once it is gone.
+pub fn process_uid(process: &Path) -> Option<u32> {
+    let status = fs::read_to_string(process.join("status")).ok()?;
+    status.lines().find_map(|line| line.strip_prefix("Uid:"))?.split_whitespace().nth(1)?.parse().ok()
 }
 
 pub struct Os {

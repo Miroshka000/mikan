@@ -85,21 +85,21 @@ func (s *Service) checkCredentials(ctx context.Context, values map[string]any, e
 	return nil
 }
 
-// checkValues refuses values form does not take, or that the panel does not: an object there is not,
-// a host that may not be opened, a text it cannot keep. ofSecrets are the problems of the secrets
-// entered beside them, to be told at once.
-func (s *Service) checkValues(ctx context.Context, form *manifest.Settings, values map[string]any, ofSecrets []v3secrets.Problem) error {
+// checkValues refuses values the form does not take, by what it made of them (checked), or that the
+// panel does not: an object there is not, a host that may not be opened, a text it cannot keep.
+// ofSecrets are the problems of the secrets entered beside them, to be told at once.
+func (s *Service) checkValues(ctx context.Context, checked manifest.Checked, values map[string]any, ofSecrets []v3secrets.Problem) error {
 	var problems []Problem
-	for _, p := range form.ValidateValues(values) {
+	for _, p := range checked.Problems {
 		problems = append(problems, Problem{Path: pathOf(p.Pointer), Code: p.Code})
 	}
 	problems = append(problems, unkeepable("", values)...)
-	for _, h := range form.OpenedHosts(values) {
+	for _, h := range checked.Hosts {
 		if code := closedHost(h); code != "" {
 			problems = append(problems, Problem{Path: h.Field, Code: code, Host: h.Host})
 		}
 	}
-	missing, err := s.missingObjects(ctx, form.ObjectRefs(values))
+	missing, err := s.missingObjects(ctx, checked.Refs)
 	if err != nil {
 		return err
 	}

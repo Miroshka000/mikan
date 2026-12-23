@@ -102,7 +102,7 @@ mod tests {
 
     /// The entry of a container that runs this build in epoch 7.
     fn entry(letter: &str) -> StateInstall {
-        let place = Place { addr: "172.30.0.2".parse().unwrap(), uid: 70002 };
+        let place = Place { addr: "172.30.0.2".parse().unwrap(), uid: 60902 };
         let (digest, manifest_sha256) = build(letter);
         StateInstall { digest, manifest_sha256, ..container(place, 7) }
     }

@@ -194,9 +194,10 @@ func TestOpenedHosts(t *testing.T) {
 			"smtp": {"title": {"en": "S"}, "type": "string", "format": "host", "x-mikan-egress": true, "x-mikan-egress-ports": [465]}}},
 		"both": {"title": {"en": "B"}, "type": "array", "x-mikan-egress": true, "x-mikan-egress-ports": [8443],
 			"items": {"type": "string", "format": "host", "x-mikan-egress": true, "x-mikan-links": true}},
-		"plain": {"title": {"en": "P"}, "type": "string", "format": "url"}}}`)
+		"plain": {"title": {"en": "P"}, "type": "string", "format": "url"},
+		"unmarked": {"title": {"en": "U"}, "type": "string", "format": "host"}}}`)
 	floats, _ := readValues(t, `{"crm": "https://user@CRM.Acme.dev./x", "menu": ["acme.dev", "10.0.0.1", "Help.acme.dev"],
-		"mail": {"smtp": "smtp.acme.dev"}, "both": ["b.acme.dev"], "plain": "https://plain.acme.dev/"}`)
+		"mail": {"smtp": "smtp.acme.dev"}, "both": ["b.acme.dev"], "plain": "https://plain.acme.dev/", "unmarked": "unmarked.acme.dev"}`)
 	want := []OpenedHost{
 		{Field: "both", Host: "b.acme.dev", Egress: true, Ports: []int{8443, 443}, Links: true},
 		{Field: "crm", Host: "crm.acme.dev", Egress: true, Ports: []int{443}, Links: true},
@@ -236,7 +237,7 @@ func TestFitting(t *testing.T) {
 
 	const wide = `"type": "string", "pattern": "^(?:[a-z]{1,50}|[0-9]{1,50}|x[A-Z]{2,50})+$", "title": {"en": "W"}`
 	heavy := form(t, `{"type": "object", "properties": {"a": {`+wide+`}, "b": {`+wide+`}, "plain": {"type": "string", "title": {"en": "P"}}}}`)
-	long := strings.Repeat("abc", 10_000)
+	long := strings.Repeat("abc", 40_000)
 	if got := heavy.Fitting(map[string]any{"a": long, "b": "abc", "plain": "p"}); !reflect.DeepEqual(got, map[string]any{"plain": "p"}) {
 		t.Errorf("past the budget of the patterns: %d fields kept", len(got))
 	}

@@ -147,7 +147,7 @@ export interface paths {
         head?: never;
         /**
          * Изменить права аддона
-         * @description Действует со следующего запроса аддона; о новых правах ему говорит элемент `grant.changed`. Забрать область, снизить бюджет, сузить селектор, список или границы можно без пароля: это сужает и права одобренного обновления. Расширить права можно до того, что просит манифест: тарифы — из тех, что есть в панели, цены — в её валютах. Если уровень того, что даётся, — `crit`, нужен пароль и код 2FA. Пока одобренное обновление не заработало, права не расширяются: 409 `update_waiting`. Держателя бота так не сменить: 409 `scope_exclusive`. Выбор, которого манифест не допускает, — 422 у поля: `choice_not_offered`, `choice_invalid`, `segment_required`. Отвечает карточкой установки.
+         * @description Действует со следующего запроса аддона; о новых правах ему говорит элемент `grant.changed`. Забрать область, снизить бюджет, сузить селектор, список или границы можно без пароля: это сужает и права одобренного обновления. Расширить права можно до того, что просит манифест: тарифы — из тех, что есть в панели, цены — в её валютах. Если уровень того, что даётся, — `crit`, нужен пароль и код 2FA. Пока одобренное обновление не заработало, права не расширяются: 409 `update_waiting`. Держателя бота так не сменить: 409 `scope_exclusive`; право, которое без него ничего не даёт, как `bot:notices`, — 409 `scope_needs_another`. Выбор, которого манифест не допускает, — 422 у поля: `choice_not_offered`, `choice_invalid`, `segment_required`. Отвечает карточкой установки.
          */
         patch: operations["update-addon-grant"];
         trace?: never;
@@ -3619,6 +3619,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/fingerprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Где задан устаревший отпечаток TLS: общий, у подключений, у внешних прокси */
+        get: operations["get-outdated-fingerprints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/fingerprints/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Заменить все устаревшие отпечатки: у подключений — на общий, у внешних прокси и общего — на replacement */
+        post: operations["replace-outdated-fingerprints"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/former-domains/{name}": {
         parameters: {
             query?: never;
@@ -5811,7 +5845,7 @@ export interface components {
             answered_at?: string;
             /** @description Что получит аддон, если дать право. Нет поля — право уже есть или панель не может о нём сказать (refused) */
             offer?: components["schemas"]["AddonScopeOffer"];
-            /** @description Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — право режима разработчика, а он выключен; segment_required — праву нужен сегмент, его выдают изменением гранта; scope_exclusive — держатель один на панель, его меняют отдельно; grant_suspended — режим, в котором одобрен грант, закончился: нужно новое одобрение аддона; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели */
+            /** @description Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — право режима разработчика, а он выключен; segment_required — праву нужен сегмент, его выдают изменением гранта; scope_exclusive — держатель один на панель, его меняют отдельно; scope_needs_another — право ничего не даёт без другого, которого у аддона нет, как bot:notices без bot:holder; grant_suspended — режим, в котором одобрен грант, закончился: нужно новое одобрение аддона; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели */
             refused?: string;
             /** Format: date-time */
             requested_at: string;
@@ -6217,6 +6251,10 @@ export interface components {
             from: string;
             to: string;
         };
+        AddonOfferPair: {
+            reads: components["schemas"]["AddonWords"];
+            to: components["schemas"]["AddonWords"][];
+        };
         AddonOption: {
             label: {
                 [key: string]: string;
@@ -6469,8 +6507,15 @@ export interface components {
         AddonScopeOffer: {
             /** @enum {string} */
             danger: "low" | "sens" | "crit";
+            /**
+             * Format: date-time
+             * @description До этого времени проработает весь грант, а не только это право: с ним грант кончается вместе с режимом разработчика
+             */
+            dev_until?: string;
             /** @description Чьи объекты открывает право (селектор); нет — у области объектов нет */
             objects?: string;
+            /** @description Что аддон сможет читать и куда отправить: пары, которых без этого права нет */
+            pairs: components["schemas"]["AddonOfferPair"][];
             /** @description Право критичное: ответ «дать» идёт с паролем и кодом 2FA, если она включена */
             requires_reauth: boolean;
             /** @description Что право даёт аддону, как в окне согласия */
@@ -6478,6 +6523,8 @@ export interface components {
             title: components["schemas"]["AddonWords"];
             /** @description Зачем право аддону, из манифеста: слова автора */
             why: components["schemas"]["AddonWords"];
+            /** @description Права, которые у аддона уже есть и которые это право расширит: аддон, который сам меняет теги, читает по тегам всех */
+            widens: components["schemas"]["AddonWidenedScope"][];
         };
         AddonScopeView: {
             /** @description Как право считается на деле: сегмент по полю, которое аддон меняет сам, — это all */
@@ -6497,7 +6544,7 @@ export interface components {
             optional: boolean;
             /** @description Границы цен, которые задаёт админ: валюты нет — цен в ней аддон не ставит */
             ranges?: components["schemas"]["AddonRangeView"][];
-            /** @description Почему право сейчас не дать: dev_mode_off, scope_exclusive, tier_denied; segment_required — сначала задать условия сегмента */
+            /** @description Почему право сейчас не дать: dev_mode_off, scope_exclusive, scope_needs_another, tier_denied; segment_required — сначала задать условия сегмента */
             refused?: string;
             scope: string;
             /** @description Условия сегмента */
@@ -6857,6 +6904,16 @@ export interface components {
             version: string;
             /** @description Адрес для уведомлений в кабинете провайдера */
             webhook_url: string;
+        };
+        AddonWidenedScope: {
+            /** @enum {string} */
+            danger: "low" | "sens" | "crit";
+            /** @description Чьи объекты право откроет теперь; нет — у области объектов нет */
+            objects?: string;
+            scope: string;
+            /** @description Что право даст аддону теперь */
+            text: components["schemas"]["AddonWords"];
+            title: components["schemas"]["AddonWords"];
         };
         AddonWords: {
             en?: string;
@@ -8956,6 +9013,38 @@ export interface components {
                 [key: string]: string;
             };
         };
+        FingerprintFailure: {
+            /** @description Причина, как у формы подключения или внешнего прокси (например, нода не ответила на проверку) */
+            code: string;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "inbound" | "outbound";
+            name: string;
+        };
+        FingerprintsReplaced: {
+            /** @description Что заменить не вышло, с причиной; остальное заменено */
+            failed: components["schemas"]["FingerprintFailure"][];
+            /** @description Что осталось устаревшим после замены */
+            left: components["schemas"]["FingerprintsView"];
+            /**
+             * Format: int64
+             * @description Сколько мест заменено, общий отпечаток тоже
+             */
+            replaced: number;
+        };
+        FingerprintsView: {
+            /** @description Общий отпечаток (client_fingerprint): его получают подключения без своего */
+            default: string;
+            /** @description Общий отпечаток устарел: замена поставит вместо него replacement */
+            default_outdated: boolean;
+            /** @description Подключения со своим устаревшим отпечатком: замена убирает его, и они получают общий */
+            inbounds: components["schemas"]["OutdatedInbound"][];
+            /** @description Внешние прокси маршрутизации серверов (VLESS) с устаревшим отпечатком: замена ставит им replacement */
+            outbounds: components["schemas"]["OutdatedOutbound"][];
+            /** @description Что замена ставит внешним прокси и общему отпечатку, если он устарел: общий, если он из рекомендуемых (chrome, firefox, safari, random), иначе chrome */
+            replacement: string;
+        };
         FolderView: {
             /** @enum {string} */
             color: "gray" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink";
@@ -9413,8 +9502,11 @@ export interface components {
             alpn?: string[];
             /** @description Перед адресом CDN со своим сертификатом: VLESS и Trojan на сертификате ноды по XHTTP, WebSocket или gRPC */
             cdn?: boolean;
-            /** @description Отпечаток TLS у клиентов, как fingerprint подключения; пусто — общий из настроек */
-            fingerprint: string;
+            /**
+             * @deprecated
+             * @description Устарело и не используется: своего отпечатка у адреса нет, клиенты получают отпечаток подключения (fingerprint подключения), а без него общий из настроек
+             */
+            fingerprint?: string;
             /** @description Дробить TLS ClientHello клиентов: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой (надёжнее против DPI, медленнее), off — не дробить; пусто — как в настройках (tls_fragment). VLESS, Trojan и AnyTLS на сертификате ноды или REALITY; получают конфиги Xray (Happ, INCY), sing-box (кроме REALITY) и Clash-приложения, чьё ядро понимает fragment-opts (ClashFest, SlothClash с 0.10.1, ядро Citrus с 1.0.0-beta.4: Mikan, Kabosu) */
             fragment?: string;
             /** @description only — только клиентам групп groups, never — всем, кроме них; пусто — всем. Группа клиента — своя или его тарифа */
@@ -9496,9 +9588,12 @@ export interface components {
             alpn: string[];
             /** @description Перед адресом CDN со своим сертификатом: самоподписанный сертификат ноды клиентам не закрепляется */
             cdn: boolean;
-            /** @description Адрес по умолчанию: тот же, что client и fingerprint подключения; удаляется только с подключением */
+            /** @description Адрес по умолчанию: тот же, что client подключения; удаляется только с подключением */
             default: boolean;
-            /** @description Отпечаток TLS (uTLS); пусто — общий из настроек */
+            /**
+             * @deprecated
+             * @description Устарело: своего отпечатка у адреса нет. Здесь отпечаток подключения (fingerprint подключения), одинаковый у всех его адресов; пусто — общий из настроек
+             */
             fingerprint: string;
             /** @description Как клиенты дробят TLS ClientHello: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой, off — не дробят; пусто — как в настройках (tls_fragment) */
             fragment: string;
@@ -9714,6 +9809,8 @@ export interface components {
             };
             /** @description Отпечаток TLS (uTLS) у клиентов; пусто — общий из настроек */
             fingerprint?: string;
+            /** @description REALITY пускает только клиентов с постквантовым обменом ключей (require-x25519mlkem768): Xray и sing-box получают chrome вместо другого отпечатка из списка */
+            fingerprint_mlkem?: boolean;
             /** @description Установлен свой TLS-сертификат на подключение */
             has_custom_cert?: boolean;
             /** @description ALPN, которые можно задать адресам для клиентов: у QUIC — из ALPN самого подключения, у TLS по TCP — h2 и http/1.1, без TLS ноды — ничего */
@@ -10771,6 +10868,23 @@ export interface components {
             /** @description Все тарифы, кроме архивных, каждый один раз, в том порядке, в каком их видят покупатели в боте, Mini App и на сайте */
             ids: number[];
         };
+        OutdatedInbound: {
+            fingerprint: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Имя подключения в панели */
+            name: string;
+            /** Format: int64 */
+            node_id: number;
+            /** @description Имя ноды; у своей ноды панели бывает пустым */
+            node_name: string;
+        };
+        OutdatedOutbound: {
+            fingerprint: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
         OverviewOutputBody: {
             /** Format: int64 */
             expiring_7d: number;
@@ -11366,12 +11480,16 @@ export interface components {
             /** @description Домен для ссылок подписки, отдельный от домена панели; пусто — убрать. Старые ссылки продолжают работать */
             sub_domain?: string;
             sub_external?: boolean;
+            /** @description Как sub_move_host, другой адрес; пусто — убрать */
+            sub_fallback_host?: string;
             sub_group_auto?: string;
             sub_group_main?: string;
             sub_inactive_server?: boolean;
             sub_inactive_text?: string;
             /** Format: int64 */
             sub_log_days?: number;
+            /** @description Домен или публичный IP, через двоеточие порт: sub.example.com, sub.example.com:8443; пусто — убрать */
+            sub_move_host?: string;
             sub_payment_access?: components["schemas"]["PaymentAccess"];
             /**
              * Format: int64
@@ -12955,6 +13073,8 @@ export interface components {
             sub_domain: string;
             /** @description Домен подписки обслуживает внешний mikan-sub */
             sub_external: boolean;
+            /** @description Запасной адрес подписок, в той же форме: эти приложения запоминают ссылку на нём (X-Subscription-Fallback-Url) и переходят на неё, когда их адрес перестал отвечать, например его заблокировали; пусто — нет */
+            sub_fallback_host: string;
             /** @description Группа автовыбора самого быстрого подключения */
             sub_group_auto: string;
             /** @description Главная группа в Clash-приложениях */
@@ -12970,6 +13090,8 @@ export interface components {
              * @description Сколько дней хранится журнал запросов подписок: время, адрес, приложение, сработавшее правило, ответ; 0 — журнал выключен
              */
             sub_log_days: number;
+            /** @description Новый адрес подписок: домен или публичный IP, через двоеточие порт, если не порт ссылок. Mikan, Kabosu и ClashFest получают ссылку пользователя на нём (заголовок X-Subscription-Url) и переходят на неё, когда она отдаёт подписку; пусто — нет */
+            sub_move_host: string;
             sub_payment_access: components["schemas"]["PaymentAccess"];
             /**
              * Format: int64
@@ -20472,7 +20594,10 @@ export interface operations {
     };
     "delete-node": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Удалить и ноду, которую называет маршрутизация сервера: она уходит из групп выхода, а правила, где она выход, ведут в reject, включённые и выключенные как были. Группа, где она была последней, остаётся без участников, и её правила на нодах тоже отклоняют трафик. Без detach такая нода не удаляется: 409 routing_in_use */
+                detach?: boolean;
+            };
             header?: never;
             path: {
                 id: number;
@@ -23375,6 +23500,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Status"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-outdated-fingerprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FingerprintsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "replace-outdated-fingerprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FingerprintsReplaced"];
                 };
             };
             /** @description Error */

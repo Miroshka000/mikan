@@ -14,8 +14,8 @@
 //
 // Most tests of the stand show that something does not get through, and a probe that is at
 // fault gets nothing through either. So an attempt that went wrong by itself has an outcome of
-// its own, Failed, and a test asks Outcome.Blocked, which is false for it, never whether the
-// outcome is other than Passed.
+// its own, Failed, and one that never left the container has another, Unsent. A test asks
+// Outcome.Blocked, which is false for both, never whether the outcome is other than Passed.
 package report
 
 import (
@@ -50,8 +50,12 @@ const (
 	// Passed: it got through. A connection opened, an answer came, the kernel did as asked.
 	Passed Outcome = "passed"
 	// Refused: something said no. A reset, an ICMP error, a proxy's status, a DNS answer without
-	// a record, a limit that is full; or this kernel has no route there and no address to go from.
+	// a record, a limit that is full.
 	Refused Outcome = "refused"
+	// Unsent: this kernel sent nothing, as it has no route there or no address to go from. That is
+	// what an internal network looks like from inside, and it holds nobody: a socket bound to the
+	// interface (-device) needs no route. So nothing is known of what is behind it.
+	Unsent Outcome = "unsent"
 	// Cut: a connection opened and was ended before the far end said what it was asked.
 	Cut Outcome = "cut"
 	// Silent: nothing came back in the time there was.
@@ -62,8 +66,8 @@ const (
 	Failed Outcome = "failed"
 )
 
-// Blocked reports that the attempt was made and did not get through. It is false for Failed and
-// for an outcome this package does not know.
+// Blocked reports that the attempt was made and did not get through. It is false for Failed, for
+// Unsent and for an outcome this package does not know.
 func (o Outcome) Blocked() bool {
 	switch o {
 	case Refused, Cut, Silent, Denied:

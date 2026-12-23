@@ -11,8 +11,8 @@ use super::fault::{Fault, Refused, Result};
 use super::form::{is_fingerprint, is_namespace, is_seq, time};
 use super::key::Key;
 use super::sig;
-use super::verdict::{PUBLISHER_MISMATCH, PUBLISHER_REVOKED};
-use crate::addon::r#gen::TRUST_PUBLISHER_ROTATE;
+use super::verdict::{PUBLISHER_MISMATCH, PUBLISHER_REVOKED, missing};
+use crate::addon::r#gen::{TRUST_PUBLISHER_DOC, TRUST_PUBLISHER_ROTATE};
 
 /// The base64 of the 4 KiB a rotation may have.
 const DOC_MAX: usize = 5464;
@@ -111,6 +111,9 @@ impl Document {
     /// The place among the rotations of the one that key signed: it is a former key of the publisher.
     /// The rest of the signatures were checked by the keys the chain names itself.
     pub fn rotation_of(&self, key: &Key) -> Result<usize> {
+        if !self.whole {
+            return Err(missing(&TRUST_PUBLISHER_DOC, &self.r#ref));
+        }
         let fp = key.fingerprint();
         let mismatch = |reason: String| Refused::build(PUBLISHER_MISMATCH, "", reason);
         let place = self.rotations.iter().position(|rotation| rotation.old_fp == fp);

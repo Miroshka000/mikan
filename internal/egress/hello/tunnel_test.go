@@ -203,18 +203,13 @@ func TestTheSecondClientHelloIsJudged(t *testing.T) {
 	}
 }
 
-// Not a byte goes either way until the ClientHello is whole and passed, early data behind it
-// included; then all of it goes.
+// Not a byte goes either way until the ClientHello is whole and passed, and what the client says
+// behind it waits for the server's answer: the server may speak no TLS and take text for its own.
 func TestNothingGoesBeforeTheVerdict(t *testing.T) {
 	hello := clientHelloOf(t, &tls.Config{ServerName: host})
 	early := join(record(changeCipherSpec, []byte{1}), record(applicationData, []byte("GET /early")))
 	synctest.Test(t, func(t *testing.T) {
-		clientEnd, proxyClient := net.Pipe()
-		proxyServer, serverEnd := net.Pipe()
-		toServer := &tap{Conn: proxyServer}
-		go func() { _, _ = io.Copy(io.Discard, serverEnd) }()
-		ended := make(chan error, 1)
-		go func() { ended <- relay(proxyClient, toServer) }()
+		clientEnd, serverEnd, toServer, ended := tunnelled()
 		if _, err := clientEnd.Write(hello[:len(hello)-1]); err != nil {
 			t.Fatal(err)
 		}
@@ -222,12 +217,18 @@ func TestNothingGoesBeforeTheVerdict(t *testing.T) {
 		if sent := toServer.bytes(); len(sent) != 0 {
 			t.Errorf("%d bytes went out before the verdict", len(sent))
 		}
-		if _, err := clientEnd.Write(join(hello[len(hello)-1:], early)); err != nil {
+		go func() { _, _ = clientEnd.Write(join(hello[len(hello)-1:], early)) }()
+		synctest.Wait()
+		if sent := toServer.bytes(); !bytes.Equal(sent, hello) {
+			t.Errorf("%d bytes went out before the server's answer, want the %d of the ClientHello", len(sent), len(hello))
+		}
+		go func() { _, _ = io.Copy(io.Discard, clientEnd) }()
+		if _, err := serverEnd.Write(answerOf(otherRandom, contentMax)); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
 		if sent := toServer.bytes(); !bytes.Equal(sent, join(hello, early)) {
-			t.Errorf("%d bytes went out after the verdict, want %d", len(sent), len(hello)+len(early))
+			t.Errorf("%d bytes went out after the answer, want %d", len(sent), len(hello)+len(early))
 		}
 		clientEnd.Close()
 		wantRefusal(t, <-ended, "")
@@ -235,18 +236,62 @@ func TestNothingGoesBeforeTheVerdict(t *testing.T) {
 	})
 	// A ClientHello that is refused takes its early data with it.
 	synctest.Test(t, func(t *testing.T) {
-		clientEnd, proxyClient := net.Pipe()
-		proxyServer, serverEnd := net.Pipe()
+		clientEnd, serverEnd, toServer, ended := tunnelled()
 		defer serverEnd.Close()
 		defer clientEnd.Close()
-		toServer := &tap{Conn: proxyServer}
-		ended := make(chan error, 1)
-		go func() { ended <- relay(proxyClient, toServer) }()
 		go func() { _, _ = clientEnd.Write(join(again(t, evil).record(), early)) }()
 		if wantRefusal(t, <-ended, egress.CodeSNIMismatch); len(toServer.bytes()) != 0 {
 			t.Error("the server got something of a refused ClientHello")
 		}
 	})
+}
+
+// tunnelled is a relay between two pipes whose server reads all it is sent.
+func tunnelled() (clientEnd, serverEnd net.Conn, toServer *tap, ended <-chan error) {
+	clientEnd, proxyClient := net.Pipe()
+	proxyServer, serverEnd := net.Pipe()
+	toServer = &tap{Conn: proxyServer}
+	done := make(chan error, 1)
+	go func() { done <- relay(proxyClient, toServer) }()
+	go func() { _, _ = io.Copy(io.Discard, serverEnd) }()
+	return clientEnd, serverEnd, toServer, done
+}
+
+// A server that speaks no TLS gets the ClientHello and nothing of the text behind it, whether it
+// says something else, hangs up or keeps silent; and the tunnel does not wait for it for ever.
+func TestTextForAServerWithoutTLS(t *testing.T) {
+	hello := clientHelloOf(t, &tls.Config{ServerName: host})
+	mail := record(applicationData, []byte("\r\nHELO x\r\nMAIL FROM:<a@acme.dev>\r\nRCPT TO:<b@example.com>\r\nDATA\r\nhi\r\n.\r\n"))
+	for what, c := range map[string]struct {
+		server func(net.Conn)
+		code   egress.Code
+	}{
+		"a mail server":       {func(s net.Conn) { _, _ = s.Write([]byte("500 unknown command\r\n")) }, egress.CodeNotTLS},
+		"one that hangs up":   {func(s net.Conn) { s.Close() }, ""},
+		"one that is silent":  {func(net.Conn) {}, egress.CodeTimeout},
+		"an alert and no end": {func(s net.Conn) { _, _ = s.Write(record(alert, []byte{1, 112})) }, egress.CodeTimeout},
+	} {
+		t.Run(what, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				clientEnd, serverEnd, toServer, ended := tunnelled()
+				defer serverEnd.Close()
+				defer clientEnd.Close()
+				go func() { _, _ = clientEnd.Write(join(hello, mail, mail)) }()
+				go func() { _, _ = io.Copy(io.Discard, clientEnd) }()
+				synctest.Wait()
+				c.server(serverEnd)
+				select {
+				case err := <-ended:
+					wantRefusal(t, err, c.code)
+				case <-time.After(time.Hour):
+					t.Error("the tunnel is still open")
+				}
+				if sent := toServer.bytes(); !bytes.Equal(sent, hello) {
+					t.Errorf("the server got %q behind the ClientHello", bytes.TrimPrefix(sent, hello))
+				}
+			})
+		})
+	}
 }
 
 // Where the server speaks first the client hears nothing of it: the one that waits for it runs

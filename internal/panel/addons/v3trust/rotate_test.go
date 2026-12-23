@@ -25,11 +25,27 @@ func fingerprints(names ...string) []string {
 
 func public(name string) ed25519.PublicKey { return v3trusttest.Public(v3trusttest.Key(name)) }
 
-// rotated verifies r whole and follows the publisher of ref from the key of a name.
+func fingerprint(name string) string { return v3trusttest.Fingerprint(v3trusttest.Key(name)) }
+
+// installed is an installation of the key of a name, which belonged to the keys of former before.
+func installed(name string, former ...string) v3trust.Installed {
+	return v3trust.Installed{FP: fingerprint(name), Key: public(name), Former: fingerprints(former...)}
+}
+
+// rotated verifies r whole and follows the publisher of ref from an installation of the key of a
+// name.
 func rotated(t *testing.T, r v3trusttest.Release, ref, from string) ([]string, error) {
 	t.Helper()
 	x := r.Index(t, now)
-	return v3trust.VerifyRotation(x.Docs[ref], public(from), now, x)
+	return v3trust.VerifyRotation(x.Docs[ref], installed(from), now, x)
+}
+
+// revoke is r with the keys of names revoked.
+func revoke(r v3trusttest.Release, names ...string) v3trusttest.Release {
+	for _, fp := range fingerprints(names...) {
+		r.RevokedKeys = append(slices.Clone(r.RevokedKeys), v3trusttest.Revoked{What: fp, Reason: "stolen"})
+	}
+	return r
 }
 
 // An installation goes on from the key it began with to the current one, over two rotations in a
@@ -53,12 +69,20 @@ func TestVerifyRotation(t *testing.T) {
 	}
 	x := r.Index(t, now)
 	doc := x.Docs[v3trusttest.Referrals]
-	_, err := v3trust.VerifyRotation(doc, nil, now, x)
-	wantRefusal(t, err, "publisher_mismatch", "")
-
 	for name, want := range map[string]bool{"acme": false, "acme 2": true, "acme 3": true, "beta": false} {
-		if key := doc.KeyOf(v3trusttest.Fingerprint(v3trusttest.Key(name))); (key != nil) != want || want && !key.Equal(public(name)) {
+		if key := doc.KeyOf(fingerprint(name)); (key != nil) != want || want && !key.Equal(public(name)) {
 			t.Errorf("the chain has the key %s: %t, want %t", name, key != nil, want)
+		}
+	}
+
+	// Of the first key the chain has the fingerprint alone, so the installation brings the key: no
+	// other one, nor a part of it, proves who signed the first rotation. The later ones it need not.
+	for name, key := range map[string]ed25519.PublicKey{"none": nil, "another": public("acme 2"), "a part of it": public("acme")[:31]} {
+		_, err := v3trust.VerifyRotation(doc, v3trust.Installed{FP: fingerprint("acme"), Key: key}, now, x)
+		t.Run("from the first key by "+name, func(t *testing.T) { wantRefusal(t, err, "publisher_mismatch", "") })
+		got, err := v3trust.VerifyRotation(doc, v3trust.Installed{FP: fingerprint("acme 2"), Key: key}, now, x)
+		if want := fingerprints("acme 2", "acme 3"); err != nil || !slices.Equal(got, want) {
+			t.Errorf("from the second key by %s: %v, %v, want %v", name, got, err, want)
 		}
 	}
 }
@@ -168,14 +192,8 @@ func TestRotationRules(t *testing.T) {
 }
 
 // A revoked key hands its place to no other: whoever took it would sign one (§2.6). Who may
-// revoke it is as in Verdict, and an index out of date revokes nothing, but moves nothing either.
+// revoke it is as in Verdict.
 func TestRotationFromARevokedKey(t *testing.T) {
-	revoke := func(r v3trusttest.Release, names ...string) v3trusttest.Release {
-		for _, fp := range fingerprints(names...) {
-			r.RevokedKeys = append(slices.Clone(r.RevokedKeys), v3trusttest.Revoked{What: fp, Reason: "stolen"})
-		}
-		return r
-	}
 	for name, c := range map[string]struct {
 		revoked, from string
 		ok            bool
@@ -196,30 +214,92 @@ func TestRotationFromARevokedKey(t *testing.T) {
 	}
 
 	x := v3trusttest.Registry(now).Index(t, now)
-	doc := x.Docs[v3trusttest.Referrals]
 	follow := func(others ...*v3trust.Index) error {
-		_, err := v3trust.VerifyRotation(doc, public("acme"), now, append(others, x)...)
+		_, err := v3trust.VerifyRotation(x.Docs[v3trusttest.Referrals], installed("acme"), now, append(others, x)...)
 		return err
 	}
 	wantRefusal(t, follow(revoke(v3trusttest.Catalog(now), "acme").Index(t, now)), "publisher_revoked", "")
 	if err := follow(nil, revoke(v3trusttest.Source(now), "acme").Index(t, now)); err != nil {
 		t.Errorf("a source has no say on the registry's: %v", err)
 	}
+}
 
-	late := now.AddDate(0, 0, 7)
-	_, err := v3trust.VerifyRotation(doc, public("acme"), late, x)
-	wantRefusal(t, err, "catalog_stale", "community_index")
-	_, err = v3trust.VerifyRotation(doc, public("acme"), now)
-	wantFault(t, err, "community_index", v3trust.ErrIncomplete)
+// What a root has revoked holds a rotation back once the root is out of date too: an installation
+// that went over to the thief's key while nobody signed the catalog anew would stay his. And while
+// an index that has a say is out of date, no installation moves on at all: it may be the one that
+// revokes the key. The installation keeps the key it has until the index has come.
+func TestRotationByIndexesOutOfDate(t *testing.T) {
+	late := now.AddDate(0, 0, 8) // the catalog's freshness is over, the registry has signed anew
+	registry := v3trusttest.Registry(late).Index(t, late)
+	doc := registry.Docs[v3trusttest.Referrals]
+	latest := doc.Versions[len(doc.Versions)-1]
+	update, err := v3trust.Link(doc, latest.Version, v3trusttest.Registry(late).Files()[v3trust.ManifestFile(latest.ManifestSHA256)])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		catalog     v3trusttest.Release
+		code, value string
+	}{
+		"the catalog revoked the key":        {revoke(v3trusttest.Catalog(now), "acme"), "publisher_revoked", ""},
+		"the catalog revoked one on the way": {revoke(v3trusttest.Catalog(now), "acme 2"), "publisher_revoked", ""},
+		"the catalog revoked none of them":   {v3trusttest.Catalog(now), "catalog_stale", "catalog_timestamp"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			catalog := c.catalog.Index(t, now)
+			_, err := v3trust.VerifyRotation(doc, installed("acme"), late, catalog, registry)
+			wantRefusal(t, err, c.code, c.value)
+			_, err = v3trust.ChainFPs(update, installed("acme"), late, catalog, registry)
+			wantRefusal(t, err, c.code, c.value)
+		})
+	}
+
+	// The index of the addon's own is wanted most: it is named before the other, and one that is not
+	// the doc's is none.
+	x := v3trusttest.Registry(now).Index(t, now)
+	doc = x.Docs[v3trusttest.Referrals]
+	for name, indexes := range map[string][]*v3trust.Index{
+		"alone": {x}, "after the catalog": {v3trusttest.Catalog(now).Index(t, now), x}, "before the catalog": {x, v3trusttest.Catalog(now).Index(t, now)},
+	} {
+		_, err := v3trust.VerifyRotation(doc, installed("acme"), late, indexes...)
+		t.Run("its own out of date, "+name, func(t *testing.T) { wantRefusal(t, err, "catalog_stale", "community_index") })
+	}
 	next := v3trusttest.Registry(now)
 	next.Seq++
-	_, err = v3trust.VerifyRotation(doc, public("acme"), now, next.Index(t, now))
-	wantFault(t, err, "community_index", v3trust.ErrIncomplete)
+	for name, indexes := range map[string][]*v3trust.Index{"none": nil, "of another root": {next.Index(t, now)}} {
+		_, err := v3trust.VerifyRotation(doc, installed("acme"), now, indexes...)
+		t.Run("its own, "+name, func(t *testing.T) { wantFault(t, err, "community_index", v3trust.ErrIncomplete) })
+	}
 	mirror := v3trusttest.Source(now)
 	mirror.SourceID++
 	source := v3trusttest.Source(now).Index(t, now).Docs[v3trusttest.Referrals]
-	_, err = v3trust.VerifyRotation(source, public("acme"), now, mirror.Index(t, now))
+	_, err = v3trust.VerifyRotation(source, installed("acme"), now, mirror.Index(t, now))
 	wantFault(t, err, "source_index", v3trust.ErrIncomplete)
+}
+
+// A catalog that could not be read may be what revokes the key, and the move to the next one is for
+// good, so it waits. A catalog that has published nothing yet holds nobody back.
+func TestRotationWithoutTheCatalog(t *testing.T) {
+	r := v3trusttest.Registry(now)
+	registry, unread := r.Index(t, now), v3trust.Unread(v3trusttest.Catalog(now).Origin())
+	update, err := link(r, v3trusttest.Referrals, "1.4.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = v3trust.VerifyRotation(registry.Docs[v3trusttest.Referrals], installed("acme"), now, unread, registry)
+	wantRefusal(t, err, "catalog_stale", "catalog_index")
+	_, err = v3trust.ChainFPs(update, installed("acme"), now, unread, registry)
+	wantRefusal(t, err, "catalog_stale", "catalog_index")
+	_, err = v3trust.VerifyRotation(registry.Docs[v3trusttest.Referrals], installed("acme"), now, unread, v3trust.Unread(r.Origin()))
+	wantFault(t, err, "community_index", v3trust.ErrIncomplete)
+
+	want := fingerprints("acme", "acme 2", "acme 3")
+	if got, err := v3trust.VerifyRotation(registry.Docs[v3trusttest.Referrals], installed("acme"), now, nil, registry); err != nil || !slices.Equal(got, want) {
+		t.Errorf("no catalog published yet: %v, %v", got, err)
+	}
+	if got, err := v3trust.ChainFPs(update, installed("acme"), now, registry); err != nil || !slices.Equal(got, want) {
+		t.Errorf("an update, no catalog published yet: %v, %v", got, err)
+	}
 }
 
 // The addon's doc names the publisher's: a check that needs a former key says so until it is
@@ -239,7 +319,61 @@ func TestPublisherDocIsWanted(t *testing.T) {
 	if _, err := v3trust.Link(doc, "1.4.0", manifest(2)); err != nil {
 		t.Errorf("the version of the current key: %v", err)
 	}
-	_, err = v3trust.VerifyRotation(doc, public("acme"), now, x)
+	_, err = v3trust.VerifyRotation(doc, installed("acme"), now, x)
+	wantFault(t, err, "publisher_doc", v3trust.ErrIncomplete)
+}
+
+// The doc of an addon is held by the root, and what it revokes does not hang on its publisher's doc.
+// An author can make one the panel does not take, here by going back to a key he has left: his
+// revoked versions are revoked all the same, his current key's versions verify, and what needs a
+// former key waits for a doc that is right.
+func TestARefusedPublisherDocHidesNoRevocation(t *testing.T) {
+	r := v3trusttest.Registry(now)
+	r.Addons[0].Keys = []ed25519.PrivateKey{v3trusttest.Key("acme"), v3trusttest.Key("acme 2"), v3trusttest.Key("acme")}
+	r.Addons[0].Versions = []v3trusttest.Version{{Version: "1.3.0"}, {Version: "1.4.0"}, {Version: "1.5.0"}, {Version: "1.6.0", Signer: v3trusttest.Key("acme 2")}}
+	r.Addons[0].MinSafe, r.Addons[0].Revoked = "1.4.0", []v3trusttest.Revoked{{What: "1.4.0", Reason: "steals"}}
+	files := r.Files()
+	root, err := verifyRoot(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, _ := root.Entry(v3trusttest.Referrals)
+	doc, err := v3trust.VerifyDocument(root, v3trusttest.Referrals, files[entry.Doc])
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = v3trust.VerifyPublisher(doc, files[doc.PublisherDoc], now)
+	wantFault(t, err, "publisher_rotate", v3trust.ErrMalformed)
+
+	x := &v3trust.Index{Root: root, Docs: map[string]*v3trust.Document{v3trusttest.Referrals: doc}}
+	linked := func(version string) (v3trust.Verified, error) {
+		for _, v := range doc.Versions {
+			if v.Version == version {
+				return v3trust.Link(doc, version, files[v3trust.ManifestFile(v.ManifestSHA256)])
+			}
+		}
+		return v3trust.Link(doc, version, nil)
+	}
+	for version, code := range map[string]string{"1.3.0": "version_unsafe", "1.4.0": "addon_revoked", "1.5.0": ""} {
+		v, err := linked(version)
+		if err != nil {
+			t.Fatalf("the version %s of the current key: %v", version, err)
+		}
+		d := verdict(t, v.Build(), now, x)
+		if again, err := v3trust.InstallVerdict(v.Build(), now, x); again != d || err != nil {
+			t.Errorf("%s to install: %+v, %v, want %+v", version, again, err, d)
+		}
+		if code == "" {
+			if d != (v3trust.Decision{}) {
+				t.Errorf("%s: %+v", version, d)
+			}
+			continue
+		}
+		wantRefusal(t, d.Refusal(), code, d.MinSafeVersion)
+	}
+	_, err = linked("1.6.0")
+	wantFault(t, err, "publisher_doc", v3trust.ErrIncomplete)
+	_, err = v3trust.VerifyRotation(doc, installed("acme 2"), now, x)
 	wantFault(t, err, "publisher_doc", v3trust.ErrIncomplete)
 }
 
@@ -286,6 +420,80 @@ func TestOfficialAddonsWantThePinnedKey(t *testing.T) {
 			wantRefusal(t, err, "publisher_mismatch", "")
 		}
 	}
+}
+
+// A release of mikan replaces the key of getmikan when no rotation can (§2.4): the key is lost, or
+// it is stolen and revoked, and what it signs leads nowhere. The installations from the catalog go
+// over to the key the new build pins, whatever key they belong to, and take the versions it signs.
+// Which key that is says the build alone: the catalog, whoever holds its key, cannot.
+func TestAReleaseReplacesTheKeyOfGetmikan(t *testing.T) {
+	release := func(pinned, signer string, keyNames ...string) v3trusttest.Release {
+		r := v3trusttest.Catalog(now)
+		r.Publisher = v3trusttest.Key(pinned)
+		a := v3trusttest.Addon{Ref: v3trusttest.Telegram, IID: "telegram", Versions: []v3trusttest.Version{{Version: "3.1.0", Signer: v3trusttest.Key(signer)}}}
+		for _, name := range keyNames {
+			a.Keys = append(a.Keys, v3trusttest.Key(name))
+		}
+		r.Addons = []v3trusttest.Addon{a}
+		return r
+	}
+	for name, c := range map[string]struct {
+		r         v3trusttest.Release
+		installed string
+		moves     []string // the installation, by VerifyRotation
+		takes     []string // the version, by ChainFPs
+	}{
+		"the key before is lost": {release("getmikan new", "getmikan new", "getmikan new"), "getmikan",
+			fingerprints("getmikan", "getmikan new"), fingerprints("getmikan", "getmikan new")},
+		"the key before is stolen, and a rotation of it is there": {
+			revoke(release("getmikan new", "getmikan new", "getmikan", "getmikan new"), "getmikan"), "getmikan",
+			fingerprints("getmikan", "getmikan new"), fingerprints("getmikan", "getmikan new")},
+		"a key the one before had rotated to": {release("getmikan new", "getmikan newer", "getmikan new", "getmikan newer"), "getmikan 2",
+			fingerprints("getmikan 2", "getmikan new", "getmikan newer"), fingerprints("getmikan 2", "getmikan new", "getmikan newer")},
+		"and back to a version of the pinned key": {release("getmikan new", "getmikan new", "getmikan new", "getmikan newer"), "getmikan newer",
+			fingerprints("getmikan newer"), fingerprints("getmikan new", "getmikan newer")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := c.r.Index(t, now)
+			// The key it belongs to is nowhere any more but in its row: nobody asks for it.
+			inst := v3trust.Installed{FP: fingerprint(c.installed)}
+			if got, err := v3trust.VerifyRotation(x.Docs[v3trusttest.Telegram], inst, now, x); err != nil || !slices.Equal(got, c.moves) {
+				t.Errorf("the installation moves along %v, %v, want %v", got, err, c.moves)
+			}
+			v, err := link(c.r, v3trusttest.Telegram, "3.1.0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := v3trust.ChainFPs(v, inst, now, x); err != nil || !slices.Equal(got, c.takes) {
+				t.Errorf("it takes the version by %v, %v, want %v", got, err, c.takes)
+			}
+		})
+	}
+
+	unpinned := release("getmikan", "getmikan", "getmikan")
+	unpinned.Publisher = nil
+	for name, c := range map[string]struct {
+		r    v3trusttest.Release
+		code string
+	}{
+		"the catalog tells another key":                {release("getmikan", "evil", "evil"), "publisher_mismatch"},
+		"the key before signs a rotation to the thief": {release("getmikan new", "evil", "getmikan", "evil"), "publisher_mismatch"},
+		"the build pins none":                          {unpinned, "publisher_mismatch"},
+		"the build still pins the key that is gone":    {revoke(release("getmikan", "getmikan 2", "getmikan", "getmikan 2"), "getmikan"), "publisher_revoked"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := rotated(t, c.r, v3trusttest.Telegram, "getmikan")
+			wantRefusal(t, err, c.code, "")
+			_, err = link(c.r, v3trusttest.Telegram, "3.1.0")
+			wantRefusal(t, err, c.code, "")
+		})
+	}
+
+	// A document out of date moves nobody, by the word of the build neither.
+	r := release("getmikan new", "getmikan new", "getmikan new")
+	x := r.Index(t, now)
+	_, err := v3trust.VerifyRotation(x.Docs[v3trusttest.Telegram], installed("getmikan"), now.AddDate(0, 0, 8), x)
+	wantRefusal(t, err, "catalog_stale", "catalog_timestamp")
 }
 
 // The owner has not made the key of getmikan yet: its constant is empty, and the catalog of this
@@ -347,8 +555,8 @@ func TestRotationDocsAreSignedAsTheyAre(t *testing.T) {
 }
 
 // Which versions an installation takes by the chain (v3auth.Approval.ChainFPs): its own key's,
-// those of the keys after it, and those of a key before it only when this panel has held a
-// manifest by that key. A key that whoever holds the registry's puts in front is none of them.
+// those of the keys after it, and those of a key before it only when it belonged to that key
+// itself. A key that whoever holds the registry's puts in front is none of them.
 func TestChainFPs(t *testing.T) {
 	r := v3trusttest.Registry(now)
 	x := r.Index(t, now)
@@ -360,29 +568,25 @@ func TestChainFPs(t *testing.T) {
 		}
 		return v
 	}
-	fp := func(name string) string { return v3trusttest.Fingerprint(v3trusttest.Key(name)) }
 	for name, c := range map[string]struct {
-		version, installed string
-		held               []string
-		want               []string
+		version   string
+		installed v3trust.Installed
+		want      []string
 	}{
-		"the same key":                    {"1.4.0", "acme 3", nil, fingerprints("acme 3")},
-		"an update from the first key":    {"1.4.0", "acme", []string{"acme"}, fingerprints("acme", "acme 2", "acme 3")},
-		"an update to the key before":     {"1.3.0", "acme", []string{"acme"}, fingerprints("acme", "acme 2", "acme 3")},
-		"an update to a key once held":    {"1.3.0", "acme", []string{"acme 2", "acme"}, fingerprints("acme", "acme 2", "acme 3")},
-		"an update from the second key":   {"1.4.0", "acme 2", nil, fingerprints("acme 2", "acme 3")},
-		"a rollback to a key once held":   {"1.2.0", "acme 3", []string{"acme 3", "acme"}, fingerprints("acme", "acme 2", "acme 3")},
-		"a rollback by one rotation":      {"1.3.0", "acme 3", []string{"acme 2"}, fingerprints("acme 2", "acme 3")},
-		"a rollback to a key never held":  {"1.2.0", "acme 3", []string{"acme 3"}, nil},
-		"a rollback, held by another key": {"1.3.0", "acme 3", []string{"acme"}, nil},
-		"the first key, nobody has it":    {"1.4.0", "acme", nil, nil},
-		"another publisher":               {"1.4.0", "beta", []string{"beta"}, nil},
+		"the same key":                       {"1.4.0", installed("acme 3"), fingerprints("acme 3")},
+		"an update from the first key":       {"1.4.0", installed("acme"), fingerprints("acme", "acme 2", "acme 3")},
+		"an update to a key in between":      {"1.3.0", installed("acme"), fingerprints("acme", "acme 2", "acme 3")},
+		"an update to a key it had once":     {"1.3.0", installed("acme", "acme 2"), fingerprints("acme", "acme 2", "acme 3")},
+		"an update from the second key":      {"1.4.0", installed("acme 2", "acme"), fingerprints("acme 2", "acme 3")},
+		"a rollback to its first key":        {"1.2.0", installed("acme 3", "acme", "acme 2"), fingerprints("acme", "acme 2", "acme 3")},
+		"a rollback by one rotation":         {"1.3.0", installed("acme 3", "acme 2"), fingerprints("acme 2", "acme 3")},
+		"a rollback to a key it never had":   {"1.2.0", installed("acme 3"), nil},
+		"a rollback, it had another key":     {"1.3.0", installed("acme 3", "acme"), nil},
+		"the first key, nobody has it":       {"1.4.0", v3trust.Installed{FP: fingerprint("acme")}, nil},
+		"another publisher":                  {"1.4.0", installed("beta"), nil},
+		"another publisher, it had this key": {"1.4.0", installed("beta", "acme 3"), nil},
 	} {
-		held := make([]ed25519.PublicKey, len(c.held))
-		for i, k := range c.held {
-			held[i] = public(k)
-		}
-		got, err := v3trust.ChainFPs(version(r, c.version), fp(c.installed), held, now, x)
+		got, err := v3trust.ChainFPs(version(r, c.version), c.installed, now, x)
 		if c.want == nil {
 			t.Run(name, func(t *testing.T) { wantRefusal(t, err, "publisher_mismatch", "") })
 			continue
@@ -399,21 +603,17 @@ func TestChainFPs(t *testing.T) {
 	forged.Addons[0].Keys = append([]ed25519.PrivateKey{v3trusttest.Key("evil")}, forged.Addons[0].Keys...)
 	forged.Addons[0].Versions = append(forged.Addons[0].Versions, v3trusttest.Version{Version: "9.0.0", Signer: v3trusttest.Key("evil")})
 	evil, y := version(forged, "9.0.0"), forged.Index(t, now)
-	for _, installed := range []string{"acme", "acme 2", "acme 3"} {
-		_, err := v3trust.ChainFPs(evil, fp(installed), []ed25519.PublicKey{public("acme"), public("acme 2"), public("acme 3")}, now, y)
+	for _, inst := range []v3trust.Installed{installed("acme"), installed("acme 2", "acme"), installed("acme 3", "acme", "acme 2")} {
+		_, err := v3trust.ChainFPs(evil, inst, now, y)
 		wantRefusal(t, err, "publisher_mismatch", "")
 	}
 
 	// A rotation of a revoked key moves nobody, and a document out of date neither.
-	r.RevokedKeys = []v3trusttest.Revoked{{What: fp("acme"), Reason: "stolen"}}
-	_, err := v3trust.ChainFPs(version(r, "1.4.0"), fp("acme"), []ed25519.PublicKey{public("acme")}, now, r.Index(t, now))
+	revoked := revoke(r, "acme")
+	_, err := v3trust.ChainFPs(version(revoked, "1.4.0"), installed("acme"), now, revoked.Index(t, now))
 	wantRefusal(t, err, "publisher_revoked", "")
-	_, err = v3trust.ChainFPs(version(v3trusttest.Registry(now), "1.4.0"), fp("acme"), []ed25519.PublicKey{public("acme")}, now.AddDate(0, 0, 8), x)
+	_, err = v3trust.ChainFPs(version(r, "1.4.0"), installed("acme"), now.AddDate(0, 0, 8), x)
 	wantRefusal(t, err, "catalog_stale", "community_index")
-
-	// What is no key proves nothing, wherever it came from.
-	_, err = v3trust.ChainFPs(version(v3trusttest.Registry(now), "1.4.0"), fp("acme"), []ed25519.PublicKey{nil, public("acme")[:31]}, now, x)
-	wantRefusal(t, err, "publisher_mismatch", "")
 
 	// The admin's own have no chain: another key is another publisher.
 	body, sig := signedLocal("acme/own", nil)
@@ -421,9 +621,36 @@ func TestChainFPs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := v3trust.ChainFPs(own, fp("owner"), nil, now); err != nil || !slices.Equal(got, fingerprints("owner")) {
+	if got, err := v3trust.ChainFPs(own, installed("owner"), now); err != nil || !slices.Equal(got, fingerprints("owner")) {
 		t.Errorf("the admin's own: %v, %v", got, err)
 	}
-	_, err = v3trust.ChainFPs(own, fp("somebody"), []ed25519.PublicKey{public("somebody")}, now)
+	_, err = v3trust.ChainFPs(own, installed("somebody", "owner"), now)
 	wantRefusal(t, err, "publisher_mismatch", "")
+}
+
+// Another author publishes an addon of the same name (T9), and signs that the first one's key comes
+// after his own: the key is public, and every signature of that chain holds. The panel may have
+// installed his addon before, or have both side by side: that makes his key no former one of the
+// first author's installation, and it takes no version of his. His own installation he moves.
+func TestChainOfAnotherAuthorOfTheSameName(t *testing.T) {
+	r := v3trusttest.Source(now)
+	r.Addons = []v3trusttest.Addon{{Ref: v3trusttest.Tools, Keys: []ed25519.PrivateKey{v3trusttest.Key("rival"), v3trusttest.Key("solo")},
+		Versions: []v3trusttest.Version{{Version: "9.0.0", Signer: v3trusttest.Key("rival")}}}}
+	rivals, err := link(r, v3trusttest.Tools, "9.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := r.Index(t, now)
+	_, err = v3trust.ChainFPs(rivals, installed("solo"), now, x)
+	wantRefusal(t, err, "publisher_mismatch", "")
+
+	moved, err := v3trust.VerifyRotation(x.Docs[v3trusttest.Tools], installed("rival"), now, x)
+	if err != nil || !slices.Equal(moved, fingerprints("rival", "solo")) {
+		t.Fatalf("the rival's installation moves along %v, %v", moved, err)
+	}
+	last := len(moved) - 1
+	his := v3trust.Installed{FP: moved[last], Former: moved[:last]}
+	if got, err := v3trust.ChainFPs(rivals, his, now, x); err != nil || !slices.Equal(got, moved) {
+		t.Errorf("back to his version it goes by %v, %v, want %v", got, err, moved)
+	}
 }

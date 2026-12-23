@@ -159,11 +159,11 @@ func (l *Local) check(a netip.Addr) error {
 		return fmt.Errorf("%w: this server's own addresses are not known: %w", ErrAddress, err)
 	}
 	if l.own[a] {
-		return closedBecause("it is this server's own")
+		return hiddenBecause("it is this server's own")
 	}
 	for _, addrs := range l.named {
 		if slices.Contains(addrs, a) {
-			return closedBecause("a name of the panel leads to it")
+			return hiddenBecause("a name of the panel leads to it")
 		}
 	}
 	return nil

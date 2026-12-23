@@ -21,7 +21,7 @@ use super::key::Key;
 use super::link::{Manifest, check_namespace, link};
 use super::seen::{Mark, Seen};
 use super::sig;
-use super::verdict::{Build, Index, check_pin, missing, verdict};
+use super::verdict::{Build, Index, check_pin, install_verdict, missing, verdict};
 use crate::addon::r#gen::{SourceKind, TRUST_ADDON_DOC, TRUST_CATALOG_TIMESTAMP, TRUST_PUBLISHER_DOC, TrustDocument};
 use crate::release::{CATALOG_KEY, CATALOG_SEQ_FLOOR, COMMUNITY_KEY, GETMIKAN_KEY, raw_key, sha256_hex};
 
@@ -89,24 +89,24 @@ pub struct Raw<'a> {
 /// verified of the roots is noted in seen, whatever becomes of the rest.
 pub fn verify(raw: &Raw, now: i64, seen: &mut Seen) -> Result<Key> {
     let own = raw.origin(raw.kind).ok_or_else(|| Refused::Unlisted("it comes from nowhere that lists addons".into()))?;
-    let mut index = raw.open(raw.kind, now, seen)?.ok_or_else(|| missing(own.kind, raw.r#ref))?;
+    let index = raw.open(raw.kind, now, seen)?.ok_or_else(|| missing(own.kind, raw.r#ref))?;
     index.check_fresh(now)?;
     if index.root.entry(raw.r#ref).is_none() {
         return Err(Refused::Unlisted(format!("the {} has no {}", own.kind.name, raw.r#ref)));
     }
-    let doc = raw.document(&index.root, raw.r#ref, now)?;
+    let (doc, publisher) = raw.document(&index.root, raw.r#ref, now)?;
+    publisher?;
     let signer = link(&index.root, &doc, raw.version, raw.manifest, own.origin.publisher.as_ref())?;
-    let mut others = Vec::new();
+    let mut indexes = vec![index];
     for speaker in speakers(raw.kind) {
         let Some(index) = raw.speak(*speaker, now, seen)? else { continue };
         if *speaker == SourceKind::Registry {
-            check_pin(&index, &signer, &doc)?;
+            check_pin(&index, &indexes, &signer, &doc)?;
         }
-        others.push(index);
+        indexes.push(index);
     }
-    index.docs.insert(raw.r#ref.to_owned(), doc);
-    let indexes: Vec<Index> = [index].into_iter().chain(others).collect();
-    verdict(&raw.build(&signer.fingerprint()), now, &indexes)?;
+    indexes[0].docs.insert(raw.r#ref.to_owned(), doc);
+    install_verdict(&raw.build(&signer.fingerprint()), now, &indexes)?;
     Ok(signer)
 }
 
@@ -202,22 +202,24 @@ impl<'a> Raw<'a> {
         Ok(Some(stamp))
     }
 
-    /// Reads the doc of an addon root lists, with the changes of its publisher's key.
-    fn document(&self, root: &Root, r#ref: &str, now: i64) -> Result<Document> {
+    /// Reads the doc of an addon root lists, with the changes of its publisher's key. The author writes
+    /// the latter: what is wrong with them comes beside the doc, and what the doc revokes holds.
+    fn document(&self, root: &Root, r#ref: &str, now: i64) -> Result<(Document, Result<()>)> {
         check_namespace(r#ref, root.origin)?;
         let none = |kind| missing(kind, r#ref);
         let entry = root.entry(r#ref).ok_or_else(|| none(&TRUST_ADDON_DOC))?;
         let doc = self.held(&TRUST_ADDON_DOC, &entry.doc_sha256).ok_or_else(|| none(&TRUST_ADDON_DOC))?;
         let mut document = Document::read(entry, root.origin, &doc.bytes)?;
-        if let Some(sha256) = document.publisher_sha256.clone() {
-            let doc = self.held(&TRUST_PUBLISHER_DOC, &sha256).ok_or_else(|| none(&TRUST_PUBLISHER_DOC))?;
-            document.read_publisher(&sha256, root.origin, &doc.bytes, now)?;
-        }
-        Ok(document)
+        let Some(sha256) = document.publisher_sha256.clone() else { return Ok((document, Ok(()))) };
+        let publisher = match self.held(&TRUST_PUBLISHER_DOC, &sha256) {
+            Some(doc) => document.read_publisher(&sha256, root.origin, &doc.bytes, now),
+            None => Err(none(&TRUST_PUBLISHER_DOC)),
+        };
+        Ok((document, publisher))
     }
 
     /// Reads what an origin has to say of the version, None when its root is not there. A doc that is
-    /// missing is left out: the verdict says so when it needs it.
+    /// missing is left out: the verdict says so when it needs it, and check_pin when a publisher's is.
     fn speak(&self, kind: SourceKind, now: i64, seen: &mut Seen) -> Result<Option<Index>> {
         let Some(mut index) = self.open(kind, now, seen)? else { return Ok(None) };
         let ns = namespace_of(self.r#ref);
@@ -225,7 +227,7 @@ impl<'a> Raw<'a> {
         let wanted = |r#ref: &str| r#ref == self.r#ref || kind == SourceKind::Registry && namespace_of(r#ref) == ns;
         for entry in index.root.entries.iter().filter(|entry| wanted(&entry.r#ref)) {
             match self.document(&index.root, &entry.r#ref, now) {
-                Ok(doc) => index.docs.insert(entry.r#ref.clone(), doc),
+                Ok((doc, _)) => index.docs.insert(entry.r#ref.clone(), doc),
                 Err(missing) if missing.is_missing() => continue,
                 Err(e) => return Err(e),
             };

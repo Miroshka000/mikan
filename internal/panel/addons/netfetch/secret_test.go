@@ -74,7 +74,7 @@ func TestSettingText(t *testing.T) {
 // is not looked for in the answer.
 func TestDeliveredSecret(t *testing.T) {
 	h := newHost(t, answering(200, "", "a pin is 1234, and 12345678"))
-	for value, want := range map[string]string{"1234": "a pin is 1234, and 12345678", "12345678": "a pin is 1234, and ***"} {
+	for value, want := range map[string]string{" 1234  \t  ": "a pin is 1234, and 12345678", "1234": "a pin is 1234, and 12345678", "12345678": "a pin is 1234, and ***"} {
 		s := ref(value, manifest.Inject{Query: "pin"})
 		s.Delivered = true
 		got, _, err := h.fetch(t, &Request{Method: "GET", URL: h.at(apiHost, "/"), Secrets: []string{"s"}}, vault{"s": s})

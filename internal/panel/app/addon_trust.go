@@ -223,7 +223,7 @@ func (s *addonTrust) verdicts(inst judgedInstall, now time.Time, indexes []*v3tr
 func (s *addonTrust) followPublishers(ctx context.Context, installs []judgedInstall, now time.Time, indexes []*v3trust.Index) error {
 	var moving []judgedInstall
 	docs, keys := map[string]*v3trust.Document{}, map[string]ed25519.PublicKey{}
-	var first []string // those of the first key of a chain
+	var first []string // those of a key the chain has by its fingerprint alone
 	for _, inst := range installs {
 		doc := ownDoc(inst, now, indexes)
 		if doc == nil || inst.publisherFP == "" || addontrust.Fingerprint(doc.Key) == inst.publisherFP {
@@ -231,7 +231,7 @@ func (s *addonTrust) followPublishers(ctx context.Context, installs []judgedInst
 			continue
 		}
 		moving, docs[inst.iid] = append(moving, inst), doc
-		if keys[inst.iid] = doc.KeyOf(inst.publisherFP); keys[inst.iid] == nil {
+		if doc.KeyOf(inst.publisherFP) == nil {
 			first = append(first, inst.iid)
 		}
 	}
@@ -240,12 +240,12 @@ func (s *addonTrust) followPublishers(ctx context.Context, installs []judgedInst
 	}
 	errs := []error{s.manifestKeys(ctx, first, keys)}
 	for _, inst := range moving {
-		chain, err := v3trust.VerifyRotation(docs[inst.iid], keys[inst.iid], now, indexes...)
+		chain, err := v3trust.VerifyRotation(docs[inst.iid], v3trust.Installed{FP: inst.publisherFP, Key: keys[inst.iid]}, now, indexes...)
 		if err != nil {
 			s.refuse(inst, err)
 			continue
 		}
-		errs = append(errs, s.move(ctx, inst, chain[len(chain)-1]))
+		errs = append(errs, s.move(ctx, inst, chain))
 	}
 	return errors.Join(errs...)
 }
@@ -254,7 +254,10 @@ func (s *addonTrust) followPublishers(ctx context.Context, installs []judgedInst
 // has none at hand.
 func ownDoc(inst judgedInstall, now time.Time, indexes []*v3trust.Index) *v3trust.Document {
 	for _, x := range indexes {
-		if o := x.Root.Origin; o.Kind == inst.place.Kind && o.SourceID == inst.place.SourceID && x.CheckFresh(now) == nil {
+		if x.CheckFresh(now) != nil { // of one that is Unread there is no Root either
+			continue
+		}
+		if o := x.Root.Origin; o.Kind == inst.place.Kind && o.SourceID == inst.place.SourceID {
 			return x.Docs[inst.ref]
 		}
 	}
@@ -284,11 +287,12 @@ func (s *addonTrust) manifestKeys(ctx context.Context, iids []string, keys map[s
 	return errors.Join(errs...)
 }
 
-// move has inst go over to its publisher's key with the fingerprint to.
-func (s *addonTrust) move(ctx context.Context, inst judgedInstall, to string) error {
+// move has inst go over to its publisher's key now, the last of chain.
+func (s *addonTrust) move(ctx context.Context, inst judgedInstall, chain []string) error {
 	var moved bool
+	to := chain[len(chain)-1]
 	err := s.st.Tx(ctx, func(q *db.Queries) (err error) {
-		moved, err = s.grants.MovePublisher(ctx, q, inst.iid, inst.publisherFP, to)
+		moved, err = s.grants.MovePublisher(ctx, q, inst.iid, chain)
 		return err
 	})
 	if err != nil {

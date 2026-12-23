@@ -46,7 +46,9 @@ CREATE INDEX addon_manifests_unsigned ON addon_manifests (sha256) WHERE publishe
 -- the first handle. A removed installation keeps its row, the key and its KV 30 days (§9.4), for
 -- the same pair (ref, publisher_fp) to take back; then the sweep deletes them. publisher_fp has
 -- the manifests' one form of a fingerprint, of protocol 1 and 2 as well: step 10 writes a key of
--- v2 in it, never its hex.
+-- v2 in it, never its hex. former_fps are the keys this very installation belonged to before, each
+-- added as a rotation moved it along (§2.6): it goes back to a version one of them signed, and to
+-- none of another publisher's with the same ref.
 CREATE TABLE addon_installs (
   iid             TEXT     PRIMARY KEY CHECK (iid ~ '^[a-z0-9-]{1,32}$'),
   ref             TEXT     NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),
@@ -62,6 +64,7 @@ CREATE TABLE addon_installs (
                              'crashloop', 'revoked', 'outdated', 'removed')),
   state_reason    TEXT     NOT NULL DEFAULT '',
   handle_key      BYTEA    CHECK (octet_length(handle_key) = 32),
+  former_fps      TEXT[]   NOT NULL DEFAULT '{}',
   created_at      BIGINT   NOT NULL,
   updated_at      BIGINT   NOT NULL,
   removed_at      BIGINT,
@@ -236,12 +239,16 @@ INSERT INTO addon_feed_state (id, pruned_upto) SELECT 1, COALESCE(min(id) - 1, 0
 -- given or passed over events, and an ack goes no further. A batch is out under one lease, kept
 -- by its hex sha256: an ack up to lease_upto, the id of the batch's last item, ends it, and
 -- leased_at, when it went out, bounds its extensions. A batch whose lease ran out comes again,
--- from acked_id.
+-- from acked_id. earlier is what the grant gave of the feed each time it came to give more, for
+-- the events the installation had not read by then: [{"upto": the end of the feed as the grant
+-- changed, "rights": v3auth.EventRights}], oldest first. An event up to upto goes by these rights
+-- as well as by those of now, so what the admin gives opens nothing written before he gave it.
 CREATE TABLE addon_event_cursors (
   iid              TEXT   PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
   floor_id         BIGINT NOT NULL CHECK (floor_id >= 0),
   acked_id         BIGINT NOT NULL,
   delivered_id     BIGINT NOT NULL,
+  earlier          JSONB  NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(earlier) = 'array'),
   lease            TEXT   CHECK (lease ~ '^[0-9a-f]{64}$'),
   lease_upto       BIGINT,
   leased_at        BIGINT,

@@ -187,6 +187,8 @@ func (r *breakReport) scopes(released, current Ordered[Scope]) {
 		r.narrowed(where+" field classes", grantableClasses(old.Fields), grantableClasses(cur.Fields))
 		r.narrowed(where+" tiers", old.Tiers, cur.Tiers)
 		r.phaseRaised(where, old.Phase, cur.Phase)
+		r.deniedNow(where, "a grant without", old.Requires, cur.Requires)
+		r.deniedNow(where, "a grant of phase 1 without", old.RequiresInPhase1, cur.RequiresInPhase1)
 	}
 }
 
@@ -660,6 +662,13 @@ func (r *breakReport) egress(released, current EgressFile) {
 			r.addf("egress hosts: max of %s is %d now", tier, cur.Max[tier])
 		}
 	}
+	for _, port := range cur.ClosedPorts {
+		if !slices.Contains(old.ClosedPorts, port) {
+			r.addf("egress hosts: port %d is closed now", port)
+		}
+	}
+	r.lowered("egress dns", "addrs_max", released.DNS.AddrsMax, current.DNS.AddrsMax)
+	r.lowered("egress dns", "refusals_max", released.DNS.RefusalsMax, current.DNS.RefusalsMax)
 	r.lowered("egress gateway", "conns_per_address", released.Gateway.ConnsPerAddress, current.Gateway.ConnsPerAddress)
 	r.lowered("egress gateway", "listener_new_per_s", released.Gateway.ListenerNewPerS, current.Gateway.ListenerNewPerS)
 	r.lowered("egress gateway", "listener_new_burst", released.Gateway.ListenerNewBurst, current.Gateway.ListenerNewBurst)
@@ -668,6 +677,8 @@ func (r *breakReport) egress(released, current EgressFile) {
 	r.egressCodes("egress failure", released.Failures, current.Failures)
 	r.lowered("egress secret_value", "max", released.SecretValue.Max, current.SecretValue.Max)
 	r.raised("egress secret_value", "min_with_hosts", released.SecretValue.MinWithHosts, current.SecretValue.MinWithHosts)
+	r.raised("egress secret_value", "min_digits", released.SecretValue.MinDigits, current.SecretValue.MinDigits)
+	r.raised("egress secret_value", "min_hex", released.SecretValue.MinHex, current.SecretValue.MinHex)
 	r.raised("egress redaction", "part_min", released.Redaction.PartMin, current.Redaction.PartMin)
 	r.narrowed("egress redaction forms", released.Redaction.Forms.Keys, current.Redaction.Forms.Keys)
 	r.narrowed("egress verify algs", released.Verify.Algs.Keys, current.Verify.Algs.Keys)
@@ -712,6 +723,7 @@ func (r *breakReport) egressFetch(released, current EgressFetch) {
 	r.deniedNow(where, "header", released.DeniedHeaders, current.DeniedHeaders)
 	r.deniedNow(where, "header prefix", released.DeniedHeaderPrefixes, current.DeniedHeaderPrefixes)
 	r.deniedNow(where, "header (dropped)", released.DroppedHeaders, current.DroppedHeaders)
+	r.deniedNow(where, "header (range)", released.RangeHeaders, current.RangeHeaders)
 }
 
 func (r *breakReport) egressCodes(what string, released, current Ordered[EgressCode]) {
@@ -784,6 +796,12 @@ func breakingEdits() []contractEdit {
 		{"scope phase raised", func(t *testing.T, c *Contract) {
 			editItem(t, c.Scopes.Scopes, "users:read", func(s *Scope) { s.Phase = "2" })
 		}, "scope users:read: phase raised from 1 to 2"},
+		{"scope requires another", func(t *testing.T, c *Contract) {
+			editItem(t, c.Scopes.Scopes, "users:read", func(s *Scope) { s.Requires = []string{"accounts:read"} })
+		}, `scope users:read: a grant without "accounts:read" denied now`},
+		{"scope requires another in phase 1", func(t *testing.T, c *Contract) {
+			editItem(t, c.Scopes.Scopes, "users:read", func(s *Scope) { s.RequiresInPhase1 = []string{"accounts:read"} })
+		}, `scope users:read: a grant of phase 1 without "accounts:read" denied now`},
 		{"operation renamed", func(t *testing.T, c *Contract) {
 			editOperation(t, c, "get-user", func(op *Operation) { op.Op = "fetch-user" })
 		}, "operation get-user: removed or renamed"},
@@ -1064,6 +1082,9 @@ func egressBreaks() []contractEdit {
 		{"tier gets fewer hosts", func(t *testing.T, c *Contract) {
 			c.Egress.Hosts.Max["verified"] = 8
 		}, "egress hosts: max of verified is 8 now"},
+		{"port closed", func(t *testing.T, c *Contract) {
+			c.Egress.Hosts.ClosedPorts = append(c.Egress.Hosts.ClosedPorts, 8443)
+		}, "egress hosts: port 8443 is closed now"},
 		{"proxy connections lowered", func(t *testing.T, c *Contract) {
 			c.Egress.Proxy.Conns = 16
 		}, "egress proxy: conns lowered from 32 to 16"},
@@ -1136,6 +1157,10 @@ func harmlessEdits() []contractEdit {
 		{"scope added", func(t *testing.T, c *Contract) {
 			c.Scopes.Scopes.Keys = append(c.Scopes.Scopes.Keys, "reports:read")
 			c.Scopes.Scopes.Items["reports:read"] = Scope{Phase: "3"}
+		}, ""},
+		{"scope requires no other", func(t *testing.T, c *Contract) {
+			editItem(t, c.Scopes.Scopes, "bot:notices", func(s *Scope) { s.Requires = nil })
+			editItem(t, c.Scopes.Scopes, "bot:chats", func(s *Scope) { s.RequiresInPhase1 = nil })
 		}, ""},
 		{"operation added", func(t *testing.T, c *Contract) {
 			c.Operations[0].Operations = append(c.Operations[0].Operations, Operation{Op: "get-report", Scope: "reports:read"})

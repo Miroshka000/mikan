@@ -21,7 +21,8 @@
 //	    manifest_sha256 → addon_manifests (NULL for protocol 1 and 2 alone), source_kind
 //	    'catalog'|'registry'|'source'|'local', source_id → addon_sources SET NULL (of a source
 //	    alone; a removed one lets it go), state (the nine of §11.4 the panel stores: not
-//	    degraded), state_reason, handle_key bytea NULL (32 bytes), created_at, updated_at,
+//	    degraded), state_reason, handle_key bytea NULL (32 bytes), former_fps text[] (the
+//	    keys it belonged to before, as its publisher changed them), created_at, updated_at,
 //	    removed_at (of a removed one alone), UNIQUE(ref, publisher_fp)). Protocol
 //	    3 takes its tier from source_kind (catalog official, registry community or verified,
 //	    source community, local local) and goes without a key as a local one of local/ alone.
@@ -47,8 +48,9 @@
 //	    0027                                                                              §7.3
 //	addon_feed_state(id = 1, pruned_upto: the newest event pruned)                        §7.3
 //	addon_event_cursors(iid PK → addon_installs ON DELETE CASCADE, floor_id, acked_id,
-//	    delivered_id, lease text (hex sha256), lease_upto, leased_at, lease_expires_at (the
-//	    four of a batch out alone), updated_at)                                    §7.3, §12.3
+//	    delivered_id, earlier jsonb ([{upto, rights}]: the EventRights the events up to upto go
+//	    by besides those of the grant), lease text (hex sha256), lease_upto, leased_at,
+//	    lease_expires_at (the four of a batch out alone), updated_at)              §7.3, §12.3
 //	addon_event_deliveries(iid → addon_installs ON DELETE CASCADE, event_id → addon_events ON
 //	    DELETE CASCADE, scope, at, PK (iid, event_id)), INDEX (event_id) for the cascade
 //	                                                                                §4.1, §7.3
@@ -119,8 +121,10 @@
 // gives it to an installation as EventCursors: in order, at least once, a batch at a time under
 // one lease, from a cursor that starts at the end of the feed when the installation's grant
 // first gives events (Grants) and that only moves forward. What passes is decided as the events
-// are read, by the grant of that moment (EventFilter) and the state of that of the event. The
-// inbox makes the envelope an addon sees of it (inbox.EventLane).
+// are read, by the grant of that moment (EventFilter) and the state of that of the event. A grant
+// that comes to give more gives it from the end of the feed on: what the installation had not read
+// by then goes by the rights of before as well (EventRights, Principal.BoundBy), the subscribers
+// and the fields alike. The inbox makes the envelope an addon sees of it (inbox.EventLane).
 //
 // A delivery opens nothing (И5): it writes no contact and no object. Of a grant with a permission
 // that acts by the selector event the deliveries are kept, and EventStore then opens the subject

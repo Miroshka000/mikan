@@ -125,9 +125,11 @@ func FuzzTunnel(f *testing.F) {
 			if err != nil || len(sent) != len(rest) {
 				t.Fatalf("%x: %d bytes went out after the answer (%v)", rest, len(sent), err)
 			}
-		case second == nil:
 		case answer%3 == 0:
-			t.Fatalf("%x: a handshake record went out before the answer", rest)
+			if len(sent) != 0 {
+				t.Fatalf("%x: %d bytes went out before the answer", rest, len(sent))
+			}
+		case second == nil:
 		default:
 			if code := codeOf(t, sent[unwatched:], host); code != "" {
 				t.Fatalf("%x: a second ClientHello went out that is %s", rest, code)

@@ -34,6 +34,12 @@
 // In memory only lifecycle.migrate of the control lane extends, up to 10 minutes from its
 // delivery; the events lease is its source's to extend.
 //
+// What a process has in hand goes with it. The host runs one process of an installation at a time,
+// each in an epoch of its own: an update, a rotation of the credentials and a start after a stop
+// begin another. With its first poll the leases in memory of the one before end, ErrUnavailable to
+// their callers, and so do its polls (meet). A container Docker started again is of the same epoch
+// and changes nothing: an item it fell over ends at its deadline.
+//
 // # Liveness
 //
 // A lane of an installation is live while one of its polls is in progress and for 5 seconds
@@ -93,7 +99,8 @@
 // version than the one that runs. None of it is kept as an item, so a restart of the panel loses
 // none, and whoever changes a grant or saves settings sends nothing. Run looks every 5 seconds
 // for what is due to the installations that poll the lane, gives each one item at a time and
-// stores what came of it; such an item yields its place in the queue to an admin's.
+// stores what came of it, again and again while the database does not take it; such an item yields
+// its place in the queue to an admin's.
 //
 // An addon's words reach the admin through this lane and its report of itself: the panel takes
 // them within the limits of inbox.yaml problems alone (422 problems_invalid with a pointer

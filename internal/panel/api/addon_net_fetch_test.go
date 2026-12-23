@@ -80,6 +80,7 @@ func newFetchWorld(t *testing.T, host http.HandlerFunc) *fetchWorld {
 	log := slog.New(slog.NewTextHandler(&w.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	w.gate.NetFetch = netfetch.NewRunner(netfetch.Options{Policy: policy, Journal: egresslog.NewStore(w.st, w.now), Log: log, Now: w.now,
 		Local:  egress.NewLocal(egress.Options{Allowed: func(a netip.Addr) bool { return a.IsLoopback() }}),
+		Names:  egress.NewNames(egress.NamesOptions{}),
 		Client: netfetch.Client{Roots: roots}})
 	w.gate.Secrets = v3secrets.NewUses(w.secrets, v3settings.New(w.st, w.grants, w.secrets, w.reviewer, w.now), w.now, nil)
 	w.outside.fetches = w.gate.NetFetch

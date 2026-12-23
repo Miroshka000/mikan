@@ -591,3 +591,102 @@ type awayHost struct{}
 func (awayHost) Apply(context.Context, v3auth.HostApply) error { return errHostAway }
 func (awayHost) Retract(context.Context, string) error         { return errHostAway }
 func (awayHost) Stop(context.Context, string) error            { return errHostAway }
+
+// localManifest stores the manifest of the admin's own process local/subs at version, which asks an
+// ov scope beside two ordinary ones, and gives its hex sha256.
+func localManifest(t *testing.T, w *grantWorld, version string) string {
+	t.Helper()
+	body := fmt.Appendf(nil, `{"manifest": 3, "ref": "local/subs", "version": %q, "name": {"en": "Subs"}, "description": {"en": "Subs"},
+		"engines": {"addon-api": ">=3.0 <4"}, "runtime": {"type": "external"},
+		"permissions": [{"scope": "users:read", "objects": "all", "why": {"en": "List them"}}, {"scope": "catalog:read", "optional": true}, {"scope": "users.link:read", "optional": true, "why": {"en": "Show the links"}}]}`, version)
+	sum := sha256Hex(body)
+	exec(t, w.st, `INSERT INTO addon_manifests (sha256, body, ref, version, created_at) VALUES ($1, $2, 'local/subs', $3, 1)`, sum, body, version)
+	return sum
+}
+
+// A grant approved in the mode that the admin narrowed to what is outside of it works on when the
+// mode ends (§2.8), the approved update likewise by its own manifest. One that still holds a scope of
+// the mode ends with it, and so does one narrowed after the end, which a new approval alone brings
+// back.
+func TestNarrowLeavesTheDevMode(t *testing.T) {
+	perms := func(scopes ...string) addonauth.Grant {
+		g := addonauth.Grant{}
+		for _, scope := range scopes {
+			g[scope] = addonauth.Permission{}
+			if scope != "catalog:read" {
+				g[scope] = addonauth.Permission{Objects: []addonauth.Selector{addonauth.SelectorAll}}
+			}
+		}
+		return g
+	}
+	for _, c := range []struct {
+		name     string
+		wait     time.Duration
+		kept     []string
+		outlives bool
+	}{
+		{"the scope of the mode goes", 0, []string{"users:read", "catalog:read"}, true},
+		{"another scope goes", 0, []string{"users:read", "users.link:read"}, false},
+		{"the mode is over", v3auth.DevModeTerm, []string{"users:read"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newDevWorld(t)
+			manifests := map[v3auth.GrantSlot]string{v3auth.SlotCurrent: localManifest(t, w, "1.4.0"), v3auth.SlotNext: localManifest(t, w, "1.5.0")}
+			exec(t, w.st, `UPDATE addon_installs SET ref = 'local/subs', publisher_fp = '', tier = 'local', source_kind = 'local', source_id = NULL,
+				manifest_sha256 = $1 WHERE iid = $2`, manifests[v3auth.SlotCurrent], worldIID)
+			until := w.devMode(1)
+			var rev int64
+			if err := w.tx(func(q *db.Queries) error {
+				for _, slot := range []v3auth.GrantSlot{v3auth.SlotCurrent, v3auth.SlotNext} {
+					approved, err := w.grants.Approve(context.Background(), q, v3auth.Approval{IID: worldIID, Slot: slot, By: 1, Grant: v3auth.GrantRecord{
+						Digest: "sha256:" + string(slot), ManifestSHA256: manifests[slot], ConsentSHA256: strings.Repeat("c", 64), DevUntil: until,
+						Permissions: perms("users:read", "catalog:read", "users.link:read")}})
+					if err != nil {
+						return err
+					}
+					if slot == v3auth.SlotCurrent {
+						rev = approved.Rev
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			w.wait(c.wait)
+			if _, err := w.change(false, rev, perms(c.kept...)); err != nil {
+				t.Fatal(err)
+			}
+			if _, details := w.lastAudit(); (details["left_dev_mode"] == true) != c.outlives {
+				t.Errorf("audit %v", details)
+			}
+			w.turnOff(1)
+			for slot, g := range w.slots() {
+				if (g.State == "active") != c.outlives || (w.devUntilOf(slot) == 0) != c.outlives {
+					t.Errorf("%s after the mode: %s (%s), dev_until %d", slot, g.State, g.SuspendReason, w.devUntilOf(slot))
+				}
+			}
+		})
+	}
+}
+
+// The mode extended carries along the grants of its admin that work alone (§2.8): not one of another
+// admin's mode, nor one the admin suspended.
+func TestDevModeExtendedLeavesTheOthers(t *testing.T) {
+	for name, change := range map[string]string{
+		"another admin's":        `UPDATE addon_grants_v3 SET approved_by = 2`,
+		"suspended by the admin": `UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = 'admin', suspended_at = 1`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newDevWorld(t)
+			exec(t, w.st, `INSERT INTO admins (id, username, password_hash, totp_secret, created_at) VALUES (2, 'second', 'x', 'secret', 1)`)
+			first := w.devMode(1)
+			w.approveInDevMode()
+			exec(t, w.st, change)
+			w.wait(time.Hour)
+			w.devMode(1)
+			if got := w.devUntilOf(v3auth.SlotCurrent); got != first.Unix() {
+				t.Errorf("dev_until %d, want %d as it was", got, first.Unix())
+			}
+		})
+	}
+}

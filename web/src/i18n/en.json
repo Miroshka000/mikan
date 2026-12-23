@@ -388,6 +388,8 @@
       "import_kind_conflict": "Links of another panel that signs them (Marzban or PasarGuard) are here already: one secret checks them, so the two cannot be mixed",
       "legacy_path_invalid": "Letters, digits, - and _, up to three parts like api/sub, and not the panel's own paths",
       "url_invalid": "The link must start with https://",
+      "move_host_invalid": "A domain or a public IP, a port after a colon: sub.example.com or sub.example.com:8443",
+      "move_host_same": "The spare address must differ from the new one",
       "color_invalid": "A colour as #RRGGBB, for example #F07A2E",
       "announce_lines": "At most 10 lines",
       "one_line": "One line, without line breaks",
@@ -676,6 +678,8 @@
       "template_json": "The JSON does not parse: an error on line {value}",
       "template_object": "The template must be one JSON object",
       "template_proxy_tag": "The tag {value} begins with proxy: the panel gives such tags",
+      "template_rule_in": "Rule {value}: a rule's mikan is an object of in alone, one word or a list: servers, choices or the tags of balancers with \"choice\": true",
+      "template_rule_in_tag": "Rule {value}: in reads servers and choices as its own words, and a balancer with \"choice\": true has that tag too. Give the balancer another tag",
       "template_rule_object": "Rule {value} must be a JSON object",
       "template_rule_set_tag": "Rule set {value} has no tag",
       "template_rule_to": "Rule {value} goes nowhere: it needs an outboundTag or a balancerTag",
@@ -920,6 +924,7 @@
       "setting_too_long": "The text is too long",
       "setting_too_few": "Too few values in the list",
       "setting_too_many": "Too many values in the list",
+      "setting_too_much": "The texts in the form are too long: the addon asks to match them with its patterns, and together they are past the limit. Shorten the longest",
       "setting_pattern": "The value does not fit the format of this field",
       "setting_email": "This is not an email address",
       "setting_url": "Enter the whole address, such as https://example.com",
@@ -939,6 +944,7 @@
       "scope_not_offered": "Nothing to give: the addon has the permission already, or does not ask for it",
       "segment_required": "This permission needs a segment: give it in the addon's permissions and pick the subscriptions",
       "scope_exclusive": "The panel has one bot holder, and it is changed apart",
+      "scope_needs_another": "This permission does nothing without another one the addon does not have: the bot's notices, for example, go to its holder alone",
       "grant_suspended": "The addon's permissions are suspended: resume them or approve the addon again first",
       "addon_state": "The addon is in another state by now: reload the page",
       "addon_installed": "The addon of this publisher is installed from another place already ({value}). Update it from there or remove it first",
@@ -2396,7 +2402,7 @@
     "sniHint": "From outside, the connection looks like a visit to this site. If an IP is set above, its certificate must match this site.",
     "sniRequired": "Enter the site: clients cannot connect without it",
     "fingerprint": "Which browser to look like",
-    "fingerprintHint": "If the connection starts getting blocked, try another browser.",
+    "fingerprintHint": "Chrome fits almost always; if you change it, pick Firefox or Safari.",
     "fingerprintDefault": "As in the settings: {fp}",
     "fingerprintLocked": "The settings were changed on the «Settings (YAML)» tab, change the browser there too (mikan.client.fingerprint).",
     "customTitle": "Own settings",
@@ -2661,7 +2667,7 @@
       "sub": "More servers of this protocol in the subscription: other addresses, ports or SNIs, and who gets which",
       "note": "The default address is the one clients get now. Every other address is one more server in the subscription, named as the protocol with a number or its own name; a field left empty there is the node's, not the default address's. ALPN, the IP version and CDN reach every app, multiplexing the Clash apps and sing-box.",
       "default": "Default:",
-      "defaultHint": "The address, port and SNI change in “Behind a proxy (nginx, HAProxy)” or “Behind a CDN” above, and with the fingerprint; the fields below are this address's own.",
+      "defaultHint": "The address, port and SNI change in “Behind a proxy (nginx, HAProxy)” or “Behind a CDN” above. Every address sends the protocol's fingerprint; the fields below are this address's own.",
       "nodeAddress": "node address",
       "add": "Add an address",
       "host": "HTTP Host for clients",
@@ -3941,6 +3947,18 @@
       "external": "External mikan-sub",
       "externalHint": "New links use HTTPS port 443. For existing links with another port, configure that port on mikan-sub or distribute new links. The edge issues its own certificate."
     },
+    "subMove": {
+      "title": "Moving subscriptions",
+      "sub": "The Mikan, Kabosu and ClashFest apps move a subscription to the new address on their own, and to the spare one when theirs stops working. No new links to send out.",
+      "field": "New address",
+      "hint": "A domain or IP where this panel's subscriptions already open; a port after a colon if not {port}. An app moves only once the subscription opens at the new address.",
+      "now": "Links' address now: {host}",
+      "fallback": "Spare address",
+      "fallbackHint": "Another domain or IP that also leads to this panel's subscriptions, better through another server, mikan-sub for example. The apps remember it and go there when their address is blocked or stops answering.",
+      "leadsTo": "Links there: {link}",
+      "noLinks": "Subscription links have no address yet: set a domain or the server's address, and the apps will start getting these addresses.",
+      "note": "Other apps do not read these headers: their users still need the new links."
+    },
     "addonsDomain": {
       "title": "Addons domain",
       "sub": "Addon pages in the admin panel open from a domain of their own: an addon's code does not run on the admin panel's address",
@@ -4303,7 +4321,7 @@
       "howServers": {
         "mihomo": "Leave proxies out: the panel adds the user's servers itself. A group gets them through include-all-proxies (with filter, as in mihomo) or through mikan: nodes (those nodes) and types (protocols). A group no server got into gets REJECT.",
         "singbox": "The panel adds the user's servers to outbounds itself, tagged by their names. A selector or an urltest with \"mikan\": {} gets every server, and nodes, types and filter narrow them down. A group without servers gets REJECT: no connection goes through it.",
-        "xray": "The template is one config, and the panel makes a config of it for each server: the server becomes the proxy outbound. A balancer with \"mikan\": {} gets every server (nodes, types and filter narrow them down), and one with \"choice\": true also gets a config of its own at the head of the list. A balancer without servers leads to the blackhole."
+        "xray": "The template is one config, and the panel makes a config of it for each server: the server becomes the proxy outbound. A balancer with \"mikan\": {} gets every server (nodes, types and filter narrow them down), and one with \"choice\": true also gets a config of its own at the head of the list. A rule with \"mikan\": {\"in\": \"choices\"} goes in those configs alone, one with \"in\": \"servers\" in the servers' configs alone. A balancer without servers leads to the blackhole."
       },
       "howNodes": "The nodes to name in nodes, by name or number:",
       "howRest": {
@@ -4733,6 +4751,9 @@
     "deleteTitle": "Delete node «{name}»?",
     "deleteText": "The node stops serving clients and its protocols leave the subscriptions. Protocols and cascades that went out through it move to another enabled node (not the panel's), or go direct when there is none. To clean up the server itself, run mikan uninstall on it.",
     "deleted": "Node deleted",
+    "detachNamed": "The server's routing names this node:",
+    "detachText": "Delete it anyway? It leaves the exit groups, and the rules whose way out it was lead to Block. A group it was the last member of is left empty, and its rules block too. The traffic of those rules goes no other way until you pick a new one for them.",
+    "detachConfirm": "Delete and detach",
     "saved": "Node saved",
     "newTitle": "New node",
     "newMeta": "A server that will serve VPN for this panel",
@@ -7550,7 +7571,8 @@
         "order": "Node order changed"
       },
       "inbound": {
-        "order": "Subscription server order changed"
+        "order": "Subscription server order changed",
+        "host_fingerprint_dropped": "A client address lost its fingerprint in the update"
       },
       "section": {
         "create": "Server section added",
@@ -7560,7 +7582,8 @@
       },
       "settings": {
         "update": "Settings changed",
-        "app_reports": "Problem report settings changed"
+        "app_reports": "Problem report settings changed",
+        "fingerprints_replaced": "Outdated fingerprints replaced"
       },
       "sub_page": {
         "apps": "Subscription page apps changed",
@@ -8221,6 +8244,44 @@
         "unknown_geo": "no geo base",
         "not_transit": "the node's clients only"
       }
+    }
+  },
+  "fingerprints": {
+    "recommended": "Recommended",
+    "outdated": "Outdated",
+    "about": {
+      "chrome": "Chrome 155 in the Mikan apps and in Xray from 26.11.9, Chrome 133 in the others. The most common browser.",
+      "firefox": "Firefox 156 in the Mikan apps, Firefox 148 in the others.",
+      "safari": "Safari 26.3 on macOS in every app.",
+      "random": "Chrome, Firefox or Safari: the app picks one when it starts.",
+      "ios": "Safari on iOS 26 in the Mikan apps, but iOS 14 in the others: no iPhone has looked like this for years.",
+      "android": "OkHttp of Android 11: TLS 1.2 only, no post-quantum key share.",
+      "edge": "Edge 157 in the Mikan apps, but Edge 85 (from 2020) in the others.",
+      "360": "360 Browser 7.5: TLS 1.2 only, and it still offers RC4.",
+      "qq": "QQ Browser 11.1: an old Chinese browser.",
+      "randomized": "A random set that no browser has: such a hello stands out by itself."
+    },
+    "warn": "Outdated fingerprint: no browser of today looks like this, and a DPI can take the connection for a proxy.",
+    "useShared": "Use the shared one",
+    "useOne": "Use {fp}",
+    "sharedOutdated": "The shared fingerprint ({fp}) is outdated too: replace it in Settings → Subscription.",
+    "mlkem": "This REALITY lets in only the clients with the post-quantum key share: the apps on Xray and sing-box get Chrome, whatever fingerprint is set here.",
+    "badge": "outdated fingerprint",
+    "badgeTitle": "Outdated fingerprint: {fp}",
+    "card": {
+      "title": "Outdated fingerprints",
+      "count": "{n, plural, one {# place} other {# places}}",
+      "sub": "These places send the hello of a browser nobody runs any more. Nothing changes by itself: replace them all with the button below, or fix each by its link.",
+      "shared": "The panel's shared fingerprint: {fp}",
+      "sharedWhere": "It is in the Profile in the apps card, under Advanced.",
+      "protocols": "Protocols with a fingerprint of their own",
+      "outbounds": "External proxies of the servers' routing",
+      "open": "Open",
+      "replace": "Replace all with the shared one",
+      "confirmTitle": "Replace the outdated fingerprints?",
+      "confirmText": "The protocols get the shared fingerprint again; the external proxies, and the shared one when it is outdated, get {fp}. The nodes take the change at once, the apps with their next subscription update. The activity log keeps what was there.",
+      "replaced": "Replaced: {n}",
+      "failed": "Not replaced: {list}"
     }
   }
 }
