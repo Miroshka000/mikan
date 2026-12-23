@@ -32,8 +32,8 @@ ON CONFLICT (iid) DO UPDATE SET rev = EXCLUDED.rev, values = EXCLUDED.values, gr
 
 -- name: ListMissingPanelObjects :many
 -- Those of the objects of the panel, given as pairs of kinds and ids, that are not there: a form
--- with a picker of objects (x-mikan-ref, §3.3) keeps the ids of those that are. A kind the panel
--- has no such objects of is missing whatever the id.
+-- with a picker of objects (x-mikan-ref, §3.3) keeps the ids of those that are. A chat is one granted
+-- to iid (§8.9). A kind the panel has no such objects of is missing whatever the id.
 SELECT r.kind::TEXT AS kind, r.id::BIGINT AS id
 FROM (SELECT unnest(sqlc.arg(kinds)::TEXT[]) AS kind, unnest(sqlc.arg(ids)::BIGINT[]) AS id) AS r
 WHERE NOT CASE r.kind
@@ -42,4 +42,5 @@ WHERE NOT CASE r.kind
   WHEN 'folder' THEN EXISTS (SELECT 1 FROM user_folders f WHERE f.id = r.id)
   WHEN 'node' THEN EXISTS (SELECT 1 FROM nodes n WHERE n.id = r.id)
   WHEN 'inbound' THEN EXISTS (SELECT 1 FROM inbounds i WHERE i.id = r.id)
+  WHEN 'chat' THEN EXISTS (SELECT 1 FROM addon_chat_grants h WHERE h.iid = sqlc.arg(iid) AND h.chat_id = r.id AND h.revoked_at IS NULL)
   ELSE false END;

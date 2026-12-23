@@ -25,7 +25,8 @@ const lookWindow = 10_000
 // cursor and the lease of each (v3auth.EventCursors) and the events each was given
 // (v3auth.EventStore).
 type Feed struct {
-	st *store.Store
+	st      *store.Store
+	notices NoticeSource // nil: there are none
 }
 
 var (
@@ -85,7 +86,7 @@ var errPruned = errors.New("v3store: the feed was pruned during the look")
 
 // Take implements v3auth.EventCursors. Most looks find nothing new, and one statement tells it.
 func (f *Feed) Take(ctx context.Context, look v3auth.EventLook) (v3auth.EventBatch, error) {
-	if look.Filter.Empty() || look.Room < 1 {
+	if (look.Filter.Empty() && !look.Notices) || look.Room < 1 {
 		return v3auth.EventBatch{}, nil
 	}
 	at, err := f.st.Q.LookAtAddonEvents(ctx, look.IID)
@@ -105,10 +106,14 @@ func (f *Feed) Take(ctx context.Context, look v3auth.EventLook) (v3auth.EventBat
 			return v3auth.EventBatch{}, err
 		}
 	}
-	batch, err := f.lease(ctx, look)
+	notices, err := f.openNotices(ctx, look)
+	if err != nil {
+		return v3auth.EventBatch{}, err
+	}
+	batch, err := f.lease(ctx, look, notices)
 	if errors.Is(err, errPruned) {
 		// The next round of the housekeeping is minutes away: the look that starts over meets none.
-		batch, err = f.lease(ctx, look)
+		batch, err = f.lease(ctx, look, notices)
 	}
 	if err != nil {
 		return v3auth.EventBatch{}, fmt.Errorf("v3store: the next events of %q: %w", look.IID, err)
@@ -131,10 +136,15 @@ func leaseLives(expiresAt sql.NullInt64, now time.Time) bool {
 
 // lease goes through the next part of the feed under the lock of the cursor and leases what it
 // finds, all in one short transaction.
-func (f *Feed) lease(ctx context.Context, look v3auth.EventLook) (v3auth.EventBatch, error) {
+func (f *Feed) lease(ctx context.Context, look v3auth.EventLook, notices Notices) (v3auth.EventBatch, error) {
 	var batch v3auth.EventBatch
 	err := f.st.TxRC(ctx, func(q *db.Queries) error {
 		batch = v3auth.EventBatch{} // a retried transaction starts clean
+		if notices != nil {
+			if held, err := holdNotices(ctx, q, look); err != nil || !held {
+				return err // suspended meanwhile: what it did not get waits
+			}
+		}
 		cursor, err := q.LockAddonEventCursor(ctx, look.IID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil // removed meanwhile
@@ -142,7 +152,7 @@ func (f *Feed) lease(ctx context.Context, look v3auth.EventLook) (v3auth.EventBa
 		if err != nil || leaseLives(cursor.LeaseExpiresAt, look.Now) { // another poll took the batch first
 			return err
 		}
-		batch, err = takeBatch(ctx, q, look, cursor)
+		batch, err = takeBatch(ctx, q, look, notices, cursor)
 		return err
 	})
 	return batch, err
@@ -150,7 +160,7 @@ func (f *Feed) lease(ctx context.Context, look v3auth.EventLook) (v3auth.EventBa
 
 // takeBatch is the batch of look from cursor, whose row q holds: a gap when the feed no longer has
 // what comes next, then the events of the part of the feed looked through. It moves the cursor.
-func takeBatch(ctx context.Context, q *db.Queries, look v3auth.EventLook, cursor db.LockAddonEventCursorRow) (v3auth.EventBatch, error) {
+func takeBatch(ctx context.Context, q *db.Queries, look v3auth.EventLook, notices Notices, cursor db.LockAddonEventCursorRow) (v3auth.EventBatch, error) {
 	var batch v3auth.EventBatch
 	start, room := cursor.AckedID, look.Room
 	if cursor.PrunedUpto > start {
@@ -161,26 +171,37 @@ func takeBatch(ctx context.Context, q *db.Queries, look v3auth.EventLook, cursor
 	if err != nil {
 		return v3auth.EventBatch{}, err
 	}
-	rows, err := scanFeed(ctx, q, look.IID, part, room)
+	if !part.noticed {
+		notices = nil
+	}
+	rows, err := scanFeed(ctx, q, look.IID, part, notices, room)
 	if err != nil {
 		return v3auth.EventBatch{}, err
 	}
 	batch.Earlier = part.earlier
+	// passed is how far the look got: with the room taken, what follows the last row it has not seen.
+	passed, scanned := part.upto, len(rows)
+	rows = fitting(rows, room)
+	if scanned == room || len(rows) < scanned {
+		passed = start
+		if len(rows) > 0 {
+			passed = rows[len(rows)-1].ID
+		}
+	}
 	if batch.Events, err = feedEvents(ctx, q, look, cursor.HandleKey, rows); err != nil {
 		return v3auth.EventBatch{}, err
 	}
-	// last is the id of the batch's last item, and passed how far the look got: with the room
-	// taken, what follows the last item it has not seen.
-	last := start
-	if len(rows) > 0 {
-		last = rows[len(rows)-1].ID
+	if notices != nil {
+		if batch.Events, err = withNotices(ctx, q, notices, batch.Events, rows, cursor.DeliveredID); err != nil {
+			return v3auth.EventBatch{}, err
+		}
 	}
-	passed := part.upto
-	if len(rows) == room {
-		passed = last
+	last := start // the id of the batch's last item
+	if len(batch.Events) > 0 {
+		last = batch.Events[len(batch.Events)-1].ID
 	}
 	move := db.MoveAddonEventCursorParams{Iid: look.IID, Start: start, AckedID: cursor.AckedID, DeliveredID: passed, Now: look.Now.Unix()}
-	if batch.Gap == nil && len(rows) == 0 {
+	if batch.Gap == nil && len(batch.Events) == 0 {
 		move.AckedID = passed
 		batch.More = passed < cursor.EndID
 	} else {
@@ -202,6 +223,7 @@ type feedPart struct {
 	after, upto int64
 	filter      v3auth.EventFilter
 	earlier     []v3auth.EventRights
+	noticed     bool // each of earlier gave the notices of the bot's holder
 }
 
 // eventBound is an element of addon_event_cursors.earlier: the rights that bound the events up to
@@ -213,7 +235,7 @@ type eventBound struct {
 
 // partAfter is the part of the feed after after that look goes through from cursor.
 func partAfter(after int64, look v3auth.EventLook, cursor db.LockAddonEventCursorRow) (feedPart, error) {
-	part := feedPart{after: after, upto: max(after, min(after+lookWindow, cursor.EndID)), filter: look.Filter}
+	part := feedPart{after: after, upto: max(after, min(after+lookWindow, cursor.EndID)), filter: look.Filter, noticed: true}
 	var bounds []eventBound
 	if err := json.Unmarshal(cursor.Earlier, &bounds); err != nil {
 		return feedPart{}, fmt.Errorf("the rights of before: %w", err)
@@ -221,6 +243,7 @@ func partAfter(after int64, look v3auth.EventLook, cursor db.LockAddonEventCurso
 	for _, b := range bounds {
 		if b.UpTo > after {
 			part.upto, part.earlier = min(part.upto, b.UpTo), append(part.earlier, b.Rights)
+			part.noticed = part.noticed && b.Rights.GiveNotices()
 		}
 	}
 	if len(part.earlier) == 0 {
@@ -251,19 +274,23 @@ func ceilUnix(t time.Time) int64 {
 	return sec
 }
 
-// scanFeed reads the events of part that pass to iid, room of them at most.
-func scanFeed(ctx context.Context, q *db.Queries, iid string, part feedPart, room int) ([]db.ScanAddonEventsRow, error) {
+// scanFeed reads the events of part that pass to iid and those notices may tell of, room of them at most.
+func scanFeed(ctx context.Context, q *db.Queries, iid string, part feedPart, notices Notices, room int) ([]db.ScanAddonEventsRow, error) {
 	f := part.filter
-	if room < 1 || part.upto <= part.after || f.Empty() {
+	if room < 1 || part.upto <= part.after || f.Empty() && notices == nil {
 		return nil, nil
 	}
 	segments, err := json.Marshal(storedSegments(f.Segments))
 	if err != nil {
 		return nil, err
 	}
+	var noticed []string
+	if notices != nil {
+		noticed = notices.Types()
+	}
 	return q.ScanAddonEvents(ctx, db.ScanAddonEventsParams{
 		After: part.after, Upto: part.upto, Iid: iid, AllTypes: orEmpty(f.All), ContactTypes: orEmpty(f.Contacts), ContactsSince: f.ContactsSince.Unix(),
-		OwnTypes: orEmpty(f.Own), Segments: string(segments), Lim: int32(min(room, math.MaxInt32)),
+		OwnTypes: orEmpty(f.Own), Segments: string(segments), NoticeTypes: orEmpty(noticed), Lim: int32(min(room, math.MaxInt32)),
 	})
 }
 
@@ -276,24 +303,26 @@ type eventSegment struct {
 	Folders []int64  `json:"folders"`
 	Tags    []string `json:"tags"`
 	States  []string `json:"states"`
+	// Annotations are x.<ns>.<key>=<value>, as events.SubscriptionState keeps them.
+	Annotations []string `json:"annotations"`
 }
 
-// storedSegments are the predicates the query checks. An empty one, or one with annotations,
-// which no event keeps, is left out: it takes nothing rather than everything (§4.1).
+// storedSegments are the predicates the query checks. An empty one is left out: it takes nothing
+// rather than everything (§4.1).
 func storedSegments(segments []v3auth.EventSegment) []eventSegment {
 	out := make([]eventSegment, 0, len(segments))
 	for _, s := range segments {
-		if s.Segment.Empty() || len(s.Segment.Annotations) > 0 {
+		if s.Segment.Empty() {
 			continue
 		}
 		out = append(out, eventSegment{Types: orEmpty(s.Types), Tariffs: orEmpty(s.Segment.Tariffs), Groups: orEmpty(s.Segment.Groups),
-			Folders: orEmpty(s.Segment.Folders), Tags: orEmpty(s.Segment.Tags), States: orEmpty(s.Segment.States)})
+			Folders: orEmpty(s.Segment.Folders), Tags: orEmpty(s.Segment.Tags), States: orEmpty(s.Segment.States), Annotations: carriedOf(s.Segment)})
 	}
 	return out
 }
 
-// feedEvents are rows on their way to look's installation, with its handles of their accounts;
-// what it may act on by them is kept as delivered.
+// feedEvents are rows on their way to look's installation, with its handles of the accounts of those
+// its grant gives; what it may act on by them is kept as delivered.
 func feedEvents(ctx context.Context, q *db.Queries, look v3auth.EventLook, key []byte, rows []db.ScanAddonEventsRow) ([]v3auth.FeedEvent, error) {
 	if len(rows) == 0 {
 		return nil, nil
@@ -301,6 +330,9 @@ func feedEvents(ctx context.Context, q *db.Queries, look v3auth.EventLook, key [
 	var accounts []int64
 	from := make([]int64, len(rows))
 	for i, r := range rows {
+		if !r.Given {
+			continue // a notice opens no account by itself
+		}
 		if r.TgID.Valid {
 			accounts = append(accounts, r.TgID.Int64)
 		}
@@ -315,7 +347,7 @@ func feedEvents(ctx context.Context, q *db.Queries, look v3auth.EventLook, key [
 	given := make([]v3auth.FeedEvent, len(rows))
 	for i, r := range rows {
 		given[i] = v3auth.FeedEvent{ID: r.ID, Type: r.Type, At: time.Unix(r.CreatedAt, 0), UserID: r.UserID.Int64, TgID: r.TgID.Int64,
-			Account: handles[r.TgID.Int64], FromAccount: handles[from[i]], Data: json.RawMessage(r.Data)}
+			Account: handles[r.TgID.Int64], FromAccount: handles[from[i]], Data: json.RawMessage(r.Data), NoticeOnly: !r.Given}
 		if r.SubjectState.Valid {
 			given[i].Subject = json.RawMessage(r.SubjectState.String)
 		}
@@ -339,11 +371,14 @@ func linkedFrom(r db.ScanAddonEventsRow) int64 {
 	return linked.FromTgID
 }
 
-// keepDeliveries keeps the events of a batch as delivered, with the scope each came by.
+// keepDeliveries keeps the events of a batch as delivered, with the scope each came by. One that
+// comes as a notice alone opens nothing.
 func keepDeliveries(ctx context.Context, q *db.Queries, look v3auth.EventLook, given []v3auth.FeedEvent) error {
-	arg := db.AddAddonEventDeliveriesParams{Iid: look.IID, At: look.Now.Unix(), EventIds: make([]int64, len(given)), Scopes: make([]string, len(given))}
-	for i, e := range given {
-		arg.EventIds[i], arg.Scopes[i] = e.ID, spec.EventTypes[e.Type].Scope
+	arg := db.AddAddonEventDeliveriesParams{Iid: look.IID, At: look.Now.Unix(), EventIds: make([]int64, 0, len(given)), Scopes: make([]string, 0, len(given))}
+	for _, e := range given {
+		if !e.NoticeOnly {
+			arg.EventIds, arg.Scopes = append(arg.EventIds, e.ID), append(arg.Scopes, spec.EventTypes[e.Type].Scope)
+		}
 	}
 	return q.AddAddonEventDeliveries(ctx, arg)
 }

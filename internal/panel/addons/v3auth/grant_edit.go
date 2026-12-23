@@ -213,13 +213,13 @@ func (t *GrantTerms) mayGive(p spec.Permission, held *spec.Permission, tariffs [
 		return t.refused
 	case asked == nil:
 		return refuseEdit(editScopes+p.Scope, EditNotOffered, "the manifest does not ask it")
-	case held == nil && spec.Scopes[p.Scope].Exclusive:
+	case held == nil && spec.Scopes[p.Scope].Exclusive && !t.takesBot:
 		return ErrExclusive
 	}
 	if err := spec.Narrow(withLists(*asked, held, tariffs), p); err != nil {
 		return refuseEdit(editScopes+p.Scope, EditNotOffered, "%v", err)
 	}
-	if err := spec.Eligible(p, t.offers.tier, true, t.offers.runtime); err != nil {
+	if err := spec.Eligible(p, t.offers.tier, true, t.offers.runtime.Type, spec.NamedHostBuilt(t.offers.runtime)); err != nil {
 		return &spec.InstallError{Code: spec.CodeTierDenied, Value: p.Scope, Reason: err.Error()}
 	}
 	return nil
@@ -267,7 +267,7 @@ func withLists(asked spec.Permission, held *spec.Permission, tariffs []int64) sp
 func (t *GrantTerms) inMode(given []string) (bool, error) {
 	o := t.offers
 	inMode := !o.grant.DevUntil.IsZero() || slices.ContainsFunc(given, func(scope string) bool {
-		return spec.Eligible(spec.Permission{Scope: scope}, o.tier, false, o.runtime) != nil
+		return spec.Eligible(spec.Permission{Scope: scope}, o.tier, false, o.runtime.Type, false) != nil
 	})
 	if inMode && o.devUntil.IsZero() {
 		return false, ErrDevModeOff

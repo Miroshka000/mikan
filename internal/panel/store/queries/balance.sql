@@ -10,6 +10,22 @@ RETURNING amount;
 UPDATE balances SET amount = amount - sqlc.arg(amount), updated_at = sqlc.arg(updated_at)
 WHERE tg_id = sqlc.arg(tg_id) AND amount >= sqlc.arg(amount);
 
+-- name: LockBalance :one
+-- The balance, held until the transaction ends: what it covers now it covers when it is debited.
+SELECT amount FROM balances WHERE tg_id = $1 FOR UPDATE;
+
+-- name: FindBalancePayment :one
+-- The payment from the balance for this very purchase made just now: a paid one, else one that waits for
+-- its charge, which an invoice makes in a transaction of its own. The payment for a new subscription
+-- has the one it made once it is applied.
+SELECT * FROM payments
+WHERE tg_id = sqlc.arg(tg_id) AND provider = 'balance' AND kind = sqlc.arg(kind) AND created_at > sqlc.arg(since)
+  AND (kind IN ('new', 'trial') OR user_id IS NOT DISTINCT FROM sqlc.narg(user_id)::BIGINT)
+  AND tariff_id IS NOT DISTINCT FROM sqlc.narg(tariff_id)::BIGINT AND package_id IS NOT DISTINCT FROM sqlc.narg(package_id)::BIGINT
+  AND term_days IS NOT DISTINCT FROM sqlc.narg(term_days)::BIGINT
+  AND (status IN ('paid', 'applied') OR status = 'pending' AND amount = sqlc.arg(amount))
+ORDER BY (status = 'pending'), id DESC LIMIT 1;
+
 -- name: AddBalanceOp :exec
 INSERT INTO balance_ops (tg_id, amount, kind, payment_id, topup_id, admin_id, note, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
@@ -26,14 +42,23 @@ INSERT INTO topups (tg_id, amount, currency, status, created_at) VALUES ($1, $2,
 -- name: DraftTopupOf :one
 SELECT * FROM topups WHERE tg_id = $1 AND status = 'draft' ORDER BY id DESC LIMIT 1;
 
+-- name: GetAccountTopup :one
+SELECT * FROM topups WHERE id = $1 AND tg_id = $2;
+
 -- name: SetTopupAmount :execrows
 UPDATE topups SET amount = $1 WHERE id = $2 AND status = 'draft';
 
 -- name: SubmitTopup :execrows
-UPDATE topups SET photo = $1, status = 'pending', created_at = $2 WHERE id = $3 AND status = 'draft' AND amount > 0;
+UPDATE topups SET photo = sqlc.arg(photo), photo_unique_id = sqlc.arg(photo_unique_id), status = 'pending', created_at = sqlc.arg(created_at)
+WHERE id = sqlc.arg(id) AND status = 'draft' AND amount > 0;
+
+-- name: IsTopupPhotoUsed :one
+-- The picture is of another top-up: any of another account, one of tg_id's own unless it was rejected.
+SELECT EXISTS (SELECT 1 FROM topups WHERE photo_unique_id <> '' AND photo_unique_id = sqlc.arg(photo_unique_id)::TEXT
+  AND (tg_id <> sqlc.arg(tg_id) OR status IN ('pending', 'approved')));
 
 -- name: DropDraftTopups :execrows
-DELETE FROM topups WHERE tg_id = $1 AND status = 'draft';
+DELETE FROM topups WHERE tg_id = sqlc.arg(tg_id) AND status = 'draft' AND (sqlc.arg(id)::BIGINT = 0 OR id = sqlc.arg(id)::BIGINT);
 
 -- name: GetTopup :one
 SELECT * FROM topups WHERE id = $1;

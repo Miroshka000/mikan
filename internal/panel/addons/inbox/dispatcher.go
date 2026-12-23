@@ -166,6 +166,7 @@ type call struct {
 	// deliveredAt is when a poll handed the item out, zero before: a deadline that passes
 	// before it is no fault of the addon's, and extensions count from it.
 	deliveredAt time.Time
+	uses        int   // how many times UseItem let it be used
 	timer       Timer // ends the call at its deadline
 	result      chan outcome
 }

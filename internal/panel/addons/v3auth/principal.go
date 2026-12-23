@@ -41,6 +41,9 @@ type Principal struct {
 	// Allowlists are the ids an allowlist budget of a scope lets through, by scope and budget
 	// (users:create: tariffs). A list the admin left empty, or none, lets nothing through.
 	Allowlists map[string]map[string][]int64
+	// Ranges are the bounds of the range budgets by scope and budget (catalog:write:
+	// price_per_30d_bounds). A currency without bounds takes no price.
+	Ranges map[string]map[string]PriceRanges
 	// Segments are the predicates of the permissions with objects segment, by scope.
 	Segments map[string]Segment
 	// ContactsWindow is how far back a contact opens the account (§4.1, contacts.window_days).
@@ -58,6 +61,15 @@ type Principal struct {
 	// whose developer mode DevMode is. It is never the request's session (sessionOf stays zero).
 	OwnerAdminID int64
 	Via          Credential
+	// Scope is the scope the call was decided under, its operation's, or the first of its body's when
+	// the body sets fields of other scopes alone: what the answer shows goes by the fields of that
+	// permission. "" for an operation of the addon's own (addon_api.yaml).
+	Scope string
+	// BodyFields are the fields of the body that scopes besides the operation's have opened to the
+	// call (Mark.BodyScopes).
+	BodyFields []string
+	// Selector is the one of that permission that opened what the call reads (activity.SelectorOf).
+	Selector addonauth.Selector
 	// Interaction is the live Mikan-Interaction of the request; nil without one. The
 	// subscriber of an account operation is its, never the body's (§4.7).
 	Interaction *Interaction
@@ -92,6 +104,7 @@ type ctxKey int
 const (
 	keyPrincipal ctxKey = iota
 	keyAddonListener
+	keyListFilter
 )
 
 // WithPrincipal is ctx of a request the addon middleware let in.

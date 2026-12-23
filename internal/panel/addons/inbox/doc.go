@@ -83,7 +83,9 @@
 // installation. A look takes the next batch from v3auth.EventCursors, which keeps the cursors
 // and the leases in the database, and makes each event the envelope of events.yaml: whom the
 // contract names and the fields of the classes the grant gives. A gap comes first when the feed
-// no longer has what the installation did not read. A look goes through a part of the feed; with
+// no longer has what the installation did not read. The holder of the bot gets bot.notice as well
+// (§7.5), whose body the database's side makes (bot/notice): under the id of its event, beside it or
+// without it when the grant does not give the event. A look goes through a part of the feed; with
 // nothing in it and more to come it answers ErrLookAgain, and the poll goes on at once rather
 // than wait. An ack moves the cursor (Dispatcher.Ack), and one of the whole batch wakes a poll of
 // the installation for the next. FollowEvents wakes the polls of every installation as the panel
