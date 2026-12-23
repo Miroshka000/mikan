@@ -15,9 +15,15 @@ const (
 	// NoticeStartFailed: the host was to start the build in force of an addon at work anew, and it did
 	// not come up. A start the admin asked for himself has no notice: he sees how it goes.
 	NoticeStartFailed NoticeKind = "start-failed"
+	// NoticeIsolationLost: the firewall tables of the addons' bridge are gone and cannot be put back, so
+	// the host has stopped every container. It is of no installation (IID), and Failure.Error is why.
+	NoticeIsolationLost NoticeKind = "isolation-lost"
+	// NoticeIsolationBack: the tables are back, and the containers start again.
+	NoticeIsolationBack NoticeKind = "isolation-back"
 )
 
-// Notice is something the host did with an installation that the admin is to hear of.
+// Notice is something the host did, with an installation or with all of them, that the admin is to hear
+// of.
 type Notice struct {
 	Kind NoticeKind
 	IID  string
@@ -26,9 +32,9 @@ type Notice struct {
 	// Back is the version to run in place of an update that was given up: the host goes back to it, or
 	// after a crashloop the next start does. "" when there is none, and when no update was given up.
 	Back string
-	// Failure is why the build did not come up.
+	// Failure is why the build did not come up, or why the tables did not.
 	Failure v3auth.StartFailure
-	// Of tells this from another such event of the installation: the id of the mark, or the manifest of
-	// the build.
+	// Of tells this from another such event of the installation: the id of the mark, the manifest of the
+	// build, or the time of the health.json.
 	Of string
 }

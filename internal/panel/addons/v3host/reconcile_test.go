@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -779,6 +780,59 @@ func TestRunTriesAgain(t *testing.T) {
 	away = false
 	mu.Unlock()
 	s.wait("it is back", func() bool { return strings.HasPrefix(s.panel(), "suspended (emergency_stop)") })
+}
+
+// The host has stopped every container, as the tables of the bridge do not come back: the admin hears of
+// it once, and once when they are back. Tables the host has put back by itself are no news, and neither
+// is a health.json that tells of no container or is not of now. The installations are to run all the while.
+func TestLostIsolationIsToldOnce(t *testing.T) {
+	s := newServer(t)
+	minutes := 0
+	health := func(age time.Duration, why, status string) string {
+		minutes++
+		at := time.Now().Add(-age).UnixMilli() + int64(minutes)
+		installs := map[string]any{}
+		if status != "" {
+			installs["subs"] = map[string]any{"status": status, "restarts_10m": 0, "oom_10m": 0}
+		}
+		s.writeJSON(v3host.HealthFile, map[string]any{"format": 1, "at": at, "net": map[string]any{"ok": why == "", "error": why}, "installs": installs})
+		s.reader.Refresh()
+		s.settle()
+		return strconv.FormatInt(at, 10)
+	}
+	for _, c := range []struct {
+		name     string
+		age      time.Duration
+		why      string
+		status   string
+		tells    v3host.NoticeKind
+		degraded bool
+	}{
+		{"all is well", 0, "", "running", "", false},
+		{"put back", 0, "no table inet mikan_addons, put back", "running", "", false},
+		{"lost, a while ago", v3host.HealthStale + time.Minute, "nft: no", "stopped", "", false},
+		{"lost", 0, "nft:\nno", "stopped", v3host.NoticeIsolationLost, true},
+		{"lost still", 0, "nft: no", "stopped", "", true},
+		{"Docker does not answer", 0, "nft: no", "", "", false},
+		{"back", 0, "", "stopped", v3host.NoticeIsolationBack, false},
+		{"well again", 0, "", "running", "", false},
+	} {
+		of := health(c.age, c.why, c.status)
+		var want []v3host.Notice
+		if c.tells != "" {
+			want = []v3host.Notice{{Kind: c.tells, Of: of}}
+		}
+		if c.tells == v3host.NoticeIsolationLost {
+			want[0].Failure.Error = "nft: no"
+		}
+		if heard := s.heard(); !slices.Equal(heard, want) {
+			t.Errorf("%s: the admin hears of %+v, want %+v", c.name, heard, want)
+		}
+		if got := slices.Contains(s.reader.Degraded("subs"), inbox.DegradedIsolation); got != c.degraded {
+			t.Errorf("%s: degraded %t", c.name, got)
+		}
+	}
+	s.wantState("after it", v3auth.InstallRunning, "")
 }
 
 // Two restarts of the container within ten minutes, or one out of memory, are what the host finds wrong

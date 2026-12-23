@@ -24,11 +24,13 @@ func (h HealthReport) clone() HealthReport {
 
 // Degraded is what the host finds wrong with the container of iid (inbox.HostHealth): that it was
 // started over DegradedRestarts times or more in the last ten minutes, or ran out of memory in them
-// (§12.4). It finds nothing wrong with one it tells nothing of, the admin's own process among them, and
-// its word counts for HealthStale: a host that is away says nothing of now.
+// (§12.4), or that it is stopped for want of the bridge's isolation. It finds nothing wrong with one it
+// tells nothing of, the admin's own process among them, and its word counts for HealthStale: a host that
+// is away says nothing of now.
 func (r *Reader) Degraded(iid string) []inbox.DegradedReason {
-	h := r.said.Load().health
-	if h == nil || time.Since(h.At) > HealthStale {
+	said := r.said.Load()
+	h := said.freshHealth()
+	if h == nil {
 		return nil
 	}
 	var reasons []inbox.DegradedReason
@@ -39,7 +41,37 @@ func (r *Reader) Degraded(iid string) []inbox.DegradedReason {
 	if in.OOM10m > 0 {
 		reasons = append(reasons, inbox.DegradedMemory)
 	}
+	if h.cutOff(iid, said.state) {
+		reasons = append(reasons, inbox.DegradedIsolation)
+	}
 	return reasons
+}
+
+// freshHealth is the health the host told of last, nil when that says nothing of now.
+func (s *hostSaid) freshHealth() *HealthReport {
+	if s.health == nil || time.Since(s.health.At) > HealthStale {
+		return nil
+	}
+	return s.health
+}
+
+// cutOff: the container of iid is to run by the state, and the host has stopped it as the tables of the
+// bridge are gone. Where it could put them back, which HealthNet tells of as well, the containers run on.
+func (h *HealthReport) cutOff(iid string, state hostState) bool {
+	return !h.Net.OK && state.toRun(iid) && h.Installs[iid].Status == StatusStopped
+}
+
+// isolationLost: the host has stopped the containers for want of the bridge's isolation. known is false
+// when h does not tell: no container is to run, or the host could not ask Docker for any.
+func (h *HealthReport) isolationLost(state hostState) (lost, known bool) {
+	known = h.Net.OK
+	for iid, in := range h.Installs {
+		if h.cutOff(iid, state) {
+			return true, true
+		}
+		known = known || in.Status == StatusRunning
+	}
+	return false, known
 }
 
 // parseHealth reads health.json and passes over the containers whose entry does not read.
