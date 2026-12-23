@@ -201,7 +201,7 @@ function WindowBody({ id, w, consent, approval, target, readOnly }: { id: string
       <section key={consent.resets}>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <h3 className="font-semibold">{t("addonConsent.scopes")}</h3>
-          <DangerPill danger={w.danger} />
+          {w.scopes.length > 0 ? <DangerPill danger={w.danger} /> : null}
           {consent.draft === NO_CHOICES || disabled ? null : (
             <Button size="sm" className="ml-auto" onClick={consent.reset}>
               {t("addonConsent.reset")}
