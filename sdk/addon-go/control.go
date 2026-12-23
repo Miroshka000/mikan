@@ -70,7 +70,7 @@ func (a *App) OnMigrate(h func(c *Ctx, from string) error) {
 	})
 }
 
-// triedAgain has the item come again after any error but that of Fail, which says so itself.
+// triedAgain has the item come again after any error but that of Fail, which says itself whether.
 func triedAgain(err error) error {
 	var said *runner.Failure
 	if errors.As(err, &said) {

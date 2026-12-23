@@ -158,7 +158,7 @@ func (r *run) handler(h handler) runner.Handler {
 	return func(ctx context.Context, it *runner.Item) (any, error) {
 		c, err := r.context(ctx, r.log.With("kind", it.Kind, "item", it.ID))
 		if err != nil {
-			return nil, err
+			return nil, triedAgain(err) // nobody has looked at the item: no event is passed over for it
 		}
 		c.describe(it)
 		return h(c, &Item{ID: it.ID, Seq: it.Seq, Lane: it.Lane, Kind: it.Kind, Ctx: it.Ctx, Body: it.Body})

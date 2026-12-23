@@ -366,9 +366,9 @@ func (a *author) subject(c *Ctx, account string, linked int64) {
 	}
 }
 
-// fetch makes the request as authors do who forget the context.
+// fetch makes the request as authors do who forget the context: the SDK adds the handler's.
 func (a *author) fetch(c *Ctx, f *sdktest.Fetch) error {
-	req, err := http.NewRequest(f.Method, f.URL, strings.NewReader(f.Body)) //nolint:noctx // on purpose: the SDK is to add the handler's
+	req, err := http.NewRequest(f.Method, f.URL, strings.NewReader(f.Body))
 	if err != nil {
 		return err
 	}
