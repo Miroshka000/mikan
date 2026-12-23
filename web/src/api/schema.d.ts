@@ -8175,7 +8175,7 @@ export interface components {
             given: boolean;
             limits?: components["schemas"]["ConsentLimit"][];
             lists?: components["schemas"]["ConsentList"][];
-            /** @description Чего не хватает праву: segment — без условий его не одобрить; имя списка или диапазона — без выбора не заработает */
+            /** @description Чего не хватает праву: segment — без условий его не одобрить; имя списка или диапазона — без выбора не заработает; область — без неё право не выдаётся */
             needs?: string[];
             /** @description То же словами */
             note?: string;
