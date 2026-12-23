@@ -156,6 +156,11 @@ func TestApprovalCheck(t *testing.T) {
 		"a segment of empty lists": {func(a *v3auth.Approval) { a.Grant.Segments["users:grant"] = v3auth.Segment{Tariffs: []int64{}} }, v3auth.ErrEmptySegment},
 		"a third slot":             {func(a *v3auth.Approval) { a.Slot = "previous" }, v3auth.ErrSlot},
 		"no slot":                  {func(a *v3auth.Approval) { a.Slot = "" }, v3auth.ErrSlot},
+		"the panel's own install":  {func(a *v3auth.Approval) { a.Kind = v3auth.ApprovedAutoInstall }, nil},
+		"no known kind":            {func(a *v3auth.Approval) { a.Kind = "gift" }, v3auth.ErrApprovalKind},
+		"a developer mode no admin is in": {func(a *v3auth.Approval) {
+			a.Kind, a.Grant.DevUntil = v3auth.ApprovedMigrated, time.Unix(1, 0)
+		}, v3auth.ErrApprovalKind},
 		"a segment of annotations alone": {func(a *v3auth.Approval) {
 			a.Grant.Segments["users:grant"] = v3auth.Segment{Annotations: map[string]string{"x.acme.vip": "1"}}
 		}, nil},

@@ -1,11 +1,13 @@
 package v3store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -92,8 +94,7 @@ func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) 
 			return v3auth.Approved{}, err
 		}
 	}
-	details := map[string]any{"slot": a.Slot, "rev": rev, "digest": a.Grant.Digest, "consent_sha256": a.Grant.ConsentSHA256}
-	if err := writeAudit(ctx, q, now, a.By, approvalAction("addon.approved", a.Grant.DevUntil, details), a.IID, details); err != nil {
+	if err := auditApproval(ctx, q, a, rev, now); err != nil {
 		return v3auth.Approved{}, err
 	}
 	apply, err := approvedRun(ctx, q, inst, a, now)
@@ -101,6 +102,21 @@ func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) 
 		return v3auth.Approved{}, err
 	}
 	return v3auth.Approved{Rev: rev, Apply: apply}, nil
+}
+
+// approvalActions are the lines of the journal of the approvals no admin gives in a window.
+var approvalActions = map[v3auth.ApprovalKind]string{
+	v3auth.ApprovedAutoInstall: "addon.auto_installed", v3auth.ApprovedMigrated: "addon.migrated",
+}
+
+// auditApproval writes the line of the approval a of the slot's rev: what its caller tells of it, and
+// the build.
+func auditApproval(ctx context.Context, q *db.Queries, a v3auth.Approval, rev int64, now time.Time) error {
+	details := map[string]any{}
+	maps.Copy(details, a.Details)
+	maps.Copy(details, map[string]any{"slot": a.Slot, "rev": rev, "digest": a.Grant.Digest, "consent_sha256": a.Grant.ConsentSHA256})
+	action := cmp.Or(approvalActions[a.Kind], "addon.approved")
+	return writeAudit(ctx, q, now, a.By, approvalAction(action, a.Grant.DevUntil, details), a.IID, details)
 }
 
 // takesPayments: the build of manifest is a payment adapter for an installation of tier. One the
@@ -423,7 +439,8 @@ func slotParams(a v3auth.Approval, rev int64, now time.Time) (db.PutAddonGrantSl
 		Iid: a.IID, Slot: string(a.Slot), Rev: rev, Digest: g.Digest, ManifestSha256: g.ManifestSHA256, ChainFps: orEmpty(a.ChainFPs),
 		ConsentSha256: g.ConsentSHA256, Permissions: perms, Segments: segments, ContactsWindowDays: int32(contactsWindow(g.ContactsWindowDays)),
 		DeniedOptional: orEmpty(g.DeniedOptional), Inactive: string(inactive), Events: orEmpty(g.Events), UiBundle: g.UIBundle,
-		PaymentProvider: g.PaymentProvider, ApprovedBy: nullID(a.By), ApprovedAt: now.Unix(), DevUntil: nullTime(g.DevUntil),
+		PaymentProvider: g.PaymentProvider, Approval: string(cmp.Or(a.Kind, v3auth.ApprovedByAdmin)), ApprovedBy: nullID(a.By),
+		ApprovedAt: now.Unix(), DevUntil: nullTime(g.DevUntil),
 	}, nil
 }
 

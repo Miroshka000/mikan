@@ -102,6 +102,22 @@ type AddonFeedState struct {
 	PrunedUpto int64
 }
 
+type AddonFoundCredential struct {
+	ID        int64
+	Iid       string
+	Source    string
+	Kind      string
+	KeyPrefix string
+	KeyName   string
+	KeyScope  string
+	ApiKeyID  sql.NullInt64
+	Count     int32
+	Decision  string
+	DecidedBy sql.NullInt64
+	DecidedAt sql.NullInt64
+	FoundAt   int64
+}
+
 type AddonGrant struct {
 	AddonID     string
 	Version     string
@@ -147,6 +163,7 @@ type AddonGrantsV3 struct {
 	Events             []string
 	UiBundle           string
 	PaymentProvider    bool
+	Approval           string
 	ApprovedBy         sql.NullInt64
 	ApprovedAt         int64
 	ApprovedEpoch      int64
@@ -179,6 +196,8 @@ type AddonInstall struct {
 	ManifestSha256 sql.NullString
 	SourceKind     string
 	SourceID       sql.NullInt64
+	RepoID         sql.NullInt64
+	OwnerID        sql.NullInt64
 	State          string
 	StateReason    string
 	HandleKey      []byte
@@ -214,6 +233,35 @@ type AddonManifest struct {
 	Version     string
 	PublisherFp string
 	CreatedAt   int64
+}
+
+type AddonMigration struct {
+	Iid         string
+	RunID       string
+	Outcome     string
+	Code        string
+	Protocol    int16
+	Orphan      bool
+	FromVersion string
+	ToVersion   string
+	Warnings    json.RawMessage
+	Attempts    int32
+	KvScannedAt sql.NullInt64
+	At          int64
+}
+
+type AddonMigrationRun struct {
+	ID          string
+	Release     string
+	FromRelease string
+	Basis       string
+	Ack         string
+	Holder      string
+	Webhooks    json.RawMessage
+	StartedAt   int64
+	AdoptedAt   sql.NullInt64
+	FinishedAt  sql.NullInt64
+	DismissedAt sql.NullInt64
 }
 
 type AddonObjectAccess struct {
@@ -281,6 +329,7 @@ type AddonSettingsV3 struct {
 	GrantRev  int64
 	Verified  string
 	Problems  json.RawMessage
+	Enabled   bool
 	UpdatedBy sql.NullInt64
 	UpdatedAt int64
 }
@@ -363,16 +412,17 @@ type AdminPasskey struct {
 }
 
 type ApiKey struct {
-	ID         int64
-	AdminID    int64
-	Name       string
-	Prefix     string
-	Hash       string
-	Scope      string
-	CreatedAt  int64
-	ExpiresAt  sql.NullInt64
-	LastUsedAt sql.NullInt64
-	LastIp     string
+	ID           int64
+	AdminID      int64
+	Name         string
+	Prefix       string
+	Hash         string
+	Scope        string
+	CreatedAt    int64
+	ExpiresAt    sql.NullInt64
+	LastUsedAt   sql.NullInt64
+	LastIp       string
+	AllowedCidrs []string
 }
 
 type AppReport struct {
@@ -1458,14 +1508,16 @@ type WebhookDelivery struct {
 }
 
 type WebhookEndpoint struct {
-	ID         int64
-	Name       string
-	Url        string
-	Secret     string
-	Events     []string
-	Enabled    bool
-	AllowLocal bool
-	LastID     int64
-	CreatedAt  int64
-	SecretAt   int64
+	ID             int64
+	Name           string
+	Url            string
+	Secret         string
+	Events         []string
+	Enabled        bool
+	AllowLocal     bool
+	LastID         int64
+	CreatedAt      int64
+	SecretAt       int64
+	DisabledReason string
+	DisabledIid    string
 }

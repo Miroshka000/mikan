@@ -44,7 +44,7 @@ func (q *Queries) GetAddonRunningSettings(ctx context.Context, iid string) (GetA
 }
 
 const getAddonSettings = `-- name: GetAddonSettings :one
-SELECT iid, rev, values, grant_rev, verified, problems, updated_by, updated_at FROM addon_settings_v3 WHERE iid = $1
+SELECT iid, rev, values, grant_rev, verified, problems, enabled, updated_by, updated_at FROM addon_settings_v3 WHERE iid = $1
 `
 
 // What the admin saved in the form of iid; no row when he has saved nothing.
@@ -58,6 +58,7 @@ func (q *Queries) GetAddonSettings(ctx context.Context, iid string) (AddonSettin
 		&i.GrantRev,
 		&i.Verified,
 		&i.Problems,
+		&i.Enabled,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
 	)

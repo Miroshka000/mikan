@@ -46,7 +46,11 @@ CREATE INDEX addon_manifests_unsigned ON addon_manifests (sha256) WHERE publishe
 -- the first handle. A removed installation keeps its row, the key and its KV 30 days (§9.4), for
 -- the same pair (ref, publisher_fp) to take back; then the sweep deletes them. publisher_fp has
 -- the manifests' one form of a fingerprint, of protocol 1 and 2 as well: step 10 writes a key of
--- v2 in it, never its hex.
+-- v2 in it, never its hex. repo_id and owner_id are GitHub's numbers of the author's repository
+-- and of its owner, by the doc of the registry the installation began with (§2.4): a name of a
+-- repository is free again once it is given up, a number is not. By them the data of a stopped one
+-- go to its version of v3, or of one to the author's new key (§16.7, §2.6); NULL is not known,
+-- which proves nothing.
 CREATE TABLE addon_installs (
   iid             TEXT     PRIMARY KEY CHECK (iid ~ '^[a-z0-9-]{1,32}$'),
   ref             TEXT     NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),
@@ -58,6 +62,8 @@ CREATE TABLE addon_installs (
   manifest_sha256 TEXT     REFERENCES addon_manifests(sha256),
   source_kind     TEXT     NOT NULL CHECK (source_kind IN ('catalog', 'registry', 'source', 'local')),
   source_id       BIGINT   REFERENCES addon_sources(id) ON DELETE SET NULL,
+  repo_id         BIGINT   CHECK (repo_id > 0),
+  owner_id        BIGINT   CHECK (owner_id > 0),
   state           TEXT     NOT NULL CHECK (state IN ('pending_consent', 'installing', 'running', 'suspended', 'stopped',
                              'crashloop', 'revoked', 'outdated', 'removed')),
   state_reason    TEXT     NOT NULL DEFAULT '',
@@ -70,6 +76,7 @@ CREATE TABLE addon_installs (
   -- Deleting a source sets source_id NULL, which this refuses while the installation lives.
   CONSTRAINT addon_installs_source CHECK (CASE WHEN source_kind = 'source' THEN source_id IS NOT NULL OR state = 'removed'
     ELSE source_id IS NULL END),
+  CONSTRAINT addon_installs_repo CHECK (source_kind = 'registry' OR (repo_id IS NULL AND owner_id IS NULL)),
   CONSTRAINT addon_installs_manifest CHECK (protocol <> 3 OR manifest_sha256 IS NOT NULL),
   CONSTRAINT addon_installs_removed CHECK ((state = 'removed') = (removed_at IS NOT NULL)),
   CONSTRAINT addon_installs_unsigned CHECK (protocol <> 3 OR (publisher_fp = '') = (source_kind = 'local' AND ref ~ '^local/')),
@@ -101,7 +108,10 @@ CREATE INDEX addon_installs_removed ON addon_installs (removed_at) WHERE removed
 -- where the host does not say which manifest it runs, an update of the very image that runs takes
 -- over at a handshake of a later epoch alone, never at the token's renewal of the process before
 -- it, so it is approved only while the panel knows the epoch, never in the gap from a restart of
--- the panel to the host's report (§11.5). A host that numbers the epochs anew lowers it.
+-- the panel to the host's report (§11.5). A host that numbers the epochs anew lowers it. approval
+-- is how the grant came about: an admin approved it in a window of consent, the panel installed the
+-- official bot by itself, or step 10 took the grant over from v2 (§16.7). An admin who widens one
+-- of the last two approves it.
 CREATE TABLE addon_grants_v3 (
   iid                  TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   slot                 TEXT    NOT NULL CHECK (slot IN ('current', 'next')),
@@ -122,6 +132,7 @@ CREATE TABLE addon_grants_v3 (
   events               TEXT[]  NOT NULL DEFAULT '{}',
   ui_bundle            TEXT    NOT NULL DEFAULT '' CHECK (ui_bundle = '' OR ui_bundle ~ '^sha256:[0-9a-f]{64}$'),
   payment_provider     BOOLEAN NOT NULL DEFAULT FALSE,
+  approval             TEXT    NOT NULL DEFAULT 'admin' CHECK (approval IN ('admin', 'auto_install', 'migrated')),
   approved_by          BIGINT  REFERENCES admins(id) ON DELETE SET NULL,
   approved_at          BIGINT  NOT NULL,
   approved_epoch       BIGINT  NOT NULL DEFAULT 0 CHECK (approved_epoch >= 0),
@@ -431,7 +442,8 @@ CREATE TABLE addon_grant_requests (
 -- verified is what came of configure before the save: the addon took the values (ok), said nothing
 -- of them (unchecked), or had problems with them, which the admin saved them over (forced) and
 -- which are kept. A form changes with the version: the values one no longer takes stay here, and
--- neither the addon nor the admin reads them.
+-- neither the addon nor the admin reads them. enabled is a payment adapter's alone: the admin offers
+-- it to the subscribers (§8.14). A save of the form leaves it as it is.
 CREATE TABLE addon_settings_v3 (
   iid        TEXT   PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
   rev        BIGINT NOT NULL CHECK (rev > 0),
@@ -439,6 +451,7 @@ CREATE TABLE addon_settings_v3 (
   grant_rev  BIGINT NOT NULL CHECK (grant_rev > 0),
   verified   TEXT   NOT NULL CHECK (verified IN ('ok', 'unchecked', 'forced')),
   problems   JSONB  NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(problems) = 'array'),
+  enabled    BOOLEAN NOT NULL DEFAULT false,
   updated_by BIGINT REFERENCES admins(id) ON DELETE SET NULL,
   updated_at BIGINT NOT NULL,
   CONSTRAINT addon_settings_v3_forced CHECK (verified = 'forced' OR problems = '[]')
@@ -508,11 +521,97 @@ ALTER TABLE addon_sources
   ADD CONSTRAINT addon_sources_pinned CHECK ((format = 3) = (key_v3 <> '')),
   ADD CONSTRAINT addon_sources_seq CHECK (seq >= 0 AND (format = 3 OR seq = 0));
 
+-- Why the panel turned a webhook of the admin off by itself: it went to the address of an addon of
+-- v1 or v2 the update stopped, disabled_iid, which another program may take by now (§16.5). '' of
+-- one that is on or that the admin turned off.
+ALTER TABLE webhook_endpoints
+  ADD COLUMN disabled_reason TEXT NOT NULL DEFAULT '' CHECK (disabled_reason IN ('', 'addon_stopped')),
+  ADD COLUMN disabled_iid    TEXT NOT NULL DEFAULT '';
+
+-- The networks a key of the API is taken from (§10.5); none is any address.
+ALTER TABLE api_keys ADD COLUMN allowed_cidrs TEXT[] NOT NULL DEFAULT '{}';
+
+-- The moves of the addons of v1 and v2 to v3 (§16.5, step 10), a row a plan of the host. The columns
+-- from id to holder are what plan.json says: the releases, why the host wrote it, how the admin
+-- confirmed what stops, and who holds the bot from then on. webhooks are those of the admin the
+-- panel turned off and could not look up, for the outcome he reads. adopted_at is when the panel
+-- told the host that the installations are moved, finished_at when nothing was left to do (a run
+-- without it goes on at the next start), dismissed_at when the admin closed the outcome.
+CREATE TABLE addon_migration_runs (
+  id           TEXT   PRIMARY KEY CHECK (id ~ '^[0-9a-f]{32}$'),
+  release      TEXT   NOT NULL,
+  from_release TEXT   NOT NULL DEFAULT '',
+  basis        TEXT   NOT NULL CHECK (basis IN ('update', 'post_update', 'restore', 'request')),
+  ack          TEXT   NOT NULL CHECK (ack IN ('none', 'terminal', 'flag')),
+  holder       TEXT   NOT NULL CHECK (holder IN ('keep', 'official', 'none')),
+  webhooks     JSONB  NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(webhooks) = 'array'),
+  started_at   BIGINT NOT NULL,
+  adopted_at   BIGINT,
+  finished_at  BIGINT,
+  dismissed_at BIGINT
+);
+
+-- What came of each addon of v1 and v2, by the id it had, which its installation keeps as the iid:
+-- moved with its grant (moved) or waiting for the admin (pending_consent), stopped, not moved for
+-- code (failed), or settings of an adapter that is long gone (leftover); then replaced by a version
+-- of v3, or removed by the admin. No foreign key: a failed one and a leftover have no installation.
+-- orphan is one the panel has data of and the host's plan does not name. The versions are before
+-- and after, warnings what the admin has to hear, attempts how often it was tried, kv_scanned_at
+-- when its KV was rid of the panel's credentials: no version of v3 reads the KV before (§16.6).
+CREATE TABLE addon_migrations (
+  iid           TEXT     PRIMARY KEY,
+  run_id        TEXT     NOT NULL REFERENCES addon_migration_runs(id),
+  outcome       TEXT     NOT NULL CHECK (outcome IN ('pending', 'moved', 'pending_consent', 'stopped', 'failed',
+                           'leftover', 'replaced', 'removed')),
+  code          TEXT     NOT NULL DEFAULT '',
+  protocol      SMALLINT NOT NULL CHECK (protocol IN (1, 2)),
+  orphan        BOOLEAN  NOT NULL DEFAULT false,
+  from_version  TEXT     NOT NULL DEFAULT '',
+  to_version    TEXT     NOT NULL DEFAULT '',
+  warnings      JSONB    NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(warnings) = 'array'),
+  attempts      INTEGER  NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  kv_scanned_at BIGINT,
+  at            BIGINT   NOT NULL,
+  CONSTRAINT addon_migrations_code CHECK ((outcome = 'failed') = (code <> ''))
+);
+CREATE INDEX addon_migrations_run ON addon_migrations (run_id);
+
+-- The panel's credentials the data of the addons of v1 and v2 held (§16.6), a row for each kind
+-- (credscan.Kind) and source, and for each key of the API: the KV or the settings of iid, or the
+-- address the key was used from, which is no addon's (iid ''). Neither a value nor the name of a key
+-- of the KV is here. A key of the API is told by what the list of keys shows of it, which stays when
+-- the key is deleted; the unique key goes by its prefix, as two deleted keys have no api_key_id
+-- both. decision is the admin's on a live key: pending until he revokes or keeps it, '' where there
+-- is nothing to decide.
+CREATE TABLE addon_found_credentials (
+  id         BIGINT  GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  iid        TEXT    NOT NULL,
+  source     TEXT    NOT NULL CHECK (source IN ('kv', 'settings', 'address')),
+  kind       TEXT    NOT NULL,
+  key_prefix TEXT    NOT NULL DEFAULT '',
+  key_name   TEXT    NOT NULL DEFAULT '',
+  key_scope  TEXT    NOT NULL DEFAULT '',
+  api_key_id BIGINT  REFERENCES api_keys(id) ON DELETE SET NULL,
+  count      INTEGER NOT NULL CHECK (count > 0),
+  decision   TEXT    NOT NULL DEFAULT '' CHECK (decision IN ('', 'pending', 'revoked', 'kept')),
+  decided_by BIGINT  REFERENCES admins(id) ON DELETE SET NULL,
+  decided_at BIGINT,
+  found_at   BIGINT  NOT NULL,
+  UNIQUE (iid, source, kind, key_prefix)
+);
+CREATE INDEX addon_found_credentials_key ON addon_found_credentials (api_key_id) WHERE api_key_id IS NOT NULL;
+CREATE INDEX addon_found_credentials_admin ON addon_found_credentials (decided_by) WHERE decided_by IS NOT NULL;
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
 DROP TABLE IF EXISTS addon_panel_media;
 ALTER TABLE addon_sources DROP COLUMN IF EXISTS seq, DROP COLUMN IF EXISTS key_v3, DROP COLUMN IF EXISTS format;
+DROP TABLE IF EXISTS addon_found_credentials;
+DROP TABLE IF EXISTS addon_migrations;
+DROP TABLE IF EXISTS addon_migration_runs;
+ALTER TABLE api_keys DROP COLUMN IF EXISTS allowed_cidrs;
+ALTER TABLE webhook_endpoints DROP COLUMN IF EXISTS disabled_iid, DROP COLUMN IF EXISTS disabled_reason;
 DROP TABLE IF EXISTS addon_egress_files;
 DROP TABLE IF EXISTS addon_egress_log;
 DROP TABLE IF EXISTS addon_settings_v3;
