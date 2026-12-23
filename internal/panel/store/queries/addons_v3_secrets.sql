@@ -8,21 +8,31 @@ WITH install AS (
   UPDATE addon_installs SET updated_at = sqlc.arg(set_at)::BIGINT
   WHERE iid = sqlc.arg(iid)::TEXT AND protocol = 3 AND state <> 'removed'
   RETURNING iid)
-INSERT INTO addon_secrets (iid, name, key_id, nonce, ciphertext, set_at, set_by)
-SELECT install.iid, t.name, t.key_id, t.nonce, t.ciphertext, sqlc.arg(set_at)::BIGINT, sqlc.narg(set_by)::BIGINT
+INSERT INTO addon_secrets (iid, name, key_id, nonce, ciphertext, terms, set_at, set_by)
+SELECT install.iid, t.name, t.key_id, t.nonce, t.ciphertext, t.terms, sqlc.arg(set_at)::BIGINT, sqlc.narg(set_by)::BIGINT
 FROM install
 CROSS JOIN (SELECT unnest(sqlc.arg(names)::TEXT[]) AS name, unnest(sqlc.arg(key_ids)::TEXT[]) AS key_id,
-                   unnest(sqlc.arg(nonces)::BYTEA[]) AS nonce, unnest(sqlc.arg(ciphertexts)::BYTEA[]) AS ciphertext) AS t
+                   unnest(sqlc.arg(nonces)::BYTEA[]) AS nonce, unnest(sqlc.arg(ciphertexts)::BYTEA[]) AS ciphertext,
+                   unnest(sqlc.arg(terms)::TEXT[]) AS terms) AS t
 ON CONFLICT (iid, name) DO UPDATE SET key_id = EXCLUDED.key_id, nonce = EXCLUDED.nonce, ciphertext = EXCLUDED.ciphertext,
-  set_at = EXCLUDED.set_at, set_by = EXCLUDED.set_by;
+  terms = EXCLUDED.terms, set_at = EXCLUDED.set_at, set_by = EXCLUDED.set_by;
 
 -- name: DeleteAddonSecrets :many
 -- The names it gives back are those that had a value: of the others there is nothing to tell.
 DELETE FROM addon_secrets WHERE iid = $1 AND name = ANY(sqlc.arg(names)::TEXT[]) RETURNING name;
 
 -- name: ListAddonSecrets :many
-SELECT name, key_id, nonce, ciphertext, set_at FROM addon_secrets
+SELECT name, key_id, nonce, ciphertext, terms, set_at FROM addon_secrets
 WHERE iid = $1 AND name = ANY(sqlc.arg(names)::TEXT[]);
+
+-- name: ListAddonSecretTerms :many
+SELECT name, terms FROM addon_secrets WHERE iid = $1 ORDER BY name;
+
+-- name: SetAddonSecretTerms :exec
+-- The terms the admin agreed to for values he entered before.
+UPDATE addon_secrets s SET terms = t.terms
+FROM (SELECT unnest(sqlc.arg(names)::TEXT[]) AS name, unnest(sqlc.arg(terms)::TEXT[]) AS terms) AS t
+WHERE s.iid = sqlc.arg(iid) AND s.name = t.name;
 
 -- name: CountAddonSecretsOfOtherKeys :many
 -- How many secrets of each installation a key other than key_id encrypted, and all of them when

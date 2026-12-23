@@ -91,6 +91,9 @@ func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) 
 		if err := startEvents(ctx, q, a.IID, slots.current, a.Grant, now); err != nil {
 			return v3auth.Approved{}, err
 		}
+		if err := carrySecretTerms(ctx, q, a.IID, slots.current, a.Grant.ManifestSHA256); err != nil {
+			return v3auth.Approved{}, err
+		}
 	}
 	details := map[string]any{"slot": a.Slot, "rev": rev, "digest": a.Grant.Digest, "consent_sha256": a.Grant.ConsentSHA256}
 	if err := writeAudit(ctx, q, now, a.By, approvalAction("addon.approved", a.Grant.DevUntil, details), a.IID, details); err != nil {

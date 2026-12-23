@@ -385,14 +385,17 @@ CREATE INDEX addon_ui_files_blob ON addon_ui_files (blob);
 -- from a damaged one, and asks for it again. Each value has a nonce of its own, and the
 -- installation and the name are bound to it as additional data: a row moved to another of
 -- either does not decrypt. A ciphertext is the value, 1 to 8192 bytes, and its tag of 16 bytes.
--- Where a value goes, how, and whether the addon sees it are not here: the manifest of the build
--- that runs says so. The sweep drops a secret no manifest of its installation declares.
+-- Where a value goes, how, and whether the addon sees it the manifest of the build that runs says.
+-- terms are those the admin entered the value for or agreed to since (spec.SecretTerms): a build that
+-- does more with it has none. By default a secret goes nowhere. The sweep drops a secret no manifest
+-- of its installation declares.
 CREATE TABLE addon_secrets (
   iid        TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   name       TEXT   NOT NULL CHECK (name ~ '^[a-z][a-z0-9_]{0,63}$'),
   key_id     TEXT   NOT NULL CHECK (key_id ~ '^[0-9a-f]{16}$'),
   nonce      BYTEA  NOT NULL CHECK (octet_length(nonce) = 12),
   ciphertext BYTEA  NOT NULL CHECK (octet_length(ciphertext) BETWEEN 17 AND 8208),
+  terms      TEXT   NOT NULL DEFAULT '{}',
   set_at     BIGINT NOT NULL,
   set_by     BIGINT REFERENCES admins(id) ON DELETE SET NULL,
   PRIMARY KEY (iid, name)

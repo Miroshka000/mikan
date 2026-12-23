@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 	"github.com/jackc/pgx/v5"
 	"github.com/metacubex/age"
 
@@ -202,7 +203,7 @@ func TestTelegramBackupKeepsTheAddonsSecretsSealed(t *testing.T) {
 		return v3secrets.NewService(keys, v3store.NewSecrets(st.Q, time.Now))
 	}
 	if err := old.Tx(ctx, func(q *db.Queries) error {
-		return secretsOf(old, "0a").Put(ctx, q, "crm", map[string]string{"api_key": value}, 0)
+		return secretsOf(old, "0a").Put(ctx, q, "crm", map[string]string{"api_key": value}, nil, 0)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +228,7 @@ func TestTelegramBackupKeepsTheAddonsSecretsSealed(t *testing.T) {
 
 	live := restoredElsewhere(t, dump)
 	state := func(s *v3secrets.Service) v3secrets.State {
-		states, err := s.State(ctx, "crm", []string{"api_key"})
+		states, err := s.State(ctx, "crm", map[string]manifest.Secret{"api_key": {}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -243,7 +244,7 @@ func TestTelegramBackupKeepsTheAddonsSecretsSealed(t *testing.T) {
 	if got := state(brought); got != v3secrets.StateSet {
 		t.Errorf("by the old server's key: %s", got)
 	}
-	if got, err := brought.Values(ctx, "crm", []string{"api_key"}); err != nil || got[0] != value {
+	if got, err := brought.Values(ctx, "crm", []string{"api_key"}, nil); err != nil || got[0] != value {
 		t.Errorf("by the old server's key: %q, %v", got, err)
 	}
 }

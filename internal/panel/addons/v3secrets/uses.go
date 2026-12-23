@@ -72,7 +72,7 @@ func (s userSecrets) Open(ctx context.Context, names []string) ([]netfetch.Secre
 	if err != nil {
 		return nil, err
 	}
-	ref, err := s.uses.secrets.ByReference(ctx, s.user.IID, s.user.Item, names)
+	ref, err := s.uses.secrets.ByReference(ctx, s.user.IID, s.user.Item, names, build.Manifest.Secrets)
 	if err != nil {
 		return nil, refusedUse(err)
 	}
@@ -100,7 +100,7 @@ func (u *Uses) Read(ctx context.Context, user User, name string) (string, error)
 	if build.Manifest.Secrets[name].Delivery != manifest.DeliveryValue {
 		return "", netfetch.RefOnly(name)
 	}
-	values, err := u.secrets.Values(ctx, user.IID, []string{name})
+	values, err := u.secrets.Values(ctx, user.IID, []string{name}, build.Manifest.Secrets)
 	if err != nil {
 		return "", refusedUse(err)
 	}
