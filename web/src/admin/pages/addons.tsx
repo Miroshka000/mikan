@@ -6,6 +6,7 @@ import { Tabs } from "../../components/tabs";
 import { Button, PageHeader, Spinner } from "../../components/ui";
 import { t } from "../../i18n";
 import { ADDON_TABS, type AddonsSearch } from "../search";
+import { AddonLocalInstall } from "./addon-local-install";
 import { CatalogTab } from "./addons-catalog";
 import { CommunityTab } from "./addons-community";
 import { InstalledTab, type AddonActions } from "./addons-installed";
@@ -61,6 +62,7 @@ export function AddonsPage() {
             <Button onClick={() => setSourcesOpen(true)}>
               <Link2 size={16} aria-hidden /> {t("sources.open")}
             </Button>
+            <AddonLocalInstall />
             <Button onClick={() => act.own(null)} disabled={!ready} title={!ready && m ? t("addons.ownUnavailable") : undefined}>
               <Wrench size={16} aria-hidden /> {t("market.own")}
             </Button>

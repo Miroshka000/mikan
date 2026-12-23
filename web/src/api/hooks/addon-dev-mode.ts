@@ -29,9 +29,10 @@ function keepUntil(qc: QueryClient, until?: string) {
   qc.setQueryData(meQuery.queryKey, (me: Schemas["MeBody"] | undefined) => me && { ...me, addon_dev_mode_until: until });
 }
 
-/** Reads again what the mode decides: the admin's me, and the menu, where a suspended addon has no pages. */
+/** Reads again what the mode decides: the admin's me, the installations, whose permissions it suspends, and the menu, where a suspended addon has no pages. */
 function readAgain(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: meQuery.queryKey });
+  void qc.invalidateQueries({ queryKey: qk.addonInstalls });
   void qc.invalidateQueries({ queryKey: qk.addonMenu });
 }
 
