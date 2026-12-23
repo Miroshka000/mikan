@@ -11,6 +11,7 @@ import (
 // Areas are the operations by their tag in the reference.
 type Areas struct {
 	Accounts     AccountsArea
+	Bot          BotArea
 	Campaigns    CampaignsArea
 	Filters      FiltersArea
 	Inbounds     InboundsArea
@@ -33,6 +34,7 @@ type Areas struct {
 func areasOf(c *Client) Areas {
 	return Areas{
 		Accounts:     AccountsArea{c: c},
+		Bot:          BotArea{c: c},
 		Campaigns:    CampaignsArea{c: c},
 		Filters:      FiltersArea{c: c},
 		Inbounds:     InboundsArea{c: c},
@@ -135,6 +137,12 @@ func (a AccountsArea) GetShop(ctx context.Context) (*Shop, error) {
 	return pointerTo[Shop](ctx, a.c, "get-shop", Request{})
 }
 
+// GetUserAnnotations is get-user-annotations, GET /api/v1/users/{id}/annotations. Scope
+// users:annotate.
+func (a AccountsArea) GetUserAnnotations(ctx context.Context, id int64) (*AddonAnnotations, error) {
+	return pointerTo[AddonAnnotations](ctx, a.c, "get-user-annotations", Request{Path: []string{strconv.FormatInt(id, 10)}})
+}
+
 // GetUserGrantsLeft is get-user-grants-left, GET /api/v1/users/{id}/grants-left. Scope users:read.
 func (a AccountsArea) GetUserGrantsLeft(ctx context.Context, id int64) (*GrantsLeft, error) {
 	return pointerTo[GrantsLeft](ctx, a.c, "get-user-grants-left", Request{Path: []string{strconv.FormatInt(id, 10)}})
@@ -206,6 +214,12 @@ func (a AccountsArea) ListAccountPromocodes(ctx context.Context, account string)
 	return pointerTo[AddonPromocodesOutputBody](ctx, a.c, "list-account-promocodes", Request{Path: []string{account}})
 }
 
+// PutUserAnnotations is put-user-annotations, PUT /api/v1/users/{id}/annotations. Scope
+// users:annotate.
+func (a AccountsArea) PutUserAnnotations(ctx context.Context, id int64, body PutAnnotationsInputBody) error {
+	return a.c.Do(ctx, operations["put-user-annotations"], Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body}, nil)
+}
+
 // ReissueAccountUser is reissue-account-user, POST /api/v1/accounts/{account}/users/{id}/reissue.
 // Scope accounts:act. Only in an interaction of the subscriber.
 func (a AccountsArea) ReissueAccountUser(ctx context.Context, account string, id int64) (*AddonAccountReissueOutputBody, error) {
@@ -259,6 +273,25 @@ func (a AccountsArea) UnbindAccountDevice(ctx context.Context, account string, i
 // billing:invoice. Only in an interaction of the subscriber.
 func (a AccountsArea) UpdateAccountTopup(ctx context.Context, account string, id int64, body AddonTopupAmountInputBody) (*AccountTopup, error) {
 	return pointerTo[AccountTopup](ctx, a.c, "update-account-topup", Request{Path: []string{account, strconv.FormatInt(id, 10)}, Body: body})
+}
+
+// BotArea calls the operations of the tag bot.
+type BotArea struct{ c *Client }
+
+// GetBotConfig is get-bot-config, GET /api/v1/bot/config. Scope bot:holder.
+func (a BotArea) GetBotConfig(ctx context.Context) (*AddonBotConfig, error) {
+	return pointerTo[AddonBotConfig](ctx, a.c, "get-bot-config", Request{})
+}
+
+// ListBotChats is list-bot-chats, GET /api/v1/bot/chats. Scope bot:chats.
+func (a BotArea) ListBotChats(ctx context.Context) (*AddonBotChatsOutputBody, error) {
+	return pointerTo[AddonBotChatsOutputBody](ctx, a.c, "list-bot-chats", Request{})
+}
+
+// SendSubscriptionLink is send-subscription-link, POST /api/v1/bot/subscription-link. Scope
+// bot:holder.
+func (a BotArea) SendSubscriptionLink(ctx context.Context, body AddonSubscriptionLinkInputBody) error {
+	return a.c.Do(ctx, operations["send-subscription-link"], Request{Body: body}, nil)
 }
 
 // CampaignsArea calls the operations of the tag campaigns.

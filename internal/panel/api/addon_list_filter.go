@@ -129,7 +129,7 @@ func (p listPage) after(cursor string) (int64, bool) {
 func openUsersArgs(o v3store.OpenUsers, f userFilter, page listPage) db.ListOpenUsersParams {
 	return db.ListOpenUsersParams{
 		AllUsers: o.All, OwnIid: o.OwnIID, ContactsIid: o.ContactsIID, ContactsSince: o.ContactsSince, BySegment: o.BySegment,
-		Tariffs: o.Tariffs, Groups: o.Groups, Folders: o.Folders, Tags: o.Tags, SegmentStates: o.States, Now: o.Now, ExpiringWithin: o.ExpiringWithinSeconds,
+		Tariffs: o.Tariffs, Groups: o.Groups, Folders: o.Folders, Tags: o.Tags, SegmentStates: o.States, Annotations: o.Annotations, Now: o.Now, ExpiringWithin: o.ExpiringWithinSeconds,
 		Q: []byte(f.query), SearchName: f.search.name, AnyFolder: f.folder.any, FolderID: f.folder.id, AnyGroup: f.group.any, GroupID: f.group.id,
 		Source: f.sourceArg(), Hidden: f.hiddenArg(), States: f.states(), Before: page.before, Lim: page.fetch(),
 	}
@@ -140,7 +140,7 @@ func (h *handlers) openUsersOf(ctx context.Context, f v3auth.ListFilter, ids []i
 	o := v3store.OpenUsersOf(f, h.d.Now())
 	return h.d.Store.Q.ListOpenUsersOf(ctx, db.ListOpenUsersOfParams{
 		AllUsers: o.All, OwnIid: o.OwnIID, ContactsIid: o.ContactsIID, ContactsSince: o.ContactsSince, BySegment: o.BySegment,
-		Tariffs: o.Tariffs, Groups: o.Groups, Folders: o.Folders, Tags: o.Tags, SegmentStates: o.States, Now: o.Now, ExpiringWithin: o.ExpiringWithinSeconds,
+		Tariffs: o.Tariffs, Groups: o.Groups, Folders: o.Folders, Tags: o.Tags, SegmentStates: o.States, Annotations: o.Annotations, Now: o.Now, ExpiringWithin: o.ExpiringWithinSeconds,
 		Ids: ids,
 	})
 }
@@ -151,7 +151,7 @@ func (h *handlers) openPlaces(ctx context.Context, f v3auth.ListFilter) (folders
 	o := v3store.OpenUsersOf(f, h.d.Now())
 	rows, err := h.d.Store.Q.CountOpenUsersByPlace(ctx, db.CountOpenUsersByPlaceParams{
 		AllUsers: o.All, OwnIid: o.OwnIID, ContactsIid: o.ContactsIID, ContactsSince: o.ContactsSince, BySegment: o.BySegment,
-		Tariffs: o.Tariffs, Groups: o.Groups, Folders: o.Folders, Tags: o.Tags, SegmentStates: o.States, Now: o.Now, ExpiringWithin: o.ExpiringWithinSeconds,
+		Tariffs: o.Tariffs, Groups: o.Groups, Folders: o.Folders, Tags: o.Tags, SegmentStates: o.States, Annotations: o.Annotations, Now: o.Now, ExpiringWithin: o.ExpiringWithinSeconds,
 	})
 	if err != nil {
 		return nil, nil, err

@@ -44,7 +44,7 @@ func (h *handlers) openPayments(ctx context.Context, in *listPaymentsInput, open
 	o, madeBy, payersOf := h.openMoney(opens)
 	found, err := h.d.Store.Q.ListOpenPayments(ctx, db.ListOpenPaymentsParams{
 		AllUsers: o.All, OwnIid: o.OwnIID, ContactsIid: o.ContactsIID, ContactsSince: o.ContactsSince, BySegment: o.BySegment,
-		Tariffs: o.Tariffs, Groups: o.Groups, Folders: o.Folders, Tags: o.Tags, SegmentStates: o.States, Now: o.Now, ExpiringWithin: o.ExpiringWithinSeconds,
+		Tariffs: o.Tariffs, Groups: o.Groups, Folders: o.Folders, Tags: o.Tags, SegmentStates: o.States, Annotations: o.Annotations, Now: o.Now, ExpiringWithin: o.ExpiringWithinSeconds,
 		MadeBy: madeBy, PayersOf: payersOf, Status: in.Status, Provider: in.Provider, UserID: in.UserID, Before: page.before, Lim: page.fetch(),
 	})
 	if err != nil {
@@ -67,7 +67,7 @@ func (h *handlers) openTopups(ctx context.Context, in *listTopupsInput, opens v3
 	o, madeBy, payersOf := h.openMoney(opens)
 	found, err := h.d.Store.Q.ListOpenTopups(ctx, db.ListOpenTopupsParams{
 		AllUsers: o.All, OwnIid: o.OwnIID, ContactsIid: o.ContactsIID, ContactsSince: o.ContactsSince, BySegment: o.BySegment,
-		Tariffs: o.Tariffs, Groups: o.Groups, Folders: o.Folders, Tags: o.Tags, SegmentStates: o.States, Now: o.Now, ExpiringWithin: o.ExpiringWithinSeconds,
+		Tariffs: o.Tariffs, Groups: o.Groups, Folders: o.Folders, Tags: o.Tags, SegmentStates: o.States, Annotations: o.Annotations, Now: o.Now, ExpiringWithin: o.ExpiringWithinSeconds,
 		MadeBy: madeBy, PayersOf: payersOf, Status: in.Status, Before: page.before, Lim: page.fetch(),
 	})
 	if err != nil {

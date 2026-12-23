@@ -168,7 +168,7 @@ func (h *handlers) torrentHits(ctx context.Context, p db.ListTorrentHitsParams) 
 	o := v3store.OpenUsersOf(opens, h.d.Now())
 	open, err := h.d.Store.Q.ListOpenTorrentHits(ctx, db.ListOpenTorrentHitsParams{
 		AllUsers: o.All, OwnIid: o.OwnIID, ContactsIid: o.ContactsIID, ContactsSince: o.ContactsSince, BySegment: o.BySegment,
-		Tariffs: o.Tariffs, Groups: o.Groups, Folders: o.Folders, Tags: o.Tags, SegmentStates: o.States, Now: o.Now, ExpiringWithin: o.ExpiringWithinSeconds,
+		Tariffs: o.Tariffs, Groups: o.Groups, Folders: o.Folders, Tags: o.Tags, SegmentStates: o.States, Annotations: o.Annotations, Now: o.Now, ExpiringWithin: o.ExpiringWithinSeconds,
 		UserID: p.UserID, Before: p.Before, Lim: p.Limit,
 	})
 	if err != nil {

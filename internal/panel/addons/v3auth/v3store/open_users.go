@@ -18,6 +18,7 @@ type OpenUsers struct {
 	BySegment                  bool
 	Tariffs, Groups, Folders   []int64
 	Tags, States               []string
+	Annotations                []string // x.<ns>.<key>=<value>
 	Now, ExpiringWithinSeconds int64
 }
 
@@ -30,5 +31,6 @@ func OpenUsersOf(f v3auth.ListFilter, now time.Time) OpenUsers {
 		seg = *f.Segment
 	}
 	o.Tariffs, o.Groups, o.Folders, o.Tags, o.States = orEmpty(seg.Tariffs), orEmpty(seg.Groups), orEmpty(seg.Folders), orEmpty(seg.Tags), orEmpty(seg.States)
+	o.Annotations = carriedOf(seg)
 	return o
 }

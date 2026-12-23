@@ -1,134 +1,77 @@
 # Пример держателя бота на Python
 
-Держатель бота для протокола аддонов Mikan v3. Python 3.11 или новее, только стандартная библиотека: `urllib.request`, `json`, `threading`. Пример написан по спецификации v3 до выхода беты. Ссылки в таблицах ведут на страницы документации аддонов v3.
+Аддон панели Mikan с правом `bot:holder`: ведёт бота сервиса вместо официального. Стоит на [`mikan-addon-sdk`](../../): сессию, очередь, повторы и ключи идемпотентности берёт на себя SDK, в примере остался только бот. Как устроен сам протокол, описано на странице [рантайм](https://miroshka000.github.io/mikan/addons-v3/runtime/).
 
-Тот же бот есть на Go (`sdk/addon-go/examples/holder-bot`) и TypeScript. Настройки и права у примеров одинаковые.
+Тот же бот есть на Go (`sdk/addon-go/examples/holder-bot`) и TypeScript (`sdk/addon-typescript/examples/holder-bot`).
 
-## Что делает пример
+## Что делает
 
-| Сценарий | Как сделан | Раздел |
-|---|---|---|
-| Меню подписки | один запрос `GET /api/v1/accounts/{account}?expand=subscriptions,offers,balance` с заголовком `Mikan-Interaction` | [бот](https://miroshka000.github.io/mikan/addons-v3/bot/), [рантайм](https://miroshka000.github.io/mikan/addons-v3/runtime/) |
-| Покупка | кнопка оффера → выбор способа оплаты → `POST /api/v1/accounts/{account}/invoices` → кнопка-ссылка на `pay_url` из ответа. Ответ 202 `confirmation_pending` значит оплату с баланса: её подтверждает кнопка панели | [переход с v2](https://miroshka000.github.io/mikan/addons-v3/migrate-v2/), [бот](https://miroshka000.github.io/mikan/addons-v3/bot/) |
-| Ссылка подписки | бот ссылку не видит, он шлёт плейсхолдер `{{mikan:sub_link:<user>}}`, а панель подставляет значение. Кнопка «Скопировать» — `copy_text` с плейсхолдером, кнопка «Открыть в Happ» — `url` с `{{mikan:import:happ:<user>}}` | [бот](https://miroshka000.github.io/mikan/addons-v3/bot/) |
-| Итог привязки | код привязки разбирает панель. Держатель получает `/start` без кода и поле `mikan.link` в апдейте: `linked`, `already`, `expired`, `invalid`, `limit` или `asked` | [бот](https://miroshka000.github.io/mikan/addons-v3/bot/) |
-| Уведомления | элементы `bot.notice` в полосе `events`: текст собирается из переменных `vars` (`name`, `tariff`, `until`, `amount`…), сумма приходит как `{minor, currency, exp}` | [бот](https://miroshka000.github.io/mikan/addons-v3/bot/) |
-| Пост в чат персонала | об оплате бот пишет в чаты, которые админ выдал аддону на его странице. Список — `GET /api/v1/bot/chats`, в теме форума ставится `message_thread_id`. В пост не попадают Telegram ID и плейсхолдеры с данными подписчика | [бот](https://miroshka000.github.io/mikan/addons-v3/bot/) |
-| Настройки | форма из `settings` манифеста; `configure` проверяет значения до сохранения, «Проверить» (`check`) открывает страницу статуса через egress-прокси | [манифест](https://miroshka000.github.io/mikan/addons-v3/manifest/), [рантайм](https://miroshka000.github.io/mikan/addons-v3/runtime/) |
+| Сценарий | Как |
+|---|---|
+| Меню подписки | один запрос `get-account` с `expand=subscriptions,offers,balance` рисует весь экран |
+| Итог привязки | код или адрес подписки разбирает панель, бот получает `/start` и итог в `subject.link` |
+| Ссылка подписки | бот шлёт `{{mikan:sub_link:<id>}}` и `{{mikan:import:happ:<id>}}`, ссылку подставляет панель |
+| Покупка | кнопка оффера, выбор способа, `create-account-invoice`, кнопка «Оплатить» с `pay_url`. Оплату с баланса подписчик подтверждает кнопкой панели: статус `confirmation_pending` |
+| Уведомления | `@addon.notice` собирает текст из переменных панели |
+| Пост персоналу | после оплаты пишет во все чаты, которые выдал админ (`list-bot-chats`), в теме форума — с `message_thread_id` |
+| Настройки | `@addon.settings_check` проверяет форму до сохранения, `@addon.check` отвечает кнопке «Проверить» |
 
-Что делает рантайм:
-
-- **Сессия.** Bootstrap-токен `mab_` читается из файла, `POST /api/v1/addon/session` меняет его на `mat_` на 15 минут. Фоновый поток обновляет сессию на 2/3 срока; при 401 `token_expired` запрос повторяется один раз с новым токеном ([рантайм](https://miroshka000.github.io/mikan/addons-v3/runtime/)).
-- **Очередь.** Поток опрашивает `POST /api/v1/addon/inbox/poll` по полосам `events` и `control`. События обрабатываются по порядку id, `ack` двигает курсор только до последнего удачного. Остальное панель доставит снова после аренды в 60 секунд. На элемент `control` бот отвечает по его `lease` ([рантайм](https://miroshka000.github.io/mikan/addons-v3/runtime/)).
-- **Бот.** Апдейты бот читает через прокси панели `<MIKAN_BOT_API>/bot<n>:mbt_…/getUpdates`. Токен бота берётся из файла. В `api.telegram.org` аддон не ходит: egress закрыт ([бот](https://miroshka000.github.io/mikan/addons-v3/bot/), [прокси](https://miroshka000.github.io/mikan/addons-v3/proxy/)).
-- **Внешние запросы.** Обращения к панели идут напрямую: прокси для них выключен явно. Внешние запросы идут только через `HTTPS_PROXY`: в контейнере нет DNS, и запрос мимо прокси просто не выйдет ([прокси](https://miroshka000.github.io/mikan/addons-v3/proxy/)).
-- **Идемпотентность.** Каждое изменение несёт `Idempotency-Key`: счёт — `itx:<взаимодействие>:<update_id>.<n>`, `ack` — `ack:events:<id>`, ответ на элемент — `lease:<lease>`. Повтор после обрыва сети поэтому безопасен ([рантайм](https://miroshka000.github.io/mikan/addons-v3/runtime/)).
-- **Ошибки.** У операций `/api/v1` код ошибки берётся из `detail` (RFC 9457).
-- **Отказы прокси Bot API.** Они приходят в формате Bot API: `error_code` — статус HTTP, код панели — первое слово `description` до двоеточия, при 429 есть `parameters.retry_after`. На `rate_limited` и 5xx бот повторяет запрос с паузой по `Retry-After`. `budget_exhausted`, `scope_denied` и подобные возвращаются вызывающему коду. Отказы `epoch_stale`, `grant_suspended`, `grant_digest`, `not_approved` и `bootstrap_invalid` завершают процесс с причиной ([справочник ошибок](https://miroshka000.github.io/mikan/addons-v3/reference/errors/)).
+Подробнее — на страницах [бот](https://miroshka000.github.io/mikan/addons-v3/bot/) и [манифест](https://miroshka000.github.io/mikan/addons-v3/manifest/).
 
 ## Файлы
 
 | Файл | Что в нём |
 |---|---|
-| `bot.py` | вход: потоки, сигналы, `--dry-run` |
-| `app.py` | сборка частей; общая для настоящего запуска и `--dry-run` |
-| `config.py` | переменные окружения и файлы токенов |
-| `transport.py` | HTTP на urllib: напрямую к панели, через egress-прокси наружу |
-| `panel.py` | клиент API аддонов: рукопожатие, обновление `mat_`, повторы |
-| `problems.py` | коды ошибок [справочник ошибок](https://miroshka000.github.io/mikan/addons-v3/reference/errors/) |
-| `bot_api.py` | прокси Bot API держателя |
-| `holder.py` | апдейты: `/start`, меню, покупка, ссылка, итог привязки |
-| `screens.py` | тексты и клавиатуры экранов, без ввода-вывода |
-| `texts.py` | все тексты для подписчиков и персонала |
-| `inbox.py` | очередь `inbox`: события и `control` |
-| `notices.py` | уведомления `bot:notices` |
-| `staff.py` | посты в выданные чаты |
-| `control.py` | `configure`, `check`, `settings.changed`, `grant.changed`, `stop` |
-| `settings_store.py` | значения настроек админа: читаются при старте и после каждого `settings.changed` |
-| `egress.py` | проверка страницы статуса через egress-прокси |
-| `dry_run.py` | панель-заглушка для `--dry-run` |
-| `tests/` | тесты против заглушки панели: настройки и `ref` из манифеста |
-| `mikan.addon.json` | манифест v3 |
+| `bot.py`, `holder.py` | запуск и обработчики |
+| `updates.py` | цикл `getUpdates`, команды и кнопки |
+| `menu.py` | меню, покупка, ссылка |
+| `screens.py` | тексты и кнопки, без сети |
+| `notices.py` | уведомления и посты персоналу |
+| `settings.py` | форма настроек и «Проверить» |
+| `telegram.py` | клиент Bot API: пример обходится без фреймворка |
+| `tests/` | сценарии и заглушка панели |
+| `mikan.addon.json` | манифест: права, настройки, `contributes.bot.holder` |
 | `Dockerfile` | образ аддона |
 
-## Окружение и файлы
+## На что посмотреть
 
-Всё это хост кладёт в контейнер сам ([рантайм](https://miroshka000.github.io/mikan/addons-v3/runtime/)). Портов наружу у аддона нет.
+- **Повторы.** Ключ счёта SDK строит из `update_id`, если контекст дал `addon.from_update`. Апдейт, который пришёл ещё раз, получит тот же счёт, а второе нажатие — новый. Сам пример ключей не составляет.
+- **Уведомления приходят снова после ошибки.** Поэтому пост персоналу и свежее меню после оплаты ошибкой не считаются: подписчик получил бы уведомление дважды. Отказ, который не изменится (бота заблокировали), уведомление пропускает.
+- **Оффер читается заново** перед счётом: цена могла измениться. У продлений разных подписок один `id`, поэтому в кнопке есть и подписка.
+- **Остановка.** Апдейт, начатый до остановки, бот доводит до конца и подтверждает, остальные придут после запуска.
+- **Сообщения.** После обрыва связи сообщение могло уйти, и бот его не повторяет, только после короткого 429. Уведомление после обрыва придёт снова и может повториться.
+- Имени подписки в меню нет: для него нужно право `users:read` с `pii`, а пример просит только то, чем пользуется.
+- Тексты уведомлений зашиты в коде. Тексты админа отдаёт операция `get-bot-config`.
 
-| Что | Пример | Зачем |
-|---|---|---|
-| `MIKAN_API` | `http://172.30.0.1:8081` | слушатель аддонов на шлюзе моста |
-| `MIKAN_BOT_API` | `http://172.30.0.1:8081` | база прокси Bot API держателя |
-| `MIKAN_IID` | `holder-bot-py` | id установки, для журнала |
-| `HTTPS_PROXY`, `NO_PROXY` | `http://172.30.0.1:3128`, `172.30.0.1` | egress-прокси и исключение для панели |
-| `/run/mikan/bootstrap` | `mab_…` | обменивается на `mat_` |
-| `/run/mikan/bot_token` | `<n>:mbt_…` | токен прокси Bot API на эпоху контейнера |
-| `MIKAN_BOOTSTRAP_FILE`, `MIKAN_BOT_TOKEN_FILE` | путь | только для своего процесса вне контейнера: где лежат файлы, которые записал `mikan addon credentials` |
+## Тесты
 
-Токенов в переменных окружения нет, только в файлах ([рантайм](https://miroshka000.github.io/mikan/addons-v3/runtime/)). В журнал токены не попадают: их держит тип `Secret`.
+Сценарии идут против заглушки панели, сеть не нужна.
 
-## Права и настройки
-
-Права в `mikan.addon.json`:
-
-- `bot:holder` — вести бота; опасность `crit`, в реестре ручное ревью;
-- `bot:notices` — уведомления об оплатах, сроках и трафике тех, кто писал боту;
-- `bot:chats` — посты в выданные чаты. Право необязательное: без него бот работает, только без постов персоналу;
-- `accounts:read` — меню собеседника;
-- `billing:invoice` — счета через кассу панели.
-
-Настройки:
-
-- `welcome` — приветствие над меню;
-- `staff_posts` — писать ли об оплатах в чат персонала;
-- `status_url` — страница статуса. Поле с `x-mikan-egress` и `x-mikan-links`: после согласия админа хост попадает и в egress, и в разрешённые ссылки сообщений. Поэтому кнопка «Статус сервиса» проходит проверку ссылок, а «Проверить» может открыть страницу.
-
-Ссылки в приветствии проверяются по [бот](https://miroshka000.github.io/mikan/addons-v3/bot/). Ссылка на хост не из списка даёт 403 `link_host_denied`.
-
-## Проверка без панели
+Нужен Python 3.11 или новее.
 
 ```sh
-python -m py_compile bot.py
-python bot.py --dry-run
+pip install mikan-addon-sdk
 python -m unittest discover -s tests
 ```
 
-`--dry-run` запускает тот же код против заглушки панели и печатает каждый запрос: метод, адрес, `Mikan-Interaction`, `Idempotency-Key`, тело. Токены не печатаются. В сеть ничего не уходит. Сценарий: рукопожатие, настройки, выданные чаты, четыре апдейта (`/start` после привязки, выбор оффера, счёт, ссылка), затем три опроса очереди (`configure` с уведомлением об оплате, `check`, `settings.changed`). Тесты в `tests/` проверяют против такой же заглушки настройки и `ref` в рукопожатии, тоже без сети.
+В репозитории SDK берётся из соседней папки: `PYTHONPATH=../..`, из зависимостей нужен только `httpx2`.
 
-## Запуск против панели после беты
+## Запуск
 
-Бета панели с v3 ещё не вышла, поэтому команды ниже взяты из спецификации ([рантайм](https://miroshka000.github.io/mikan/addons-v3/runtime/), [примеры](https://miroshka000.github.io/mikan/addons-v3/examples/)) и могут уточниться.
+Замените в `mikan.addon.json` `ref` и `publisher` на свои. Для установки без подписи уберите `publisher` и поставьте `ref` вида `local/<имя>`.
 
-**В контейнере.**
-1. Создайте свой ключ издателя и пространство имён и замените `example` в `ref` и `publisher` манифеста ([манифест](https://miroshka000.github.io/mikan/addons-v3/manifest/)).
-2. `mikan-addon pack` соберёт образ и запишет его digest в `runtime.digest`, `mikan-addon sign` подпишет манифест.
-3. Поставьте аддон в панели как `local` или через свой источник. Админ увидит окно согласия: `bot:holder` критичный, нужны пароль и код 2FA, если 2FA включена.
-4. На странице аддона выдайте чат персонала, если нужны посты ([бот](https://miroshka000.github.io/mikan/addons-v3/bot/)).
-
-**Своим процессом на сервере панели** (уровень `local`, [рантайм](https://miroshka000.github.io/mikan/addons-v3/runtime/), [свой бот](https://miroshka000.github.io/mikan/addons-v3/own-bot/)):
-1. В манифесте поставьте `"runtime": {"type": "external"}`.
-2. `mikan addon credentials <iid> --owner <uid>` запишет bootstrap и токен бота в файлы, которые может читать этот пользователь.
-3. Запустите:
+**Контейнером.** На сервере панели:
 
 ```sh
-MIKAN_API=http://127.0.0.1:<порт> MIKAN_BOT_API=http://127.0.0.1:<порт> \
-MIKAN_BOOTSTRAP_FILE=<файл bootstrap> MIKAN_BOT_TOKEN_FILE=<файл токена> \
-python bot.py
+mikan addon build <папка примера>
 ```
 
-Для своего процесса egress-прокси хост не ставит. Без `HTTPS_PROXY` проверка страницы статуса идёт напрямую.
+Затем поставьте аддон в панели и выдайте ему бота. Чат персонала админ выдаёт на странице аддона. Версию SDK задаёт `ARG SDK` в `Dockerfile`; вместо неё можно назвать колесо, которое лежит в папке примера: `./mikan_addon_sdk-1.0.0-py3-none-any.whl`.
 
-`mikan addon rotate <iid>` открывает новую эпоху. Старые токены гаснут, процесс получает `epoch_stale` и завершается; перезапустите его с новыми файлами.
+**Своим процессом** ([свой бот](https://miroshka000.github.io/mikan/addons-v3/own-bot/)). Заведите установку с рантаймом `external` и выпишите файлы:
 
-## Что пример предполагает
-
-Формы ответов взяты из [справочника операций](https://miroshka000.github.io/mikan/addons-v3/reference/operations/). Где там только пример, пример бота читает так, как написано ниже, и переносит отсутствие поля без падения:
-
-- `GET /api/v1/accounts/{account}?expand=…`: `subscriptions[]` с `user`, `name`, `tariff`, `until`; `offers[]` с `id`, `kind`, `user`, `title`, `price`, `methods[]`; `balance` как сумма;
-- `POST …/invoices`: `pay_url` и `amount`;
-- `GET /api/v1/bot/chats`: `items[]` с `id`, `type`, `title`, `thread_id`, `granted_at`;
-- `GET /api/v1/addon/settings`: значения в `values`;
-- вердикт `configure` лежит в `result` ответа на элемент: `{"ok": true, "result": {"ok": false, "problems": [...]}}`;
-- `configure` только проверяет значения, а сохранённые бот перечитывает по `settings.changed`: админ может сохранить и принудительно;
-- `ref` и версию для рукопожатия бот берёт из своего `mikan.addon.json`;
-- после уведомления об оплате бот берёт из него `account` и `interaction` и сразу присылает свежее меню.
+```sh
+mikan addon credentials <iid> --owner "$(id -u)"
+MIKAN_API=<адрес> MIKAN_BOT_API=<адрес> MIKAN_BOOTSTRAP_FILE=<файл> MIKAN_BOT_TOKEN_FILE=<файл> \
+  python bot.py
+```

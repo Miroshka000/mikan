@@ -38,6 +38,7 @@ var goesWithRemoval = map[string]string{
 // staysAfterRemoval are the tables whose rows a removal leaves, and why the pair that installs the
 // addon again may find them.
 var staysAfterRemoval = map[string]string{
+	"addon_annotations":  "what it put on subscriptions waits 30 days with the KV (§9.4)",
 	"addon_account_refs": "the handles of the accounts the KV names, 30 days with it (§9.4)",
 	"addon_activity":     "what it read and was refused is asked after it is gone, as what it sent out is",
 	"addon_bot_use":      "what it did as the bot is asked after it is gone, as what it sent out is",

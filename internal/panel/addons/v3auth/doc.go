@@ -46,6 +46,8 @@
 //	    expires_at bigint NULL (NULL for own), PK (iid, kind, object_id, source))        §4.7
 //	addon_contacts(iid, tg_id bigint, first_at, last_at, PK (iid, tg_id))               §4.7
 //	addon_account_refs(iid, ref text, tg_id bigint, PK (iid, ref), UNIQUE (iid, tg_id)) §4.7
+//	addon_annotations(iid → addon_installs, user_id → users, both ON DELETE CASCADE, key,
+//	    value text, updated_at, PK (iid, user_id, key)), INDEX (user_id)                  §4.3
 //	addon_events.subject_state jsonb NULL (events.SubjectState), beside the events of migration
 //	    0027                                                                              §7.3
 //	addon_events.iid NULL → addon_installs ON DELETE CASCADE: the one installation an event is

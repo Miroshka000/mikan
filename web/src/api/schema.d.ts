@@ -5703,6 +5703,30 @@ export interface paths {
         patch: operations["update-user"];
         trace?: never;
     };
+    "/api/v1/users/{id}/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Свои пометки аддона на подписке
+         * @description Только на слушателе аддонов. Пометок других аддонов в ответе нет.
+         */
+        get: operations["get-user-annotations"];
+        /**
+         * Заменить свои пометки на подписке
+         * @description Только на слушателе аддонов. Ключ, которого нет в теле, удаляется. В сегменте ключ `tier` — это `x.<ns>.tier`.
+         */
+        put: operations["put-user-annotations"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{id}/app-reports": {
         parameters: {
             query?: never;
@@ -6693,6 +6717,12 @@ export interface components {
             installs: components["schemas"]["AddonUnreadAlerts"][];
             /** Format: int64 */
             total: number;
+        };
+        AddonAnnotations: {
+            /** @description Свои пометки аддона: ключ и текст */
+            annotations: {
+                [key: string]: string;
+            };
         };
         AddonApproveInputBody: {
             /** @description Админ подтвердил, что код не проверен mikan (requires_ack) */
@@ -14082,6 +14112,14 @@ export interface components {
             shared?: boolean;
             title: string;
             type: string;
+        };
+        PutAnnotationsInputBody: {
+            /** @description Весь набор: до 20 ключей из a-z, 0-9 и _ длиной до 32 знаков, значение — до 256 байт */
+            annotations: {
+                [key: string]: string;
+            };
+        } & {
+            [key: string]: unknown;
         };
         PutAppIconInputBody: {
             /** @description Картинка в base64: PNG, JPEG или WebP до 128 КБ, лучше квадратная. SVG не принимается */
@@ -30200,6 +30238,72 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UserView"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-user-annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id подписки */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonAnnotations"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-user-annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id подписки */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutAnnotationsInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

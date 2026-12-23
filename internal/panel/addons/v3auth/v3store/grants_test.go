@@ -618,6 +618,8 @@ func TestRemove(t *testing.T) {
 	addInteraction(t, w.st, "itx_s", worldIID, worldStart.Add(time.Hour).Unix())
 	for _, q := range []string{
 		`INSERT INTO addon_account_refs (iid, ref, tg_id) VALUES ($1, 'acc_x', 42)`,
+		`WITH u AS (INSERT INTO users (id, name, sub_token, period_start, created_at, updated_at) VALUES (8, 'b', 'b', 0, 0, 0) RETURNING id)
+			INSERT INTO addon_annotations (iid, user_id, key, value, updated_at) SELECT $1, id, 'k', 'v', 1 FROM u`,
 		`INSERT INTO addon_kv (addon_id, key, value, version, updated_at) VALUES ($1, 'k', 'v', 1, 1)`,
 		`UPDATE addon_installs SET handle_key = decode(repeat('ab', 32), 'hex') WHERE iid = $1`,
 	} {
@@ -646,6 +648,9 @@ func TestRemove(t *testing.T) {
 	}
 	if n := countRows(t, w.st, `SELECT count(*) FROM addon_account_refs WHERE iid = $1`, worldIID); n != 1 {
 		t.Errorf("the refs of the handles: %d rows", n)
+	}
+	if n := countRows(t, w.st, `SELECT count(*) FROM addon_annotations WHERE iid = $1`, worldIID); n != 1 {
+		t.Errorf("annotations: %d rows", n)
 	}
 	if n := countRows(t, w.st, `SELECT count(*) FROM addon_kv WHERE addon_id = $1`, worldIID); n != 1 {
 		t.Errorf("KV: %d rows", n)

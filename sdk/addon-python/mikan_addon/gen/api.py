@@ -531,6 +531,26 @@ class AddonAccountUnbindOutputBody:
 
 
 @dataclass(slots=True, kw_only=True)
+class AddonAnnotations:
+    annotations: dict[str, str]
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonAnnotations:
+        found = codec.members("AddonAnnotations", value)
+        return cls(
+            annotations=found.get("annotations"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "annotations": self.annotations,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
 class AddonBalanceHistoryOutputBody:
     items: list[BalanceEntry]
     next_cursor: str | None
@@ -548,6 +568,274 @@ class AddonBalanceHistoryOutputBody:
             {
                 "items": self.items,
                 "next_cursor": self.next_cursor,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonBotButton:
+    action: str
+    icon: str | None = None
+    id: str
+    on: bool
+    page: str | None = None
+    row: bool
+    text: str
+    url: str | None = None
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonBotButton:
+        found = codec.members("AddonBotButton", value)
+        return cls(
+            action=found.get("action"),
+            icon=found.get("icon"),
+            id=found.get("id"),
+            on=found.get("on"),
+            page=found.get("page"),
+            row=found.get("row"),
+            text=found.get("text"),
+            url=found.get("url"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "action": self.action,
+                "id": self.id,
+                "on": self.on,
+                "row": self.row,
+                "text": self.text,
+            },
+            {
+                "icon": self.icon,
+                "page": self.page,
+                "url": self.url,
+            },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonBotChannel:
+    id: int | None
+    required: bool
+    url: str
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonBotChannel:
+        found = codec.members("AddonBotChannel", value)
+        return cls(
+            id=found.get("id"),
+            required=found.get("required"),
+            url=found.get("url"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "id": self.id,
+                "required": self.required,
+                "url": self.url,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonBotChat:
+    granted_at: datetime
+    id: int
+    thread_id: int | None = None
+    title: str
+    # Known values: group, supergroup, channel.
+    type: str
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonBotChat:
+        found = codec.members("AddonBotChat", value)
+        return cls(
+            granted_at=codec.optional(codec.time, found.get("granted_at")),
+            id=found.get("id"),
+            thread_id=found.get("thread_id"),
+            title=found.get("title"),
+            type=found.get("type"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "granted_at": self.granted_at,
+                "id": self.id,
+                "title": self.title,
+                "type": self.type,
+            },
+            {
+                "thread_id": self.thread_id,
+            },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonBotChatsOutputBody:
+    items: list[AddonBotChat]
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonBotChatsOutputBody:
+        found = codec.members("AddonBotChatsOutputBody", value)
+        return cls(
+            items=codec.optional(codec.list_of(AddonBotChat.from_json), found.get("items")),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "items": self.items,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonBotConfig:
+    channel: AddonBotChannel
+    clean_chat: bool
+    lang: str
+    menu: list[AddonBotButton]
+    mini_app: bool
+    notify: AddonBotNotify
+    promo_button: bool
+    quiet_night: AddonBotNight
+    texts: AddonBotTexts
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonBotConfig:
+        found = codec.members("AddonBotConfig", value)
+        return cls(
+            channel=codec.optional(AddonBotChannel.from_json, found.get("channel")),
+            clean_chat=found.get("clean_chat"),
+            lang=found.get("lang"),
+            menu=codec.optional(codec.list_of(AddonBotButton.from_json), found.get("menu")),
+            mini_app=found.get("mini_app"),
+            notify=codec.optional(AddonBotNotify.from_json, found.get("notify")),
+            promo_button=found.get("promo_button"),
+            quiet_night=codec.optional(AddonBotNight.from_json, found.get("quiet_night")),
+            texts=codec.optional(AddonBotTexts.from_json, found.get("texts")),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "channel": self.channel,
+                "clean_chat": self.clean_chat,
+                "lang": self.lang,
+                "menu": self.menu,
+                "mini_app": self.mini_app,
+                "notify": self.notify,
+                "promo_button": self.promo_button,
+                "quiet_night": self.quiet_night,
+                "texts": self.texts,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonBotNight:
+    from_: int
+    to: int
+    tz: str
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonBotNight:
+        found = codec.members("AddonBotNight", value)
+        return cls(
+            from_=found.get("from"),
+            to=found.get("to"),
+            tz=found.get("tz"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "from": self.from_,
+                "to": self.to,
+                "tz": self.tz,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonBotNotify:
+    expire_1d: bool
+    expire_3d: bool
+    expired: bool
+    traffic_100: bool
+    traffic_90: bool
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonBotNotify:
+        found = codec.members("AddonBotNotify", value)
+        return cls(
+            expire_1d=found.get("expire_1d"),
+            expire_3d=found.get("expire_3d"),
+            expired=found.get("expired"),
+            traffic_100=found.get("traffic_100"),
+            traffic_90=found.get("traffic_90"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "expire_1d": self.expire_1d,
+                "expire_3d": self.expire_3d,
+                "expired": self.expired,
+                "traffic_100": self.traffic_100,
+                "traffic_90": self.traffic_90,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonBotTexts:
+    channel: str
+    expired: str
+    expiring: str
+    free_button: str
+    main: str
+    renew: str
+    traffic_90: str
+    traffic_end: str
+    welcome: str
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonBotTexts:
+        found = codec.members("AddonBotTexts", value)
+        return cls(
+            channel=found.get("channel"),
+            expired=found.get("expired"),
+            expiring=found.get("expiring"),
+            free_button=found.get("free_button"),
+            main=found.get("main"),
+            renew=found.get("renew"),
+            traffic_90=found.get("traffic_90"),
+            traffic_end=found.get("traffic_end"),
+            welcome=found.get("welcome"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "channel": self.channel,
+                "expired": self.expired,
+                "expiring": self.expiring,
+                "free_button": self.free_button,
+                "main": self.main,
+                "renew": self.renew,
+                "traffic_90": self.traffic_90,
+                "traffic_end": self.traffic_end,
+                "welcome": self.welcome,
             },
             {},
         )
@@ -699,6 +987,26 @@ class AddonPromocodesOutputBody:
         return codec.fields(
             {
                 "accepts": self.accepts,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonSubscriptionLinkInputBody:
+    user: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonSubscriptionLinkInputBody:
+        found = codec.members("AddonSubscriptionLinkInputBody", value)
+        return cls(
+            user=found.get("user"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "user": self.user,
             },
             {},
         )
@@ -7250,6 +7558,26 @@ class ProtocolSchema:
 
 
 @dataclass(slots=True, kw_only=True)
+class PutAnnotationsInputBody:
+    annotations: dict[str, str]
+
+    @classmethod
+    def from_json(cls, value: Any) -> PutAnnotationsInputBody:
+        found = codec.members("PutAnnotationsInputBody", value)
+        return cls(
+            annotations=found.get("annotations"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "annotations": self.annotations,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
 class PutAppIconInputBody:
     data: str
 
@@ -12393,6 +12721,13 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="users:read",
         since="3.0",
     ),
+    "get-user-annotations": Operation(
+        id="get-user-annotations",
+        method="GET",
+        path="/api/v1/users/{id}/annotations",
+        scope="users:annotate",
+        since="3.0",
+    ),
     "get-user-grants-left": Operation(
         id="get-user-grants-left",
         method="GET",
@@ -12914,6 +13249,14 @@ OPERATIONS: Mapping[str, Operation] = {
         method="PUT",
         path="/api/v1/traffic-detail",
         scope="traffic-control:write",
+        since="3.0",
+        idempotency=True,
+    ),
+    "put-user-annotations": Operation(
+        id="put-user-annotations",
+        method="PUT",
+        path="/api/v1/users/{id}/annotations",
+        scope="users:annotate",
         since="3.0",
         idempotency=True,
     ),
@@ -13564,6 +13907,11 @@ class AccountsArea:
         """get_shop is get-shop, GET /api/v1/shop. Scope catalog:read."""
         return Shop.from_json(await self._caller.json(Call(op=OPERATIONS["get-shop"])))
 
+    async def get_user_annotations(self, id: int) -> AddonAnnotations:
+        """get_user_annotations is get-user-annotations, GET /api/v1/users/{id}/annotations. Scope
+        users:annotate."""
+        return AddonAnnotations.from_json(await self._caller.json(Call(op=OPERATIONS["get-user-annotations"], path=(codec.text(id),))))
+
     async def get_user_grants_left(self, id: int) -> GrantsLeft:
         """get_user_grants_left is get-user-grants-left, GET /api/v1/users/{id}/grants-left. Scope
         users:read."""
@@ -13595,6 +13943,11 @@ class AccountsArea:
         /api/v1/accounts/{account}/promocodes. Scope accounts:read. Only in an interaction of the
         subscriber."""
         return AddonPromocodesOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-account-promocodes"], path=(codec.text(account),))))
+
+    async def put_user_annotations(self, id: int, body: PutAnnotationsInputBody, *, key: str | None = None) -> None:
+        """put_user_annotations is put-user-annotations, PUT /api/v1/users/{id}/annotations. Scope
+        users:annotate."""
+        await self._caller.send(Call(op=OPERATIONS["put-user-annotations"], path=(codec.text(id),), body=codec.dump(body), key=key))
 
     async def reissue_account_user(self, account: str, id: int, *, key: str | None = None) -> AddonAccountReissueOutputBody:
         """reissue_account_user is reissue-account-user, POST
@@ -13643,6 +13996,26 @@ class AccountsArea:
         """update_account_topup is update-account-topup, PATCH /api/v1/accounts/{account}/topups/{id}.
         Scope billing:invoice. Only in an interaction of the subscriber."""
         return AccountTopup.from_json(await self._caller.json(Call(op=OPERATIONS["update-account-topup"], path=(codec.text(account), codec.text(id),), body=codec.dump(body), key=key)))
+
+
+class BotArea:
+    """The operations of the tag bot."""
+
+    def __init__(self, caller: Caller) -> None:
+        self._caller = caller
+
+    async def get_bot_config(self) -> AddonBotConfig:
+        """get_bot_config is get-bot-config, GET /api/v1/bot/config. Scope bot:holder."""
+        return AddonBotConfig.from_json(await self._caller.json(Call(op=OPERATIONS["get-bot-config"])))
+
+    async def list_bot_chats(self) -> AddonBotChatsOutputBody:
+        """list_bot_chats is list-bot-chats, GET /api/v1/bot/chats. Scope bot:chats."""
+        return AddonBotChatsOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-bot-chats"])))
+
+    async def send_subscription_link(self, body: AddonSubscriptionLinkInputBody, *, key: str | None = None) -> None:
+        """send_subscription_link is send-subscription-link, POST /api/v1/bot/subscription-link. Scope
+        bot:holder."""
+        await self._caller.send(Call(op=OPERATIONS["send-subscription-link"], body=codec.dump(body), key=key))
 
 
 class CampaignsArea:
@@ -14624,6 +14997,7 @@ class Areas:
 
     def __init__(self, caller: Caller) -> None:
         self.accounts = AccountsArea(caller)
+        self.bot = BotArea(caller)
         self.campaigns = CampaignsArea(caller)
         self.filters = FiltersArea(caller)
         self.inbounds = InboundsArea(caller)

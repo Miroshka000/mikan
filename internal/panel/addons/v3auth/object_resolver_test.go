@@ -315,10 +315,10 @@ func TestMatchSegment(t *testing.T) {
 			t.Fatalf("got %v", got)
 		}
 	})
-	t.Run("annotations the panel cannot check", func(t *testing.T) {
+	t.Run("annotations alone go to SQL", func(t *testing.T) {
 		w, p := newObjWorld(), objPrincipal("users:read", addonauth.SelectorSegment)
 		p.Segments["users:read"] = Segment{Annotations: map[string]string{"x.acme.vip": "1"}}
-		if got := objMatch(t, w, p, q); len(got) != 0 || len(w.seenSeg) != 0 {
+		if got := objMatch(t, w, p, q); len(got) != 1 || len(w.seenSeg) != 1 || w.seenSeg[0].Annotations["x.acme.vip"] != "1" {
 			t.Fatalf("got %v with predicates %v", got, w.seenSeg)
 		}
 	})
@@ -544,13 +544,13 @@ func TestListFilter(t *testing.T) {
 			}
 		})
 	}
-	t.Run("no objWindow, no predicate, annotations", func(t *testing.T) {
+	t.Run("no objWindow, annotations alone", func(t *testing.T) {
 		p := grant(addonauth.SelectorContacts, addonauth.SelectorSegment)
 		p.ContactsWindow = 0
 		p.Segments["users:read"] = Segment{Annotations: map[string]string{"x.acme.vip": "1"}}
 		got, err := r.ListFilter(context.Background(), p, "users:read")
-		if err != nil || !sameFilter(got, ListFilter{}) {
-			t.Fatalf("got %+v, %v; want nothing", got, err)
+		if err != nil || got.ContactsIID != "" || got.Segment == nil || got.Segment.Annotations["x.acme.vip"] != "1" {
+			t.Fatalf("got %+v, %v; want the segment alone", got, err)
 		}
 	})
 	for name, seg := range emptySegments {

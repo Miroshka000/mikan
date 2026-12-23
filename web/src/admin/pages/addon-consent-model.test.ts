@@ -48,6 +48,7 @@ describe("the choices of a draft", () => {
     ["another selector", {}, objectsChoice("contacts"), { objects: "contacts" }],
     ["a segment with a condition", {}, { objects: "segment", segment: { tariffs: [3] } }, { objects: "segment", segment: { tariffs: [3] } }],
     ["the conditions of the segment there is", { objects: "segment" }, { segment: { tags: ["vip"] } }, { segment: { tags: ["vip"] } }],
+    ["annotations, which the window has no field for", { objects: "segment" }, { segment: { tags: [], annotations: { "x.acme.vip": "1" } } }, { segment: { tags: [], annotations: { "x.acme.vip": "1" } } }],
     ["no conditions once the segment is left", { objects: "segment" }, { segment: { tags: ["vip"] }, ...objectsChoice("contacts") }, { objects: "contacts" }],
     ["no class of fields", {}, { fields: [] }, { fields: [] }],
     ["a number in the unit of its bound", { limits: [LIMIT] }, { limits: { bytes_per_day: "0,5" } }, { limits: { bytes_per_day: 512 * 1024 ** 2 } }],

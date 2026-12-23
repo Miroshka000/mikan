@@ -15,8 +15,8 @@ type ConsentChoices = Schemas["ConsentChoices"];
 type ScopeChoice = Schemas["ScopeChoice"];
 type PriceBounds = Schemas["PriceBounds"];
 
-/** The conditions of a segment the panel can check; annotations it does not keep yet. */
-export type Segment = Pick<Schemas["Segment"], "tariffs" | "groups" | "folders" | "tags" | "states">;
+/** The conditions of a segment. The window has no control for annotations: it keeps the ones there are. */
+export type Segment = Schemas["Segment"];
 export const SEGMENT_STATES = ["active", "expiring", "limited", "expired", "disabled"] as const;
 /** The selector whose objects the conditions of a segment name. */
 export const SEGMENT = "segment";
@@ -104,7 +104,7 @@ export const pricesOf = (r: Schemas["ConsentRange"], d: ScopeDraft): Record<stri
     }),
   );
 
-export const isEmptySegment = (s: Segment): boolean => ![s.tariffs, s.groups, s.folders, s.tags, s.states].some((list) => list?.length);
+export const isEmptySegment = (s: Segment): boolean => ![s.tariffs, s.groups, s.folders, s.tags, s.states, Object.keys(s.annotations ?? {})].some((list) => list?.length);
 
 /** The choices of a draft as the API takes them, and what is wrong with it by its place in them. */
 export type ReadChoices = { choices: ConsentChoices; errors: Record<string, string> };

@@ -79,7 +79,7 @@ func TestFeedGivesByTheSelector(t *testing.T) {
 		{"a segment of events of no subject", segment(v3auth.Segment{Tariffs: []int64{3}}, down), nil},
 		{"an empty predicate", segment(v3auth.Segment{}, paid), nil},
 		{"a predicate of empty lists", segment(v3auth.Segment{Tariffs: []int64{}, Tags: []string{}}, paid), nil},
-		{"annotations no event keeps", segment(v3auth.Segment{Annotations: map[string]string{"x.acme.vip": "1"}}, paid), nil},
+		{"annotations the subscription has not", segment(v3auth.Segment{Annotations: map[string]string{"x.acme.vip": "1"}}, paid), nil},
 		{"annotations beside a list that holds", segment(v3auth.Segment{Tariffs: []int64{3}, Annotations: map[string]string{"x.acme.vip": "1"}}, paid), nil},
 		{"two permissions apart", v3auth.EventFilter{All: []string{down}, Segments: []v3auth.EventSegment{
 			{Types: []string{paid}, Segment: v3auth.Segment{Tariffs: []int64{4}}}, {Types: []string{bound}, Segment: v3auth.Segment{Tariffs: []int64{3}}}}},
@@ -117,6 +117,10 @@ func TestSegmentOfAnEventIsThatOfItsMoment(t *testing.T) {
 	w.addUser(23, 0, `tariff_id = 3, traffic_limit = 100, used_down = 100`)
 	exec(t, w.st, `INSERT INTO user_group_members (user_id, group_id) VALUES (23, 7)`)
 	exec(t, w.st, `INSERT INTO traffic_grants (user_id, bytes, remaining, lifetime, source, created_at) VALUES (23, 5, 5, 'used', 'admin', 1)`)
+	exec(t, w.st, `INSERT INTO addon_annotations (iid, user_id, key, value, updated_at) VALUES
+		('subs', 20, 'vip', '1', 1), ('subs', 20, 'tier', 'a=b', 1), ('other', 21, 'vip', '1', 1), ('subs', 22, 'vip', '2', 1), ('subs', 23, 'unasked', 'x', 1)`)
+	addGrant(t, w.st, feedIID, nil)
+	exec(t, w.st, `UPDATE addon_grants_v3 SET segments = '{"users:read": {"annotations": {"x.acme.vip": "1", "x.acme.tier": "a=b"}}}'`)
 
 	type subject struct {
 		kind     string
@@ -127,6 +131,8 @@ func TestSegmentOfAnEventIsThatOfItsMoment(t *testing.T) {
 		{Tariffs: []int64{3}}, {Tariffs: []int64{4}}, {Groups: []int64{7}}, {Groups: []int64{8}}, {Folders: []int64{5}}, {Tags: []string{"vip"}},
 		{States: []string{"active"}}, {States: []string{"expiring"}}, {States: []string{"expired"}}, {States: []string{"limited"}},
 		{Tariffs: []int64{3}, States: []string{"expiring"}}, {Tariffs: []int64{3}, Tags: []string{"vip"}},
+		{Annotations: map[string]string{"x.acme.vip": "1"}}, {Annotations: map[string]string{"x.acme.vip": "1", "x.acme.tier": "a=b"}},
+		{Annotations: map[string]string{"x.acme.vip": "2"}, Folders: []int64{5}}, {Annotations: map[string]string{"x.other.vip": "1"}},
 	}
 	subscriptions := NewSubscriptions(w.st.Q, func() time.Time { return w.now })
 	ids, want := make([]int64, len(subjects)), make([][]bool, len(segments))
@@ -143,6 +149,10 @@ func TestSegmentOfAnEventIsThatOfItsMoment(t *testing.T) {
 			want[i][j] = in
 		}
 	}
+	if n := countRows(t, w.st, `SELECT count(*) FROM addon_events WHERE subject_state::TEXT LIKE '%unasked%'`); n != 0 {
+		t.Errorf("%d events keep an annotation no segment asks for", n)
+	}
+	exec(t, w.st, `UPDATE addon_annotations SET value = '3'`)
 	exec(t, w.st, `UPDATE users SET tariff_id = NULL, tags = '[]', folder_id = NULL, expires_at = NULL, traffic_limit = NULL`)
 	exec(t, w.st, `DELETE FROM users WHERE id = 20`)
 

@@ -35,6 +35,14 @@ type AddonAlert struct {
 	SeenAt  sql.NullInt64
 }
 
+type AddonAnnotation struct {
+	Iid       string
+	UserID    int64
+	Key       string
+	Value     string
+	UpdatedAt int64
+}
+
 type AddonBotMessage struct {
 	Iid          string
 	ChatID       int64

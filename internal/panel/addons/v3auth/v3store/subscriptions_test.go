@@ -3,6 +3,7 @@ package v3store
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +76,20 @@ func TestSubscriptionInSegment(t *testing.T) {
 	st := openStore(t)
 	first, second, tariff, folder, group := addSubscriptions(t, st)
 	subs := NewSubscriptions(st.Q, func() time.Time { return segmentNow })
+	for _, iid := range []string{"one", "two", "gone"} {
+		addInstall(t, st, iid, 3)
+	}
+	exec(t, st, `UPDATE addon_installs SET state = 'removed', removed_at = 1 WHERE iid = 'gone'`)
+	exec(t, st, `INSERT INTO addon_annotations (iid, user_id, key, value, updated_at)
+		VALUES ('one', $1, 'vip', '1', 1), ('two', $1, 'tier', 'gold', 1), ('gone', $1, 'old', '1', 1)`, first)
+	carrying := func(names ...string) v3auth.Segment {
+		seg := v3auth.Segment{Annotations: map[string]string{}}
+		for _, n := range names {
+			name, value, _ := strings.Cut(n, "=")
+			seg.Annotations[name] = value
+		}
+		return seg
+	}
 	cases := []struct {
 		name string
 		kind string
@@ -95,6 +110,12 @@ func TestSubscriptionInSegment(t *testing.T) {
 		{"not active", v3auth.ResourceUser, second, v3auth.Segment{States: []string{"active", "expiring"}}, false},
 		{"every list holds", v3auth.ResourceUser, first, v3auth.Segment{Tariffs: []int64{tariff}, Tags: []string{"eu"}, Folders: []int64{folder}}, true},
 		{"one list fails", v3auth.ResourceUser, first, v3auth.Segment{Tariffs: []int64{tariff}, Tags: []string{"us"}}, false},
+		{"annotations of two addons of the publisher", v3auth.ResourceUser, first, carrying("x.acme.vip=1", "x.acme.tier=gold"), true},
+		{"one annotation of the two", v3auth.ResourceUser, first, carrying("x.acme.vip=1", "x.acme.tier=silver"), false},
+		{"another publisher's annotation", v3auth.ResourceUser, first, carrying("x.other.vip=1"), false},
+		{"an annotation of a removed addon", v3auth.ResourceUser, first, carrying("x.acme.old=1"), false},
+		{"annotations of another subscription", v3auth.ResourceUser, second, carrying("x.acme.vip=1"), false},
+		{"account by an annotation", v3auth.ResourceAccount, 42, carrying("x.acme.vip=1"), true},
 		{"account by its subscription", v3auth.ResourceAccount, 42, v3auth.Segment{Tags: []string{"vip"}}, true},
 		{"account out of it", v3auth.ResourceAccount, 42, v3auth.Segment{States: []string{"disabled"}}, false},
 		{"account without subscriptions", v3auth.ResourceAccount, 43, v3auth.Segment{}, false},

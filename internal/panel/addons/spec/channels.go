@@ -91,7 +91,7 @@ var scopeFlows = map[string]scopeFlow{
 	// Changes seen outside the panel (§4.2) whose operations answer the addon nothing, or that
 	// have no operation yet. An operation of one that answers data (an object, an image, a
 	// text) fails TestAddonAnswersReadByTheirScope (api) until the scope moves to the reads below.
-	"users:annotate": flowChange, "users.fields:write": flowChange, "users:delete": flowChange,
+	"users.fields:write": flowChange, "users:delete": flowChange,
 	"accounts:identity": flowChange,
 	"balance:credit":    flowChange,
 	"transform:policy":  flowChange, "transform:servers": flowChange, "node:protocol": flowChange, "node.data:write": flowChange,
@@ -100,12 +100,12 @@ var scopeFlows = map[string]scopeFlow{
 	// create-group with the group; traffic-control:write and pages:write also read what they
 	// change by their GETs. Of an account accounts:act and accounts:link answer little: which
 	// subscription or device it was, and whether a campaign counted. billing:invoice answers with the
-	// invoice, the top-up or the subscription it made.
+	// invoice, the top-up or the subscription it made. users:annotate reads back what the addon put itself.
 	"users:write": flowReadChange, "users:create": flowReadChange, "users:grant": flowReadChange,
 	"users:moderate": flowReadChange, "catalog:write": flowReadChange, "promo:write": flowReadChange,
 	"campaigns:write": flowReadChange, "inbounds:write": flowReadChange, "traffic-control:write": flowReadChange,
 	"pages:write": flowReadChange, "org:write": flowReadChange, "accounts:act": flowReadChange, "accounts:link": flowReadChange,
-	"billing:invoice": flowReadChange,
+	"billing:invoice": flowReadChange, "users:annotate": flowReadChange,
 	// The bot's messages; the holder also gets private messages and presses (§8.2), and bot:chats reads
 	// the names of the chats granted to the addon (§8.9).
 	"bot:send": flowMessages, "bot:chats": {reads: true, out: ChannelMessages}, "bot:broadcast": flowMessages,

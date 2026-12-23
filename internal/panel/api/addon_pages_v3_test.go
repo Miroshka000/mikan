@@ -298,7 +298,7 @@ func TestSupportOpensPages(t *testing.T) {
 		"nothing":                       {grant(), []db.SupportGrant{view, viewShown, change, terminal, shown, extended, both}},
 		"reads without people":          {grant("users:read", "service:read", "catalog:read", "events.users:read"), []db.SupportGrant{view, viewShown, change, terminal, shown, extended, both}},
 		"a change":                      {grant("users:read", "users:write"), []db.SupportGrant{change, terminal, shown, extended, both}},
-		"a change of no operation yet":  {grant("users:annotate"), []db.SupportGrant{change, terminal, shown, extended, both}},
+		"annotations of its own":        {grant("users:annotate"), []db.SupportGrant{change, terminal, shown, extended, both}},
 		"an alert":                      {grant("alerts:send"), []db.SupportGrant{change, terminal, shown, extended, both}},
 		"the page of every subscriber":  {grant("pages:write"), []db.SupportGrant{extended, both}},
 		"the routing":                   {grant("nodes:read", "traffic-control:write"), []db.SupportGrant{extended, both}},

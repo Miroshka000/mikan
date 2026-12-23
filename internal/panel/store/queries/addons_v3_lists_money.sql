@@ -30,6 +30,10 @@ WITH open_users AS (
       WHEN u.traffic_limit <= u.used_up + u.used_down AND g.user_id IS NULL THEN 'limited'
       WHEN u.expires_at <= sqlc.arg(now)::BIGINT + sqlc.arg(expiring_within)::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY(sqlc.arg(segment_states)::TEXT[]))
+    AND (cardinality(sqlc.arg(annotations)::TEXT[]) = 0 OR sqlc.arg(annotations)::TEXT[] <@ ARRAY(
+      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+      WHERE a.user_id = u.id AND i.state <> 'removed'))
 )
 SELECT sqlc.embed(payments), CAST(COALESCE(users.name, '') AS TEXT) AS user_name, CAST(COALESCE(tg_chats.username, '') AS TEXT) AS tg_username
 FROM payments
@@ -78,6 +82,10 @@ WITH open_users AS (
       WHEN u.traffic_limit <= u.used_up + u.used_down AND g.user_id IS NULL THEN 'limited'
       WHEN u.expires_at <= sqlc.arg(now)::BIGINT + sqlc.arg(expiring_within)::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY(sqlc.arg(segment_states)::TEXT[]))
+    AND (cardinality(sqlc.arg(annotations)::TEXT[]) = 0 OR sqlc.arg(annotations)::TEXT[] <@ ARRAY(
+      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+      WHERE a.user_id = u.id AND i.state <> 'removed'))
 )
 SELECT sqlc.embed(t), CAST(COALESCE(ch.username, '') AS TEXT) AS tg_username, CAST(COALESCE(b.amount, 0) AS BIGINT) AS balance
 FROM topups t

@@ -39,6 +39,10 @@ WITH open_users AS (
       WHEN u.traffic_limit <= u.used_up + u.used_down AND g.user_id IS NULL THEN 'limited'
       WHEN u.expires_at <= $5::BIGINT + $12::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY($11::TEXT[]))
+    AND (cardinality($13::TEXT[]) = 0 OR $13::TEXT[] <@ ARRAY(
+      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+      WHERE a.user_id = u.id AND i.state <> 'removed'))
 )
 SELECT COALESCE(users.folder_id, 0)::BIGINT AS folder_id, COALESCE(m.group_id, gt.group_id, 0)::BIGINT AS group_id,
   (m.group_id IS NOT NULL)::BOOLEAN AS own_group, count(*) AS n
@@ -62,6 +66,7 @@ type CountOpenUsersByPlaceParams struct {
 	Tags           []string
 	SegmentStates  []string
 	ExpiringWithin int64
+	Annotations    []string
 }
 
 type CountOpenUsersByPlaceRow struct {
@@ -87,6 +92,7 @@ func (q *Queries) CountOpenUsersByPlace(ctx context.Context, arg CountOpenUsersB
 		pq.Array(arg.Tags),
 		pq.Array(arg.SegmentStates),
 		arg.ExpiringWithin,
+		pq.Array(arg.Annotations),
 	)
 	if err != nil {
 		return nil, err
@@ -203,13 +209,17 @@ WITH open_users AS (
       WHEN u.traffic_limit <= u.used_up + u.used_down AND g.user_id IS NULL THEN 'limited'
       WHEN u.expires_at <= $7::BIGINT + $14::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY($13::TEXT[]))
+    AND (cardinality($15::TEXT[]) = 0 OR $15::TEXT[] <@ ARRAY(
+      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+      WHERE a.user_id = u.id AND i.state <> 'removed'))
 ),
 matched AS MATERIALIZED (
   SELECT t.user_id
   FROM user_node_traffic t
   JOIN open_users ON open_users.id = t.user_id
   JOIN users ON users.id = t.user_id
-  WHERE t.node_id = $15::BIGINT AND ($16::TEXT = '' OR strpos(lower(users.name), lower($16::TEXT)) > 0)
+  WHERE t.node_id = $16::BIGINT AND ($17::TEXT = '' OR strpos(lower(users.name), lower($17::TEXT)) > 0)
 )
 SELECT (SELECT count(*) FROM matched)::BIGINT AS total,
   ARRAY(SELECT p.user_id FROM matched p WHERE p.user_id < $1::BIGINT ORDER BY p.user_id DESC LIMIT $2::BIGINT)::BIGINT[] AS ids
@@ -230,6 +240,7 @@ type ListOpenNodeClientsParams struct {
 	Tags           []string
 	SegmentStates  []string
 	ExpiringWithin int64
+	Annotations    []string
 	NodeID         int64
 	Q              string
 }
@@ -257,6 +268,7 @@ func (q *Queries) ListOpenNodeClients(ctx context.Context, arg ListOpenNodeClien
 		pq.Array(arg.Tags),
 		pq.Array(arg.SegmentStates),
 		arg.ExpiringWithin,
+		pq.Array(arg.Annotations),
 		arg.NodeID,
 		arg.Q,
 	)
@@ -292,6 +304,10 @@ WITH open_users AS (
       WHEN u.traffic_limit <= u.used_up + u.used_down AND g.user_id IS NULL THEN 'limited'
       WHEN u.expires_at <= $8::BIGINT + $15::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY($14::TEXT[]))
+    AND (cardinality($16::TEXT[]) = 0 OR $16::TEXT[] <@ ARRAY(
+      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+      WHERE a.user_id = u.id AND i.state <> 'removed'))
 )
 SELECT h.id, h.user_id, u.name AS user_name, h.node_id, COALESCE(n.name, '') AS node_name, h.ip, h.inbound,
   h.network, h.kind, h.dest, h.hits, h.at, h.banned_until, h.lifted_at
@@ -321,6 +337,7 @@ type ListOpenTorrentHitsParams struct {
 	Tags           []string
 	SegmentStates  []string
 	ExpiringWithin int64
+	Annotations    []string
 }
 
 type ListOpenTorrentHitsRow struct {
@@ -358,6 +375,7 @@ func (q *Queries) ListOpenTorrentHits(ctx context.Context, arg ListOpenTorrentHi
 		pq.Array(arg.Tags),
 		pq.Array(arg.SegmentStates),
 		arg.ExpiringWithin,
+		pq.Array(arg.Annotations),
 	)
 	if err != nil {
 		return nil, err
@@ -422,6 +440,10 @@ WITH open_users AS (
       WHEN u.traffic_limit <= u.used_up + u.used_down AND g.user_id IS NULL THEN 'limited'
       WHEN u.expires_at <= $7::BIGINT + $14::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY($13::TEXT[]))
+    AND (cardinality($15::TEXT[]) = 0 OR $15::TEXT[] <@ ARRAY(
+      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+      WHERE a.user_id = u.id AND i.state <> 'removed'))
 ),
 matched AS MATERIALIZED (
   SELECT users.id
@@ -438,16 +460,16 @@ matched AS MATERIALIZED (
       WHEN users.traffic_limit <= users.used_up + users.used_down AND g.user_id IS NULL THEN 'limited'
       WHEN users.expires_at <= $7::BIGINT + $14::BIGINT THEN 'expiring'
       ELSE 'active' END AS state) s
-  WHERE ($15::BOOLEAN OR users.folder_id = $16::BIGINT
-         OR ($16::BIGINT IS NULL AND users.folder_id IS NULL))
-    AND ($17::BOOLEAN OR COALESCE(m.group_id, gt.group_id) = $18::BIGINT
-         OR ($18::BIGINT IS NULL AND COALESCE(m.group_id, gt.group_id) IS NULL))
-    AND ($19::TEXT IS NULL OR users.source = $19::TEXT)
-    AND ($20::BOOLEAN IS NULL OR (users.hidden <> 0) = $20::BOOLEAN)
-    AND (COALESCE(cardinality($21::TEXT[]), 0) = 0 OR s.state = ANY($21::TEXT[]))
-    AND ($22::BYTEA = ''
-         OR position($22::BYTEA IN convert_to(lower((CASE
-              WHEN $23::BOOLEAN THEN users.name || ' ' || users.tags
+  WHERE ($16::BOOLEAN OR users.folder_id = $17::BIGINT
+         OR ($17::BIGINT IS NULL AND users.folder_id IS NULL))
+    AND ($18::BOOLEAN OR COALESCE(m.group_id, gt.group_id) = $19::BIGINT
+         OR ($19::BIGINT IS NULL AND COALESCE(m.group_id, gt.group_id) IS NULL))
+    AND ($20::TEXT IS NULL OR users.source = $20::TEXT)
+    AND ($21::BOOLEAN IS NULL OR (users.hidden <> 0) = $21::BOOLEAN)
+    AND (COALESCE(cardinality($22::TEXT[]), 0) = 0 OR s.state = ANY($22::TEXT[]))
+    AND ($23::BYTEA = ''
+         OR position($23::BYTEA IN convert_to(lower((CASE
+              WHEN $24::BOOLEAN THEN users.name || ' ' || users.tags
               ELSE users.tags END) COLLATE pg_c_utf8), 'UTF8')) > 0)
 )
 SELECT (SELECT count(*) FROM matched)::BIGINT AS total,
@@ -469,6 +491,7 @@ type ListOpenUsersParams struct {
 	Tags           []string
 	SegmentStates  []string
 	ExpiringWithin int64
+	Annotations    []string
 	AnyFolder      bool
 	FolderID       sql.NullInt64
 	AnyGroup       bool
@@ -509,6 +532,7 @@ func (q *Queries) ListOpenUsers(ctx context.Context, arg ListOpenUsersParams) (L
 		pq.Array(arg.Tags),
 		pq.Array(arg.SegmentStates),
 		arg.ExpiringWithin,
+		pq.Array(arg.Annotations),
 		arg.AnyFolder,
 		arg.FolderID,
 		arg.AnyGroup,
@@ -551,6 +575,10 @@ WITH open_users AS (
       WHEN u.traffic_limit <= u.used_up + u.used_down AND g.user_id IS NULL THEN 'limited'
       WHEN u.expires_at <= $6::BIGINT + $13::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY($12::TEXT[]))
+    AND (cardinality($14::TEXT[]) = 0 OR $14::TEXT[] <@ ARRAY(
+      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+      WHERE a.user_id = u.id AND i.state <> 'removed'))
 )
 SELECT o.id FROM open_users o WHERE o.id = ANY($1::BIGINT[]) ORDER BY o.id
 `
@@ -569,6 +597,7 @@ type ListOpenUsersOfParams struct {
 	Tags           []string
 	SegmentStates  []string
 	ExpiringWithin int64
+	Annotations    []string
 }
 
 // Those of ids that exist and are open, by the id.
@@ -587,6 +616,7 @@ func (q *Queries) ListOpenUsersOf(ctx context.Context, arg ListOpenUsersOfParams
 		pq.Array(arg.Tags),
 		pq.Array(arg.SegmentStates),
 		arg.ExpiringWithin,
+		pq.Array(arg.Annotations),
 	)
 	if err != nil {
 		return nil, err
