@@ -38,8 +38,8 @@ func TestBuffersOfATunnel(t *testing.T) {
 		peer        net.Addr
 		read, write int
 	}{
-		{"the client", conn.LocalAddr(), clientBuffer, clientBuffer},
-		{"the host", host.Listener.Addr(), hostReadBuffer, hostWriteBuffer},
+		{"the client", conn.LocalAddr(), usualBuffer, usualBuffer},
+		{"the host", host.Listener.Addr(), hostReadBuffer, usualBuffer},
 	} {
 		fd := socketTo(t, end.peer)
 		for option, asked := range map[int]int{syscall.SO_RCVBUF: end.read, syscall.SO_SNDBUF: end.write} {
