@@ -79,7 +79,7 @@ func TestAdapterChecksANotification(t *testing.T) {
 	// inHand has the adapter take an item of kind, which it holds until answer.
 	inHand := func(id, kind string) (answer func()) {
 		t.Helper()
-		polled := w.polling(`{"lanes": ["payments"], "wait_ms": 20000}`)
+		polled := w.polling(`{"lanes": ["payments"], "max": 1, "wait_ms": 20000}`)
 		w.served("payments")
 		asked := w.asks(inbox.Request{ID: id, Lane: "payments", Kind: kind, Deadline: 30 * time.Second})
 		items := polledItems(t, within(t, polled))
