@@ -5,17 +5,15 @@ import { now, Scope } from "./time.ts";
 
 /**
  * Takes the items of the control lane one by one until intake ends or the panel asks the addon to
- * stop, and tells whether it did.
+ * stop. It gives the item stop then, unanswered: the runner answers it once the work is done.
  */
-export async function serveControl(runner: Runner, intake: Scope): Promise<boolean> {
+export async function serveControl(runner: Runner, intake: Scope): Promise<Delivery | undefined> {
   const pacer = runner.pacer("control");
   while (!intake.aborted) {
     for (const item of await pacer.poll(intake, 1)) {
       switch (item.kind) {
         case "stop":
-          // The answer goes first: the panel stops the container once it has it.
-          await runner.inbox.answer(item, { result: {} });
-          return true;
+          return item;
         case "lifecycle.migrate":
           await takeMigration(runner, item);
           break;
@@ -27,7 +25,7 @@ export async function serveControl(runner: Runner, intake: Scope): Promise<boole
       }
     }
   }
-  return false;
+  return undefined;
 }
 
 /** Has the new grant in force before the author's handler looks at it. */

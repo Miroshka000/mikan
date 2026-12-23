@@ -46,7 +46,9 @@ The type in the angle brackets is the form of the settings. An import starts not
 
 Events, notices and gaps come one by one, in the order of the feed. The rest runs in parallel.
 
-An event may come more than once. The changes made through `ctx.api` carry a key made of the event's id, so a repeat of the handler changes nothing twice, as long as it makes the same calls in the same order. Name a call whose place may vary: `extendUser(id, body, { key: "bonus" })`.
+An event may come more than once. The changes made through `ctx.api` carry a key made of the event's id, so a repeat of the handler changes nothing twice, as long as it makes the same calls in the same order. Name a call whose place may vary: `createPromocode(body, { key: "bonus" })`. A call of a scope the admin has granted for the event alone (`objects: event`) takes no name and rejects with a `KeyError`.
+
+In a background task the name is of the whole installation: a call repeated under it within a day does nothing more, so put the date or another mark of the action into it, `{ key: "daily_2026_12_23" }`. Without a name each call there is a new one, and a repeat of yours does it twice.
 
 `throw new Failure("provider_unavailable", { retry: true, cause: err })` chooses the code the panel gets. An event refused without `retry` is passed over; after any other error it comes again in a minute, ten times or an hour in all.
 
@@ -54,12 +56,12 @@ An event may come more than once. The changes made through `ctx.api` carry a key
 
 - `ctx.api`: the operations of the panel by their section, `ctx.api.users.extendUser`. One outside the grant rejects with a `ScopeError` and is not sent; a refusal of the panel is an `ApiError` with its `code`. A field the grant does not open is `undefined`, and a value of an enumeration may be one of a later panel.
 - `ctx.kv`: `get`, `put`, `delete`, `incr`, `all`, `batch`. A write with `ifAbsent` or `ifVersion` that finds another value rejects with a `ConflictError`.
-- `ctx.secrets`: `fetch` sends a request with the secrets put in by the panel, `verify` checks a partner's signature, `sign` makes one, `value` reads a secret. A secret that is printed is `***`.
+- `ctx.secrets`: `fetch` sends a request with the secrets put in by the panel, `verify` checks a partner's signature, `sign` makes one, `value` reads a secret. A secret that is printed is `***`. For one that is the whole address (`inject: url`, a webhook of Discord) the address of the request is `""` or the parameters alone: `fetch("?wait=true", { method: "POST", secrets: ["webhook"], body })`.
 - `ctx.settings`: the values the admin saved.
 - `ctx.subject` and `ctx.caller`: the subscriber of the interaction, and the admin at the page.
 - `ctx.can(scope)` and `ctx.has(feature)`: what the grant and the panel allow.
 - `ctx.degraded(code, { ru, en })` and `ctx.recovered(code)`: a trouble on the addon's card.
-- `ctx.signal`: aborted when the time of the handler is over. Give it to whatever may take long.
+- `ctx.signal`: aborted when the handler has ended or its time is over. Give it to whatever may take long.
 
 ## The bot
 
@@ -87,7 +89,17 @@ const addon = defineAddon(manifest, {
 
 ## The pages
 
-`pageRpc` takes a function from a `Request` to a `Response`: `pageRpc: (request) => app.fetch(request)` for Hono. For Express, or any handler of `node:http`, wrap it: `pageRpc: nodeHandler(app)`. The application is called through a unix socket nobody else may open.
+`pageRpc` takes a function from a `Request` to a `Response`: `pageRpc: (request) => app.fetch(request)` for Hono. For Express, or any handler of `node:http`, wrap it: `pageRpc: nodeHandler(app)`. The application is called through a unix socket nobody else may open, and a route gets the context of the call by `fromRequest`:
+
+```ts
+import { fromRequest, nodeHandler } from "@getmikan/addon-sdk";
+
+app.get("/orders", async (req, res) => {
+  const ctx = fromRequest(req);
+  if (!ctx) return res.sendStatus(404); // not a call of a page
+  res.json((await ctx.kv.get("orders"))?.json() ?? []);
+});
+```
 
 `panel.fetch("/orders")` of [`@getmikan/addon-ui`](https://www.npmjs.com/package/@getmikan/addon-ui) comes as `GET /orders`, and `panel.call("orders.list", params)` as `POST /orders.list`. An answer 2xx is the result, any other an error with the `code` of its JSON body. Who calls is in the headers `Mikan-Admin-Ref` and `Mikan-Role`, which the page cannot set.
 

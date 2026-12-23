@@ -334,6 +334,9 @@ function stateOf(answer: Record<string, unknown>): State {
 /** Tells whether scope is approved and on. */
 export const grants = (state: State, scope: string): boolean => state.scopes.some((s) => s.scope === scope) && !state.inactive.includes(scope);
 
+/** Tells whether scope is approved with the selector event alone. */
+export const grantsByEvent = (state: State, scope: string): boolean => state.scopes.some((s) => s.scope === scope && s.objects === "event");
+
 /** Tells whether the panel has what came with the minor since. */
 export function speaks(state: State, since: string): boolean {
   if (since === "") return true;

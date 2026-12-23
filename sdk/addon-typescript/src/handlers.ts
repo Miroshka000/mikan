@@ -93,7 +93,7 @@ export interface Handlers<S extends object = Record<string, unknown>> {
   readonly migrate?: (from: string, ctx: Ctx<S>) => unknown;
   /**
    * Serves the calls of the addon's pages: a function from a Request to a Response, such as
-   * app.fetch of Hono, or nodeHandler(app) for Express. A call panel.fetch() comes as the request
+   * app.fetch of Hono, or nodeHandler(app) for Express with fromRequest(req) for the Ctx. A call panel.fetch() comes as the request
    * it is, any other as POST /<method> with the params for its body.
    */
   readonly pageRpc?: PageHandler<S>;

@@ -16,7 +16,8 @@ export class Keys {
   readonly item: string;
   readonly interaction: string;
   readonly #prefix: string;
-  readonly #isEvent: boolean;
+  /** The item is of the events lane. */
+  readonly isEvent: boolean;
   #next: number;
   #eventAction = false;
 
@@ -24,7 +25,7 @@ export class Keys {
     this.#prefix = prefix;
     this.item = item;
     this.interaction = interaction;
-    this.#isEvent = isEvent;
+    this.isEvent = isEvent;
     this.#next = isEvent ? 1 : 0;
   }
 
@@ -46,9 +47,12 @@ export class Keys {
     return new Keys(`upd:${id}`, "", interaction);
   }
 
-  /** A call no item asked for, which nothing brings again. */
-  static outside(): Keys {
-    return new Keys(`run:${randomBytes(16).toString("hex")}`, "", "");
+  /**
+   * A call no item asked for, which nothing brings again but its author. Under a name of his the key
+   * is the same each time, and without one each call has a key of its own.
+   */
+  static outside(isNamed: boolean): Keys {
+    return new Keys(isNamed ? "run" : `run:${randomBytes(16).toString("hex")}`, "", "");
   }
 
   /**
@@ -64,7 +68,7 @@ export class Keys {
   }
 
   #number(byEvent: boolean): number {
-    if (this.#isEvent && byEvent && !this.#eventAction) {
+    if (this.isEvent && byEvent && !this.#eventAction) {
       this.#eventAction = true;
       return 0;
     }

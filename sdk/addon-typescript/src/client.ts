@@ -1,9 +1,9 @@
-import { ScopeError, UnsupportedError } from "./error.ts";
+import { KeyError, ScopeError, UnsupportedError } from "./error.ts";
 import { OPERATIONS, type Call, type Caller, type Operation, type OperationId, type Raw } from "./gen/api.ts";
 import type { WireAnswer } from "./http.ts";
 import { Keys } from "./keys.ts";
 import type { Logger } from "./log.ts";
-import { grants, speaks, type Session } from "./session.ts";
+import { grants, grantsByEvent, speaks, type Session } from "./session.ts";
 import { Scope } from "./time.ts";
 import type { PanelCall, Transport } from "./transport.ts";
 
@@ -49,10 +49,18 @@ export class Client {
     return jsonOf(call.op, await this.do(work, call)) as Record<string, unknown>;
   }
 
+  /** The JSON of the answer to call as it is written, for what JSON.parse would change: 1.10 or a number of 19 digits. */
+  async jsonText(work: Work, call: ClientCall): Promise<string> {
+    const answer = await this.do(work, call);
+    jsonOf(call.op, answer);
+    return new TextDecoder().decode(answer.body);
+  }
+
   /** Makes call. The number of its key is taken at once, in the order of the calls. */
   async do(work: Work, call: ClientCall): Promise<WireAnswer> {
     const { op } = call;
     const wire = wireOf(work.keys, call);
+    const namesEvent = op.idempotency === true && call.key !== undefined && work.keys?.isEvent === true;
     const scope = call.signal === undefined ? work.scope : new Scope([work.scope, call.signal]);
     try {
       await this.#session.token(scope); // waits for the first session
@@ -60,6 +68,7 @@ export class Client {
       if (!speaks(state, op.since)) throw new UnsupportedError(`${op.id}: the panel is older than the operation: it takes addon-api ${op.since}`);
       for (const needed of scopesOf(op, call.body)) {
         if (!grants(state, needed)) throw new ScopeError(`${op.id}: the grant does not have the scope ${needed}`);
+        if (namesEvent && grantsByEvent(state, needed)) throw new KeyError(`${op.id}: the scope ${needed} is granted by the event, and its call takes no key`);
       }
       const answer = await this.#transport.do(scope, { ...wire, headers: { ...wire.headers, "mikan-api": state.addonApi } });
       this.#noteDeprecated(op, answer.headers);
@@ -84,7 +93,7 @@ function wireOf(keys: Keys | undefined, call: ClientCall): PanelCall {
   if (keys?.item) headers["mikan-item"] = keys.item;
   // A grant by the selector subject reads it too, though its operation does not ask for one.
   if (keys?.interaction && (op.interaction || op.scope)) headers["mikan-interaction"] = keys.interaction;
-  if (op.idempotency) headers["idempotency-key"] = (keys ?? Keys.outside()).take(op.event ?? false, call.key);
+  if (op.idempotency) headers["idempotency-key"] = (keys ?? Keys.outside(call.key !== undefined)).take(op.event ?? false, call.key);
   const body = bodyOf(op, call.body);
   return { op: op.id, method: op.method, path: pathOf(op, call.path ?? []) + queryOf(call.query), headers, rate: op.rate, repeat: repeats(op, call), ...body };
 }

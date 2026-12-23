@@ -1,6 +1,6 @@
 export { defineAddon, type Addon, type AddonOptions } from "./addon.ts";
 export type { Ctx, Link, PageCaller, Subject } from "./context.ts";
-export { ApiError, Failure, NoAnswerError, ScopeError, UnsupportedError, type ErrorDetail, type FailureOptions } from "./error.ts";
+export { ApiError, Failure, KeyError, NoAnswerError, ScopeError, UnsupportedError, type ErrorDetail, type FailureOptions } from "./error.ts";
 export { OPERATIONS } from "./gen/api.ts";
 export type * from "./gen/api.ts";
 export type * from "./gen/events.ts";
@@ -12,7 +12,7 @@ export type { Item } from "./inbox.ts";
 export { ConflictError, type BatchOp, type BatchResult, type Entry, type Lifetime, type Store, type WriteConditions } from "./kv.ts";
 export type { LogFields, Logger } from "./log.ts";
 export type { Manifest } from "./manifest.ts";
-export { nodeHandler } from "./node-handler.ts";
+export { fromRequest, nodeHandler } from "./node-handler.ts";
 export type { PageHandler } from "./page-rpc.ts";
 export type { Secret } from "./secret.ts";
 export type { Algorithm, SecretFetchInit, Secrets } from "./secrets.ts";

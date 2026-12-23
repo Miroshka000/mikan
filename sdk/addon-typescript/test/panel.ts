@@ -36,6 +36,8 @@ export class Panel {
   #pending = 0;
   #sessions = 0;
   #rotated = 0;
+  /** A step that revokes is served. */
+  #revoked = false;
 
   /** bootstrap is the file the SDK reads its bootstrap from. */
   constructor(c: Case, bootstrap: string) {
@@ -80,6 +82,7 @@ export class Panel {
   };
 
   async #answer(asked: Asked, signal: AbortSignal): Promise<Reply> {
+    if (this.#revoked) return { status: 401, body: { status: 401, detail: "unauthorized" } };
     if (asked.path === SESSION) this.#sessions++;
     if (asked.path === POLL) return this.#poll(asked, signal);
     const i = this.#match(asked);
@@ -123,6 +126,7 @@ export class Panel {
     if (step.at_ms && (at < step.at_ms[0] || at > step.at_ms[1])) this.failures.push(`step ${i + 1} came at ${at}, want ${step.at_ms.join("-")} ms`);
     if (step.after_ms) await sleep(step.after_ms, signal);
     if (step.rotate) this.#rotate();
+    if (step.revokes) this.#revoked = true;
     if (step.id && count === (step.times ?? 1)) this.#ids.add(step.id);
     this.#moved.fire();
     const reply = step.reply ?? {};
