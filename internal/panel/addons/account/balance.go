@@ -11,6 +11,9 @@ import (
 	"mikan/internal/panel/store/db"
 )
 
+// A field that may be null and holds an object is not required: the schema of an object says no null,
+// and a client then takes the field for one that may be missing.
+
 // AccountBalance is the internal balance of the account. While the admin keeps the balance off it
 // says that alone.
 type AccountBalance struct {
@@ -42,7 +45,7 @@ type BalanceEntry struct {
 type AccountTopup struct {
 	Topup   int64  `json:"topup" doc:"id пополнения"`
 	Status  string `json:"status" enum:"draft,pending,approved,rejected"`
-	Amount  *Money `json:"amount" doc:"null — сумму ещё не назвали"`
+	Amount  *Money `json:"amount" required:"false" doc:"null — сумму ещё не назвали"`
 	Details string `json:"details" doc:"Реквизиты словами админа"`
 }
 

@@ -27,7 +27,7 @@ func Pools(ctx context.Context, q *db.Queries, users []db.User, now time.Time) (
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
-	servers, err := domain.LoadServerBook(ctx, q)
+	servers, err := domain.LoadServerBookOf(ctx, q, ids)
 	if err != nil {
 		return nil, err
 	}

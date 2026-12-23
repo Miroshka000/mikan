@@ -54,10 +54,16 @@ func (h *handlers) registerAddonShop() {
 		"Принимает ли Mini App промокоды у этого подписчика. Самих кодов в ответе нет."), h.listAccountPromocodes)
 }
 
+// accountsTag groups the operations of the accounts: a client of the SDKs has them under it, while
+// those tagged addon are the runtime's own.
+const accountsTag = "accounts"
+
 // accountOperation is a read of the addon listener alone, with the installation's token mat_, which
 // no scheme of the admin's API describes.
 func accountOperation(id, path, summary, description string) huma.Operation {
-	return kvOperation(id, http.MethodGet, path, summary, description)
+	op := kvOperation(id, http.MethodGet, path, summary, description)
+	op.Tags = []string{accountsTag}
+	return op
 }
 
 // accounts is the service of the accounts over the panel's stores.

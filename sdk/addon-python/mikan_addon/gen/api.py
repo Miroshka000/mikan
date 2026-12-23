@@ -63,6 +63,283 @@ class Caller(Protocol):
 
 
 @dataclass(slots=True, kw_only=True)
+class Account:
+    account: str
+    balance: AccountBalance | None = None
+    current: int | None
+    lang: str
+    membership: Membership | None = None
+    menu_message_id: int | None
+    offers: list[Offer] | None = None
+    subscriptions: list[AccountSubscription] | None = None
+
+    @classmethod
+    def from_json(cls, value: Any) -> Account:
+        found = codec.members("Account", value)
+        return cls(
+            account=found.get("account"),
+            balance=codec.optional(AccountBalance.from_json, found.get("balance")),
+            current=found.get("current"),
+            lang=found.get("lang"),
+            membership=codec.optional(Membership.from_json, found.get("membership")),
+            menu_message_id=found.get("menu_message_id"),
+            offers=codec.optional(codec.list_of(Offer.from_json), found.get("offers")),
+            subscriptions=codec.optional(codec.list_of(AccountSubscription.from_json), found.get("subscriptions")),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "account": self.account,
+                "current": self.current,
+                "lang": self.lang,
+                "menu_message_id": self.menu_message_id,
+            },
+            {
+                "balance": self.balance,
+                "membership": self.membership,
+                "offers": self.offers,
+                "subscriptions": self.subscriptions,
+            },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AccountBalance:
+    amount: Money | None = None
+    enabled: bool
+    topup_max: Money | None = None
+    topup_min: Money | None = None
+
+    @classmethod
+    def from_json(cls, value: Any) -> AccountBalance:
+        found = codec.members("AccountBalance", value)
+        return cls(
+            amount=codec.optional(Money.from_json, found.get("amount")),
+            enabled=found.get("enabled"),
+            topup_max=codec.optional(Money.from_json, found.get("topup_max")),
+            topup_min=codec.optional(Money.from_json, found.get("topup_min")),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "enabled": self.enabled,
+            },
+            {
+                "amount": self.amount,
+                "topup_max": self.topup_max,
+                "topup_min": self.topup_min,
+            },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AccountDevice:
+    # Only where the grant has pii in fields.
+    app: str | None = None
+    id: int
+    last_seen_at: datetime
+    # Only where the grant has pii in fields.
+    model: str | None = None
+    # Only where the grant has pii in fields.
+    name: str | None = None
+    # Only where the grant has pii in fields.
+    os: str | None = None
+    # Only where the grant has pii in fields.
+    os_version: str | None = None
+    shared: bool
+    traffic: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> AccountDevice:
+        found = codec.members("AccountDevice", value)
+        return cls(
+            app=found.get("app"),
+            id=found.get("id"),
+            last_seen_at=codec.optional(codec.time, found.get("last_seen_at")),
+            model=found.get("model"),
+            name=found.get("name"),
+            os=found.get("os"),
+            os_version=found.get("os_version"),
+            shared=found.get("shared"),
+            traffic=found.get("traffic"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "id": self.id,
+                "last_seen_at": self.last_seen_at,
+                "shared": self.shared,
+                "traffic": self.traffic,
+            },
+            {
+                "app": self.app,
+                "model": self.model,
+                "name": self.name,
+                "os": self.os,
+                "os_version": self.os_version,
+            },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AccountPool:
+    exhausted: bool
+    limit: int
+    name: str
+    packages: int
+    used: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> AccountPool:
+        found = codec.members("AccountPool", value)
+        return cls(
+            exhausted=found.get("exhausted"),
+            limit=found.get("limit"),
+            name=found.get("name"),
+            packages=found.get("packages"),
+            used=found.get("used"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "exhausted": self.exhausted,
+                "limit": self.limit,
+                "name": self.name,
+                "packages": self.packages,
+                "used": self.used,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AccountSubscription:
+    device_count: int
+    device_limit: int | None
+    # Known values: bound, online.
+    device_mode: str
+    devices: list[AccountDevice] | None = None
+    expires_at: datetime | None
+    # Only where the grant has pii in fields.
+    name: str | None = None
+    pools: list[AccountPool] | None = None
+    # Known values: active, expiring, limited, expired, off.
+    state: str
+    tariff: str
+    tariff_id: int | None
+    traffic: AccountTraffic
+    user: int
+    vars: dict[str, str]
+
+    @classmethod
+    def from_json(cls, value: Any) -> AccountSubscription:
+        found = codec.members("AccountSubscription", value)
+        return cls(
+            device_count=found.get("device_count"),
+            device_limit=found.get("device_limit"),
+            device_mode=found.get("device_mode"),
+            devices=codec.optional(codec.list_of(AccountDevice.from_json), found.get("devices")),
+            expires_at=codec.optional(codec.time, found.get("expires_at")),
+            name=found.get("name"),
+            pools=codec.optional(codec.list_of(AccountPool.from_json), found.get("pools")),
+            state=found.get("state"),
+            tariff=found.get("tariff"),
+            tariff_id=found.get("tariff_id"),
+            traffic=codec.optional(AccountTraffic.from_json, found.get("traffic")),
+            user=found.get("user"),
+            vars=found.get("vars"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "device_count": self.device_count,
+                "device_limit": self.device_limit,
+                "device_mode": self.device_mode,
+                "expires_at": self.expires_at,
+                "state": self.state,
+                "tariff": self.tariff,
+                "tariff_id": self.tariff_id,
+                "traffic": self.traffic,
+                "user": self.user,
+                "vars": self.vars,
+            },
+            {
+                "devices": self.devices,
+                "name": self.name,
+                "pools": self.pools,
+            },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AccountTopup:
+    amount: Money | None = None
+    details: str
+    # Known values: draft, pending, approved, rejected.
+    status: str
+    topup: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> AccountTopup:
+        found = codec.members("AccountTopup", value)
+        return cls(
+            amount=codec.optional(Money.from_json, found.get("amount")),
+            details=found.get("details"),
+            status=found.get("status"),
+            topup=found.get("topup"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "details": self.details,
+                "status": self.status,
+                "topup": self.topup,
+            },
+            {
+                "amount": self.amount,
+            },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AccountTraffic:
+    left: int | None
+    limit: int | None
+    packages: int
+    resets_at: datetime | None
+    used: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> AccountTraffic:
+        found = codec.members("AccountTraffic", value)
+        return cls(
+            left=found.get("left"),
+            limit=found.get("limit"),
+            packages=found.get("packages"),
+            resets_at=codec.optional(codec.time, found.get("resets_at")),
+            used=found.get("used"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "left": self.left,
+                "limit": self.limit,
+                "packages": self.packages,
+                "resets_at": self.resets_at,
+                "used": self.used,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
 class Action:
     format: str | None = None
     headers: list[Header] | None = None
@@ -141,6 +418,89 @@ class ActiveBoostView:
                 "volume_bytes": self.volume_bytes,
             },
             {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonBalanceHistoryOutputBody:
+    items: list[BalanceEntry]
+    next_cursor: str | None
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonBalanceHistoryOutputBody:
+        found = codec.members("AddonBalanceHistoryOutputBody", value)
+        return cls(
+            items=codec.optional(codec.list_of(BalanceEntry.from_json), found.get("items")),
+            next_cursor=found.get("next_cursor"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "items": self.items,
+                "next_cursor": self.next_cursor,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonOffersOutputBody:
+    items: list[Offer]
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonOffersOutputBody:
+        found = codec.members("AddonOffersOutputBody", value)
+        return cls(
+            items=codec.optional(codec.list_of(Offer.from_json), found.get("items")),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "items": self.items,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonPromocodesOutputBody:
+    accepts: bool
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonPromocodesOutputBody:
+        found = codec.members("AddonPromocodesOutputBody", value)
+        return cls(
+            accepts=found.get("accepts"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "accepts": self.accepts,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonTopupDraftOutputBody:
+    draft: AccountTopup | None = None
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonTopupDraftOutputBody:
+        found = codec.members("AddonTopupDraftOutputBody", value)
+        return cls(
+            draft=codec.optional(AccountTopup.from_json, found.get("draft")),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {},
+            {
+                "draft": self.draft,
+            },
         )
 
 
@@ -539,6 +899,39 @@ class AutoWhyReports:
             {
                 "top": self.top,
             },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class BalanceEntry:
+    amount: Money
+    at: datetime
+    id: int
+    # Known values: topup, spend, refund, adjust.
+    kind: str
+    note: str
+
+    @classmethod
+    def from_json(cls, value: Any) -> BalanceEntry:
+        found = codec.members("BalanceEntry", value)
+        return cls(
+            amount=codec.optional(Money.from_json, found.get("amount")),
+            at=codec.optional(codec.time, found.get("at")),
+            id=found.get("id"),
+            kind=found.get("kind"),
+            note=found.get("note"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "amount": self.amount,
+                "at": self.at,
+                "id": self.id,
+                "kind": self.kind,
+                "note": self.note,
+            },
+            {},
         )
 
 
@@ -2564,6 +2957,29 @@ class GrantView:
 
 
 @dataclass(slots=True, kw_only=True)
+class GrantsLeft:
+    main: int
+    pools: list[PoolLeft]
+
+    @classmethod
+    def from_json(cls, value: Any) -> GrantsLeft:
+        found = codec.members("GrantsLeft", value)
+        return cls(
+            main=found.get("main"),
+            pools=codec.optional(codec.list_of(PoolLeft.from_json), found.get("pools")),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "main": self.main,
+                "pools": self.pools,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
 class Group:
     conds: list[Cond]
     groups: list[Inner]
@@ -3680,6 +4096,32 @@ class ListenerStatus:
 
 
 @dataclass(slots=True, kw_only=True)
+class Membership:
+    member: bool | None
+    required: bool
+    url: str | None
+
+    @classmethod
+    def from_json(cls, value: Any) -> Membership:
+        found = codec.members("Membership", value)
+        return cls(
+            member=found.get("member"),
+            required=found.get("required"),
+            url=found.get("url"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "member": self.member,
+                "required": self.required,
+                "url": self.url,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
 class MihomoServers:
     interval: int | None = None
     tolerance: int | None = None
@@ -3703,6 +4145,32 @@ class MihomoServers:
                 "tolerance": self.tolerance,
                 "type": self.type,
             },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class Money:
+    currency: str
+    exp: int
+    minor: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> Money:
+        found = codec.members("Money", value)
+        return cls(
+            currency=found.get("currency"),
+            exp=found.get("exp"),
+            minor=found.get("minor"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "currency": self.currency,
+                "exp": self.exp,
+                "minor": self.minor,
+            },
+            {},
         )
 
 
@@ -4424,6 +4892,122 @@ class NoteText:
         return codec.fields(
             {
                 "note": self.note,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class Offer:
+    changes_tariff: bool | None = None
+    contents: list[str] | None = None
+    description: str | None = None
+    device: OfferDevice | None = None
+    first_term: bool | None = None
+    id: str
+    # Known values: new, renew, package, device, trial, free.
+    kind: str
+    prices: list[OfferPrice]
+    summary: str
+    tariff_id: int | None = None
+    term_days: int | None = None
+    title: str
+    user: int | None = None
+
+    @classmethod
+    def from_json(cls, value: Any) -> Offer:
+        found = codec.members("Offer", value)
+        return cls(
+            changes_tariff=found.get("changes_tariff"),
+            contents=found.get("contents"),
+            description=found.get("description"),
+            device=codec.optional(OfferDevice.from_json, found.get("device")),
+            first_term=found.get("first_term"),
+            id=found.get("id"),
+            kind=found.get("kind"),
+            prices=codec.optional(codec.list_of(OfferPrice.from_json), found.get("prices")),
+            summary=found.get("summary"),
+            tariff_id=found.get("tariff_id"),
+            term_days=found.get("term_days"),
+            title=found.get("title"),
+            user=found.get("user"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "id": self.id,
+                "kind": self.kind,
+                "prices": self.prices,
+                "summary": self.summary,
+                "title": self.title,
+            },
+            {
+                "changes_tariff": self.changes_tariff,
+                "contents": self.contents,
+                "description": self.description,
+                "device": self.device,
+                "first_term": self.first_term,
+                "tariff_id": self.tariff_id,
+                "term_days": self.term_days,
+                "user": self.user,
+            },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class OfferDevice:
+    bought: int
+    kept: bool
+    limit: int
+    max: int
+    until: datetime | None
+
+    @classmethod
+    def from_json(cls, value: Any) -> OfferDevice:
+        found = codec.members("OfferDevice", value)
+        return cls(
+            bought=found.get("bought"),
+            kept=found.get("kept"),
+            limit=found.get("limit"),
+            max=found.get("max"),
+            until=codec.optional(codec.time, found.get("until")),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "bought": self.bought,
+                "kept": self.kept,
+                "limit": self.limit,
+                "max": self.max,
+                "until": self.until,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class OfferPrice:
+    amount: Money
+    method: str
+    title: str
+
+    @classmethod
+    def from_json(cls, value: Any) -> OfferPrice:
+        found = codec.members("OfferPrice", value)
+        return cls(
+            amount=codec.optional(Money.from_json, found.get("amount")),
+            method=found.get("method"),
+            title=found.get("title"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "amount": self.amount,
+                "method": self.method,
+                "title": self.title,
             },
             {},
         )
@@ -5517,6 +6101,29 @@ class PatchUserInputBody:
 
 
 @dataclass(slots=True, kw_only=True)
+class PayMethod:
+    method: str
+    title: str
+
+    @classmethod
+    def from_json(cls, value: Any) -> PayMethod:
+        found = codec.members("PayMethod", value)
+        return cls(
+            method=found.get("method"),
+            title=found.get("title"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "method": self.method,
+                "title": self.title,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
 class PaymentTotal:
     count: int
     currency: str
@@ -5679,6 +6286,29 @@ class PoolInputBody:
     def to_json(self) -> dict[str, Any]:
         return codec.fields(
             {
+                "name": self.name,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class PoolLeft:
+    left: int
+    name: str
+
+    @classmethod
+    def from_json(cls, value: Any) -> PoolLeft:
+        found = codec.members("PoolLeft", value)
+        return cls(
+            left=found.get("left"),
+            name=found.get("name"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "left": self.left,
                 "name": self.name,
             },
             {},
@@ -6878,6 +7508,38 @@ class ReissueResult:
 
 
 @dataclass(slots=True, kw_only=True)
+class ReissueState:
+    days: int
+    enabled: bool
+    left: int | None
+    limit: int | None
+    next_at: datetime | None
+
+    @classmethod
+    def from_json(cls, value: Any) -> ReissueState:
+        found = codec.members("ReissueState", value)
+        return cls(
+            days=found.get("days"),
+            enabled=found.get("enabled"),
+            left=found.get("left"),
+            limit=found.get("limit"),
+            next_at=codec.optional(codec.time, found.get("next_at")),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "days": self.days,
+                "enabled": self.enabled,
+                "left": self.left,
+                "limit": self.limit,
+                "next_at": self.next_at,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
 class ReissueUserInputBody:
     notify_telegram: bool | None = None
 
@@ -7913,6 +8575,85 @@ class SetNodeBalanceInputBody:
             {
                 "capacity": self.capacity,
             },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class Shop:
+    free_plan: ShopFreePlan | None = None
+    methods: list[PayMethod]
+    new_subscriptions: bool
+    selling: bool
+    trial: ShopTrial | None = None
+
+    @classmethod
+    def from_json(cls, value: Any) -> Shop:
+        found = codec.members("Shop", value)
+        return cls(
+            free_plan=codec.optional(ShopFreePlan.from_json, found.get("free_plan")),
+            methods=codec.optional(codec.list_of(PayMethod.from_json), found.get("methods")),
+            new_subscriptions=found.get("new_subscriptions"),
+            selling=found.get("selling"),
+            trial=codec.optional(ShopTrial.from_json, found.get("trial")),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "methods": self.methods,
+                "new_subscriptions": self.new_subscriptions,
+                "selling": self.selling,
+            },
+            {
+                "free_plan": self.free_plan,
+                "trial": self.trial,
+            },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class ShopFreePlan:
+    needs_channel: bool
+    tariff_id: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> ShopFreePlan:
+        found = codec.members("ShopFreePlan", value)
+        return cls(
+            needs_channel=found.get("needs_channel"),
+            tariff_id=found.get("tariff_id"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "needs_channel": self.needs_channel,
+                "tariff_id": self.tariff_id,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class ShopTrial:
+    paid: bool
+    tariff_id: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> ShopTrial:
+        found = codec.members("ShopTrial", value)
+        return cls(
+            paid=found.get("paid"),
+            tariff_id=found.get("tariff_id"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "paid": self.paid,
+                "tariff_id": self.tariff_id,
+            },
+            {},
         )
 
 
@@ -9764,6 +10505,45 @@ class UnbindRules:
             {
                 "off": self.off,
             },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class UnbindState:
+    days: int
+    enabled: bool
+    left: int | None
+    limit: int | None
+    next_at: datetime | None
+    return_hours: int | None
+    # Known values: at_once, later, by_admin.
+    returns: str
+
+    @classmethod
+    def from_json(cls, value: Any) -> UnbindState:
+        found = codec.members("UnbindState", value)
+        return cls(
+            days=found.get("days"),
+            enabled=found.get("enabled"),
+            left=found.get("left"),
+            limit=found.get("limit"),
+            next_at=codec.optional(codec.time, found.get("next_at")),
+            return_hours=found.get("return_hours"),
+            returns=found.get("returns"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "days": self.days,
+                "enabled": self.enabled,
+                "left": self.left,
+                "limit": self.limit,
+                "next_at": self.next_at,
+                "return_hours": self.return_hours,
+                "returns": self.returns,
+            },
+            {},
         )
 
 
@@ -12203,6 +12983,70 @@ OPERATIONS: Mapping[str, Operation] = {
 }
 
 
+class AccountsArea:
+    """The operations of the tag accounts."""
+
+    def __init__(self, caller: Caller) -> None:
+        self._caller = caller
+
+    async def get_account(self, account: str, *, expand: str | None = None) -> Account:
+        """get_account is get-account, GET /api/v1/accounts/{account}. Scope accounts:read. Only in an
+        interaction of the subscriber."""
+        return Account.from_json(await self._caller.json(Call(op=OPERATIONS["get-account"], path=(codec.text(account),), query=codec.query({"expand": expand}))))
+
+    async def get_account_balance(self, account: str) -> AccountBalance:
+        """get_account_balance is get-account-balance, GET /api/v1/accounts/{account}/balance. Scope
+        accounts:read. Only in an interaction of the subscriber."""
+        return AccountBalance.from_json(await self._caller.json(Call(op=OPERATIONS["get-account-balance"], path=(codec.text(account),))))
+
+    async def get_account_membership(self, account: str, *, fresh: bool | None = None) -> Membership:
+        """get_account_membership is get-account-membership, GET /api/v1/accounts/{account}/membership.
+        Scope accounts:read. Only in an interaction of the subscriber."""
+        return Membership.from_json(await self._caller.json(Call(op=OPERATIONS["get-account-membership"], path=(codec.text(account),), query=codec.query({"fresh": fresh}))))
+
+    async def get_account_topup_draft(self, account: str) -> AddonTopupDraftOutputBody:
+        """get_account_topup_draft is get-account-topup-draft, GET
+        /api/v1/accounts/{account}/topups/draft. Scope accounts:read. Only in an interaction of the
+        subscriber."""
+        return AddonTopupDraftOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["get-account-topup-draft"], path=(codec.text(account),))))
+
+    async def get_shop(self) -> Shop:
+        """get_shop is get-shop, GET /api/v1/shop. Scope catalog:read."""
+        return Shop.from_json(await self._caller.json(Call(op=OPERATIONS["get-shop"])))
+
+    async def get_user_grants_left(self, id: int) -> GrantsLeft:
+        """get_user_grants_left is get-user-grants-left, GET /api/v1/users/{id}/grants-left. Scope
+        users:read."""
+        return GrantsLeft.from_json(await self._caller.json(Call(op=OPERATIONS["get-user-grants-left"], path=(codec.text(id),))))
+
+    async def get_user_reissue_state(self, id: int) -> ReissueState:
+        """get_user_reissue_state is get-user-reissue-state, GET /api/v1/users/{id}/reissue-state.
+        Scope users:read."""
+        return ReissueState.from_json(await self._caller.json(Call(op=OPERATIONS["get-user-reissue-state"], path=(codec.text(id),))))
+
+    async def get_user_unbind_state(self, id: int) -> UnbindState:
+        """get_user_unbind_state is get-user-unbind-state, GET /api/v1/users/{id}/unbind-state. Scope
+        users:read."""
+        return UnbindState.from_json(await self._caller.json(Call(op=OPERATIONS["get-user-unbind-state"], path=(codec.text(id),))))
+
+    async def list_account_balance_history(self, account: str, *, cursor: str | None = None, limit: int | None = None) -> AddonBalanceHistoryOutputBody:
+        """list_account_balance_history is list-account-balance-history, GET
+        /api/v1/accounts/{account}/balance/history. Scope accounts:read. Only in an interaction of
+        the subscriber."""
+        return AddonBalanceHistoryOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-account-balance-history"], path=(codec.text(account),), query=codec.query({"cursor": cursor, "limit": limit}))))
+
+    async def list_account_offers(self, account: str, *, user: int | None = None, kind: str | None = None) -> AddonOffersOutputBody:
+        """list_account_offers is list-account-offers, GET /api/v1/accounts/{account}/offers. Scope
+        accounts:read. Only in an interaction of the subscriber."""
+        return AddonOffersOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-account-offers"], path=(codec.text(account),), query=codec.query({"user": user, "kind": kind}))))
+
+    async def list_account_promocodes(self, account: str) -> AddonPromocodesOutputBody:
+        """list_account_promocodes is list-account-promocodes, GET
+        /api/v1/accounts/{account}/promocodes. Scope accounts:read. Only in an interaction of the
+        subscriber."""
+        return AddonPromocodesOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-account-promocodes"], path=(codec.text(account),))))
+
+
 class CampaignsArea:
     """The operations of the tag campaigns."""
 
@@ -13181,6 +14025,7 @@ class Areas:
     """The operations by their tag in the reference."""
 
     def __init__(self, caller: Caller) -> None:
+        self.accounts = AccountsArea(caller)
         self.campaigns = CampaignsArea(caller)
         self.filters = FiltersArea(caller)
         self.inbounds = InboundsArea(caller)

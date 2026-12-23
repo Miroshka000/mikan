@@ -58,6 +58,81 @@ export interface Caller {
   send(call: Call): Promise<void>;
 }
 
+export interface Account {
+  account: string;
+  balance?: AccountBalance;
+  current: number | null;
+  lang: string;
+  membership?: Membership;
+  menu_message_id: number | null;
+  offers?: Offer[];
+  subscriptions?: AccountSubscription[];
+}
+
+export interface AccountBalance {
+  amount?: Money;
+  enabled: boolean;
+  topup_max?: Money;
+  topup_min?: Money;
+}
+
+export interface AccountDevice {
+  /** Only where the grant has pii in fields. */
+  app?: string;
+  id: number;
+  last_seen_at: string;
+  /** Only where the grant has pii in fields. */
+  model?: string;
+  /** Only where the grant has pii in fields. */
+  name?: string;
+  /** Only where the grant has pii in fields. */
+  os?: string;
+  /** Only where the grant has pii in fields. */
+  os_version?: string;
+  shared: boolean;
+  traffic: number;
+}
+
+export interface AccountPool {
+  exhausted: boolean;
+  limit: number;
+  name: string;
+  packages: number;
+  used: number;
+}
+
+export interface AccountSubscription {
+  device_count: number;
+  device_limit: number | null;
+  device_mode: "bound" | "online" | (string & {});
+  devices?: AccountDevice[];
+  expires_at: string | null;
+  /** Only where the grant has pii in fields. */
+  name?: string;
+  pools?: AccountPool[];
+  state: "active" | "expiring" | "limited" | "expired" | "off" | (string & {});
+  tariff: string;
+  tariff_id: number | null;
+  traffic: AccountTraffic;
+  user: number;
+  vars: Record<string, string>;
+}
+
+export interface AccountTopup {
+  amount?: Money;
+  details: string;
+  status: "draft" | "pending" | "approved" | "rejected" | (string & {});
+  topup: number;
+}
+
+export interface AccountTraffic {
+  left: number | null;
+  limit: number | null;
+  packages: number;
+  resets_at: string | null;
+  used: number;
+}
+
 export interface Action {
   format?: string;
   headers?: Header[];
@@ -77,6 +152,23 @@ export interface ActiveBoostView {
   speed_mbps: number;
   unlimited: boolean;
   volume_bytes: number | null;
+}
+
+export interface AddonBalanceHistoryOutputBody {
+  items: BalanceEntry[];
+  next_cursor: string | null;
+}
+
+export interface AddonOffersOutputBody {
+  items: Offer[];
+}
+
+export interface AddonPromocodesOutputBody {
+  accepts: boolean;
+}
+
+export interface AddonTopupDraftOutputBody {
+  draft?: AccountTopup;
 }
 
 export interface AppCatalog {
@@ -186,6 +278,14 @@ export interface AutoWhyReports {
   ok: number;
   /** Only where the grant has pii in fields. */
   top?: AutoWhyNetwork[];
+}
+
+export interface BalanceEntry {
+  amount: Money;
+  at: string;
+  id: number;
+  kind: "topup" | "spend" | "refund" | "adjust" | (string & {});
+  note: string;
 }
 
 export interface BalanceGroupView {
@@ -686,6 +786,11 @@ export interface GrantView {
   source: "purchase" | "admin" | "gift" | "carry" | (string & {});
 }
 
+export interface GrantsLeft {
+  main: number;
+  pools: PoolLeft[];
+}
+
 export interface Group {
   conds: Cond[];
   groups: Inner[];
@@ -973,10 +1078,22 @@ export interface ListenerStatus {
   ok: boolean;
 }
 
+export interface Membership {
+  member: boolean | null;
+  required: boolean;
+  url: string | null;
+}
+
 export interface MihomoServers {
   interval?: number;
   tolerance?: number;
   type?: "url-test" | "fallback" | "load-balance" | (string & {});
+}
+
+export interface Money {
+  currency: string;
+  exp: number;
+  minor: number;
 }
 
 export interface NetworkReports {
@@ -1157,6 +1274,36 @@ export interface Note {
 
 export interface NoteText {
   note: string;
+}
+
+export interface Offer {
+  changes_tariff?: boolean;
+  contents?: string[];
+  description?: string;
+  device?: OfferDevice;
+  first_term?: boolean;
+  id: string;
+  kind: "new" | "renew" | "package" | "device" | "trial" | "free" | (string & {});
+  prices: OfferPrice[];
+  summary: string;
+  tariff_id?: number;
+  term_days?: number;
+  title: string;
+  user?: number;
+}
+
+export interface OfferDevice {
+  bought: number;
+  kept: boolean;
+  limit: number;
+  max: number;
+  until: string | null;
+}
+
+export interface OfferPrice {
+  amount: Money;
+  method: string;
+  title: string;
 }
 
 export interface OrderFoldersInputBody {
@@ -1429,6 +1576,11 @@ export interface PatchUserInputBody {
   traffic_unlimited?: boolean;
 }
 
+export interface PayMethod {
+  method: string;
+  title: string;
+}
+
 export interface PaymentTotal {
   count: number;
   currency: string;
@@ -1470,6 +1622,11 @@ export interface PlatformEdit {
 }
 
 export interface PoolInputBody {
+  name: string;
+}
+
+export interface PoolLeft {
+  left: number;
   name: string;
 }
 
@@ -1775,6 +1932,14 @@ export interface ReissueResult {
   used_up: number;
 }
 
+export interface ReissueState {
+  days: number;
+  enabled: boolean;
+  left: number | null;
+  limit: number | null;
+  next_at: string | null;
+}
+
 export interface ReissueUserInputBody {
   notify_telegram?: boolean;
 }
@@ -2019,6 +2184,24 @@ export interface SetExitsInputBody {
 export interface SetNodeBalanceInputBody {
   capacity?: number;
   group: string;
+}
+
+export interface Shop {
+  free_plan?: ShopFreePlan;
+  methods: PayMethod[];
+  new_subscriptions: boolean;
+  selling: boolean;
+  trial?: ShopTrial;
+}
+
+export interface ShopFreePlan {
+  needs_channel: boolean;
+  tariff_id: number;
+}
+
+export interface ShopTrial {
+  paid: boolean;
+  tariff_id: number;
 }
 
 export interface SingBoxServers {
@@ -2493,6 +2676,16 @@ export interface UnbindRules {
   return_hours: number;
 }
 
+export interface UnbindState {
+  days: number;
+  enabled: boolean;
+  left: number | null;
+  limit: number | null;
+  next_at: string | null;
+  return_hours: number | null;
+  returns: "at_once" | "later" | "by_admin" | (string & {});
+}
+
 export interface UpdateStatus {
   at: string;
   from: string;
@@ -2924,6 +3117,123 @@ export const OPERATIONS = {
   "verify-addon-secret": { id: "verify-addon-secret", method: "POST", path: "/api/v1/addon/secrets/{name}/verify", since: "3.0", rate: "read" },
 } as const satisfies Readonly<Record<string, Operation>>;
 export type OperationId = keyof typeof OPERATIONS;
+
+/** The query of get-account. */
+export type GetAccountQuery = {
+  expand?: string;
+};
+
+/** The query of get-account-membership. */
+export type GetAccountMembershipQuery = {
+  fresh?: boolean;
+};
+
+/** The query of list-account-balance-history. */
+export type ListAccountBalanceHistoryQuery = {
+  cursor?: string;
+  limit?: number;
+};
+
+/** The query of list-account-offers. */
+export type ListAccountOffersQuery = {
+  user?: number;
+  kind?: "package" | "device" | "trial" | "free" | (string & {});
+};
+
+/** The operations of the tag accounts. */
+export class AccountsArea {
+  readonly #caller: Caller;
+
+  constructor(caller: Caller) {
+    this.#caller = caller;
+  }
+
+  /**
+   * getAccount is get-account, GET /api/v1/accounts/{account}. Scope accounts:read. Only in an
+   * interaction of the subscriber.
+   */
+  getAccount(account: string, query?: GetAccountQuery, options?: CallOptions): Promise<Account> {
+    return this.#caller.json({ ...options, op: OPERATIONS["get-account"], path: [account], query });
+  }
+
+  /**
+   * getAccountBalance is get-account-balance, GET /api/v1/accounts/{account}/balance. Scope
+   * accounts:read. Only in an interaction of the subscriber.
+   */
+  getAccountBalance(account: string, options?: CallOptions): Promise<AccountBalance> {
+    return this.#caller.json({ ...options, op: OPERATIONS["get-account-balance"], path: [account] });
+  }
+
+  /**
+   * getAccountMembership is get-account-membership, GET /api/v1/accounts/{account}/membership.
+   * Scope accounts:read. Only in an interaction of the subscriber.
+   */
+  getAccountMembership(account: string, query?: GetAccountMembershipQuery, options?: CallOptions): Promise<Membership> {
+    return this.#caller.json({ ...options, op: OPERATIONS["get-account-membership"], path: [account], query });
+  }
+
+  /**
+   * getAccountTopupDraft is get-account-topup-draft, GET /api/v1/accounts/{account}/topups/draft.
+   * Scope accounts:read. Only in an interaction of the subscriber.
+   */
+  getAccountTopupDraft(account: string, options?: CallOptions): Promise<AddonTopupDraftOutputBody> {
+    return this.#caller.json({ ...options, op: OPERATIONS["get-account-topup-draft"], path: [account] });
+  }
+
+  /** getShop is get-shop, GET /api/v1/shop. Scope catalog:read. */
+  getShop(options?: CallOptions): Promise<Shop> {
+    return this.#caller.json({ ...options, op: OPERATIONS["get-shop"] });
+  }
+
+  /**
+   * getUserGrantsLeft is get-user-grants-left, GET /api/v1/users/{id}/grants-left. Scope
+   * users:read.
+   */
+  getUserGrantsLeft(id: number, options?: CallOptions): Promise<GrantsLeft> {
+    return this.#caller.json({ ...options, op: OPERATIONS["get-user-grants-left"], path: [String(id)] });
+  }
+
+  /**
+   * getUserReissueState is get-user-reissue-state, GET /api/v1/users/{id}/reissue-state. Scope
+   * users:read.
+   */
+  getUserReissueState(id: number, options?: CallOptions): Promise<ReissueState> {
+    return this.#caller.json({ ...options, op: OPERATIONS["get-user-reissue-state"], path: [String(id)] });
+  }
+
+  /**
+   * getUserUnbindState is get-user-unbind-state, GET /api/v1/users/{id}/unbind-state. Scope
+   * users:read.
+   */
+  getUserUnbindState(id: number, options?: CallOptions): Promise<UnbindState> {
+    return this.#caller.json({ ...options, op: OPERATIONS["get-user-unbind-state"], path: [String(id)] });
+  }
+
+  /**
+   * listAccountBalanceHistory is list-account-balance-history, GET
+   * /api/v1/accounts/{account}/balance/history. Scope accounts:read. Only in an interaction of the
+   * subscriber.
+   */
+  listAccountBalanceHistory(account: string, query?: ListAccountBalanceHistoryQuery, options?: CallOptions): Promise<AddonBalanceHistoryOutputBody> {
+    return this.#caller.json({ ...options, op: OPERATIONS["list-account-balance-history"], path: [account], query });
+  }
+
+  /**
+   * listAccountOffers is list-account-offers, GET /api/v1/accounts/{account}/offers. Scope
+   * accounts:read. Only in an interaction of the subscriber.
+   */
+  listAccountOffers(account: string, query?: ListAccountOffersQuery, options?: CallOptions): Promise<AddonOffersOutputBody> {
+    return this.#caller.json({ ...options, op: OPERATIONS["list-account-offers"], path: [account], query });
+  }
+
+  /**
+   * listAccountPromocodes is list-account-promocodes, GET /api/v1/accounts/{account}/promocodes.
+   * Scope accounts:read. Only in an interaction of the subscriber.
+   */
+  listAccountPromocodes(account: string, options?: CallOptions): Promise<AddonPromocodesOutputBody> {
+    return this.#caller.json({ ...options, op: OPERATIONS["list-account-promocodes"], path: [account] });
+  }
+}
 
 /** The query of list-campaigns. */
 export type ListCampaignsQuery = {
@@ -4417,6 +4727,7 @@ export class UsersArea {
 
 /** The operations by their tag in the reference. */
 export class Areas {
+  readonly accounts: AccountsArea;
   readonly campaigns: CampaignsArea;
   readonly filters: FiltersArea;
   readonly inbounds: InboundsArea;
@@ -4436,6 +4747,7 @@ export class Areas {
   readonly users: UsersArea;
 
   constructor(caller: Caller) {
+    this.accounts = new AccountsArea(caller);
     this.campaigns = new CampaignsArea(caller);
     this.filters = new FiltersArea(caller);
     this.inbounds = new InboundsArea(caller);

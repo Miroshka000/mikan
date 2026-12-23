@@ -101,15 +101,26 @@ func newWorld(t *testing.T) *world {
 
 func (w *world) clock() time.Time { return w.now }
 
-func (w *world) service(st *store.Store) *account.Service {
-	return account.New(account.Deps{Store: st, Billing: w.billing, Pages: subpage.NewService(st.Q), Log: slog.New(slog.DiscardHandler),
+func (w *world) service(st *store.Store) *account.Service { return w.serviceOf(st, nil) }
+
+// serviceOf is the service over st with the bot's channel ch; nil: there is no bot.
+func (w *world) serviceOf(st *store.Store, ch account.Channel) *account.Service {
+	pool := domain.NewPool(st, w.clock)
+	return account.New(account.Deps{Store: st, Billing: w.billing, Users: domain.NewUsers(st, pool, noChanges{}, w.clock), Devices: domain.NewDevices(st, pool, noChanges{}, w.clock),
+		Pages: subpage.NewService(st.Q), Log: slog.New(slog.DiscardHandler), Now: w.clock, Channel: ch, Rechecks: new(account.Rechecks),
 		Lang: func(context.Context) string { return "ru" }})
+}
+
+// save writes a setting.
+func (w *world) save(key string, value any) {
+	w.t.Helper()
+	must(w.t, settings.Set(w.ctx, w.set, key, value))
 }
 
 func (w *world) configure(change func(*billing.Config)) {
 	w.t.Helper()
 	change(&w.cfg)
-	must(w.t, settings.Set(w.ctx, w.set, billing.KeyConfig, w.cfg))
+	w.save(billing.KeyConfig, w.cfg)
 }
 
 // sell puts the tariff id on sale for a month.

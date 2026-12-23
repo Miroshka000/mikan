@@ -5805,7 +5805,7 @@ export interface components {
         };
         AccountTopup: {
             /** @description null — сумму ещё не назвали */
-            amount: components["schemas"]["Money"];
+            amount?: components["schemas"]["Money"];
             /** @description Реквизиты словами админа */
             details: string;
             /** @enum {string} */
@@ -7370,7 +7370,7 @@ export interface components {
         };
         AddonTopupDraftOutputBody: {
             /** @description Незаконченное пополнение переводом; null — его нет */
-            draft: components["schemas"]["AccountTopup"];
+            draft?: components["schemas"]["AccountTopup"];
         };
         AddonUpdateBrief: {
             /** @enum {string} */
@@ -13703,7 +13703,7 @@ export interface components {
         };
         Shop: {
             /** @description Бесплатный тариф; null — его нет */
-            free_plan: components["schemas"]["ShopFreePlan"];
+            free_plan?: components["schemas"]["ShopFreePlan"];
             /** @description Способы оплаты, которые сейчас работают */
             methods: components["schemas"]["PayMethod"][];
             /** @description Продаются ли новые подписки или только продление */
@@ -13711,7 +13711,7 @@ export interface components {
             /** @description Продаёт ли панель сейчас: продажи включены и работает хотя бы один способ оплаты */
             selling: boolean;
             /** @description Пробный период; null — его нет */
-            trial: components["schemas"]["ShopTrial"];
+            trial?: components["schemas"]["ShopTrial"];
         };
         ShopFreePlan: {
             /** @description Нужна подписка на канал */
@@ -15725,8 +15725,8 @@ export interface operations {
     "get-account": {
         parameters: {
             query?: {
-                /** @description Разделы через запятую; devices и pools лежат внутри подписок и приносят их с собой */
-                expand?: ("subscriptions" | "offers" | "balance" | "membership" | "devices" | "pools")[];
+                /** @description Разделы через запятую: subscriptions, offers, balance, membership, devices, pools; devices и pools лежат внутри подписок и приносят их с собой */
+                expand?: string;
             };
             header?: never;
             path: {

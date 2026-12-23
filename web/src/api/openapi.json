@@ -338,7 +338,6 @@
         "required": [
           "topup",
           "status",
-          "amount",
           "details"
         ],
         "type": "object"
@@ -4332,9 +4331,6 @@
             "description": "Незаконченное пополнение переводом; null — его нет"
           }
         },
-        "required": [
-          "draft"
-        ],
         "type": "object"
       },
       "AddonUpdateBrief": {
@@ -21396,9 +21392,7 @@
         "required": [
           "selling",
           "new_subscriptions",
-          "methods",
-          "trial",
-          "free_plan"
+          "methods"
         ],
         "type": "object"
       },
@@ -26318,24 +26312,14 @@
             }
           },
           {
-            "description": "Разделы через запятую; devices и pools лежат внутри подписок и приносят их с собой",
+            "description": "Разделы через запятую: subscriptions, offers, balance, membership, devices, pools; devices и pools лежат внутри подписок и приносят их с собой",
             "explode": false,
             "in": "query",
             "name": "expand",
             "schema": {
-              "description": "Разделы через запятую; devices и pools лежат внутри подписок и приносят их с собой",
-              "items": {
-                "enum": [
-                  "subscriptions",
-                  "offers",
-                  "balance",
-                  "membership",
-                  "devices",
-                  "pools"
-                ],
-                "type": "string"
-              },
-              "type": "array"
+              "description": "Разделы через запятую: subscriptions, offers, balance, membership, devices, pools; devices и pools лежат внутри подписок и приносят их с собой",
+              "maxLength": 200,
+              "type": "string"
             }
           }
         ],
@@ -26366,7 +26350,7 @@
         ],
         "summary": "Аккаунт собеседника",
         "tags": [
-          "addon"
+          "accounts"
         ],
         "x-mikan-addon-only": true,
         "x-mikan-interaction": "required",
@@ -26416,7 +26400,7 @@
         ],
         "summary": "Баланс аккаунта",
         "tags": [
-          "addon"
+          "accounts"
         ],
         "x-mikan-addon-only": true,
         "x-mikan-interaction": "required",
@@ -26488,7 +26472,7 @@
         ],
         "summary": "История баланса аккаунта",
         "tags": [
-          "addon"
+          "accounts"
         ],
         "x-mikan-addon-only": true,
         "x-mikan-interaction": "required",
@@ -26548,7 +26532,7 @@
         ],
         "summary": "Подписка аккаунта на канал",
         "tags": [
-          "addon"
+          "accounts"
         ],
         "x-mikan-addon-only": true,
         "x-mikan-interaction": "required",
@@ -26626,7 +26610,7 @@
         ],
         "summary": "Офферы аккаунта",
         "tags": [
-          "addon"
+          "accounts"
         ],
         "x-mikan-addon-only": true,
         "x-mikan-interaction": "required",
@@ -26676,7 +26660,7 @@
         ],
         "summary": "Промокоды аккаунта",
         "tags": [
-          "addon"
+          "accounts"
         ],
         "x-mikan-addon-only": true,
         "x-mikan-interaction": "required",
@@ -26726,7 +26710,7 @@
         ],
         "summary": "Незаконченное пополнение аккаунта",
         "tags": [
-          "addon"
+          "accounts"
         ],
         "x-mikan-addon-only": true,
         "x-mikan-interaction": "required",
@@ -39339,7 +39323,7 @@
         ],
         "summary": "Магазин",
         "tags": [
-          "addon"
+          "accounts"
         ],
         "x-mikan-addon-only": true,
         "x-mikan-scope": "catalog:read"
@@ -44064,7 +44048,7 @@
         ],
         "summary": "Остаток пакетов трафика подписки",
         "tags": [
-          "addon"
+          "accounts"
         ],
         "x-mikan-addon-only": true,
         "x-mikan-object": {
@@ -44554,7 +44538,7 @@
         ],
         "summary": "Может ли подписчик перевыпустить ссылку",
         "tags": [
-          "addon"
+          "accounts"
         ],
         "x-mikan-addon-only": true,
         "x-mikan-object": {
@@ -45055,7 +45039,7 @@
         ],
         "summary": "Может ли подписчик отвязать устройство",
         "tags": [
-          "addon"
+          "accounts"
         ],
         "x-mikan-addon-only": true,
         "x-mikan-object": {

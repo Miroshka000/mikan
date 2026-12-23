@@ -23,6 +23,9 @@ const (
 	SectionPools         = "pools"
 )
 
+// Sections are all of them.
+var Sections = []string{SectionSubscriptions, SectionOffers, SectionBalance, SectionMembership, SectionDevices, SectionPools}
+
 // stateOff is what the contract calls a subscription that is turned off (bottext.Off).
 const stateOff = "off"
 

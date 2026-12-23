@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -16,8 +18,9 @@ import (
 
 type addonAccountInput struct {
 	AddonHintLang
-	Account string   `path:"account" doc:"Ручка аккаунта acc_… этой установки"`
-	Expand  []string `query:"expand" enum:"subscriptions,offers,balance,membership,devices,pools" doc:"Разделы через запятую; devices и pools лежат внутри подписок и приносят их с собой"`
+	Account string `path:"account" doc:"Ручка аккаунта acc_… этой установки"`
+	// Expand is a string and not a list: the clients of the SDKs write no list into an address.
+	Expand string `query:"expand" maxLength:"200" doc:"Разделы через запятую: subscriptions, offers, balance, membership, devices, pools; devices и pools лежат внутри подписок и приносят их с собой"`
 }
 
 type addonAccountOutput struct{ Body account.Account }
@@ -52,7 +55,7 @@ type addonBalanceHistoryOutput struct {
 
 type addonTopupDraftOutput struct {
 	Body struct {
-		Draft *account.AccountTopup `json:"draft" doc:"Незаконченное пополнение переводом; null — его нет"`
+		Draft *account.AccountTopup `json:"draft" required:"false" doc:"Незаконченное пополнение переводом; null — его нет"`
 	}
 }
 
@@ -92,12 +95,32 @@ func (h *handlers) getAddonAccount(ctx context.Context, in *addonAccountInput) (
 	if err != nil {
 		return nil, err
 	}
-	a, err := h.accountsFor(p).Account(ctx, tgID, in.Expand)
+	sections, err := accountSections(in.Expand)
+	if err != nil {
+		return nil, err
+	}
+	a, err := h.accountsFor(p).Account(ctx, tgID, sections)
 	if err != nil {
 		return nil, err
 	}
 	a.Account = p.Interaction.Account
 	return &addonAccountOutput{Body: a}, nil
+}
+
+// accountSections are the sections expand names, 422 for a word that is none.
+func accountSections(expand string) ([]string, error) {
+	if expand == "" {
+		return nil, nil
+	}
+	sections := strings.Split(expand, ",")
+	for i, section := range sections {
+		sections[i] = strings.TrimSpace(section)
+		if !slices.Contains(account.Sections, sections[i]) {
+			return nil, huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{Location: "query.expand",
+				Message: "expected some of " + strings.Join(account.Sections, ", "), Value: section})
+		}
+	}
+	return sections, nil
 }
 
 func (h *handlers) getAccountMembership(ctx context.Context, in *addonMembershipInput) (*addonMembershipOutput, error) {

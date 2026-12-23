@@ -7,6 +7,84 @@ import (
 	"time"
 )
 
+type Account struct {
+	Account       string                `json:"account"`
+	Balance       *AccountBalance       `json:"balance,omitzero"`
+	Current       *int64                `json:"current"`
+	Lang          string                `json:"lang"`
+	Membership    *Membership           `json:"membership,omitzero"`
+	MenuMessageID *int64                `json:"menu_message_id"`
+	Offers        []Offer               `json:"offers,omitzero"`
+	Subscriptions []AccountSubscription `json:"subscriptions,omitzero"`
+}
+
+type AccountBalance struct {
+	Amount   *Money `json:"amount,omitzero"`
+	Enabled  bool   `json:"enabled"`
+	TopupMax *Money `json:"topup_max,omitzero"`
+	TopupMin *Money `json:"topup_min,omitzero"`
+}
+
+type AccountDevice struct {
+	// Only where the grant has pii in fields.
+	App        *string   `json:"app,omitzero"`
+	ID         int64     `json:"id"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+	// Only where the grant has pii in fields.
+	Model *string `json:"model,omitzero"`
+	// Only where the grant has pii in fields.
+	Name *string `json:"name,omitzero"`
+	// Only where the grant has pii in fields.
+	Os *string `json:"os,omitzero"`
+	// Only where the grant has pii in fields.
+	OsVersion *string `json:"os_version,omitzero"`
+	Shared    bool    `json:"shared"`
+	Traffic   int64   `json:"traffic"`
+}
+
+type AccountPool struct {
+	Exhausted bool   `json:"exhausted"`
+	Limit     int64  `json:"limit"`
+	Name      string `json:"name"`
+	Packages  int64  `json:"packages"`
+	Used      int64  `json:"used"`
+}
+
+type AccountSubscription struct {
+	DeviceCount int64  `json:"device_count"`
+	DeviceLimit *int64 `json:"device_limit"`
+	// Known values: bound, online.
+	DeviceMode string          `json:"device_mode"`
+	Devices    []AccountDevice `json:"devices,omitzero"`
+	ExpiresAt  *time.Time      `json:"expires_at"`
+	// Only where the grant has pii in fields.
+	Name  *string       `json:"name,omitzero"`
+	Pools []AccountPool `json:"pools,omitzero"`
+	// Known values: active, expiring, limited, expired, off.
+	State    string            `json:"state"`
+	Tariff   string            `json:"tariff"`
+	TariffID *int64            `json:"tariff_id"`
+	Traffic  AccountTraffic    `json:"traffic"`
+	User     int64             `json:"user"`
+	Vars     map[string]string `json:"vars"`
+}
+
+type AccountTopup struct {
+	Amount  *Money `json:"amount,omitzero"`
+	Details string `json:"details"`
+	// Known values: draft, pending, approved, rejected.
+	Status string `json:"status"`
+	Topup  int64  `json:"topup"`
+}
+
+type AccountTraffic struct {
+	Left     *int64     `json:"left"`
+	Limit    *int64     `json:"limit"`
+	Packages int64      `json:"packages"`
+	ResetsAt *time.Time `json:"resets_at"`
+	Used     int64      `json:"used"`
+}
+
 type Action struct {
 	Format  *string  `json:"format,omitzero"`
 	Headers []Header `json:"headers,omitzero"`
@@ -28,6 +106,23 @@ type ActiveBoostView struct {
 	SpeedMbps   int64  `json:"speed_mbps"`
 	Unlimited   bool   `json:"unlimited"`
 	VolumeBytes *int64 `json:"volume_bytes"`
+}
+
+type AddonBalanceHistoryOutputBody struct {
+	Items      []BalanceEntry `json:"items"`
+	NextCursor *string        `json:"next_cursor"`
+}
+
+type AddonOffersOutputBody struct {
+	Items []Offer `json:"items"`
+}
+
+type AddonPromocodesOutputBody struct {
+	Accepts bool `json:"accepts"`
+}
+
+type AddonTopupDraftOutputBody struct {
+	Draft *AccountTopup `json:"draft,omitzero"`
 }
 
 type AppCatalog struct {
@@ -141,6 +236,15 @@ type AutoWhyReports struct {
 	OK        int64 `json:"ok"`
 	// Only where the grant has pii in fields.
 	Top []AutoWhyNetwork `json:"top,omitzero"`
+}
+
+type BalanceEntry struct {
+	Amount Money     `json:"amount"`
+	At     time.Time `json:"at"`
+	ID     int64     `json:"id"`
+	// Known values: topup, spend, refund, adjust.
+	Kind string `json:"kind"`
+	Note string `json:"note"`
 }
 
 type BalanceGroupView struct {
@@ -673,6 +777,11 @@ type GrantView struct {
 	Source string `json:"source"`
 }
 
+type GrantsLeft struct {
+	Main  int64      `json:"main"`
+	Pools []PoolLeft `json:"pools"`
+}
+
 type Group struct {
 	Conds  []Cond  `json:"conds"`
 	Groups []Inner `json:"groups"`
@@ -969,11 +1078,23 @@ type ListenerStatus struct {
 	OK   bool    `json:"ok"`
 }
 
+type Membership struct {
+	Member   *bool   `json:"member"`
+	Required bool    `json:"required"`
+	URL      *string `json:"url"`
+}
+
 type MihomoServers struct {
 	Interval  *int64 `json:"interval,omitzero"`
 	Tolerance *int64 `json:"tolerance,omitzero"`
 	// Known values: url-test, fallback, load-balance.
 	Type *string `json:"type,omitzero"`
+}
+
+type Money struct {
+	Currency string `json:"currency"`
+	Exp      int64  `json:"exp"`
+	Minor    int64  `json:"minor"`
 }
 
 type NetworkReports struct {
@@ -1164,6 +1285,37 @@ type Note struct {
 
 type NoteText struct {
 	Note string `json:"note"`
+}
+
+type Offer struct {
+	ChangesTariff *bool        `json:"changes_tariff,omitzero"`
+	Contents      []string     `json:"contents,omitzero"`
+	Description   *string      `json:"description,omitzero"`
+	Device        *OfferDevice `json:"device,omitzero"`
+	FirstTerm     *bool        `json:"first_term,omitzero"`
+	ID            string       `json:"id"`
+	// Known values: new, renew, package, device, trial, free.
+	Kind     string       `json:"kind"`
+	Prices   []OfferPrice `json:"prices"`
+	Summary  string       `json:"summary"`
+	TariffID *int64       `json:"tariff_id,omitzero"`
+	TermDays *int64       `json:"term_days,omitzero"`
+	Title    string       `json:"title"`
+	User     *int64       `json:"user,omitzero"`
+}
+
+type OfferDevice struct {
+	Bought int64      `json:"bought"`
+	Kept   bool       `json:"kept"`
+	Limit  int64      `json:"limit"`
+	Max    int64      `json:"max"`
+	Until  *time.Time `json:"until"`
+}
+
+type OfferPrice struct {
+	Amount Money  `json:"amount"`
+	Method string `json:"method"`
+	Title  string `json:"title"`
 }
 
 type OrderFoldersInputBody struct {
@@ -1458,6 +1610,11 @@ type PatchUserInputBody struct {
 	TrafficUnlimited *bool    `json:"traffic_unlimited,omitzero"`
 }
 
+type PayMethod struct {
+	Method string `json:"method"`
+	Title  string `json:"title"`
+}
+
 type PaymentTotal struct {
 	Count    int64  `json:"count"`
 	Currency string `json:"currency"`
@@ -1501,6 +1658,11 @@ type PlatformEdit struct {
 }
 
 type PoolInputBody struct {
+	Name string `json:"name"`
+}
+
+type PoolLeft struct {
+	Left int64  `json:"left"`
 	Name string `json:"name"`
 }
 
@@ -1819,6 +1981,14 @@ type ReissueResult struct {
 	UsedUp           int64      `json:"used_up"`
 }
 
+type ReissueState struct {
+	Days    int64      `json:"days"`
+	Enabled bool       `json:"enabled"`
+	Left    *int64     `json:"left"`
+	Limit   *int64     `json:"limit"`
+	NextAt  *time.Time `json:"next_at"`
+}
+
 type ReissueUserInputBody struct {
 	NotifyTelegram *bool `json:"notify_telegram,omitzero"`
 }
@@ -2072,6 +2242,24 @@ type SetExitsInputBody struct {
 type SetNodeBalanceInputBody struct {
 	Capacity *int64 `json:"capacity,omitzero"`
 	Group    string `json:"group"`
+}
+
+type Shop struct {
+	FreePlan         *ShopFreePlan `json:"free_plan,omitzero"`
+	Methods          []PayMethod   `json:"methods"`
+	NewSubscriptions bool          `json:"new_subscriptions"`
+	Selling          bool          `json:"selling"`
+	Trial            *ShopTrial    `json:"trial,omitzero"`
+}
+
+type ShopFreePlan struct {
+	NeedsChannel bool  `json:"needs_channel"`
+	TariffID     int64 `json:"tariff_id"`
+}
+
+type ShopTrial struct {
+	Paid     bool  `json:"paid"`
+	TariffID int64 `json:"tariff_id"`
 }
 
 type SingBoxServers struct {
@@ -2576,6 +2764,17 @@ type UnbindRules struct {
 	Limit       int64 `json:"limit"`
 	Off         *bool `json:"off,omitzero"`
 	ReturnHours int64 `json:"return_hours"`
+}
+
+type UnbindState struct {
+	Days        int64      `json:"days"`
+	Enabled     bool       `json:"enabled"`
+	Left        *int64     `json:"left"`
+	Limit       *int64     `json:"limit"`
+	NextAt      *time.Time `json:"next_at"`
+	ReturnHours *int64     `json:"return_hours"`
+	// Known values: at_once, later, by_admin.
+	Returns string `json:"returns"`
 }
 
 type UpdateStatus struct {
