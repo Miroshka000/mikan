@@ -61,6 +61,9 @@ type WordTable struct {
 	NewLink, NewLinkConfirm, NewLinkYes, NewLinkDone, NewLinkOff, NewLinkFailed, NewLinkWait, NewLinkLater string
 	// TryAgain is the screen of the bot of 3.x while the panel does not answer it.
 	TryAgain string
+	// The bot of 3.x: the button that copies the link, and what the panel asks before a subscription
+	// is taken off the account.
+	CopyLink, RemoveAsked string
 	// OnlineLimit replaces "N of M" for a user whose limit counts devices online at once;
 	// OnlineNote tells the same on the devices screen.
 	OnlineLimit, OnlineNote string
