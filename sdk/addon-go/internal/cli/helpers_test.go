@@ -96,6 +96,7 @@ type author struct {
 	dir    string
 	memory *memory
 	now    time.Time
+	tool   toolFunc
 	// printed is all the commands have printed.
 	printed strings.Builder
 }
@@ -116,7 +117,7 @@ func newAuthor(t *testing.T) *author {
 func (a *author) run(stdin string, args ...string) (code int, stdout, stderr string) {
 	a.t.Helper()
 	var out, errs bytes.Buffer
-	app := &App{Stdin: strings.NewReader(stdin), Stdout: &out, Stderr: &errs, Keys: keystore.New(a.memory), Now: func() time.Time { return a.now }}
+	app := &App{Stdin: strings.NewReader(stdin), Stdout: &out, Stderr: &errs, Keys: keystore.New(a.memory), Now: func() time.Time { return a.now }, Tool: a.tool}
 	code = Main(context.Background(), args, app)
 	a.printed.WriteString(out.String() + errs.String())
 	return code, out.String(), errs.String()

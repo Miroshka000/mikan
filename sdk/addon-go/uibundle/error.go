@@ -1,6 +1,10 @@
 package uibundle
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
 
 // ErrTooLarge is a body past BodyMax: the panel answers 413 body_too_large rather than
 // bundle_invalid, as the body is refused before its archive is.
@@ -43,4 +47,23 @@ func entryRefusal(name, reason string) *Error {
 		name = name[:valueMax] + valueCut
 	}
 	return &Error{Value: name, Reason: reason}
+}
+
+// nameRefusal refuses an entry whose path cleanPath does not take.
+func nameRefusal(name string) *Error {
+	return entryRefusal(name, fmt.Sprintf("the path breaks the rules of names: the pattern %s (spec/addons/points.yaml, ui.pages), no segment %s, none that starts with %s, at most %d bytes",
+		namePattern, strings.Join(segmentsDenied, " or "), strings.Join(segmentPrefixesDenied, " or "), PathMax))
+}
+
+// typeRefusal refuses a file whose type typeOf does not know.
+func typeRefusal(name string) *Error {
+	return entryRefusal(name, "the extension is not one of the closed list of types (spec/addons/points.yaml, ui.pages)")
+}
+
+func filesRefusal() *Error {
+	return &Error{Value: valueFiles, Reason: fmt.Sprintf("more than %d files", FilesMax)}
+}
+
+func sizeRefusal() *Error {
+	return &Error{Value: valueSize, Reason: fmt.Sprintf("the files hold more than %d bytes together", UnpackedMax)}
 }
