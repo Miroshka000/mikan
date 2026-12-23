@@ -10,10 +10,11 @@ import type { BridgeScreen } from "../../gen/bridge";
 import { t, useLocale } from "../../i18n";
 import { localized } from "../../lib/localized";
 import { openBridge, type Bridge, type Ending, type Target } from "./addon-bridge-model";
+import { useClickPause } from "./addon-click-pause";
 import { endOfBlocked, holdFrames } from "./addon-frame-policy";
 import { watchGestures } from "./addon-gesture";
 import { panelLook, watchTheme } from "./addon-look";
-import { CLICK_MS, usePageQuestions } from "./addon-question";
+import { usePageQuestions } from "./addon-question";
 
 /** A page that has said nothing for so long may be one the browser could not open: a frame tells nothing of that. */
 const SILENT_MS = 10_000;
@@ -55,7 +56,6 @@ export function usePageBridge({ iid, view, page, frameURL, onGone }: OpenedPage)
   const onAsk = useEffectEvent(ask);
   const onToast = useEffectEvent((text: string, kind: "ok" | "error") => toast[kind](t("addonPage.toast", { name, text })));
   const onGo = useEffectEvent((target: Target) => {
-    ignoreClicks();
     void ("page" in target ? navigate({ to: "/addons/app/$id", params: { id: iid }, search: { page: target.page } }) : navigate({ to: SCREENS[target.screen] }));
   });
   const onEnded = useEffectEvent((why: Ending) => {
@@ -63,6 +63,8 @@ export function usePageBridge({ iid, view, page, frameURL, onGone }: OpenedPage)
     onGone(why);
   });
   const onStale = useEffectEvent(() => onGone("stale"));
+
+  useClickPause();
 
   // Before the page is here: its first script may send the frame elsewhere.
   useLayoutEffect(() => holdFrames(facts.frameURL), [facts]);
@@ -102,14 +104,6 @@ export function usePageBridge({ iid, view, page, frameURL, onGone }: OpenedPage)
     bridge.current?.loaded(window);
   };
   return { height, loaded, silent, dialog, onLoad };
-}
-
-/** Takes no clicks on the panel for a moment: the second one of a double click in the page would land on the screen it went to. */
-function ignoreClicks() {
-  const panel = document.getElementById("root");
-  if (!panel) return;
-  panel.inert = true;
-  window.setTimeout(() => (panel.inert = false), CLICK_MS);
 }
 
 /** Whether ms have passed since the component came. */

@@ -344,6 +344,15 @@ describe("a way out of the page", () => {
     ]);
   });
 
+  it("does not lead to the page that is open: nothing is asked and nothing moves", async () => {
+    const { gesture, shell, say, answers, asked } = page();
+    gesture.now = "unsure";
+    await say({ type: "navigate", id: 1, page: "settings" });
+    expect(answers).toEqual([{ type: "navigate.result", id: 1, ok: true, accepted: true }]);
+    expect(shell.go).not.toHaveBeenCalled();
+    expect(asked).toEqual([]);
+  });
+
   it("is nowhere else", async () => {
     const { shell, say, answers, asked } = page();
     const wrong = [{ page: "users" }, { page: "../users" }, { page: "" }, { page: "settings/../x" }, { screen: "settings" }, { screen: "/users?create=1" }, { screen: "users?create=1" }, { screen: "https://evil.example" }, { screen: "javascript:alert(1)" }, { to: "/users" }, {}];

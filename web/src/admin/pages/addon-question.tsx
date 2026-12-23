@@ -9,9 +9,7 @@ import { saveBlob } from "../../lib/download";
 import { bytes } from "../../lib/format";
 import { shownText } from "../../lib/plain-text";
 import type { Question, Reply, Target } from "./addon-bridge-model";
-
-/** What comes up under the pointer takes no click for so long: a page may ask for a double one, and have the second land where it likes. */
-export const CLICK_MS = 500;
+import { CLICK_MS } from "./addon-click-pause";
 
 type Asked = { question: Question; again: boolean; reply: (r: Reply) => void };
 

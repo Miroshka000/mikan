@@ -208,6 +208,8 @@ function handlersOf(shell: BridgeShell, signal: AbortSignal): Handlers {
       async does({ page, screen }, gesture) {
         const target: Target = page === undefined ? { screen: screen! } : { page };
         if ("page" in target && !shell.pages.includes(target.page)) return refusal("target_denied");
+        // It is open already: there is nothing to ask the admin of, nor a screen to put up.
+        if ("page" in target && target.page === shell.page) return { ok: true, accepted: true };
         if (gesture !== "frame") {
           const asked = await dialogs.ask({ kind: "go", target });
           if (!asked.ok || !asked.accepted) return asked;
