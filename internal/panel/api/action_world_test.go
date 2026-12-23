@@ -20,8 +20,13 @@ import (
 	"mikan/internal/frontpage"
 	"mikan/internal/nodeapi"
 	"mikan/internal/panel/action"
+	"mikan/internal/panel/addons/bot/ask"
+	"mikan/internal/panel/addons/v3alerts"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/auth"
+	"mikan/internal/panel/billing"
+	"mikan/internal/panel/botpanel"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/ipgeo"
 	"mikan/internal/panel/nodesync"
@@ -31,6 +36,8 @@ import (
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
 	"mikan/internal/panel/subpage"
+	"mikan/internal/panel/tglink"
+	"mikan/internal/tgapi"
 )
 
 // actionWorld is a panel with everything the calls of testdata/action_calls.json reach: the
@@ -46,6 +53,7 @@ type actionWorld struct {
 	clock       atomic.Int64       // unix seconds
 	named       int                // the fixtures made so far: their names differ
 	interaction v3auth.Interaction // of the account an addon's call acts for ($account)
+	manifest    string             // the hash of the addon's manifest
 }
 
 func (w *actionWorld) now() time.Time { return time.Unix(w.clock.Load(), 0) }
@@ -84,22 +92,59 @@ func newActionWorld(t *testing.T) *actionWorld {
 	w.handler = w.api(t, traced, sessions)
 	// A saved site is the process's own state as well.
 	t.Cleanup(func() { frontpage.SetCustom(nil); frontpage.SetSite(nil) })
+	w.install(t)
 	w.make(t, "/custom-fields", map[string]any{"scope": "user", "key": "city", "label": "City", "kind": "text"})
 	return w
 }
+
+// install is the addon that makes the calls, and a balance it may credit.
+func (w *actionWorld) install(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	installAddon(func(query string, args ...any) { t.Helper(); w.exec(t, query, args...) })
+	w.exec(t, `UPDATE addon_grants_v3 SET permissions = '{"accounts:link": {}}'`)
+	if err := w.st.DB.QueryRowContext(ctx, `SELECT manifest_sha256 FROM addon_installs`).Scan(&w.manifest); err != nil {
+		t.Fatal(err)
+	}
+	cfg := billing.Config{Enabled: true, Balance: billing.BalanceConfig{Enabled: true, Currency: "RUB", Details: "card"}}
+	if err := settings.Set(ctx, settings.New(w.st.Q), billing.KeyConfig, cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// waitingBot is a bot whose messages wait for good: what the panel notes of one Telegram took comes
+// after the call, at no time a test knows.
+type waitingBot struct{ out *tgapi.Outbox }
+
+func newWaitingBot(now func() time.Time) waitingBot {
+	return waitingBot{tgapi.NewOutbox(nil, tgapi.Limits{}, now, nil, nil)}
+}
+
+func (b waitingBot) Outbox() *tgapi.Outbox     { return b.out }
+func (waitingBot) Client() *tgapi.Client       { return nil }
+func (waitingBot) Lang(context.Context) string { return "ru" }
+func (waitingBot) Go(f func())                 { f() }
 
 func (w *actionWorld) api(t *testing.T, st *store.Store, sessions *auth.Sessions) http.Handler {
 	t.Helper()
 	pool := domain.NewPool(st, w.now)
 	log := slog.New(slog.DiscardHandler)
+	set, users, outbox := settings.New(st.Q), domain.NewUsers(st, pool, noChanges{}, w.now), (&newLinkBot{}).outbox(t)
+	subBase := func(context.Context) string { return "https://203.0.113.10:21355/s" }
 	handler, _, err := newAPI(Deps{
-		Version: "test", Store: st, Settings: settings.New(st.Q), Sessions: sessions, Now: w.now, Log: log,
+		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
+		AddonGate: &AddonGate{}, Billing: billing.New(billing.Deps{Store: st, Settings: set, Users: users, Log: log, Now: w.now}),
+		AddonAlerts: v3alerts.New(v3alerts.Options{Store: st, Tell: func(context.Context, v3alerts.Notice) {}, Log: log, Now: w.now}),
+		AddonQuestions: ask.New(ask.Deps{Store: st, Bot: newWaitingBot(w.now), Told: func() {}, Log: log, Now: w.now,
+			Links: tglink.New(tglink.Deps{Store: st, Settings: set, Users: users, Now: w.now})}),
+		Telegram: botpanel.New(botpanel.Deps{Backend: &botpanel.Local{Store: st, Settings: set, SubBase: subBase, MiniApp: func() bool { return false }, Now: w.now},
+			Outbox: func() *tgapi.Outbox { return outbox }, Log: log, Now: w.now}),
 		IPLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), UserLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), TOTP: auth.NewTOTPGuard(),
-		Users: domain.NewUsers(st, pool, noChanges{}, w.now), Pool: pool, Changes: noChanges{},
+		Users: users, Pool: pool, Changes: noChanges{},
 		Inbounds: domain.NewInbounds(st, nil, w.now), Devices: domain.NewDevices(st, pool, noChanges{}, w.now),
 		Packages: domain.NewPackages(st, w.now), Campaigns: domain.NewCampaigns(st, w.now), Balancer: domain.NewBalancer(st, w.now, log),
 		Routing: &domain.Routing{Store: st, Now: w.now, Resolve: routingResolve},
-		SubBase: func(context.Context) string { return "https://203.0.113.10:21355/s" },
+		SubBase: subBase,
 		Online:  func() map[string]nodeapi.Online { return nil },
 		Nodes:   answeringNodes{},
 		ResetSlots: func(_ context.Context, _ int64, _ []string) []nodesync.ConnReset {
@@ -124,7 +169,7 @@ func (w *actionWorld) gate(h *handlers, ctx huma.Context, next func(huma.Context
 		return
 	}
 	mark, _ := ctx.Operation().Metadata[addonMarkKey].(addonauth.Mark)
-	p := v3auth.Principal{IID: v3IID, Ref: v3Ref, Tier: addonauth.TierCommunity,
+	p := v3auth.Principal{IID: v3IID, Ref: v3Ref, Tier: addonauth.TierCommunity, ManifestSHA256: w.manifest,
 		Grant: addonauth.Grant{mark.Scope: {Objects: []addonauth.Selector{addonauth.SelectorAll}}}}
 	if mark.Interaction {
 		p.Interaction = &w.interaction
@@ -334,9 +379,22 @@ func (f *actionFixtures) value(name string) any {
 	ctx, q := context.Background(), f.w.st.Q
 	switch name {
 	case "account":
-		account := f.name("acc")
-		f.w.interaction = v3auth.Interaction{IID: v3IID, Account: account, TgID: int64(f.w.named), Source: v3auth.InteractionBot}
-		return account
+		tgID := f.telegram()
+		handles, err := v3store.NewHandles(q).Of(ctx, v3IID, []int64{tgID})
+		f.must(err)
+		f.w.interaction = v3auth.Interaction{IID: v3IID, Account: handles[tgID], TgID: tgID, Source: v3auth.InteractionBot}
+		return handles[tgID]
+	case "account_user":
+		f.get("account")
+		f.must(q.LinkTg(ctx, db.LinkTgParams{UserID: f.id("user"), TgID: f.w.interaction.TgID, CreatedAt: 1}))
+		return f.id("user")
+	case "linked_user":
+		f.must(q.LinkTg(ctx, db.LinkTgParams{UserID: f.id("user"), TgID: f.telegram(), CreatedAt: 1}))
+		return f.id("user")
+	case "campaign_start":
+		var code string
+		f.must(f.w.st.DB.QueryRowContext(ctx, `SELECT code FROM campaigns WHERE id = $1`, f.id("campaign")).Scan(&code))
+		return domain.CampaignPrefix + code
 	case "own_node":
 		return store.LocalNode
 	case "node":
@@ -407,6 +465,14 @@ func (f *actionFixtures) value(name string) any {
 	}
 	f.t.Fatalf("no fixture $%s", name)
 	return nil
+}
+
+// telegram is a Telegram account that wrote to the bot.
+func (f *actionFixtures) telegram() int64 {
+	f.t.Helper()
+	f.w.named++
+	f.w.exec(f.t, `INSERT INTO tg_chats (tg_id, created_at, updated_at) VALUES ($1, 1, 1)`, f.w.named)
+	return int64(f.w.named)
 }
 
 // node adds a remote node: its id.

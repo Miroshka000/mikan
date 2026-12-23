@@ -133,7 +133,7 @@ func (s *Service) TransferTx(ctx context.Context, q *db.Queries, userID, from, t
 // Unlink takes subscription userID off the account from; the subscription stays. ErrNotOwner: it
 // is not that account's.
 func (s *Service) Unlink(ctx context.Context, userID, from int64) error {
-	return s.UnlinkTx(ctx, s.d.Store.Q, userID, from)
+	return s.d.Store.TxRC(ctx, func(q *db.Queries) error { return s.UnlinkTx(ctx, q, userID, from) })
 }
 
 // UnlinkTx is Unlink in the caller's transaction q.

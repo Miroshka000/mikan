@@ -254,14 +254,19 @@ func v3Bootstrap(epoch int) string {
 // and runs it in epoch 1. It writes the rows itself, so that a test of one rule gives itself any
 // grant (grant); newContractWorld installs by the window of consent.
 func (w *v3World) install() {
-	w.exec(`INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
+	installAddon(w.exec)
+	w.run(1)
+}
+
+// installAddon writes the installation v3IID of v3Ref with a grant of nothing.
+func installAddon(exec func(query string, args ...any)) {
+	exec(`INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
 		VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), convert_to($1, 'UTF8'), decode(repeat('00', 64), 'hex'), $2, '1.4.0', $3, 1)`,
 		`{"ref": "`+v3Ref+`"}`, v3Ref, v3PublisherFP)
-	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
+	exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
 		SELECT $1, ref, publisher_fp, 'community', 3, '1.4.0', $2, sha256, 'registry', 'running', 1, 1 FROM addon_manifests`, v3IID, v3Digest)
-	w.exec(`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, approved_at)
+	exec(`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, approved_at)
 		SELECT iid, 'current', 1, 'active', $2, manifest_sha256, repeat('c', 64), 1 FROM addon_installs WHERE iid = $1`, v3IID, v3Digest)
-	w.run(1)
 }
 
 // localManifest makes the installation the admin's own process local/tool of manifest; what its
