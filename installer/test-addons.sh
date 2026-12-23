@@ -404,7 +404,28 @@ has_key "$key" 'after off and on'
 mikan addon apply || die 'the apply failed'
 runs crm || die 'crm does not run again'
 
+say '   a firewall of the server that would shut the addons out'
+server
+# server_rules RULE: what comes in is dropped, but for SSH and what RULE lets in.
+server_rules() {
+  printf 'table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t\ttcp dport 22 accept\n%s\t}\n}\n' \
+    "${1:+		$1
+}" >"$tmp/nft/ruleset"
+}
+server_rules ''
+if mikan addon v3 on; then die 'addons v3 are on behind a firewall that is closed to them'; fi
+is none /opt/mikan/config.json MIKAN_ADDONS_V3
+never '^nft: table inet mikan_addons'
+never '^docker network create'
+# The command it names lets them in, and the ports are the same the next time.
+way_in=$(grep -o "nft insert rule inet filter input iifname mikan-addons-v3 .* accept" "$tmp/output") || die 'the way in is not told'
+server_rules "$(echo "${way_in#nft insert rule inet filter input }" | sed "s/iifname mikan-addons-v3/iifname \"mikan-addons-v3\"/; s/'//g")"
+mikan addon v3 on || die 'addons v3 did not go on once the firewall lets them in'
+in_state "$all_features" host_features
+
 say '   the end of mikan on this server'
+with_addons crm mailer
+key=$(cat "$master_key")
 mikan addon stop mailer || die 'the stop failed'
 forget_trace
 mikan uninstall -y || die 'the uninstall failed'
@@ -465,4 +486,4 @@ never '^docker compose -p mikan-addons-v3'
 [ ! -e "$tmp/docker/networks/mikan-addons-v3" ] || die 'a bridge without its tables'
 
 fakes_strict
-echo 'host of addons v3: 64 stops past a held lock by one script of nft, a stop in the middle of a start, no start of what is stopped but the admin'"'"'s, new tokens, junk among the requests, no token outside of its file, a server without nft, addons v3 off and on again, mikan uninstalled, backups of before and after addons v3 restored'
+echo 'host of addons v3: 64 stops past a held lock by one script of nft, a stop in the middle of a start, no start of what is stopped but the admin'"'"'s, new tokens, junk among the requests, no token outside of its file, a server without nft, addons v3 off and on again, a firewall that has to let the addons in first, mikan uninstalled, backups of before and after addons v3 restored'

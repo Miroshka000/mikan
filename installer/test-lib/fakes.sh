@@ -25,6 +25,7 @@
 #   docker/images              the images that are here
 #   nft/tables/<family name>   a table of nftables with its text
 #   nft/stopped                the addresses of the set of stops, one on a line
+#   nft/ruleset                the rules of the server's own, as nft list ruleset prints them
 #   units/<name>               a unit that is enabled and active
 
 fakes_install() {
@@ -47,6 +48,7 @@ fakes_reset() {
   : >"$TEST_STATE/docker/images"
   : >"$TEST_STATE/docker/database"
   : >"$TEST_STATE/nft/stopped"
+  printf 'table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy accept;\n\t}\n}\n' >"$TEST_STATE/nft/ruleset"
   : >"$TEST_STATE/trace"
   echo '{"Name":"bridge","Driver":"bridge","Internal":false,"EnableIPv6":false,"IPAM":{"Driver":"default","Config":[{"Subnet":"172.17.0.0/16","Gateway":"172.17.0.1"}]},"Options":{},"Containers":{}}' \
     >"$TEST_STATE/docker/networks/bridge"
@@ -304,18 +306,27 @@ run_script() {
   done
 }
 
+show_table() {
+  echo "table $1 {"
+  cat "$state/tables/$1"
+  echo '}'
+}
+
 trace "nft $*"
 case "$*" in
   '-f -') run_script ;;
+  '-s -t list ruleset')
+    cat "$state/ruleset"
+    for table in "$state"/tables/*; do
+      [ ! -e "$table" ] || show_table "${table##*/}"
+    done ;;
   'list tables')
     for table in "$state"/tables/*; do
       [ ! -e "$table" ] || echo "table ${table##*/}"
     done ;;
   '-s -t list table '*)
     [ -e "$state/tables/$5 $6" ] || fail 'Error: No such file or directory'
-    echo "table $5 $6 {"
-    cat "$state/tables/$5 $6"
-    echo '}' ;;
+    show_table "$5 $6" ;;
   *) unexpected "nft $*" ;;
 esac
 NFT

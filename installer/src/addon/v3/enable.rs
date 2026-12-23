@@ -2,7 +2,8 @@
 //! ways are made of steps that find what is there already, so either may be run again: after an
 //! error, or to put back what is gone.
 //!
-//!   on    this server has all it takes, else nothing is changed
+//!   on    this server has all it takes, else nothing is changed; what a firewall is to let in first
+//!         is named by its ports, so these stay in the settings for the next time
 //!         the settings: the subnet, two ports, the key of the addons' secrets
 //!         the tables of nftables, then the bridge they are for, then ufw's doors
 //!         config.json and compose.yaml, which has the egress proxy from now on
@@ -26,7 +27,7 @@ use super::engine::cli::Docker;
 use super::faults::Faults;
 use super::nft::{self, Tables};
 use super::stops::Marks;
-use super::{Net, Subnet, bridge, resume, support};
+use super::{Net, Subnet, bridge, enabled, resume, support};
 use crate::DIR;
 use crate::addon::firewall::{Door, sync_doors};
 use crate::addon::r#gen::{BRIDGE_NAME, BRIDGE_SUBNET};
@@ -125,13 +126,20 @@ trait Site {
 fn enable_on(site: &mut dyn Site, config: &mut Config, port_hint: Option<u16>, say: &mut dyn FnMut(&str)) -> Result<()> {
     need_panel(config)?;
     site.check()?;
+    let was_on = enabled(config);
     config.set(ADDONS_V3, "on")?;
     choose_ports(site, config, port_hint)?;
     let wanted = Subnet::parse(config.get(ADDONS_SUBNET).unwrap_or(BRIDGE_SUBNET))?;
     config.set(ADDONS_SUBNET, &site.choose_subnet(wanted, say)?.to_string())?;
     setup::addon_master_key_env(config)?;
     let net = Net::from_config(config)?;
-    site.check_net(&net, has_ufw(config))?;
+    if let Err(e) = site.check_net(&net, has_ufw(config)) {
+        if !was_on {
+            config.remove(ADDONS_V3);
+            site.write(config)?;
+        }
+        return Err(e);
+    }
 
     site.put_tables(&net)?;
     site.put_bridge(&net)?;
@@ -447,7 +455,12 @@ mod tests {
             let (mut site, mut config) = (Noting::new(), panel(""));
             site.fails = Some(fails);
             assert!(on(&mut site, &mut config).is_err(), "{fails}");
-            assert_eq!(site.taken(), ON[..=at], "{fails}");
+            let mut steps = site.taken();
+            if fails.starts_with("check 172") {
+                assert_eq!(steps.pop().as_deref(), Some("write off"), "the way in names the ports: they are kept");
+                assert_eq!(config.get(ADDONS_PORT), Some("41990"));
+            }
+            assert_eq!(steps, ON[..=at], "{fails}");
             site.fails = None;
             // The next command reads what was written, or the settings of before.
             let mut config = panel(&site.written.clone().unwrap_or_default());
