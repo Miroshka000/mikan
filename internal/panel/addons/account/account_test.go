@@ -320,26 +320,31 @@ func TestUserStates(t *testing.T) {
 type askedChannel struct {
 	tgapi.Channel
 	in    bool
+	seen  bool // the gateway remembers the account in it
 	err   error
-	asked []bool // whether each was asked anew
+	asked int
 	hold  chan struct{}
 }
 
 func (c *askedChannel) ChannelConfig(context.Context) tgapi.Channel { return c.Channel }
 
+func (c *askedChannel) Seen(chat string, tgID int64) bool {
+	return c.seen && chat == c.Chat && tgID == buyer
+}
+
 func (c *askedChannel) Member(ctx context.Context, chat string, tgID int64, fresh bool) (bool, error) {
-	if _, bounded := ctx.Deadline(); !bounded || chat != c.Chat || tgID != buyer {
+	if _, bounded := ctx.Deadline(); !bounded || !fresh || chat != c.Chat || tgID != buyer {
 		return false, errors.New("asked otherwise")
 	}
 	if c.hold != nil {
 		<-c.hold
 	}
-	c.asked = append(c.asked, fresh)
+	c.asked++
 	return c.in, c.err
 }
 
-// Telegram is asked anew once in three seconds for an account, a trouble of its is no refusal, and
-// two taps at once wait for one answer.
+// Telegram is asked once in three seconds for an account, a trouble of its is no refusal, and two taps
+// at once wait for one answer.
 func TestMembership(t *testing.T) {
 	w := newWorld(t)
 	ch := &askedChannel{Channel: tgapi.Channel{Required: true, Chat: "@acme_news"}}
@@ -360,16 +365,23 @@ func TestMembership(t *testing.T) {
 	want("not in it", tell(true), "false")
 	ch.in = true
 	want("a tap at once", tell(true), "false")
-	want("by the cache", tell(false), "true")
+	want("the screen at once", tell(false), "false")
 	w.now = w.now.Add(3 * time.Second)
 	want("three seconds later", tell(true), "true")
-	if !reflect.DeepEqual(ch.asked, []bool{true, false, true}) {
-		t.Errorf("asked: %v", ch.asked)
+	if ch.asked != 2 {
+		t.Errorf("asked %d times", ch.asked)
 	}
+	w.now, ch.seen, ch.in = w.now.Add(3*time.Second), true, false
+	want("by what the gateway remembers", tell(false), "true")
+	want("past it", tell(true), "false")
+	if ch.asked != 3 {
+		t.Errorf("asked %d times", ch.asked)
+	}
+	ch.seen = false
 	w.now, ch.err = w.now.Add(time.Minute), errors.New("no answer")
 	want("Telegram is silent", tell(true), "null")
 
-	w.now, ch.err, ch.hold, ch.asked = w.now.Add(time.Minute), nil, make(chan struct{}), nil
+	w.now, ch.err, ch.in, ch.hold, ch.asked = w.now.Add(time.Minute), nil, true, make(chan struct{}), 0
 	told := make(chan string, 2)
 	for range 2 {
 		go func() { raw, _ := json.Marshal(s.Member(w.ctx, buyer, true)); told <- string(raw) }()
@@ -377,11 +389,34 @@ func TestMembership(t *testing.T) {
 	close(ch.hold)
 	want("the first of two", <-told, "true")
 	want("the second of two", <-told, "true")
-	if len(ch.asked) != 1 {
-		t.Errorf("two taps at once asked %d times", len(ch.asked))
+	if ch.asked != 1 {
+		t.Errorf("two taps at once asked %d times", ch.asked)
 	}
 	ch.Channel = tgapi.Channel{}
 	if got := tell(false); got != `{"required":false,"member":null,"url":null}` {
 		t.Errorf("no channel: %s", got)
+	}
+}
+
+// However an addon asks of an account that is not in the channel, or that Telegram does not tell of,
+// Telegram is asked once.
+func TestTelegramIsNotAskedAtTheAddonsRate(t *testing.T) {
+	for name, silence := range map[string]error{"not in it": nil, "no answer": errors.New("no answer")} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			ch := &askedChannel{Channel: tgapi.Channel{Required: true, Chat: "@acme_news"}, err: silence}
+			s := w.serviceOf(w.st, ch)
+			for range 20 {
+				s.Member(w.ctx, buyer, false)
+				_, err := s.Account(w.ctx, buyer, []string{account.SectionMembership})
+				must(t, err)
+				if _, err := s.FreePlan(w.ctx, buyer); err == nil && silence == nil {
+					t.Fatal("the free plan is given outside the channel")
+				}
+			}
+			if ch.asked != 1 {
+				t.Errorf("Telegram was asked %d times", ch.asked)
+			}
+		})
 	}
 }

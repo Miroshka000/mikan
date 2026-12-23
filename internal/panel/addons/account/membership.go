@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"mikan/internal/tgapi"
@@ -13,6 +14,8 @@ const memberTimeout = 3 * time.Second
 // Channel is the bot's channel and who is in it (tgate.Gateway).
 type Channel interface {
 	ChannelConfig(ctx context.Context) tgapi.Channel
+	// Seen: the account was in chat lately, by what the gateway remembers. Telegram is not asked.
+	Seen(chat string, tgID int64) bool
 	Member(ctx context.Context, chat string, tgID int64, fresh bool) (bool, error)
 }
 
@@ -23,9 +26,13 @@ type Membership struct {
 	URL      *string `json:"url" doc:"Ссылка, по которой вступают; null — канал не задан"`
 }
 
-// Member is the membership of the account tgID, by what the gateway knows of it lately; fresh asks
-// Telegram past that, once in recheckEvery for an account. A channel that cannot be asked is told as
-// member null, never as an error: nobody is locked out for the panel's trouble.
+// errMemberUnknown: the channel cannot be asked whether the account is in it.
+var errMemberUnknown = errors.New("account: whether the account is in the channel is not known")
+
+// Member is the membership of the account tgID, by what the gateway knows of it lately; fresh goes past
+// that. Telegram is asked once in recheckEvery for an account either way, as an addon calls at a rate of
+// its own. A channel that cannot be asked is told as member null, never as an error: nobody is locked out
+// for the panel's trouble.
 func (s *Service) Member(ctx context.Context, tgID int64, fresh bool) Membership {
 	if s.d.Channel == nil {
 		return Membership{}
@@ -38,19 +45,28 @@ func (s *Service) Member(ctx context.Context, tgID int64, fresh bool) Membership
 	if ch.Chat == "" {
 		return out
 	}
-	ask := func(ctx context.Context) *bool {
+	if !fresh && s.d.Channel.Seen(ch.Chat, tgID) {
+		in := true
+		out.Member = &in
+		return out
+	}
+	out.Member = s.d.Rechecks.ask(ctx, tgID, s.d.Now(), func(ctx context.Context) *bool {
 		ctx, cancel := context.WithTimeout(ctx, memberTimeout)
 		defer cancel()
-		in, err := s.d.Channel.Member(ctx, ch.Chat, tgID, fresh)
+		in, err := s.d.Channel.Member(ctx, ch.Chat, tgID, true)
 		if err != nil {
 			return nil // the gateway has logged why
 		}
 		return &in
-	}
-	if fresh {
-		out.Member = s.d.Rechecks.ask(ctx, tgID, s.d.Now(), ask)
-	} else {
-		out.Member = ask(ctx)
-	}
+	})
 	return out
+}
+
+// inChannel is Member as the free plan asks of it (billing.MemberCheck).
+func (s *Service) inChannel(ctx context.Context, tgID int64) (bool, error) {
+	m := s.Member(ctx, tgID, false)
+	if m.Member == nil {
+		return false, errMemberUnknown
+	}
+	return *m.Member, nil
 }
