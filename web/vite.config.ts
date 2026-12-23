@@ -52,6 +52,9 @@ function preloadFonts(files: string[]): Plugin {
  *  ThirdPartyNotices.txt and the like, not license.js or licenses.json. */
 const NOTICE_FILE = /^(?:(?:un)?licen[cs]e|copying|copyright|notice|third[-_]?party[-_]?notices)(?:[-_. ].*)?$/i;
 const NOT_NOTICE = /\.(?:[cm]?[jt]sx?|json|map|css|html?|d\.ts)$/i;
+/** NOTICE and ThirdPartyNotices files credit authors and go with the license, but they are not one. */
+const NOTICE_ONLY = /^(?:notice|third[-_]?party[-_]?notices)(?:[-_. ].*)?$/i;
+const hasLicense = (files: { name: string }[]) => files.some((f) => !NOTICE_ONLY.test(f.name));
 
 /** The directory of the npm package a module or asset came from, or undefined for our own. */
 function packageDir(id: string): string | undefined {
@@ -73,9 +76,10 @@ function normalize(text: string): string {
  * takes code, styles or fonts from. Their licenses (MIT, ISC, BSD, Apache-2.0, OFL for the
  * fonts) want them to go with every copy: this one goes into the panel with the bundle, the
  * panel serves it next to the pages, and the image carries it in /usr/share/licenses/mikan/.
- * Packages that come with the same files share one copy. A package without any fails the
- * build: put the LICENSE of its repository in licenses/<name>.txt. Vite's build.license leaves NOTICE files
- * out (Apache-2.0 asks for them) and misses styles and fonts a stylesheet pulls in.
+ * Packages that come with the same files share one copy. A package without a license file (a
+ * NOTICE alone is not one) fails the build: put the LICENSE of its repository in
+ * licenses/<name>.txt. Vite's build.license leaves NOTICE files out (Apache-2.0 asks for them)
+ * and misses styles and fonts a stylesheet pulls in.
  */
 function thirdPartyNotices(): Plugin {
   return {
@@ -102,11 +106,11 @@ function thirdPartyNotices(): Plugin {
           .sort()
           .map((f) => ({ name: f, text: normalize(readFileSync(`${dir}/${f}`, "utf8")) }));
         // A package published without its license file: licenses/<name>.txt is the LICENSE of
-        // the repository it comes from.
+        // the repository it comes from. Its notices still go with it.
         const own = fileURLToPath(new URL(`./licenses/${pkg.name.replace("/", "+")}.txt`, import.meta.url));
-        if (files.length === 0 && existsSync(own)) files = [{ name: "LICENSE", text: normalize(readFileSync(own, "utf8")) }];
+        if (!hasLicense(files) && existsSync(own)) files = [{ name: "LICENSE", text: normalize(readFileSync(own, "utf8")) }, ...files];
         const name = `${pkg.name} ${pkg.version}`;
-        if (files.length === 0) {
+        if (!hasLicense(files)) {
           missing.push(name);
           continue;
         }
