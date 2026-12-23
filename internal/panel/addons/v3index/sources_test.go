@@ -138,7 +138,8 @@ func TestSourceChangesItsKey(t *testing.T) {
 }
 
 // A source that has changed its key stays closed, with the new fingerprint on its page, whatever becomes of
-// the reads after and across a restart. An index by the pinned key opens it again.
+// the reads after and across a restart: why the last one failed is told beside it, and to the admin who
+// takes the key by it. An index by the pinned key opens it again.
 func TestChangedKeyIsNotForgotten(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -150,9 +151,9 @@ func TestChangedKeyIsNotForgotten(t *testing.T) {
 	w.publish(sourceAt, next)
 	x.round(t.Context())
 
-	closed := func(when string, x *Index) {
+	closed := func(when string, x *Index, code string) {
 		t.Helper()
-		if s := w.state(x); s.Code() != "source_key_changed" || s.NewKey != v3trusttest.KeyText(next.Key) || len(s.Entries) > 0 {
+		if s := w.state(x); s.Code() != code || s.NewKey != v3trusttest.KeyText(next.Key) || len(s.Entries) > 0 {
 			t.Errorf("%s: %+v", when, s)
 		}
 		if _, err := x.Lookup(t.Context(), v3trusttest.Tools, ""); !errors.Is(err, addons.ErrSourceKeyChanged) {
@@ -161,22 +162,36 @@ func TestChangedKeyIsNotForgotten(t *testing.T) {
 		if list, _, err := x.List(t.Context()); err != nil || strings.Contains(refsOf(list), "source:") {
 			t.Errorf("%s: listed: %s, %v", when, refsOf(list), err)
 		}
-		if row := w.rows.get(v3trusttest.SourceID); row.Error != "source_key_changed" {
+		if row := w.rows.get(v3trusttest.SourceID); row.Error != code {
 			t.Errorf("%s: the row: %+v", when, row)
 		}
 	}
-	w.unreachable(sourceAt)
-	x.round(t.Context())
-	closed("a read that failed", x)
-	x = w.open()
-	closed("a restart", x)
-	row := w.rows.get(v3trusttest.SourceID)
-	if _, err := x.RefreshSource(t.Context(), row, v3trusttest.Fingerprint(next.Key)); err != nil || w.rows.get(v3trusttest.SourceID).KeyV3 != row.KeyV3 {
-		t.Errorf("a key is taken by an index that was not read: %v", err)
+	closed("the change", x, "source_key_changed")
+	row, was := w.rows.get(v3trusttest.SourceID), v3trusttest.Source(w.now)
+	overlong, older := next, was
+	overlong.Expires = w.now.AddDate(1, 0, 0)
+	older.Seq--
+	for code, fail := range map[string]func(){
+		"source_unreachable":  func() { w.unreachable(sourceAt) },
+		"source_term_invalid": func() { w.publish(sourceAt, overlong) },
+		"source_rolled_back":  func() { w.publish(sourceAt, older) },
+	} {
+		w.back()
+		fail()
+		x.round(t.Context())
+		closed("a read that failed", x, code)
+		x = w.open()
+		closed("a restart", x, code)
+		_, err := x.RefreshSource(t.Context(), row, v3trusttest.Fingerprint(next.Key))
+		if !errors.Is(err, ErrKeyNotTaken) || SourceCode(err) != code || w.rows.get(v3trusttest.SourceID).KeyV3 != row.KeyV3 {
+			t.Errorf("a key is taken by an index that was not read, %s: %v", code, err)
+		}
+		if _, err := x.RefreshSource(t.Context(), row, ""); err != nil {
+			t.Errorf("a read alone that failed is an error, %s: %v", code, err)
+		}
 	}
 
 	w.back()
-	was := v3trusttest.Source(w.now)
 	was.Seq++
 	w.publish(sourceAt, was)
 	x.round(t.Context())

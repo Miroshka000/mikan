@@ -13087,7 +13087,7 @@ export interface components {
             id: number;
             /** @description Аддоны, поставленные из этого источника: пока они есть, источник не удалить */
             installed: string[];
-            /** @description Источник подписан уже другим ключом (error source_key_changed): отпечаток нового, который админ может принять */
+            /** @description Источник подписан уже другим ключом: отпечаток нового, который админ может принять. До этого по его индексу v3 ничего не ставится, а error — source_key_changed или код более позднего неудачного чтения */
             new_fingerprint?: string;
             /** @description Ключ источника закреплён: подпись с другим ключом или без подписи панель не принимает */
             signed: boolean;
@@ -15776,7 +15776,7 @@ export interface operations {
     "refresh-addon-source": {
         parameters: {
             query?: {
-                /** @description Отпечаток нового ключа, который админ сверил с автором (после source_key_changed) */
+                /** @description Отпечаток нового ключа, который админ сверил с автором (new_fingerprint источника). Если индекс v3 не прочитался, ключ не принят: ответ 502 с кодом ошибки чтения */
                 accept?: string;
             };
             header?: never;
