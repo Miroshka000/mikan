@@ -199,11 +199,11 @@ func TestTelegramRefuses(t *testing.T) {
 		t.Errorf("of %d messages taken %d are given back", w.usage.taken, w.usage.back)
 	}
 	for words, want := range map[string]Loss{
-		"Forbidden: bot was kicked from the supergroup chat":                 LossNotMember,
-		"Forbidden: bot is not a member of the channel chat":                 LossNotMember,
-		"Bad Request: not enough rights to send text messages to the chat":   LossCannotPost,
-		"Bad Request: need administrator rights in the channel chat":         LossCannotPost,
-		"Bad Request: message text is empty":                                 "",
+		"Forbidden: bot was kicked from the supergroup chat":                  LossNotMember,
+		"Forbidden: bot is not a member of the channel chat":                  LossNotMember,
+		"Bad Request: not enough rights to send text messages to the chat":    LossCannotPost,
+		"Bad Request: need administrator rights in the channel chat":          LossCannotPost,
+		"Bad Request: message text is empty":                                  "",
 		"Bad Request: message is not modified: specified new message content": "",
 	} {
 		if got := lossOf(words, 0); got != want {
@@ -249,7 +249,9 @@ func (w *world) held() (begun <-chan struct{}, release func()) {
 // calling runs a sendMessage beside the test.
 func (w *world) calling(ctx context.Context, text string) <-chan got {
 	done := make(chan got, 1)
-	go func() { done <- w.serve(w.request(ctx, "sendMessage", fmt.Sprintf(`{"chat_id":%d,"text":%q}`, account, text))) }()
+	go func() {
+		done <- w.serve(w.request(ctx, "sendMessage", fmt.Sprintf(`{"chat_id":%d,"text":%q}`, account, text)))
+	}()
 	return done
 }
 

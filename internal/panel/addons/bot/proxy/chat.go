@@ -35,7 +35,8 @@ type ChatGrants interface {
 }
 
 // allowed checks what a call names against the database, in the order of bot_methods.yaml (checks): the
-// chat, its topic, the messages and the files.
+// chat, its topic, the messages and the files. The press an answerCallbackQuery is for is Telegram's to
+// check: its id is random, and an add-on knows none but those of its updates.
 func (h *Handler) allowed(ctx context.Context, p v3auth.Principal, call *Call) error {
 	if err := h.chat(ctx, p, call); err != nil {
 		return err

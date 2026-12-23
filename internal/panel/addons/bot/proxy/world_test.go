@@ -224,7 +224,9 @@ func (w *world) over(st *store.Store) *Handler {
 	policies := links.New(links.Deps{Q: st.Q, Settings: set, Bot: func(context.Context) bottext.Config { return bottext.Default("en") }, Now: w.clock})
 	tokens := v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), nil, v3store.NewTokens(st), v3store.NewInteractions(st.Q), v3auth.NewLimiter(), w.clock)
 	return New(Deps{Callers: callers{tokens}, Holder: w.bot, Telegram: w.running, Contacts: st.Q, Parser: uploads, Grants: w.grants, Usage: w.usage, Log: log, Now: w.clock,
-		Links: func(ctx context.Context, p v3auth.Principal, chat links.Chat) (Policy, error) { return policies.For(ctx, p, chat) },
+		Links: func(ctx context.Context, p v3auth.Principal, chat links.Chat) (Policy, error) {
+			return policies.For(ctx, p, chat)
+		},
 		Values: &values.Resolver{Subscriptions: st.Q, SubBase: func(context.Context) string { return strings.TrimSuffix(subLink, "/"+subToken) },
 			MiniApp: func(context.Context) string { return "" }},
 		Media: echo.NewMedia(st.Q, w.clock), Redactor: echo.New(echo.Deps{Secrets: st.Q, Ledger: w.bot.Ledger(), LinkCode: noCode})})

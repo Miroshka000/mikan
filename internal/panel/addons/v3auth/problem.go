@@ -83,9 +83,9 @@ func (p *Problem) MarshalJSON() ([]byte, error) {
 	return bytes.TrimRight(b.Bytes(), "\n"), nil
 }
 
-// FilledHint is the hint with errors[0].value in its placeholder, as MarshalJSON writes it. A refusal that has no value
-// to give, such as a suspension the admin gave no reason for, loses the aside " ({reason})"
-// rather than show the author a template; any other placeholder stays.
+// FilledHint is the hint with errors[0].value in its placeholder, as MarshalJSON writes it. A refusal
+// that has no value to give, such as a suspension the admin gave no reason for, loses the aside
+// " ({reason})" rather than show the author a template; any other placeholder stays.
 func (p *Problem) FilledHint() string {
 	e, ok := spec.Errors[p.Detail]
 	if !ok || e.Value == "" {

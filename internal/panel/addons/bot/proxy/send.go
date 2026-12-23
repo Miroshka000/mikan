@@ -69,15 +69,16 @@ func (h *Handler) send(ctx context.Context, p v3auth.Principal, way rules.Call, 
 		}
 	}
 	var (
-		got reply
-		err error
+		got     reply
+		err     error
+		limited *tgapi.APIError
 	)
 	if way == rules.CallQueued {
 		got, err = h.queued(ctx, outbox, pass.Level, out)
 	} else {
 		got, err = forward(ctx, client, out)
 	}
-	if limited := (*tgapi.APIError)(nil); errors.As(err, &limited) {
+	if errors.As(err, &limited) {
 		err = tooMany(limited.RetryAfter)
 	}
 	// What came of the call is noted whether or not the addon is still there.
@@ -89,7 +90,9 @@ func (h *Handler) send(ctx context.Context, p v3auth.Principal, way rules.Call, 
 		}
 	}
 	if errors.Is(err, errNoAnswer) {
-		h.d.Log.Warn("telegram: a call of the bot's holder", "method", out.Method, "err", err)
+		if ctx.Err() == nil { // one the addon left ends so too
+			h.d.Log.Warn("telegram: a call of the bot's holder", "method", out.Method, "err", err)
+		}
 		return answer{}, noAnswer()
 	}
 	if err != nil {
@@ -124,7 +127,7 @@ func (h *Handler) queued(ctx context.Context, outbox *tgapi.Outbox, level Level,
 		deadline = time.Now().Add(h.turn)
 	)
 	outbox.Do(out.Chat, string(level), func(run context.Context, client *tgapi.Client) error {
-		if !t.begin() {
+		if ctx.Err() != nil || !t.begin() {
 			return context.Canceled // the outbox drops it without a word
 		}
 		got, err := forward(run, client, out)

@@ -32,6 +32,8 @@ const (
 	answerTime = 30 * time.Second
 )
 
+const methodUpdates = "getUpdates"
+
 // Callers tells whose bot token a request came with: api.AddonGate.
 type Callers interface {
 	// BotCaller refuses with a *v3auth.Problem; wait is how long a rate_limited holds.
@@ -130,9 +132,12 @@ func (h *Handler) answer(ctx context.Context, conn *http.ResponseController, w h
 
 // serve does the call r of p, and puts what it is about into target once that is known.
 func (h *Handler) serve(ctx context.Context, conn *http.ResponseController, r *http.Request, p v3auth.Principal, target *Target) (answer, error) {
-	// After Track: a suspension from now on ends ctx, and one before is seen here.
-	if err := h.d.Holder.Admit(ctx, p); err != nil {
-		return answer{}, err
+	// After Track: a suspension from now on ends ctx, and one before is seen here. getUpdates looks by
+	// itself.
+	if target.Method != methodUpdates {
+		if err := h.d.Holder.Admit(ctx, p); err != nil {
+			return answer{}, err
+		}
 	}
 	call, err := h.read(ctx, conn, r, p.IID, target.Method)
 	if err != nil {
@@ -177,7 +182,7 @@ func (h *Handler) read(ctx context.Context, conn *http.ResponseController, r *ht
 func (h *Handler) local(ctx context.Context, p v3auth.Principal, call *Call) (answer, error) {
 	var result any = true
 	switch call.Method {
-	case "getUpdates":
+	case methodUpdates:
 		updates, err := h.d.Holder.Poll(ctx, p, pollOf(call.Params))
 		if err != nil {
 			return answer{}, err
@@ -235,7 +240,8 @@ func (h *Handler) refusal(ctx context.Context, method string, wait time.Duration
 	case errors.Is(err, holder.ErrStopping):
 		return botOff()
 	case ctx.Err() == nil:
-		h.d.Log.Error("addons v3: a call of the bot's holder failed", "method", shown(method), "err", err)
+		// An error of a value's may quote it.
+		h.d.Log.Error("addons v3: a call of the bot's holder failed", "method", shown(method), "err", h.d.Redactor.Description(err.Error()))
 	}
 	return &Refusal{Status: http.StatusInternalServerError, Hint: "Internal Server Error"}
 }

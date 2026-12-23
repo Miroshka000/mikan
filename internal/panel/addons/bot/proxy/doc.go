@@ -3,16 +3,20 @@
 // goes to Telegram holds nothing that was not read by a rule and put there, so two readings of one
 // request, the panel's and Telegram's, cannot differ.
 //
-// It asks neither Telegram nor the database, but for what Checks brings. A call goes this way:
+// Handler is the way of a call:
 //
-//	call, err := parser.Parse(iid, method, r)  // the method, the parameters, their rules
-//	defer call.Close()                         // its files on the disk
-//	...                                        // the caller: Target against the database
-//	out, err := call.Check(ctx, checks)        // placeholders, addresses, lengths
-//	...                                        // the caller: the budget, the outbox, out.Body
+//	Callers.BotCaller          // whose token it is, counted before the database is asked
+//	Holder.Track, Admit        // it holds the bot; a suspension from now on ends the call
+//	Parser.Parse               // the method, the parameters, their rules; the files on the disk
+//	allowed                    // the chat, its topic, the messages and the files, by the database
+//	Call.Check                 // placeholders, addresses, lengths: the body for Telegram
+//	Usage.Take                 // the rate and the budget (part 7.5г)
+//	send                       // to Telegram in the turn of the chat, once
+//	answered                   // the ledger, the blocked chats; the answer without what is not the addon's to see
 //
-// A call the panel answers itself (rules.CallLocal) needs no Check: Call.Params has what it asks.
+// A call the panel answers itself (rules.CallLocal) ends after Parse. Parser and Call ask neither
+// Telegram nor the database, but for what Checks brings.
 //
-// The errors are *Refusal, the answer to give, or anything else for a failure of the panel's own and
-// for the end of the context.
+// The errors are *Refusal, the answer to give, a *v3auth.Problem, which becomes one, or anything else
+// for a failure of the panel's own and for the end of the context.
 package proxy
