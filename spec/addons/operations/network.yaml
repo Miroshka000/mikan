@@ -312,6 +312,7 @@ operations:
     method: GET
     path: /api/v1/traffic-detail
     scope: traffic.detail:read
+    lists: none
     note: По §6.3; ответ — только настройка (enabled, days, since), без данных подписок, так что хватило бы и более слабой области.
   - op: put-traffic-detail
     method: PUT

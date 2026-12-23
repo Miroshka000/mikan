@@ -21,6 +21,11 @@ func (e *env) events() []db.AddonEvent {
 	return evs
 }
 
+// changes are the events without the invoices made on the way (payment_events_test.go).
+func (e *env) changes() []db.AddonEvent {
+	return slices.DeleteFunc(e.events(), func(ev db.AddonEvent) bool { return ev.Type == events.PaymentCreated })
+}
+
 func typesOf(evs []db.AddonEvent) []string {
 	out := make([]string, 0, len(evs))
 	for _, e := range evs {
@@ -53,7 +58,7 @@ func TestPaymentEvents(t *testing.T) {
 		t.Fatal("a waiting reader is not woken")
 	}
 	// The buyer's new subscription is told first, then the payment that made it.
-	evs := e.events()
+	evs := e.changes()
 	if got := typesOf(evs); !slices.Equal(got, []string{events.UserCreated, events.PaymentPaid}) {
 		t.Fatalf("events after the payment: %v", got)
 	}
@@ -74,7 +79,7 @@ func TestPaymentEvents(t *testing.T) {
 
 	// Applying it again (reconcile, a retried update) tells nothing new.
 	must(t, e.s.Apply(context.Background(), p.ID))
-	if n := len(e.events()); n != 2 {
+	if n := len(e.changes()); n != 2 {
 		t.Fatalf("%d events after a second apply", n)
 	}
 
@@ -82,7 +87,7 @@ func TestPaymentEvents(t *testing.T) {
 	_, err := e.s.Refund(context.Background(), p.ID)
 	must(t, err)
 	_, _ = e.s.Refund(context.Background(), p.ID) // a second refund changes nothing, whatever it answers
-	evs = e.events()
+	evs = e.changes()
 	if got := typesOf(evs); !slices.Equal(got, []string{events.UserCreated, events.PaymentPaid, events.PaymentRefunded}) {
 		t.Fatalf("events after the refund: %v", got)
 	}
@@ -159,7 +164,7 @@ func TestPaidTrialEvents(t *testing.T) {
 	p, err := e.s.TrialInvoice(ctx, 911, Stars)
 	must(t, err)
 	must(t, e.s.StarsPaid(ctx, 911, p.Payload, "ch-trial-ev", "XTR", 1))
-	evs := e.events()
+	evs := e.changes()
 	if got := typesOf(evs); !slices.Equal(got, []string{events.UserCreated, events.PaymentPaid, events.TrialStarted}) {
 		t.Fatalf("events of a bought trial: %v", got)
 	}
@@ -176,7 +181,7 @@ func TestPaidTrialEvents(t *testing.T) {
 	}
 	// Applied again: nothing new.
 	must(t, e.s.Apply(ctx, p.ID))
-	if n := len(e.events()); n != 3 {
+	if n := len(e.changes()); n != 3 {
 		t.Fatalf("%d events after a second apply", n)
 	}
 }
@@ -266,5 +271,8 @@ func TestTrialNotGivenByHandEvents(t *testing.T) {
 	refunds := ofType(e.events(), events.PaymentRefunded)
 	if len(refunds) != 1 || refunds[0].UserID.Valid || refunds[0].TgID.Int64 != 921 {
 		t.Fatalf("refund events after the admin closed it: %+v", refunds)
+	}
+	if told := e.told(events.PaymentRefunded); !told[0].ByHand {
+		t.Fatalf("a refund by hand is told as the panel's: %+v", told[0])
 	}
 }

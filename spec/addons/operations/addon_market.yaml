@@ -1,0 +1,22 @@
+# Операции части API «addon_market» (аддоны v3: каталог, окно согласия, установка, обновление и откат).
+# Правила: спецификация аддонов v3, §2.4, §2.7, §4.8, §11.5, §6.3.
+format: 1
+area: addon_market
+operations:
+  - op: list-addon-catalog
+    method: GET
+    path: /api/v1/addon-catalog
+    never: platform
+  - op: get-addon-consent
+    method: GET
+    path: /api/v1/marketplace/{ns}/{name}/consent
+    never: platform
+  - op: preview-addon-consent
+    method: POST
+    path: /api/v1/marketplace/{ns}/{name}/consent
+    never: platform
+  - op: install-addon-version
+    method: POST
+    path: /api/v1/marketplace/{ns}/{name}/install
+    never: platform
+    note: права аддону даёт только собственная сессия админа, по окну согласия

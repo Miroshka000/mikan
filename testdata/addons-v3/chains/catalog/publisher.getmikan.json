@@ -1,0 +1,11 @@
+{
+  "format": 3,
+  "key": "ed25519:MCowBQYDK2VwAyEALNhcwdNaMRZTX2SNVJNQGInu4pjUT5YWme/5VZW1SsA=",
+  "ns": "getmikan",
+  "rotations": [
+    {
+      "doc": "ewogICJhdCI6ICIyMDI2LTA2LTAxVDEwOjAwOjAwWiIsCiAgImZvcm1hdCI6IDMsCiAgIm5ld19rZXkiOiAiZWQyNTUxOTpNQ293QlFZREsyVndBeUVBTE5oY3dkTmFNUlpUWDJTTlZKTlFHSW51NHBqVVQ1WVdtZS81VlpXMVNzQT0iLAogICJucyI6ICJnZXRtaWthbiIsCiAgIm9sZF9mcCI6ICJTSEEyNTY6M0tCZnFvMFozOVlTZzFyMmU3bUoyT2MzS1RScExYK3I1OUNaeVJ3SlJlbyIsCiAgInNlcSI6IDEKfQo=",
+      "sig": "sshmiHdflov2NmrlLE/+8gEjkHYMrcktRGoElOUDiFUbQVqz7rsKqZuh+B+o5P11pU9CscB0s9WGG9uwPHeTBg=="
+    }
+  ]
+}

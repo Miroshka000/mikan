@@ -83,7 +83,7 @@ func TestSendReissued(t *testing.T) {
 	e.tg.stall = map[string]time.Duration{"sendMessage": 2 * time.Second}
 	e.tg.mu.Unlock()
 	start := time.Now()
-	if err := e.panel.SendReissued(e.ctx, e.user.ID); !errors.Is(err, ErrNotSent) || time.Since(start) > time.Second {
+	if err := e.panel.SendReissued(e.ctx, e.user.ID); !errors.Is(err, ErrNotSent) || !errors.Is(err, ErrLate) || time.Since(start) > time.Second {
 		t.Fatalf("no answer: %v after %s", err, time.Since(start))
 	}
 }

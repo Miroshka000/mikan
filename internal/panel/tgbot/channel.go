@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/model"
 	"mikan/internal/tgapi"
 )
@@ -23,7 +24,7 @@ var ungated = map[string]bool{"pn": true, "py": true, "tp": true, "t": true, "r"
 // passes: chat may see the menu. The gate is off, the account is in the channel, or the
 // channel cannot be asked: then nobody is locked out for the panel's trouble, the log
 // and the admin's page say what is wrong.
-func (b *Bot) passes(ctx context.Context, cfg Config, chat int64, fresh bool) bool {
+func (b *Bot) passes(ctx context.Context, cfg bottext.Config, chat int64, fresh bool) bool {
 	if !cfg.Channel.Gate() {
 		return true
 	}
@@ -33,8 +34,8 @@ func (b *Bot) passes(ctx context.Context, cfg Config, chat int64, fresh bool) bo
 
 // gateScreen stands in front of the menu: the admin's text, a button to the channel and
 // one that checks again.
-func (b *Bot) gateScreen(ctx context.Context, cfg Config, w *words, notice string) (string, *tgapi.Keyboard) {
-	text := render(pick(cfg.Texts.Channel, w.channel), map[string]string{"brand": b.brand(ctx)})
+func (b *Bot) gateScreen(ctx context.Context, cfg bottext.Config, w *bottext.WordTable, notice string) (string, *tgapi.Keyboard) {
+	text := bottext.Render(cfg.AllTexts().Channel, map[string]string{"brand": b.brand(ctx)})
 	if notice != "" {
 		text = html.EscapeString(notice) + "\n\n" + text
 	}
@@ -42,45 +43,45 @@ func (b *Bot) gateScreen(ctx context.Context, cfg Config, w *words, notice strin
 }
 
 // channelButtons: the link to join the channel and a check that goes to data.
-func channelButtons(cfg Config, w *words, data string) [][]tgapi.Button {
+func channelButtons(cfg bottext.Config, w *bottext.WordTable, data string) [][]tgapi.Button {
 	var rows [][]tgapi.Button
 	if link := cfg.Channel.Link(); link != "" {
-		rows = append(rows, []tgapi.Button{{Text: w.channelJoin, URL: link}})
+		rows = append(rows, []tgapi.Button{{Text: w.ChannelJoin, URL: link}})
 	}
-	return append(rows, []tgapi.Button{{Text: w.channelCheck, CallbackData: data}})
+	return append(rows, []tgapi.Button{{Text: w.ChannelCheck, CallbackData: data}})
 }
 
 // freeButton is the free plan's button, while the account may take it.
-func (b *Bot) freeButton(ctx context.Context, cfg Config, w *words, chat int64) (tgapi.Button, bool) {
+func (b *Bot) freeButton(ctx context.Context, cfg bottext.Config, chat int64) (tgapi.Button, bool) {
 	shop := b.d.Backend.Shop()
 	if _, ok := shop.FreeOffer(ctx, chat); !ok {
 		return tgapi.Button{}, false
 	}
-	return tgapi.Button{Text: pick(cfg.Texts.FreeButton, w.freeButton), CallbackData: "fp"}, true
+	return tgapi.Button{Text: cfg.AllTexts().FreeButton, CallbackData: "fp"}, true
 }
 
 // takeFree gives the chat the free plan and says what it got. An account the plan's
 // channel does not see yet gets the channel's buttons, the check taking the plan again.
-func (b *Bot) takeFree(ctx context.Context, cfg Config, w *words, chat int64) (string, *tgapi.Keyboard) {
-	home := &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: w.back, CallbackData: "m"}}}}
+func (b *Bot) takeFree(ctx context.Context, cfg bottext.Config, w *bottext.WordTable, chat int64) (string, *tgapi.Keyboard) {
+	home := &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: w.Back, CallbackData: "m"}}}}
 	shop := b.d.Backend.Shop()
 	u, err := shop.FreePlan(ctx, chat)
 	switch {
 	case errors.Is(err, model.ErrFreeChannel):
-		return html.EscapeString(w.freeChannel), &tgapi.Keyboard{InlineKeyboard: append(channelButtons(cfg, w, "fp"), home.InlineKeyboard...)}
+		return html.EscapeString(w.FreeChannel), &tgapi.Keyboard{InlineKeyboard: append(channelButtons(cfg, w, "fp"), home.InlineKeyboard...)}
 	case errors.Is(err, model.ErrFreeActive):
-		return html.EscapeString(w.freeActive), home
+		return html.EscapeString(w.FreeActive), home
 	case errors.Is(err, model.ErrFreeOff):
-		return html.EscapeString(w.freeOff), home
+		return html.EscapeString(w.FreeOff), home
 	case errors.Is(err, model.ErrTooManySubs):
-		return html.EscapeString(fmt.Sprintf(w.linkLimit, model.MaxLinks)), home
+		return html.EscapeString(fmt.Sprintf(w.LinkLimit, model.MaxLinks)), home
 	case err != nil:
 		b.d.Log.Warn("telegram: free plan", "tg", chat, "err", err)
-		return html.EscapeString(w.freeFail), home
+		return html.EscapeString(w.FreeFail), home
 	}
-	what := u.Name
+	what := nameOf(u)
 	if t, err := b.d.Backend.Tariff(ctx, u.TariffID.Int64); err == nil {
 		what = model.Describe(t, t.DurationDays, cfg.Lang)
 	}
-	return fmt.Sprintf(html.EscapeString(w.freeDone), html.EscapeString(what)), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: w.trialOpen, CallbackData: "m"}}}}
+	return fmt.Sprintf(html.EscapeString(w.FreeDone), html.EscapeString(what)), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: w.TrialOpen, CallbackData: "m"}}}}
 }

@@ -40,7 +40,7 @@ const other = lang === 'en' ? 'ru' : 'en';
 			<Icon name="github" size="1rem" />
 			<span class="hbtn-text">GitHub</span>
 		</a>
-		<a class="hbtn hbtn-accent hbtn-support" href={links.sponsor} aria-label={t.supportLabel}>
+		<a class="hbtn hbtn-ghost hbtn-support" href={links.sponsor} aria-label={t.supportLabel}>
 			<Icon name="heart" size="1rem" />
 			<span class="hbtn-text">{t.support}</span>
 		</a>
@@ -121,15 +121,6 @@ const other = lang === 'en' ? 'ru' : 'en';
 
 	.hbtn-ghost:hover {
 		border-color: color-mix(in srgb, var(--mk-ink) 32%, transparent);
-	}
-
-	.hbtn-accent {
-		background: var(--mk-orange);
-		color: var(--mk-on-orange);
-	}
-
-	.hbtn-accent:hover {
-		background: var(--mk-orange-hover);
 	}
 
 	/* Phones: the search is an icon button of the same size. */

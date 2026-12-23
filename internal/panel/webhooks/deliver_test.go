@@ -7,12 +7,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"mikan/internal/pace"
+	"mikan/internal/panel/addons/v3net"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/store/db"
 )
@@ -474,6 +476,28 @@ func TestAnAddressTheEndpointMayNotReachIsRefusedAtTheConnection(t *testing.T) {
 	}
 	if n := len(r.posts()); n != 0 {
 		t.Fatalf("the receiver was sent %d requests by a test", n)
+	}
+}
+
+// An address the addons' bridge came to hold is refused though its endpoint allows local
+// targets (spec §10.5): a row from before the bridge delivers nothing, and is not saved again.
+func TestAnAddressOnTheAddonsBridgeIsRefused(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	r := newReceiver(t)
+	ep := w.endpoint(r)
+	t.Cleanup(func() { v3net.Set(netip.Prefix{}) })
+	v3net.Set(netip.MustParsePrefix("127.0.0.0/24")) // where the receiver is
+	res, err := w.s.Test(ctx, ep.ID)
+	if err != nil || res.OK || res.Failure != FailBlocked || res.Status != 0 {
+		t.Fatalf("test: %+v %v", res, err)
+	}
+	if n := len(r.posts()); n != 0 {
+		t.Fatalf("the receiver was sent %d requests", n)
+	}
+	var inv *InvalidError
+	if _, err := w.s.Update(ctx, ep.ID, Patch{URL: &ep.Url}); !errors.As(err, &inv) || len(inv.Problems) != 1 || !errors.Is(inv.Problems[0].Err, ErrBlockedAddress) {
+		t.Fatalf("saving the address: %v", err)
 	}
 }
 

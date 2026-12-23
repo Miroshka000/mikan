@@ -7,7 +7,19 @@ set -eu
 [ "$(id -u)" = 0 ] || { echo "Run as root: the updater takes its lock in /run" >&2; exit 1; }
 bin=$(realpath "${1:-target/debug/mikan}")
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp" /opt/mikan' EXIT INT TERM
+# A check that is a plain test ends the script without a word: what the updater said last tells why.
+ended() {
+  status=$?
+  trap - EXIT
+  if [ "$status" != 0 ] && [ -s "$tmp/output" ]; then
+    echo 'the last output of the updater:' >&2
+    tail -n 40 "$tmp/output" >&2
+  fi
+  rm -rf "$tmp" /opt/mikan
+  exit "$status"
+}
+trap ended EXIT
+trap 'exit 130' INT TERM
 mkdir -p "$tmp/bin"
 export TEST_STATE="$tmp"
 export PATH="$tmp/bin:$PATH"
@@ -49,6 +61,20 @@ case "$1" in
     case "$*" in 'volume inspect --format {{.Mountpoint}} mikan_pg-data') exit 1 ;; *) unexpected "$@" ;; esac ;;
   rm)
     case "$*" in 'rm -f mikan-database-'*) exit 0 ;; *) unexpected "$@" ;; esac ;;
+  # With addons v3 on it looks, once the panel runs, at what keeps the addons apart: Docker's own
+  # confinement and their network, which is not there. This server has one Docker makes itself.
+  info)
+    [ "$*" = 'info --format {{json .SecurityOptions}}' ] || unexpected "$@"
+    echo '["name=seccomp,profile=builtin","name=cgroupns"]'
+    exit 0 ;;
+  network)
+    case "$*" in
+      'network ls --no-trunc --format {{.ID}} {{.Name}}') echo 'f0e1 none' ;;
+      'network inspect --format {{json .}} f0e1')
+        echo '{"Name":"none","Driver":"null","Internal":false,"EnableIPv6":false,"IPAM":{"Driver":"default","Config":null},"Options":{},"Containers":{}}' ;;
+      *) unexpected "$@" ;;
+    esac
+    exit 0 ;;
   compose) ;;
   *) unexpected "$@" ;;
 esac
@@ -92,7 +118,7 @@ case "$*" in
   'up -d panel')
     second_ctrl_c "$@"
     touch "$TEST_STATE/healthy" ;;
-  'restart') touch "$TEST_STATE/healthy" ;;
+  'restart' | 'restart node panel postgres' | 'restart egress') touch "$TEST_STATE/healthy" ;;
   'exec -T panel mikan health')
     [ -f "$TEST_STATE/healthy" ] ;;
   # The ports the panel answers on: its own and a subscription port of its own, as a
@@ -502,5 +528,73 @@ cp "$tmp/config.json" /opt/mikan/config.json
 grep -qx '  node:' /opt/mikan/compose.yaml
 [ -d /opt/mikan/data/node ]
 grep -qx 'compose --project-directory /opt/mikan up -d' "$tmp/trace"
+
+# Without addons v3 an update leaves what it always did: the settings it had with the new image and
+# version, and no key of the addons' secrets.
+pg_fixture
+"$bin" update new-image >"$tmp/output" 2>&1
+printf '{\n  "MIKAN_IMAGE": "new-image",\n  "MIKAN_VERSION": "0.5.0.1",\n  "PANEL_PORT": "21355"\n}\n' | cmp - /opt/mikan/config.json
+[ "$(ls -A /opt/mikan/secrets)" = "$(printf 'database_url\npostgres_password')" ]
+
+# With addons v3 on the first update makes that key: 64 hex digits in a file for the panel's user
+# alone. However this update or one after it ends, the key stays the one it was: no other reads what
+# the panel wrote with it.
+pg_fixture
+# What mikan addon v3 on writes.
+printf 'MIKAN_ADDONS_V3=on\nMIKAN_ADDONS_SUBNET=172.30.0.0/24\nMIKAN_ADDONS_PORT=41990\nMIKAN_EGRESS_PORT=41991\n' >>/opt/mikan/.env
+touch "$tmp/pg-fail-new"
+if "$bin" update new-image >"$tmp/output" 2>&1; then echo 'database fault must fail' >&2; exit 1; fi
+rm "$tmp/pg-fail-new"
+master=/opt/mikan/secrets/addon_master_key
+key=$(cat "$master")
+printf '%s\n' "$key" | grep -qx '[0-9a-f]\{64\}'
+# same_key AFTER: the key is still that one, and its file the panel's.
+same_key() {
+  if [ "$(cat "$master")" != "$key" ] || [ "$(stat -c '%a %u:%g' "$master")" != '400 65532:65532' ]; then
+    echo "$1: the master key of addons v3 is not what it was" >&2
+    exit 1
+  fi
+}
+same_key 'an update that could not be prepared'
+# The version it went back to reads .env, and so does the next update.
+grep -qx "MIKAN_ADDON_MASTER_KEY=$key" /opt/mikan/.env
+# failed FAULT: an update that ends with it, and its key.
+failed() {
+  touch "$tmp/$1"
+  if "$bin" update new-image >>"$tmp/output" 2>&1; then echo "$1: the update must fail" >&2; exit 1; fi
+  rm "$tmp/$1"
+  same_key "$1"
+}
+failed migrate-fail
+failed start-fail-new
+"$bin" update new-image >>"$tmp/output" 2>&1
+same_key 'an update'
+[ ! -e /opt/mikan/.env ]
+"$bin" update next-image >>"$tmp/output" 2>&1
+same_key 'the update after it'
+# The panel comes first and by itself: the egress proxy ran all along and holds what it wrote down.
+[ "$(last 'up -d panel$')" -gt "$(last 'stop panel$')" ]
+[ "$(last 'up -d panel$')" -eq "$(($(last 'up -d$') - 1))" ]
+# Again, back to a version that reads config.json, and with a schema that keeps the new release.
+failed pg-fail-new
+failed migrate-fail
+failed start-fail-new
+[ ! -e /opt/mikan/.env ]
+grep -q '"MIKAN_IMAGE": "next-image"' /opt/mikan/config.json
+echo '1 -> 2' >"$tmp/schema"
+failed start-fail-new
+grep -q '"MIKAN_IMAGE": "new-image"' /opt/mikan/config.json
+rm "$tmp/schema"
+"$bin" update new-image >>"$tmp/output" 2>&1
+"$bin" post-update >>"$tmp/output" 2>&1
+"$bin" restart >>"$tmp/output" 2>&1
+same_key 'a restart'
+# Nobody is told the key: of all these updates said, asked of docker and wrote, its own file alone
+# has it.
+holders=$(grep -rl -- "$key" /opt/mikan "$tmp")
+if [ "$holders" != "$master" ]; then
+  echo "the master key of addons v3 is where it should not be: $holders" >&2
+  exit 1
+fi
 strict
-echo 'host updater: strict docker, provisioning rollback, kept database password, PostgreSQL image pulled first, final dump after the stop, PostgreSQL rollback on a failed migration and on an unchanged schema, a stop cut short in an update and in a restore, ways back that outlive a second Ctrl+C, the previous compose.yaml back after post-update, uncertain commit retry, preserved post-import writes and SQLite archive, startup failure and writer-stop order, restore without a dump left behind, restore without a database snapshot, database-only restore, SQLite restore, no SQLite move by 0.5.1.0, a panel alone updated, backed up, restored, restarted, given its node and alone again passed'
+echo 'host updater: strict docker, provisioning rollback, kept database password, PostgreSQL image pulled first, final dump after the stop, PostgreSQL rollback on a failed migration and on an unchanged schema, a stop cut short in an update and in a restore, ways back that outlive a second Ctrl+C, the previous compose.yaml back after post-update, uncertain commit retry, preserved post-import writes and SQLite archive, startup failure and writer-stop order, restore without a dump left behind, restore without a database snapshot, database-only restore, SQLite restore, no SQLite move by 0.5.1.0, a panel alone updated, backed up, restored, restarted, given its node and alone again, no master key without addons v3, one kept through every end of an update with them passed'

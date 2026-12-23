@@ -1,62 +1,32 @@
 package main
 
 import (
-	"context"
-	"fmt"
-	"net/http"
-	"sync"
+	"errors"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go"
+	"github.com/Miroshka000/mikan/sdk/addon-go/bot"
 )
 
-const botChatsPath = "/api/v1/bot/chats"
+const scopeChats = "bot:chats"
 
-// staffChat is a chat or channel the admin granted to this installation on the
-// addon page (bot:chats, the addons-v3/bot docs). Field names are a draft until the API reference.
-type staffChat struct {
-	ID       int64  `json:"id"`
-	Type     string `json:"type"`
-	Title    string `json:"title"`
-	ThreadID int64  `json:"thread_id"` // forum topic; the proxy requires it when set
-}
-
-type staffChatsReply struct {
-	Items []staffChat `json:"items"`
-}
-
-// staffChats caches the granted list. It changes only by the admin's hand and
-// is reloaded on grant.changed, so there is no need to ask before every post.
-type staffChats struct {
-	mu    sync.RWMutex
-	items []staffChat
-}
-
-func (s *staffChats) reload(ctx context.Context, panel *panelClient) error {
-	var reply staffChatsReply
-	if err := panel.do(ctx, panelRequest{method: http.MethodGet, path: botChatsPath}, &reply); err != nil {
-		return fmt.Errorf("granted chats: %w", err)
-	}
-	s.mu.Lock()
-	s.items = reply.Items
-	s.mu.Unlock()
-	return nil
-}
-
-func (s *staffChats) list() []staffChat {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return append([]staffChat(nil), s.items...)
-}
-
-// postToStaff publishes text to every granted chat. The text must not carry
-// subscriber placeholders: many people read such a chat, and the proxy answers
-// 403 placeholder_denied (the addons-v3/bot docs).
-func (b *bot) postToStaff(ctx context.Context, text string) error {
-	if !b.settings.get().staffPosts() {
+// tellStaff posts a payment to the chats the admin has granted. Many people read them, so the post
+// has nothing of the subscriber in it; the proxy refuses his link there anyway.
+func (h *holder) tellStaff(c *addon.Ctx, n *bot.Notice) error {
+	if !formOf(c).StaffPosts || !c.Can(scopeChats) {
 		return nil
 	}
-	for _, chat := range b.chats.list() {
-		if err := b.tg.send(ctx, outgoing{ChatID: chat.ID, ThreadID: chat.ThreadID, Text: text}); err != nil {
-			return fmt.Errorf("staff chat %d: %w", chat.ID, err)
-		}
+	chats, err := c.API.Bot.ListBotChats(c)
+	if err != nil {
+		return err
 	}
-	return nil
+	text := fill("Оплата {amount}: {title}.", n.Vars)
+	var failed []error
+	for _, to := range chats.Items {
+		m := message{ChatID: to.ID, Text: text}
+		if to.ThreadID != nil {
+			m.ThreadID = *to.ThreadID // of a granted topic, and then a must
+		}
+		failed = append(failed, h.tg.send(c, m))
+	}
+	return errors.Join(failed...)
 }

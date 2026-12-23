@@ -5,18 +5,38 @@ import { qk } from "../../../api/hooks";
 import { Confirm } from "../../../components/overlay";
 import { useToast } from "../../../components/toast";
 import { Button, Pill } from "../../../components/ui";
-import { t } from "../../../i18n";
+import { t, type Key } from "../../../i18n";
 import { dateShort } from "../../../lib/format";
 import type { CertRefusal } from "./cert-refusal";
 
 type Former = Schemas["FormerStatus"];
 
-/** What a refusal says, with a retry and a save that does not wait for the certificate. */
-export function CertRefusalNote({ r, retrying, forcing, onRetry, onForce }: { r: CertRefusal; retrying: boolean; forcing: boolean; onRetry: () => void; onForce: () => void }) {
+/** The words of a refusal: an order still running, a certificate not issued ({reason}), and what a save without it means. */
+type RefusalWords = { ordering: Key; notReady: Key; hint: Key };
+
+/** The words of a new address of the panel's, whose links wait for its certificate. */
+const ADDRESS_WORDS: RefusalWords = { ordering: "settings.certOrdering", notReady: "settings.certNotReady", hint: "settings.saveWithoutCertHint" };
+
+/** What a refusal says, with a retry and a save that does not wait for the certificate; words are a new address's unless given. */
+export function CertRefusalNote({
+  r,
+  retrying,
+  forcing,
+  onRetry,
+  onForce,
+  words = ADDRESS_WORDS,
+}: {
+  r: CertRefusal;
+  retrying: boolean;
+  forcing: boolean;
+  onRetry: () => void;
+  onForce: () => void;
+  words?: RefusalWords;
+}) {
   return (
     <div className="banner warn mb-3 flex-col items-start gap-1 text-xs" role="alert">
-      <p>{r.code === "cert_ordering" ? t("settings.certOrdering") : t("settings.certNotReady", { reason: r.reason || t("errors.acme.acme_failed") })}</p>
-      <p className="mt-1 text-[var(--ink-500)]">{t("settings.saveWithoutCertHint")}</p>
+      <p>{r.code === "cert_ordering" ? t(words.ordering) : t(words.notReady, { reason: r.reason || t("errors.acme.acme_failed") })}</p>
+      <p className="mt-1 text-[var(--ink-500)]">{t(words.hint)}</p>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button size="sm" loading={retrying} disabled={forcing} onClick={onRetry}>
           {t("settings.certRetry")}

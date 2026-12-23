@@ -1,0 +1,37 @@
+# The threats of the addons (spec §15), each with a way it is tried and the test that tries it
+threat	check	file	test
+Данные подписчиков (ПДн)	событие и ручка аккаунта без взаимодействия ничего не открывают	internal/panel/app/addon_bot_attacks_test.go	TestAccountOpensByAnInteractionAlone
+Данные подписчиков (ПДн)	взаимодействие другого аккаунта, другой установки или старше 30 минут аккаунт не открывает	internal/panel/app/addon_bot_attacks_test.go	TestAccountOpensByAnInteractionAlone
+Ссылки подписок и ключи клиентов	плейсхолдер чужой и несуществующей подписки — 403 placeholder_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
+Ссылки подписок и ключи клиентов	плейсхолдер в href, text_link и вплотную к голому адресу — 403 placeholder_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
+Ссылки подписок и ключи клиентов	clash:// и happ:// с чужим адресом — 403 link_host_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
+Ссылки подписок и ключи клиентов	sendPhoto и getFile с file_id QR — 403; в ответе и в пересланном QR file_id нет	internal/panel/app/addon_bot_attacks_test.go	TestHolderReadsNoSecrets
+Ссылки подписок и ключи клиентов	цитата-проба, reply_parameters.chat_id и ответ на неизвестный message_id — 403	internal/panel/app/addon_bot_attacks_test.go	TestHolderKeepsToItsChatsAndMethods
+Ссылки подписок и ключи клиентов	эхо вымарано: sendMessage, edit*, callback_query.message, reply_to_message, quote, forward_origin, getChat, description	internal/panel/app/addon_bot_attacks_test.go	TestHolderReadsNoSecrets
+Ссылки подписок и ключи клиентов	код привязки: держатель видит /start, ответ на сообщение и t.me/…?start= кода не отдают, второй аккаунт — expired	internal/panel/app/addon_bot_attacks_test.go	TestHolderReadsNoLinkCode
+Ссылки подписок и ключи клиентов	строка буфера, записанная до v3: код вымаран, community-держателю она не приходит	internal/panel/app/addon_bot_attacks_test.go	TestHolderReadsNoLinkCode
+Токен бота	токена бота нет в ответах и апдейтах прокси: ошибка Telegram с адресом вызова, обрыв вызова и скачивания файла	internal/panel/app/addon_bot_attacks_test.go	TestHolderReadsNoSecrets
+Токен бота	setWebhook, logOut и другие методы вне списка — 403 bot_method_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderKeepsToItsChatsAndMethods
+Учётные данные админа: `mk_`, `ms_`, cookie	кнопка login_url — 403 bot_method_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
+Деньги	allow_paid_broadcast, счета, подарки и возврат Stars через прокси — 403 bot_method_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderKeepsToItsChatsAndMethods
+Деньги	счёт с балансом от community — 202, без нажатия подписчика баланс цел	internal/panel/app/addon_bot_attacks_test.go	TestBalanceIsSpentByItsOwnersPress
+Деньги	чужая сессия Mini App: tgWebAppData в якоре, в ссылке на /tg и в кнопке меню — 403	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
+Деньги	чужой снимок перевода: сообщение другого чата — 404, file_id — 422, повтор картинки — 409 photo_used	internal/panel/app/addon_bot_attacks_test.go	TestTopupTakesItsOwnPicture
+Данные и секреты других аддонов	новый держатель не видит старых апдейтов, сообщений и взаимодействий; прежнему — 403 scope_denied	internal/panel/app/addon_bot_attacks_test.go	TestNewHolderGetsNothingOfTheOneBefore
+Трафик подписчиков	чужой ключ vless:// в code, pre и copy_text — 403 link_host_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
+Аудитория бота	чужой chat_id, @channel, чат админа — 403 chat_denied; апдейты из чата админа держателю не идут	internal/panel/app/addon_bot_attacks_test.go	TestHolderKeepsToItsChatsAndMethods
+Аудитория бота	ссылка, кнопка и картинка с чужого хоста — 403 link_host_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
+Аудитория бота	страница своего бандла на домене аддонов — 403 link_host_denied, даже если адрес вписал админ	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
+Аудитория бота	правка и ответ по чужому message_id — 403 bot_method_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderKeepsToItsChatsAndMethods
+Аудитория бота	вопрос панели в reply_to_message, external_reply, quote и pinned_message держателю не приходит	internal/panel/app/addon_bot_attacks_test.go	TestSubscriptionLeavesByItsOwnersPressAlone
+Аудитория бота	ответ на сообщение прежнего держателя приходит новому без reply_to_message	internal/panel/app/addon_bot_attacks_test.go	TestNewHolderGetsNothingOfTheOneBefore
+Аудитория бота	держатель с catalog:write не вписывает адрес в тариф и не рассылает его	internal/panel/app/addon_bot_attacks_test.go	TestHolderOpensNoLinkByTheCatalog
+Выданные чаты (`bot:chats`)	чат не выдан, выдан другой установке, отозван, назван @именем, группа переехала — 403 chat_denied	internal/panel/app/addon_bot_attacks_test.go	TestGrantedChatsAreTheAdminsWord
+Выданные чаты (`bot:chats`)	ссылка подписки, QR и ссылка импорта в выданном чате — 403 placeholder_denied	internal/panel/app/addon_bot_attacks_test.go	TestGrantedChatsAreTheAdminsWord
+Выданные чаты (`bot:chats`)	чужой хост, getChat и ссылка-приглашение в выданном чате — 403	internal/panel/app/addon_bot_attacks_test.go	TestGrantedChatsAreTheAdminsWord
+Выданные чаты (`bot:chats`)	чат автора аддона — 400 chat_not_owned; оператор поддержки — 403 support_denied	internal/panel/app/addon_bot_attacks_test.go	TestGrantedChatsAreTheAdminsWord
+Подписка подписчика	transfer без нажатия владельца — 202, подписка на месте; владелец недоступен или его нет — 404	internal/panel/app/addon_bot_attacks_test.go	TestSubscriptionLeavesByItsOwnersPressAlone
+Подписка подписчика	кнопка «~0:» от аддона — 403 bot_method_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderKeepsToItsChatsAndMethods
+Подписка подписчика	нажатие другого аккаунта и под другим сообщением не засчитывается	internal/panel/app/addon_bot_attacks_test.go	TestSubscriptionLeavesByItsOwnersPressAlone
+Подписка подписчика	«Да» после приостановки аддона не засчитывается	internal/panel/app/addon_bot_attacks_test.go	TestSubscriptionLeavesByItsOwnersPressAlone
+Время после взлома	после приостановки getUpdates обрывается за секунду, прокси и рукопожатие — 403 grant_suspended, mat_ — 401	internal/panel/app/addon_bot_attacks_test.go	TestSuspendedHolderIsOutAtOnce

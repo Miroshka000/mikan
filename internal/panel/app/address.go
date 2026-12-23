@@ -21,23 +21,24 @@ import (
 // addressFollower keeps what hangs on the panel's address (settings.Address) in step with
 // it, whoever changed it: the settings page, the CLI, the panel's own look at the address
 // its server has. The names left behind keep their certificates (acme.Formers), the
-// panel's own certificate and the subscription domain's follow the new names, and so do the
-// names the panel's TLS answers at (tlscert.BySNI); the panel's own node shows its
-// self-steal site under the new domain, the bot's Mini App button opens the new address,
+// panel's own certificate and the subscription and addons' domains' follow the new names,
+// and so do the names the panel's TLS answers at (tlscert.BySNI); the panel's own node shows
+// its self-steal site under the new domain, the bot's Mini App button opens the new address,
 // and the nodes get their states again: the cascades into the panel's own node, the API
 // locks. What was followed last is kept (settings.KeyAddressApplied), so a change made while
 // the panel was down is followed when it starts.
 type addressFollower struct {
-	set      *settings.Settings
-	formers  *acme.Formers     // nil in development
-	certs    *acme.Manager     // the panel's certificate; nil in development
-	subCerts *acme.Manager     // the subscription domain's; nil in development
-	names    *tlscert.BySNI    // nil where the panel runs no server
-	nodes    *nodesync.Manager // nil without nodes
-	inbounds *domain.Inbounds
-	gateway  *tgate.Gateway
-	log      *slog.Logger
-	now      func() time.Time
+	set         *settings.Settings
+	formers     *acme.Formers     // nil in development
+	certs       *acme.Manager     // the panel's certificate; nil in development
+	subCerts    *acme.Manager     // the subscription domain's; nil in development
+	addonsCerts *acme.Manager     // the addons' domain's; nil in development
+	names       *tlscert.BySNI    // nil where the panel runs no server
+	nodes       *nodesync.Manager // nil without nodes
+	inbounds    *domain.Inbounds
+	gateway     *tgate.Gateway
+	log         *slog.Logger
+	now         func() time.Time
 
 	mu sync.Mutex
 	// menu is the move of the bot's Mini App button Telegram did not take: tried again, no
@@ -99,7 +100,7 @@ func (a *addressFollower) Check(ctx context.Context) error {
 
 func (a *addressFollower) follow(ctx context.Context, prev, next settings.Address) {
 	a.log.Info("address: the panel's address changed", "domain", next.Domain, "was", prev.Domain, "public_host", next.PublicHost, "was_host", prev.PublicHost,
-		"sub_domain", next.SubDomain, "was_sub", prev.SubDomain)
+		"sub_domain", next.SubDomain, "was_sub", prev.SubDomain, "addons_domain", next.AddonsDomain, "was_addons", prev.AddonsDomain)
 	// The settings page and the CLI keep the former names with the change; one made another
 	// way gets them here.
 	if err := settings.UpdateFormers(ctx, a.set, prev, a.now()); err != nil {
@@ -113,7 +114,7 @@ func (a *addressFollower) follow(ctx context.Context, prev, next settings.Addres
 	if !strings.EqualFold(prev.Identifier(), next.Identifier()) && a.certs != nil {
 		a.certs.Renew()
 	}
-	a.serveNames(prev, next)
+	a.serveNames(ctx, prev, next)
 	// A panel left without a domain keeps the old one as a former name, served under it:
 	// the self-steal site still works under that name.
 	if prev.Domain != "" && next.Domain != "" && !strings.EqualFold(prev.Domain, next.Domain) && a.inbounds != nil {
@@ -132,12 +133,26 @@ func (a *addressFollower) follow(ctx context.Context, prev, next settings.Addres
 }
 
 // serveNames hands the panel's TLS the names of the address now (tlscert.BySNI): the panel's
-// domain, with which strangers get no certificate at all, and the subscription domain, whose
-// certificate follows it.
-func (a *addressFollower) serveNames(prev, next settings.Address) {
+// domain, with which strangers get no certificate at all, and the subscription and the addons'
+// domains, whose certificates follow them. The addons' domain is never the panel's own name
+// (settings.Address.AddonsName): the admin panel stays there.
+func (a *addressFollower) serveNames(ctx context.Context, prev, next settings.Address) {
 	if a.names != nil {
 		a.names.SetPanelName(next.Domain)
+		a.names.SetAddonsName(next.AddonsName())
 	}
+	if !strings.EqualFold(prev.AddonsName(), next.AddonsName()) && a.addonsCerts != nil {
+		// What the new name has already (the certificate made ready before it was saved, the
+		// admin's own) is served at once, on the next handshake; an order is the loop's.
+		a.addonsCerts.Load(ctx)
+		a.addonsCerts.Renew()
+	}
+	a.serveSubDomain(prev, next)
+}
+
+// serveSubDomain hands the panel's TLS the subscription domain now, none while an external
+// mikan-sub serves it, and has its certificate follow.
+func (a *addressFollower) serveSubDomain(prev, next settings.Address) {
 	if prev.SubExternal == next.SubExternal && strings.EqualFold(prev.SubDomain, next.SubDomain) {
 		return
 	}

@@ -182,10 +182,10 @@ func notices(p *page, n yaml.Node) {
 		if scalar(t, "interaction") == "true" {
 			itx = "да, с " + code("account")
 		}
-		rows = append(rows, []string{code(types.Content[i].Value), orDash(codes(seq(child(t, "vars")))), itx})
+		rows = append(rows, []string{code(types.Content[i].Value), orDash(codes(seq(child(t, "vars")))), orDash(codes(append(seq(child(t, "flags")), seq(child(t, "offers"))...))), itx})
 	}
 	p.para("Типы уведомлений и наборы переменных их текстов:")
-	p.table([]string{"Тип", "Наборы переменных", "Взаимодействие"}, rows)
+	p.table([]string{"Тип", "Наборы переменных", "Флаги тела", "Взаимодействие"}, rows)
 	sets := child(&n, "var_sets")
 	rows = nil
 	for i := 0; sets != nil && i+1 < len(sets.Content); i += 2 {

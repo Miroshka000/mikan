@@ -71,6 +71,13 @@ func (g *Gateway) Member(ctx context.Context, chat string, tgID int64, fresh boo
 	return true, nil
 }
 
+// Seen says whether tgID was seen in chat in the last memberTTL, without asking Telegram.
+func (g *Gateway) Seen(chat string, tgID int64) bool {
+	g.chanMu.Lock()
+	defer g.chanMu.Unlock()
+	return g.chanChat == chat && time.Now().Before(g.members[tgID])
+}
+
 // unknownMember: Telegram has no such account in the chat, which is no fault of the bot.
 func unknownMember(err error) bool {
 	var ae *tgapi.APIError

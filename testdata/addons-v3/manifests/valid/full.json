@@ -1,0 +1,185 @@
+{
+  "manifest": 3,
+  "ref": "acme/everything",
+  "version": "1.4.0-rc.1+build.7",
+  "name": {"ru": "Всё сразу", "en": "Everything"},
+  "description": {"ru": "Каждое поле манифеста хотя бы раз", "en": "Every field of a manifest at least once"},
+  "homepage": "https://github.com/acme/everything",
+  "source": {"repo": "github.com/acme/everything", "commit": "9f2c4e1d7a3b5c6d7e8f9a0b1c2d3e4f5a6b7c8d"},
+  "publisher": {"ns": "acme", "key": "ed25519:MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw="},
+  "engines": {"addon-api": ">=3.0 <4", "features": ["inbox.batch", "ui.bundle"]},
+  "runtime": {
+    "type": "container",
+    "image": "ghcr.io/acme/everything",
+    "digest": "sha256:4b1d2c3e5f60718293a4b5c6d7e8f9000112233445566778899aabbccddeeff0",
+    "mem_mb": 256,
+    "cpus": 0.5
+  },
+  "contacts": {"window_days": 365, "why": {"ru": "Бонус приходит, когда друг оплатит", "en": "The bonus comes when the friend pays"}},
+  "permissions": [
+    {"scope": "users:read", "objects": "subject", "fields": ["pii"], "limits": {"rps": 10},
+     "why": {"ru": "Показать срок подписки", "en": "Show when the subscription ends"}},
+    {"scope": "traffic.detail:read", "objects": "own", "optional": true, "limits": {"egress": "1.5GiB"}},
+    {"scope": "events.x:read", "refs": ["other/rewards", "third/party"]}
+  ],
+  "egress": [
+    {"host": "api.acme.dev"},
+    {"host": "smtp.acme.dev", "ports": [465, 8443]},
+    {"host": "*.cdn.acme.dev", "ports": [1, 65535]}
+  ],
+  "secrets": {
+    "header": {
+      "title": {"ru": "Токен партнёрского API", "en": "Partner API token"},
+      "description": {"en": "From the partner's cabinet"},
+      "hosts": ["api.acme.dev", {"setting": "crm_host"}],
+      "inject": {"header": "Authorization", "format": "Bearer {}"},
+      "delivery": "ref"
+    },
+    "query": {"title": {"en": "Key"}, "hosts": ["api.acme.dev"], "inject": {"query": "api_key"}},
+    "body": {"title": {"en": "Key"}, "hosts": ["api.acme.dev"], "inject": {"body": "/auth/api~1key"}},
+    "basic": {"title": {"en": "Password"}, "hosts": ["api.acme.dev"], "inject": {"basic": {"user": {"setting": "account_sid"}}}},
+    "basic_const": {"title": {"en": "Password"}, "hosts": ["api.acme.dev"], "inject": {"basic": {"user": "api"}}},
+    "path": {"title": {"en": "Bot token"}, "hosts": ["api.acme.dev"], "inject": {"path": "/bot{}/"}},
+    "form": {"title": {"en": "Password"}, "hosts": ["api.acme.dev"], "inject": {"form": "auth[password]"}},
+    "url": {"title": {"en": "Webhook"}, "hosts": [{"setting": "crm_host"}], "inject": {"url": true}},
+    "sigv4": {
+      "title": {"en": "S3 secret key"},
+      "hosts": ["api.acme.dev"],
+      "inject": {"sigv4": {"service": "s3", "region": {"setting": "region"}, "key_id": {"setting": "key_id"}}}
+    },
+    "sigv4_const": {
+      "title": {"en": "S3 secret key"},
+      "hosts": ["api.acme.dev"],
+      "inject": {"sigv4": {"service": "s3", "region": "ru-central1", "key_id": "AKIAEXAMPLE"}}
+    },
+    "value": {"title": {"en": "Socket token"}, "delivery": "value"},
+    "drive": {
+      "title": {"en": "Drive"},
+      "oauth2": {
+        "authorize_url": "https://accounts.acme.dev/authorize",
+        "token_url": "https://accounts.acme.dev/token",
+        "scopes": ["files.read"]
+      }
+    }
+  },
+  "settings": {
+    "type": "object",
+    "properties": {
+      "bonus_days": {"type": "integer", "minimum": 1, "maximum": 30, "default": 7,
+                     "title": {"ru": "Дней за друга", "en": "Days for a friend"}, "description": {"en": "From 1 to 30"}},
+      "share": {"type": "number", "minimum": 0, "maximum": 0.5, "title": {"en": "Share"}},
+      "welcome": {"type": "string", "minLength": 1, "maxLength": 1000, "pattern": "^\\S", "title": {"en": "Welcome"}},
+      "contact": {"type": "string", "format": "email", "title": {"en": "Contact"}},
+      "notify": {"type": "boolean", "default": false, "title": {"en": "Notify"}},
+      "mode": {"enum": ["soft", "hard", 3, 4.5], "title": {"en": "Mode"}},
+      "gift_tariff": {"type": "integer", "x-mikan-ref": "tariff", "title": {"en": "Gift tariff"}},
+      "crm_host": {"type": "string", "format": "host", "x-mikan-egress": true, "x-mikan-egress-ports": [443, 8443],
+                   "title": {"en": "CRM host"}},
+      "status_url": {"type": "string", "format": "url", "x-mikan-egress": true, "x-mikan-links": true, "title": {"en": "Status page"}},
+      "menu_hosts": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "string", "format": "host"},
+                     "x-mikan-links": true, "title": {"en": "Menu hosts"}},
+      "quiet": {
+        "type": "object",
+        "properties": {
+          "from": {"type": "string", "title": {"en": "From"}},
+          "to": {"type": "string", "title": {"en": "To"}}
+        },
+        "required": ["from"],
+        "title": {"en": "Quiet hours"}
+      },
+      "account_sid": {"type": "string", "title": {"en": "Account"}},
+      "region": {"enum": ["ru-central1", "eu-west-1"], "title": {"en": "Region"}},
+      "key_id": {"type": "string", "title": {"en": "Key id"}}
+    },
+    "required": ["bonus_days", "welcome"]
+  },
+  "contributes": {
+    "events": {
+      "optional": true,
+      "subscribe": ["payment.paid", "x.other.rewards.*"],
+      "publish": [
+        {
+          "type": "bonus.rewarded",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "days": {"type": "integer", "x-mikan-class": "public", "enum": [1, 7, 30]},
+              "note": {"type": "string", "x-mikan-class": "pii", "description": {"en": "The friend's name"}, "enum": ["a", "b"]},
+              "items": {"type": "array", "x-mikan-class": "public", "items": {"type": "number", "x-mikan-class": "public"}},
+              "extra": {
+                "type": "object",
+                "x-mikan-class": "public",
+                "properties": {"flag": {"type": "boolean", "x-mikan-class": "public"}},
+                "required": ["flag"]
+              }
+            },
+            "required": ["days"]
+          }
+        }
+      ]
+    },
+    "bot": {
+      "optional": true,
+      "commands": [
+        {"command": "invite", "description": {"ru": "Пригласить друга", "en": "Invite a friend"}, "pass_through": true},
+        {"command": "bonus_1", "description": {"en": "The bonus"}}
+      ],
+      "menu": [{"id": "friends", "text": {"en": "Friends"}}],
+      "deeplinks": [{"prefix": "r"}],
+      "callbacks": true,
+      "input": {"dialog": true},
+      "links": ["acme.dev", "help.acme.dev"],
+      "holder": true,
+      "miniapp": {"pages": [{"id": "home", "title": {"en": "Home"}}, {"id": "bonus"}]}
+    },
+    "ui": {
+      "optional": true,
+      "bundle": "sha256:9a0c1d2e3f405162738495a6b7c8d9eaf0112233445566778899aabbccddeeff",
+      "pages": [{"id": "stats", "title": {"ru": "Рефералы", "en": "Referrals"}, "nav": true}, {"id": "user-card", "title": {"en": "Friends"}}],
+      "slots": [{"point": "user.card.section", "page": "user-card"}, {"point": "dashboard.widget", "page": "stats"}]
+    },
+    "routes": [
+      {"id": "landing", "type": "page", "path": "/r/{code}", "auth": "telegram", "optional": true},
+      {"id": "hook", "type": "webhook", "path": "/hook", "headers": ["X-Signature"]},
+      {"id": "api", "type": "api", "path": "/v1/{id}", "cors": ["https://acme.dev", "https://acme.dev:8443"]}
+    ],
+    "jobs": [
+      {"id": "payout", "cron": "0 3 * * *", "deadline_s": 300, "optional": true},
+      {"id": "sync", "every": "15m"}
+    ],
+    "notify": {
+      "optional": true,
+      "channels": [
+        {"id": "mail", "title": {"en": "E-mail"}, "address": "email"},
+        {"id": "discord", "title": {"en": "Discord"}, "address": {"identity": "discord"}},
+        {"id": "sms", "title": {"en": "SMS"}, "address": {"field": "phone"}}
+      ]
+    },
+    "transform": {
+      "optional": true,
+      "policy": true,
+      "servers": true,
+      "formats": [{"id": "acme", "module": "sha256:0011223344556677889900112233445566778899001122334455667788990011"}]
+    },
+    "identity": {"optional": true, "ns": "discord", "title": {"en": "Discord"}},
+    "hooks": [{"point": "before.trial", "optional": true}, {"point": "before.invoice"}],
+    "node": {
+      "optional": true,
+      "protocol": {
+        "id": "acme-proto",
+        "images": {
+          "amd64": {"image": "ghcr.io/acme/proto", "digest": "sha256:aa11223344556677889900112233445566778899001122334455667788990011"},
+          "arm64": {"image": "ghcr.io/acme/proto", "digest": "sha256:bb11223344556677889900112233445566778899001122334455667788990011"}
+        }
+      },
+      "data": true
+    },
+    "payment": {
+      "currencies": ["RUB", "USDT"],
+      "capabilities": ["webhook", "refund"],
+      "api_hosts": ["api.acme.dev"],
+      "checkout_hosts": ["pay.acme.dev"],
+      "help": {"ru": "Ключ — в кабинете", "en": "The key is in the dashboard"}
+    }
+  }
+}

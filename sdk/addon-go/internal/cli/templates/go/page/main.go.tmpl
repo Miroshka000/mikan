@@ -1,0 +1,46 @@
+// The addon has a page in the admin panel with an overview of the subscriptions.
+package main
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"net/http"
+	"os"
+
+	addon "github.com/Miroshka000/mikan/sdk/addon-go"
+)
+
+//go:embed mikan.addon.json
+var manifest []byte
+
+func main() {
+	if addon.SelfCheck(manifest) {
+		return
+	}
+	routes := http.NewServeMux()
+	routes.HandleFunc("GET /overview", overview)
+	a := addon.New(addon.WithManifest(manifest))
+	a.PageRPC(routes)
+	if a.Run(context.Background()) != nil {
+		os.Exit(1)
+	}
+}
+
+// overview answers panel.fetch("/overview") of ui/app.js.
+func overview(w http.ResponseWriter, r *http.Request) {
+	c := addon.FromRequest(r)
+	stats, err := c.API.Stats.StatsOverview(c)
+	if err != nil {
+		c.Log.Error("the panel gives no statistics", "reason", err)
+		answer(w, http.StatusBadGateway, map[string]string{"code": "no_stats"})
+		return
+	}
+	answer(w, http.StatusOK, map[string]int64{"total": stats.UsersTotal, "active": stats.UsersActive, "online": stats.Online})
+}
+
+func answer(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}

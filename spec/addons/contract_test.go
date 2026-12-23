@@ -3,14 +3,22 @@ package addonspec
 import (
 	"encoding/json"
 	"io/fs"
+	"maps"
+	"net/http"
 	"os"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"go.yaml.in/yaml/v3"
 )
+
+// openAPIPath is the panel's published OpenAPI document.
+const openAPIPath = "../../web/src/api/openapi.json"
 
 // Vocabularies of the spec. Points.yaml repeats tiers and danger levels; the rest are fixed
 // by the spec's text, so a new value has to be added here on purpose.
@@ -25,6 +33,8 @@ var (
 	// intents, jobs and own events.
 	budgetTargets = []string{"all", "egress", "net/fetch", "intents", "jobs", "x.*"}
 	httpMethods   = []string{"GET", "POST", "PUT", "PATCH", "DELETE"}
+	// How a budget is counted; the header of budgets.yaml says what each means.
+	budgetCounters = []string{"memory", "tx", "size", "meter"}
 	// Prerequisites a point may require that are panel settings, not host features: the
 	// addons domain is set by the admin (§8.7).
 	panelPrerequisites = []string{"addons_domain"}
@@ -54,6 +64,12 @@ func TestLoadRefusesUnknownFields(t *testing.T) {
 		},
 		"bot_methods.yaml": func(s string) string {
 			return strings.Replace(s, "    call: local\n", "    call: local\n    cal: local\n", 1)
+		},
+		"host.yaml": func(s string) string {
+			return strings.Replace(s, "gen: {type: unix_ms,", "gen: {typ: x, type: unix_ms,", 1)
+		},
+		"egress.yaml": func(s string) string {
+			return strings.Replace(s, "  conns_total: 1024", "  conns_totl: 1\n  conns_total: 1024", 1)
 		},
 	} {
 		fsys := copyFS(t)
@@ -183,11 +199,42 @@ func TestReferencedScopesExist(t *testing.T) {
 	}
 }
 
+// A scope another one does nothing without needs none itself: taken away, it takes those that need
+// it along and no more. It opens no later than the other and is of each tier of the other, which
+// could not be had without it.
+func TestRequiredScopesStandByThemselves(t *testing.T) {
+	c := load(t)
+	needing := 0
+	for _, name := range c.Scopes.Scopes.Keys {
+		s := c.Scopes.Scopes.Items[name]
+		for _, needed := range slices.Concat(s.Requires, s.RequiresInPhase1) {
+			needing++
+			n := c.Scopes.Scopes.Items[needed]
+			if len(n.Requires)+len(n.RequiresInPhase1) > 0 {
+				t.Errorf("%s requires %s, which requires another", name, needed)
+			}
+			opens, err := versionParts(s.Phase)
+			neededOpens, neededErr := versionParts(n.Phase)
+			if err != nil || neededErr != nil || slices.Compare(neededOpens, opens) > 0 {
+				t.Errorf("%s of phase %s requires %s of phase %s", name, s.Phase, needed, n.Phase)
+			}
+			for _, tier := range s.Tiers {
+				if !slices.Contains(n.Tiers, tier) {
+					t.Errorf("%s requires %s, which is not for the tier %s", name, needed, tier)
+				}
+			}
+		}
+	}
+	if needing == 0 {
+		t.Error("no scope requires another: bot:notices is the holder's (§7.5)")
+	}
+}
+
 // openAPITags maps operationId to its tags in the panel's published OpenAPI document,
 // which never.yaml's tag rules refer to.
 func openAPITags(t *testing.T) map[string][]string {
 	t.Helper()
-	b, err := os.ReadFile("../../web/src/api/openapi.json")
+	b, err := os.ReadFile(openAPIPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,6 +339,93 @@ func TestOperationsHaveScopeOrNever(t *testing.T) {
 	}
 }
 
+// The fields body_scopes gives to other scopes are fields of the operation's body: a field renamed in
+// the panel would otherwise come to an addon under the operation's own scope.
+func TestBodyScopesNameFieldsOfTheBody(t *testing.T) {
+	bodies := openAPIBodyFields(t)
+	checked := 0
+	for _, op := range load(t).AllOperations() {
+		for field := range op.BodyScopes {
+			checked++
+			if !slices.Contains(bodies[op.Op], field) {
+				t.Errorf("%s: body_scopes names %s, the body has %v", op.Op, field, bodies[op.Op])
+			}
+		}
+	}
+	if checked == 0 {
+		t.Error("no operation has body_scopes: the rule was held to nothing")
+	}
+}
+
+// openAPIBodyFields are the fields of each operation's JSON body in the panel's OpenAPI document.
+func openAPIBodyFields(t *testing.T) map[string][]string {
+	t.Helper()
+	raw, err := os.ReadFile(openAPIPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type schema struct {
+		Ref        string                     `json:"$ref"`
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			OperationID string `json:"operationId"`
+			RequestBody struct {
+				Content map[string]struct {
+					Schema schema `json:"schema"`
+				} `json:"content"`
+			} `json:"requestBody"`
+		} `json:"paths"`
+		Components struct {
+			Schemas map[string]schema `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]string{}
+	for _, item := range doc.Paths {
+		for _, op := range item {
+			body := op.RequestBody.Content["application/json"].Schema
+			if name, ok := strings.CutPrefix(body.Ref, "#/components/schemas/"); ok {
+				body = doc.Components.Schemas[name]
+			}
+			out[op.OperationID] = slices.Sorted(maps.Keys(body.Properties))
+		}
+	}
+	return out
+}
+
+// lookingPosts are the operations of another method than GET that change nothing: previews, a try of
+// rules, a read by a list of ids and the state of the bot's own screen (rate: read).
+var lookingPosts = []string{"batch-get-users", "preview-sub-template", "routes-preview", "set-account-current", "set-account-menu", "telegram-preview", "test-sub-rules", "user-sub-preview"}
+
+// What changes something takes an Idempotency-Key (§6.7), and the panel tells a scope that changes
+// something by it (spec.ScopeMutates): an operation of another method than GET without a key is
+// named in lookingPosts once its author has seen that it only looks.
+func TestPostsWithoutAKeyOnlyLook(t *testing.T) {
+	c := load(t)
+	var got []string
+	note := func(op, method, scope, idempotency string) {
+		if scope != "" && method != "GET" && idempotency == "" {
+			got = append(got, op)
+		}
+	}
+	for _, op := range c.AllOperations() {
+		note(op.Op, op.Method, op.Scope, op.Idempotency)
+	}
+	for _, area := range c.AddonAPI.Areas {
+		for _, op := range area.Operations {
+			note(op.Op, op.Method, op.Scope, op.Idempotency)
+		}
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, lookingPosts) {
+		t.Errorf("without idempotency: %v, only looking: %v", got, lookingPosts)
+	}
+}
+
 func TestVocabularies(t *testing.T) {
 	c := load(t)
 	tiers, levels := c.Points.Tiers, c.Points.DangerLevels
@@ -386,6 +520,12 @@ func TestVocabularies(t *testing.T) {
 		}
 		checkItemFields(t, w+" invoice_fields", p.InvoiceFields)
 		checkItemFields(t, w+" item_common_fields", p.ItemCommonFields)
+		for _, kind := range p.BodyFields.Keys {
+			checkItemFields(t, w+" body_fields "+kind, p.BodyFields.Items[kind])
+		}
+		for _, kind := range p.ResultFields.Keys {
+			checkItemFields(t, w+" result_fields "+kind, p.ResultFields.Items[kind])
+		}
 	}
 	for _, name := range c.Events.Groups.Keys {
 		g, w := c.Events.Groups.Items[name], "events.yaml group "+name
@@ -416,6 +556,13 @@ func TestVocabularies(t *testing.T) {
 		for f, cl := range fields {
 			in("fields.yaml "+model+"."+f, "field class", cl, fieldClasses)
 		}
+	}
+	if len(c.FieldParts) == 0 {
+		t.Error("fields.yaml has no parts")
+	}
+	for schema, scope := range c.FieldParts {
+		in("fields.yaml parts "+schema, "schema", schema, slices.Collect(maps.Keys(c.Fields)))
+		in("fields.yaml parts "+schema, "scope", scope, c.Scopes.Scopes.Keys)
 	}
 	for _, name := range c.HostFeatures.Features.Keys {
 		phase("host_features.yaml "+name, c.HostFeatures.Features.Items[name].Phase)
@@ -462,6 +609,70 @@ func checkEventData(t *testing.T, c *Contract, where string, d EventData) {
 	}
 }
 
+// Events carry no address of a subscriber or a server: the panel cuts an IP to /24 or /48 in the
+// answers of the REST API alone (§9.4), and the feed has no such cut.
+func TestEventsCarryNoAddress(t *testing.T) {
+	raw, err := fs.ReadFile(files, "events.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		src  string
+		want []string
+	}{
+		"events.yaml":        {string(raw), nil},
+		"a field":            {"data: {last_ip: {type: string}}", []string{"last_ip"}},
+		"a type of a field":  {"data: {from: {type: address}}", []string{"address"}},
+		"the form of a type": {"types: {peer: {json: string, format: ipv4}}", []string{"ipv4"}},
+		"a list of a type":   {"data: {seen: {type: list<ip>}}", []string{"list<ip>"}},
+	} {
+		var doc yaml.Node
+		if err := yaml.Unmarshal([]byte(tc.src), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if got := addressesIn(&doc); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: addresses %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// addressName is what a field or a type with an address is named like.
+var addressName = regexp.MustCompile(`^(list<)?(.+_)?(ips?|ipv[46]|cidr|addr|address(es)?|host(name)?s?)>?$`)
+
+// addressesIn are the keys of n named as an address, and the types and formats that are one.
+func addressesIn(n *yaml.Node) []string {
+	var out []string
+	for i, child := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 1 {
+			key := n.Content[i-1].Value
+			if addressName.MatchString(key) {
+				out = append(out, key)
+			}
+			if (key == "type" || key == "format") && addressName.MatchString(child.Value) {
+				out = append(out, child.Value)
+			}
+		}
+		out = append(out, addressesIn(child)...)
+	}
+	return out
+}
+
+// A budget is counted in one of the known ways. meter counts what has passed already, so it may
+// be passed a little: only the traffic of egress is counted so, as nobody knows the bytes of a
+// tunnel before they go. Whatever an action spends stays tx, which never passes the limit.
+func TestBudgetCounters(t *testing.T) {
+	c := load(t)
+	for _, name := range c.Budgets.Budgets.Keys {
+		counter := c.Budgets.Budgets.Items[name].Counter
+		if !slices.Contains(budgetCounters, counter) {
+			t.Errorf("budgets.yaml %s: counter %q is not one of %v", name, counter, budgetCounters)
+		}
+		if (counter == "meter") != (name == "egress_mib_per_day") {
+			t.Errorf("budgets.yaml %s: counter %s; meter is egress_mib_per_day's alone", name, counter)
+		}
+	}
+}
+
 // Scope limits, point budgets and budget targets point at each other.
 func TestBudgetsAreDeclared(t *testing.T) {
 	c := load(t)
@@ -497,6 +708,12 @@ func TestBudgetsAreDeclared(t *testing.T) {
 	}
 }
 
+// errorWhere are the surfaces errors.yaml says a code is answered on.
+var errorWhere = []string{"addon_api", "handshake", "bot_proxy", "messages", "install", "admin", "ui_bundle", "legacy"}
+
+// errorValueName is what a value of a closed list is named like.
+var errorValueName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
 func TestErrors(t *testing.T) {
 	c := load(t)
 	seen := map[string]bool{}
@@ -513,6 +730,10 @@ func TestErrors(t *testing.T) {
 		if e.Text["ru"] == "" || e.Text["en"] == "" || e.Hint["ru"] == "" || e.Hint["en"] == "" {
 			t.Errorf("errors.yaml %s: text and hint need ru and en", code)
 		}
+		if len(e.Where) == 0 || slices.ContainsFunc(e.Where, func(w string) bool { return !slices.Contains(errorWhere, w) }) {
+			t.Errorf("errors.yaml %s: where %v is not within %v", code, e.Where, errorWhere)
+		}
+		checkErrorValues(t, code, e)
 	}
 	bm := c.BotMethods
 	refs := []string{}
@@ -528,6 +749,30 @@ func TestErrors(t *testing.T) {
 		if !seen[r] {
 			t.Errorf("bot_methods.yaml: error %q is not in errors.yaml", r)
 		}
+	}
+}
+
+// checkErrorValues: a closed list of values belongs to a code that carries a value, and each
+// value is a name with its meaning in both languages.
+func checkErrorValues(t *testing.T, code string, e ErrorCode) {
+	t.Helper()
+	if len(e.Values.Keys) > 0 && e.Value == "" {
+		t.Errorf("errors.yaml %s: values without value", code)
+	}
+	for _, v := range e.Values.Keys {
+		if text := e.Values.Items[v]; !errorValueName.MatchString(v) || text["ru"] == "" || text["en"] == "" {
+			t.Errorf("errors.yaml %s values.%s: a name and ru and en", code, v)
+		}
+	}
+}
+
+// The reasons of grant_suspended are the ones the grant's states rest on (§4.9, §11.4); the
+// panel, the SDK and the admin's card read them from here.
+func TestGrantSuspendedReasons(t *testing.T) {
+	e, ok := load(t).Errors.Errors.Get("grant_suspended")
+	want := []string{"admin", "emergency_stop", "revoked", "key_revoked", "outdated", "dev_mode"}
+	if !ok || e.Value != "reason" || !slices.Equal(e.Values.Keys, want) {
+		t.Errorf("grant_suspended values %v, want %v", e.Values.Keys, want)
 	}
 }
 
@@ -585,26 +830,29 @@ func TestBotMethodChats(t *testing.T) {
 		if slices.Contains(m.Chats, "granted") && !writes {
 			t.Errorf("%s: granted on a method that neither sends nor edits nor deletes messages", w)
 		}
-		for _, g := range m.Groups {
-			if _, ok := bm.ParamGroups.Get(g); !ok {
-				t.Errorf("%s: param group %q", w, g)
-			}
+		params, err := bm.ParamsOf(m)
+		if err != nil {
+			t.Errorf("%s: %v", w, err)
 		}
-		for _, p := range m.Params.Keys {
-			if _, ok := bm.Rules.Get(m.Params.Items[p]); !ok {
-				t.Errorf("%s.%s: rule %q is not in rules", w, p, m.Params.Items[p])
+		for p, rule := range params {
+			if _, ok := bm.Rules.Get(rule); !ok {
+				t.Errorf("%s.%s: rule %q is not in rules", w, p, rule)
 			}
 			if _, denied := bm.DeniedParams.Get(p); denied {
 				t.Errorf("%s.%s: the parameter is in denied_params", w, p)
 			}
 		}
 	}
-	for _, g := range bm.ParamGroups.Keys {
-		params := bm.ParamGroups.Items[g]
-		for _, p := range params.Keys {
-			if _, ok := bm.Rules.Get(params.Items[p]); !ok {
-				t.Errorf("bot_methods.yaml param_groups.%s.%s: rule %q", g, p, params.Items[p])
-			}
+}
+
+// An attribute of a rule written without a value would read as one that is not there, and granted
+// that is not there leaves everything open.
+func TestBotRuleRefusesEmptyAttributes(t *testing.T) {
+	for _, empty := range []string{"[]", "{}", "", "~"} {
+		var r BotRule
+		err := yaml.Unmarshal([]byte("kind: object\ntype: object\nfields: {text: plain}\ngranted: "+empty+"\n"), &r)
+		if err == nil || !strings.Contains(err.Error(), "granted has no value") {
+			t.Errorf("granted: %s: got %v", empty, err)
 		}
 	}
 }
@@ -675,8 +923,13 @@ func TestOperationIDsUnique(t *testing.T) {
 	}
 }
 
+// noJSONAnswer are the operations whose answer the contract cannot show: the bytes of a value as they
+// were written, and the OpenAPI document of the grant.
+var noJSONAnswer = []string{"get-addon-kv", "get-addon-openapi"}
+
 // Addon-only operations: ids and paths unique and apart from the panel's table, account
-// operations always tied to an interaction, mutating ones always idempotent or inbox-bound.
+// operations always tied to an interaction, mutating ones always idempotent or inbox-bound, each
+// with an example of its answer.
 func TestAddonAPIOperations(t *testing.T) {
 	c := load(t)
 	seen := map[string]bool{}
@@ -706,6 +959,132 @@ func TestAddonAPIOperations(t *testing.T) {
 			if op.Ru == "" {
 				t.Errorf("%s: no ru text", where)
 			}
+			checkRatedOperation(t, where, op)
+			if op.Response.Kind == 0 && op.Status != http.StatusNoContent && !slices.Contains(noJSONAnswer, op.Op) {
+				t.Errorf("%s: no example of the answer", where)
+			}
 		}
 	}
+}
+
+// checkRatedOperation: rate is empty, protocol or read. A call of either takes no key, one of the
+// protocol is the addon's own (no scope, no interaction), and the contract shows what it answers,
+// as an SDK is written against that answer alone; a call for an inbox item reads and changes
+// nothing.
+func checkRatedOperation(t *testing.T, where string, op AddonAPIOperation) {
+	t.Helper()
+	if !slices.Contains([]string{"", RateProtocol, RateRead}, op.Rate) {
+		t.Errorf("%s: rate %q", where, op.Rate)
+	}
+	if op.Item != "" && (op.Item != ItemOptional || op.Rate != RateRead) {
+		t.Errorf("%s: item %q with rate %q", where, op.Item, op.Rate)
+	}
+	if op.Rate == "" {
+		return
+	}
+	if op.Idempotency != "" || op.Rate == RateProtocol && (op.Scope != "" || op.Interaction != "") {
+		t.Errorf("%s: a %s call with a key, or one of the protocol with a scope or an interaction", where, op.Rate)
+	}
+	if op.Response.Kind == 0 && op.Status == 0 {
+		t.Errorf("%s: a %s call without a response or a status", where, op.Rate)
+	}
+	if op.Rate == RateRead && (op.Response.Kind == 0 && op.Status != http.StatusNoContent || op.Method != "GET" && op.Request.Kind == 0) {
+		t.Errorf("%s: a read shows its request and its response", where)
+	}
+}
+
+// The handshake, the inbox, the settings and the status report are the protocol's calls: they
+// count in rps and not in mutations, or a poll and an answer would eat the addon's changes.
+// Reads are the calls that change nothing in the panel though they are POST, and the value of a
+// secret beside them. Both lists are pinned: a call marked so leaves the limit of changes, so
+// adding one is a decision, not a side effect of an edit.
+func TestRatedOperations(t *testing.T) {
+	c := load(t)
+	rated := map[string][]string{}
+	for _, a := range c.AddonAPI.Areas {
+		for _, op := range a.Operations {
+			rated[op.Rate] = append(rated[op.Rate], op.Op)
+		}
+	}
+	for rate, want := range map[string][]string{
+		RateProtocol: {"create-addon-session", "poll-addon-inbox", "answer-addon-inbox", "extend-addon-inbox", "ack-addon-inbox", "get-addon-settings", "report-addon-status"},
+		RateRead:     {"set-account-menu", "set-account-current", "batch-get-users", "fetch-addon-net", "verify-addon-secret", "hmac-addon-secret", "get-addon-secret"},
+	} {
+		if !slices.Equal(rated[rate], want) {
+			t.Errorf("%s calls %v, want %v", rate, rated[rate], want)
+		}
+	}
+}
+
+// textRefusal is a refusal the text of an operation names: its status and code, such as
+// 404 lease_unknown.
+var textRefusal = regexp.MustCompile("\\b([2-5][0-9]{2}) `?([a-z]+(?:_[a-z]+)+)")
+
+// The refusals an operation's text names are codes of errors.yaml with their statuses: an author
+// writes the branches of an addon by them.
+func TestAddonAPITextsNameRealCodes(t *testing.T) {
+	c := load(t)
+	named := map[string]bool{}
+	for _, a := range c.AddonAPI.Areas {
+		for _, op := range a.Operations {
+			for _, m := range textRefusal.FindAllStringSubmatch(op.Ru, -1) {
+				e, ok := c.Errors.Errors.Get(m[2])
+				if !ok || strconv.Itoa(e.Status) != m[1] {
+					t.Errorf("addon_api.yaml %s: %s %s, errors.yaml has status %d", op.Op, m[1], m[2], e.Status)
+				}
+				named[m[2]] = true
+			}
+		}
+	}
+	for _, code := range []string{"lease_unknown", "egress_denied", "fetch_failed", "fetch_timeout", "secret_unknown", "secret_unset", "secret_ref_only", "secret_host_denied", "inject_invalid"} {
+		if !named[code] {
+			t.Errorf("addon_api.yaml: no operation names %s", code)
+		}
+	}
+}
+
+// The example of net/fetch keeps to the limits of egress.yaml: an author copies it.
+func TestFetchExampleKeepsTheLimits(t *testing.T) {
+	c := load(t)
+	fetch := addonOperation(t, c, "fetch-addon-net")
+	var req struct {
+		Method    string            `yaml:"method"`
+		URL       string            `yaml:"url"`
+		Headers   map[string]string `yaml:"headers"`
+		Body      string            `yaml:"body"`
+		Secrets   []string          `yaml:"secrets"`
+		TimeoutMS int               `yaml:"timeout_ms"`
+	}
+	if err := fetch.Request.Decode(&req); err != nil {
+		t.Fatal(err)
+	}
+	f := c.Egress.Fetch
+	if !slices.Contains(f.Methods, req.Method) || !strings.HasPrefix(req.URL, "https://") || len(req.Secrets) == 0 || len(req.Secrets) > f.SecretsMax ||
+		req.TimeoutMS < f.TimeoutMS.Min || req.TimeoutMS > f.TimeoutMS.Max {
+		t.Errorf("addon_api.yaml fetch-addon-net: request %+v is over egress.yaml fetch", req)
+	}
+	verify := addonOperation(t, c, "verify-addon-secret")
+	var check struct {
+		Data string `yaml:"data"`
+		MAC  string `yaml:"mac"`
+		Alg  string `yaml:"alg"`
+	}
+	if err := verify.Request.Decode(&check); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.Egress.Verify.Algs.Get(check.Alg); !ok || check.Data == "" || check.MAC == "" {
+		t.Errorf("addon_api.yaml verify-addon-secret: request %+v", check)
+	}
+}
+
+// addonOperation is an operation of addon_api.yaml by its id.
+func addonOperation(t *testing.T, c *Contract, id string) AddonAPIOperation {
+	t.Helper()
+	for _, a := range c.AddonAPI.Areas {
+		if i := slices.IndexFunc(a.Operations, func(op AddonAPIOperation) bool { return op.Op == id }); i >= 0 {
+			return a.Operations[i]
+		}
+	}
+	t.Fatalf("operation %s is not in addon_api.yaml", id)
+	return AddonAPIOperation{}
 }

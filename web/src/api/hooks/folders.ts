@@ -49,7 +49,7 @@ export function useCustomFieldMutation<TArgs, TResult>(fn: (args: TArgs) => Prom
 
 export const customFieldActions = {
   create: (body: Schemas["CreateCustomFieldInputBody"]) => unwrap(api.POST("/api/v1/custom-fields", { body })),
-  rename: ({ id, label }: { id: number; label: string }) => unwrap(api.PATCH("/api/v1/custom-fields/{id}", { params: { path: { id } }, body: { label } })),
+  update: ({ id, body }: { id: number; body: Schemas["PatchCustomFieldInputBody"] }) => unwrap(api.PATCH("/api/v1/custom-fields/{id}", { params: { path: { id } }, body })),
   remove: (id: number) => unwrap(api.DELETE("/api/v1/custom-fields/{id}", { params: { path: { id } } })),
   order: (body: Schemas["OrderCustomFieldsInputBody"]) => unwrap(api.PUT("/api/v1/custom-fields/order", { body })),
 };

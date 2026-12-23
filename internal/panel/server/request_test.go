@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/netip"
 	"testing"
+
+	"mikan/internal/panel/addons/v3net"
 )
 
 func TestClientIP(t *testing.T) {
@@ -38,6 +40,69 @@ func TestClientIP(t *testing.T) {
 		}
 		if got := ClientIP(h, c.remote, c.trust); got != c.want {
 			t.Errorf("%+v: %q", c, got)
+		}
+	}
+}
+
+// A proxy adds its entry to the client's line, as nginx does, or as a line of its own after the
+// client's, as HAProxy's option forwardfor does: the last entry of the last line is the proxy's,
+// and what stands before it may be the client's own word.
+func TestClientIPOfAHeaderInLines(t *testing.T) {
+	const client, forged = "198.51.100.7", "203.0.113.66"
+	for name, c := range map[string]struct {
+		lines []string
+		want  string
+	}{
+		"the client's line, then the proxy's":    {[]string{forged, client}, client},
+		"lists in both lines":                    {[]string{forged + ", 10.0.0.1", "203.0.113.67, " + client}, client},
+		"several lines of the client's":          {[]string{forged, "127.0.0.1", "", client}, client},
+		"a line of the client's that is no list": {[]string{"not-an-ip,,", client}, client},
+		"the proxy's line is no address":         {[]string{forged, "unknown"}, "127.0.0.1"},
+		"the proxy's line is empty":              {[]string{forged, ""}, "127.0.0.1"},
+	} {
+		if got := ClientIP(http.Header{"X-Forwarded-For": c.lines}, "127.0.0.1:1", true); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+	if got := ClientIP(http.Header{"X-Forwarded-For": {forged, client}}, "192.0.2.9:1", true); got != "192.0.2.9" {
+		t.Errorf("straight from the internet: %q, want the peer", got)
+	}
+}
+
+// What an addon on the bridge writes in X-Forwarded-For is its own word (spec §10.5): the
+// client is the socket's address, however it is written and whatever MIKAN_TRUSTED_PROXIES
+// names. The other private networks are a proxy's as before, and on a server without the bridge
+// its range is one of them.
+func TestClientIPFromTheAddonsBridge(t *testing.T) {
+	t.Cleanup(func() {
+		SetTrustedProxies(nil)
+		v3net.Set(netip.Prefix{})
+	})
+	const forged = "203.0.113.5"
+	bridge, docker := netip.MustParsePrefix("172.30.0.0/24"), netip.MustParsePrefix("172.16.0.0/12")
+	for _, c := range []struct {
+		name    string
+		bridge  netip.Prefix
+		proxies []netip.Prefix
+		remote  string
+		want    string
+	}{
+		{"an addon", bridge, nil, "172.30.0.5:40000", "172.30.0.5"},
+		{"on a dual-stack socket", bridge, nil, "[::ffff:172.30.0.5]:40000", "172.30.0.5"},
+		{"in a network of proxies", bridge, []netip.Prefix{docker}, "172.30.0.5:40000", "172.30.0.5"},
+		{"both", bridge, []netip.Prefix{docker}, "[::ffff:172.30.0.5]:40000", "172.30.0.5"},
+		{"the bridge named itself", bridge, []netip.Prefix{bridge}, "172.30.0.5:40000", "172.30.0.5"},
+		{"another Docker network", bridge, nil, "172.18.0.5:40000", forged},
+		{"another Docker network, named", bridge, []netip.Prefix{docker}, "172.18.0.5:40000", forged},
+		{"next to the bridge", bridge, nil, "172.30.1.5:40000", forged},
+		{"loopback", bridge, nil, "127.0.0.1:40000", forged},
+		{"a local socket", bridge, nil, "unix-socket", forged},
+		{"no bridge", netip.Prefix{}, nil, "172.30.0.5:40000", forged},
+	} {
+		v3net.Set(c.bridge)
+		SetTrustedProxies(c.proxies)
+		if got := ClientIP(http.Header{"X-Forwarded-For": {forged}}, c.remote, true); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
 }

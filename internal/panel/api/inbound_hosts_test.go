@@ -52,7 +52,7 @@ func TestInboundHostsAPI(t *testing.T) {
 	def := hosts[0]
 
 	// A key, full or read, changes no host.
-	const host = `{"address": "b.example.com", "port": 8443, "sni": "", "host": "", "fingerprint": ""}`
+	const host = `{"address": "b.example.com", "port": 8443, "sni": "", "host": ""}`
 	for _, key := range []string{"mk_FullKeyFullKeyFullKeyFullKey0123456789", "mk_ReadKeyReadKeyReadKeyReadKey0123456789"} {
 		for _, r := range []struct{ method, path, body string }{
 			{http.MethodPost, hostsPath, host},
@@ -93,33 +93,44 @@ func TestInboundHostsAPI(t *testing.T) {
 	if added.Default || added.Address != "b.example.com" || added.Port != 8443 {
 		t.Fatalf("added: %+v", added)
 	}
-	if code, body := f.send(http.MethodPost, hostsPath, `{"address": "bad host", "port": 0, "sni": "", "host": "", "fingerprint": ""}`); code != http.StatusUnprocessableEntity ||
+	if code, body := f.send(http.MethodPost, hostsPath, `{"address": "bad host", "port": 0, "sni": "", "host": ""}`); code != http.StatusUnprocessableEntity ||
 		!strings.Contains(body, "body.address") || !strings.Contains(body, "config_client_server") {
 		t.Fatalf("a bad address: %d %s", code, body)
 	}
 	addedPath := hostsPath + "/" + strconv.FormatInt(added.ID, 10)
+	// A page of before still sends a fingerprint of the host's own: it saves, and the host
+	// shows the inbound's, none here.
 	if code, body := f.send(http.MethodPut, addedPath, `{"address": "c.example.com", "port": 0, "sni": "s.example.com", "host": "h.example.com", "fingerprint": "ios"}`); code != http.StatusOK ||
-		!strings.Contains(body, `"c.example.com"`) || !strings.Contains(body, `"ios"`) {
+		!strings.Contains(body, `"c.example.com"`) || !strings.Contains(body, `"fingerprint":""`) || strings.Contains(body, `"ios"`) {
 		t.Fatalf("update: %d %s", code, body)
 	}
 
 	// The default host is the inbound's client endpoint.
 	defPath := hostsPath + "/" + strconv.FormatInt(def.ID, 10)
-	if code, body := f.send(http.MethodPut, defPath, `{"address": "edge.example.com", "port": 2053, "sni": "", "host": "", "fingerprint": ""}`); code != http.StatusOK {
+	if code, body := f.send(http.MethodPut, defPath, `{"address": "edge.example.com", "port": 2053, "sni": "", "host": ""}`); code != http.StatusOK {
 		t.Fatalf("the default host: %d %s", code, body)
 	}
 	code, body = f.do(http.MethodGet, "/api/v1/inbounds", "")
 	if code != http.StatusOK || !strings.Contains(body, `"client":{"server":"edge.example.com","port":2053`) {
 		t.Fatalf("the inbound after its default host: %d %s", code, body)
 	}
+	// Every host sends the inbound's fingerprint.
+	if code, body := f.send(http.MethodPatch, "/api/v1/inbounds/"+strconv.FormatInt(in.ID, 10), `{"fingerprint": "firefox"}`); code != http.StatusOK {
+		t.Fatalf("the inbound's fingerprint: %d %s", code, body)
+	}
+	for _, h := range list("") {
+		if h.Fingerprint != "firefox" {
+			t.Fatalf("a host after the inbound's fingerprint: %+v", h)
+		}
+	}
 
 	// The host's own fields: saved trimmed, the default host's too, and named when refused.
 	const own = `"alpn": ["h2", "H2", "http/1.1"], "ip_version": "ipv4-prefer", "mux": {"enabled": true, "protocol": "smux", "padding": true}, "cdn": true`
-	if code, body := f.send(http.MethodPut, addedPath, `{"address": "c.example.com", "port": 0, "sni": "", "host": "", "fingerprint": "", `+own+`}`); code != http.StatusOK ||
+	if code, body := f.send(http.MethodPut, addedPath, `{"address": "c.example.com", "port": 0, "sni": "", "host": "", `+own+`}`); code != http.StatusOK ||
 		!strings.Contains(body, `"alpn":["h2","http/1.1"]`) || !strings.Contains(body, `"mux":{"enabled":true,"protocol":"smux","padding":true}`) || !strings.Contains(body, `"cdn":true`) {
 		t.Fatalf("own fields: %d %s", code, body)
 	}
-	if code, body := f.send(http.MethodPut, defPath, `{"address": "edge.example.com", "port": 2053, "sni": "", "host": "", "fingerprint": "", `+own+`}`); code != http.StatusOK ||
+	if code, body := f.send(http.MethodPut, defPath, `{"address": "edge.example.com", "port": 2053, "sni": "", "host": "", `+own+`}`); code != http.StatusOK ||
 		!strings.Contains(body, `"ip_version":"ipv4-prefer"`) {
 		t.Fatalf("the default host's own fields: %d %s", code, body)
 	}
@@ -129,41 +140,41 @@ func TestInboundHostsAPI(t *testing.T) {
 	if hosts := list(""); hosts[0].Address != "edge2.example.com" || hosts[0].IPVersion != "ipv4-prefer" || !hosts[0].Mux.Enabled || !hosts[0].CDN || len(hosts[0].ALPN) != 2 {
 		t.Fatalf("the default host after the template: %+v", hosts[0])
 	}
-	if code, body := f.send(http.MethodPut, addedPath, `{"address": "", "port": 0, "sni": "", "host": "", "fingerprint": "", "mux": {"enabled": true, "protocol": "mplex", "padding": false}}`); code != http.StatusUnprocessableEntity ||
+	if code, body := f.send(http.MethodPut, addedPath, `{"address": "", "port": 0, "sni": "", "host": "", "mux": {"enabled": true, "protocol": "mplex", "padding": false}}`); code != http.StatusUnprocessableEntity ||
 		!strings.Contains(body, "body.mux.protocol") || !strings.Contains(body, "host_mux_protocol") {
 		t.Fatalf("a bad mux protocol: %d %s", code, body)
 	}
 	// More addresses and names: saved trimmed, refused by the field.
-	if code, body := f.send(http.MethodPut, addedPath, `{"address": "", "port": 0, "sni": "", "host": "", "fingerprint": "", "addresses": [" x.example.com ", "x.example.com"], "snis": ["n.example.com"]}`); code != http.StatusOK ||
+	if code, body := f.send(http.MethodPut, addedPath, `{"address": "", "port": 0, "sni": "", "host": "", "addresses": [" x.example.com ", "x.example.com"], "snis": ["n.example.com"]}`); code != http.StatusOK ||
 		!strings.Contains(body, `"addresses":["x.example.com"]`) || !strings.Contains(body, `"snis":["n.example.com"]`) {
 		t.Fatalf("choices: %d %s", code, body)
 	}
-	if code, body := f.send(http.MethodPut, addedPath, `{"address": "", "port": 0, "sni": "", "host": "", "fingerprint": "", "addresses": ["bad host"]}`); code != http.StatusUnprocessableEntity ||
+	if code, body := f.send(http.MethodPut, addedPath, `{"address": "", "port": 0, "sni": "", "host": "", "addresses": ["bad host"]}`); code != http.StatusUnprocessableEntity ||
 		!strings.Contains(body, "body.addresses") {
 		t.Fatalf("a bad more address: %d %s", code, body)
 	}
 	// Who a host is shown to: the states in their order, each once; a state or trial unknown
 	// is refused by the field.
-	if code, body := f.send(http.MethodPut, addedPath, `{"address": "", "port": 0, "sni": "", "host": "", "fingerprint": "", "states": ["expired", "active", "expired"], "trial": "only"}`); code != http.StatusOK ||
+	if code, body := f.send(http.MethodPut, addedPath, `{"address": "", "port": 0, "sni": "", "host": "", "states": ["expired", "active", "expired"], "trial": "only"}`); code != http.StatusOK ||
 		!strings.Contains(body, `"states":["active","expired"]`) || !strings.Contains(body, `"trial":"only"`) {
 		t.Fatalf("states: %d %s", code, body)
 	}
-	if code, body := f.send(http.MethodPut, addedPath, `{"address": "", "port": 0, "sni": "", "host": "", "fingerprint": "", "states": ["banned"]}`); code != http.StatusUnprocessableEntity ||
+	if code, body := f.send(http.MethodPut, addedPath, `{"address": "", "port": 0, "sni": "", "host": "", "states": ["banned"]}`); code != http.StatusUnprocessableEntity ||
 		!strings.Contains(body, "body.states") {
 		t.Fatalf("a bad state: %d %s", code, body)
 	}
-	if code, body := f.send(http.MethodPut, addedPath, `{"address": "", "port": 0, "sni": "", "host": "", "fingerprint": "", "trial": "maybe"}`); code != http.StatusUnprocessableEntity ||
+	if code, body := f.send(http.MethodPut, addedPath, `{"address": "", "port": 0, "sni": "", "host": "", "trial": "maybe"}`); code != http.StatusUnprocessableEntity ||
 		!strings.Contains(body, "body.trial") || !strings.Contains(body, "host_trial") {
 		t.Fatalf("a bad trial: %d %s", code, body)
 	}
 	// A host's name, with variables, is held to an inbound's rules.
 	for name, refusal := range map[string]string{"direct": "name_reserved", "NL, {days}": "name_bad_char"} {
-		if code, body := f.send(http.MethodPut, addedPath, `{"address": "", "port": 0, "sni": "", "host": "", "fingerprint": "", "name": "`+name+`"}`); code != http.StatusUnprocessableEntity ||
+		if code, body := f.send(http.MethodPut, addedPath, `{"address": "", "port": 0, "sni": "", "host": "", "name": "`+name+`"}`); code != http.StatusUnprocessableEntity ||
 			!strings.Contains(body, "body.name") || !strings.Contains(body, refusal) {
 			t.Fatalf("name %q: %d %s", name, code, body)
 		}
 	}
-	if code, body := f.send(http.MethodPut, addedPath, `{"address": "", "port": 0, "sni": "", "host": "", "fingerprint": "", "name": " NL · {left} "}`); code != http.StatusOK ||
+	if code, body := f.send(http.MethodPut, addedPath, `{"address": "", "port": 0, "sni": "", "host": "", "name": " NL · {left} "}`); code != http.StatusOK ||
 		!strings.Contains(body, `"name":"NL · {left}"`) {
 		t.Fatalf("a name: %d %s", code, body)
 	}

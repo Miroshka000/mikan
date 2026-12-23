@@ -1,0 +1,36 @@
+{
+  "contributes": {
+    "payment": {
+      "api_hosts": [
+        "api.pay.example"
+      ],
+      "checkout_hosts": [
+        "pay.example"
+      ],
+      "currencies": [
+        "RUB"
+      ]
+    }
+  },
+  "description": {
+    "en": "For the tests"
+  },
+  "engines": {
+    "addon-api": "\u003e=3.0 \u003c4"
+  },
+  "manifest": 3,
+  "name": {
+    "en": "Addon yookassa"
+  },
+  "publisher": {
+    "key": "ed25519:MCowBQYDK2VwAyEALNhcwdNaMRZTX2SNVJNQGInu4pjUT5YWme/5VZW1SsA=",
+    "ns": "getmikan"
+  },
+  "ref": "getmikan/yookassa",
+  "runtime": {
+    "digest": "sha256:75b2bfe4dd55a7524aed50b76efcca4b822ac14fb393582d1089cf05ab07d6f3",
+    "image": "ghcr.io/getmikan/yookassa",
+    "type": "container"
+  },
+  "version": "3.0.0"
+}

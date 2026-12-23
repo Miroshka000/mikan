@@ -1,0 +1,23 @@
+{
+  "description": {
+    "en": "For the tests"
+  },
+  "engines": {
+    "addon-api": "\u003e=3.0 \u003c4"
+  },
+  "manifest": 3,
+  "name": {
+    "en": "Addon tools"
+  },
+  "publisher": {
+    "key": "ed25519:MCowBQYDK2VwAyEAG8MAemfoJrrLEal0qogaQpguxtyidEW89XTKlTeHa20=",
+    "ns": "solo"
+  },
+  "ref": "solo/tools",
+  "runtime": {
+    "digest": "sha256:a9abcc7d4f66fe8716d9dfcffe654d6c11fb3e185e526e77986c0377fc7d1c92",
+    "image": "ghcr.io/solo/tools",
+    "type": "container"
+  },
+  "version": "0.2.0"
+}

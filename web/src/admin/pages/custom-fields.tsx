@@ -20,8 +20,10 @@ import { Section } from "./user/section";
 export type CustomField = Schemas["CustomFieldView"];
 type Scope = CustomField["scope"];
 type Kind = CustomField["kind"];
+type FieldClass = CustomField["class"];
 const KINDS: Kind[] = ["text", "number", "bool", "date", "url"];
 const SCOPES: Scope[] = ["user", "node"];
+const CLASSES: FieldClass[] = ["admin", "pii", "public"];
 
 const upId = (id: number) => `field-up-${id}`;
 const downId = (id: number) => `field-down-${id}`;
@@ -264,6 +266,40 @@ function FieldsByScope({
   );
 }
 
+/** What addons may do with a client's field, as options. */
+function ClassSelect({ id, label, value, disabled, onChange }: { id: string; label?: string; value: FieldClass; disabled?: boolean; onChange: (v: FieldClass) => void }) {
+  return (
+    <Select id={id} className="input" aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as FieldClass)}>
+      {CLASSES.map((c) => (
+        <option key={c} value={c}>
+          {t(`customFields.class.${c}`)}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+/** The class of a client's field, stored as it is chosen. */
+function FieldClassPicker({ f }: { f: CustomField }) {
+  const toast = useToast();
+  const update = useCustomFieldMutation(customFieldActions.update, { values: false });
+  const id = `field-class-${f.id}`;
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--ink-500)]">
+      <span aria-hidden>{t("customFields.classLabel")}</span>
+      <div className="w-52 max-w-full">
+        <ClassSelect
+          id={id}
+          label={t("customFields.classOf", { name: f.label })}
+          value={update.isPending ? (update.variables.body.class ?? f.class) : f.class}
+          disabled={update.isPending}
+          onChange={(next) => update.mutate({ id: f.id, body: { label: f.label, class: next } }, { onSuccess: () => toast.ok(t("customFields.classSaved")), onError: (e) => toast.error(errorText(e)) })}
+        />
+      </div>
+    </div>
+  );
+}
+
 /** A field at place i of its scope's list: its name, key, kind and how many have a value of it, with its buttons. */
 function FieldRow({ f, i, list, onMove, onRename, onDelete }: { f: CustomField; i: number; list: CustomField[]; onMove: (list: CustomField[], i: number, step: -1 | 1) => void; onRename: (f: CustomField) => void; onDelete: (f: CustomField) => void }) {
   return (
@@ -273,6 +309,7 @@ function FieldRow({ f, i, list, onMove, onRename, onDelete }: { f: CustomField; 
         <div className="text-xs text-[var(--ink-500)]">
           <span className="mono">{f.key}</span> · {t(`customFields.kind.${f.kind}`)} · {t("customFields.values", { n: f.values })}
         </div>
+        {f.scope === "user" ? <FieldClassPicker f={f} /> : null}
       </div>
       <div className="flex shrink-0 gap-1">
         <button type="button" id={upId(f.id)} className="icon-btn" aria-label={t("customFields.up", { name: f.label })} disabled={i === 0} onClick={() => onMove(list, i, -1)}>
@@ -294,7 +331,7 @@ function FieldRow({ f, i, list, onMove, onRename, onDelete }: { f: CustomField; 
 
 /** The form that adds a field: whose it is, its kind, its name, and its key in the API, made of the name until the admin types one. */
 function NewFieldForm() {
-  const { create, scope, setScope, label, setLabel, setKey, kind, setKind, shownKey, errors, submit } = useNewField();
+  const { create, scope, setScope, label, setLabel, setKey, kind, setKind, fieldClass, setFieldClass, shownKey, errors, submit } = useNewField();
   return (
     <form className="mt-4 border-t border-[var(--hairline)] pt-4" onSubmit={submit} noValidate>
       <div className="grid gap-x-3 sm:grid-cols-2">
@@ -322,6 +359,11 @@ function NewFieldForm() {
         <Field label={t("customFields.key")} htmlFor="cf-key" hint={t("customFields.keyHint")} error={errors.key}>
           <input id="cf-key" className="input mono" maxLength={32} value={shownKey} onChange={(e) => setKey(e.target.value.toLowerCase())} placeholder="order_no" autoComplete="off" aria-invalid={!!errors.key} />
         </Field>
+        {scope === "user" ? (
+          <Field label={t("customFields.classLabel")} htmlFor="cf-class" hint={t("customFields.classHint")} error={errors.class}>
+            <ClassSelect id="cf-class" value={fieldClass} onChange={setFieldClass} />
+          </Field>
+        ) : null}
       </div>
       <Button type="submit" variant="glass" loading={create.isPending} disabled={!label.trim() || !/^[a-z][a-z0-9_]{0,31}$/.test(shownKey)}>
         <Plus size={16} aria-hidden /> {t("customFields.add")}
@@ -338,29 +380,31 @@ function useNewField() {
   const [label, setLabel] = useState("");
   const [key, setKey] = useState<string | null>(null); // null: from the label
   const [kind, setKind] = useState<Kind>("text");
+  const [fieldClass, setFieldClass] = useState<FieldClass>("admin");
   const shownKey = key ?? keyFrom(label);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     create.mutate(
-      { scope, key: shownKey, label: label.trim(), kind },
+      { scope, key: shownKey, label: label.trim(), kind, class: scope === "user" ? fieldClass : "admin" },
       {
         onSuccess: (f) => {
           toast.ok(t("customFields.created", { label: f.label }));
           setLabel("");
           setKey(null);
+          setFieldClass("admin");
           create.reset();
         },
         onError: (e) => !(e instanceof ApiError && Object.keys(e.fields).length) && toast.error(errorText(e)),
       },
     );
   };
-  return { create, scope, setScope, label, setLabel, setKey, kind, setKind, shownKey, errors: fieldErrors(create.error), submit };
+  return { create, scope, setScope, label, setLabel, setKey, kind, setKind, fieldClass, setFieldClass, shownKey, errors: fieldErrors(create.error), submit };
 }
 
 /** The dialog that renames the field `renaming`, shut while there is none. */
 function RenameFieldDialog({ renaming, onClose }: { renaming: CustomField | null; onClose: () => void }) {
   const toast = useToast();
-  const rename = useCustomFieldMutation(customFieldActions.rename, { values: false });
+  const rename = useCustomFieldMutation(customFieldActions.update, { values: false });
   return (
     <NameDialog
       open={!!renaming}
@@ -379,7 +423,7 @@ function RenameFieldDialog({ renaming, onClose }: { renaming: CustomField | null
       onSubmit={(next) =>
         renaming &&
         rename.mutate(
-          { id: renaming.id, label: next },
+          { id: renaming.id, body: { label: next } },
           {
             onSuccess: () => {
               onClose();

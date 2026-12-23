@@ -318,7 +318,7 @@ func TestInboundsCarryTheirHosts(t *testing.T) {
 	u := newUser(t, e.st, 1)
 	n := e.node("a", true)
 	a, b := e.inbound(n, "a1", true), e.inbound(n, "a2", true)
-	if err := e.st.Q.SetDefaultInboundHost(e.ctx, db.SetDefaultInboundHostParams{InboundID: a.ID, Address: "proxy.example.com", Port: 8443, Fingerprint: "ios"}); err != nil {
+	if err := e.st.Q.SetDefaultInboundHost(e.ctx, db.SetDefaultInboundHostParams{InboundID: a.ID, Address: "proxy.example.com", Port: 8443}); err != nil {
 		t.Fatal(err)
 	}
 	hosts, err := e.st.Q.ListInboundHosts(e.ctx, a.ID)
@@ -348,7 +348,7 @@ func TestInboundsCarryTheirHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[int64][]submodel.Host{
-		a.ID: {{ID: hosts[0].ID, Order: hosts[0].Sort, Address: "proxy.example.com", Port: 8443, Fingerprint: "ios", ALPN: []string{}, IPVersion: "ipv6", Addresses: []string{}, SNIs: []string{}},
+		a.ID: {{ID: hosts[0].ID, Order: hosts[0].Sort, Address: "proxy.example.com", Port: 8443, ALPN: []string{}, IPVersion: "ipv6", Addresses: []string{}, SNIs: []string{}},
 			{ID: added.ID, Order: added.Sort, Address: "b.example.com", SNI: "s.example.com", Host: "h.example.com", ALPN: []string{"h2", "http/1.1"}, IPVersion: "ipv4-prefer", Mux: true, MuxProtocol: "smux", MuxPadding: true, CDN: true, Fragment: "tcp",
 				Addresses: []string{"b2.example.com"}, SNIs: []string{"s2.example.com"}, Section: fast.ID}},
 		b.ID: nil,

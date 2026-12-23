@@ -1,0 +1,58 @@
+{
+  "addons": [
+    {
+      "doc": "addon.getmikan.telegram.json",
+      "doc_sha256": "aaa33897ef87eda3bba07a4dc577f64745a23a6ab383c7091f758c713bba0ed2",
+      "iid": "telegram",
+      "ref": "getmikan/telegram",
+      "summary": {
+        "description": {
+          "en": "For the tests"
+        },
+        "name": {
+          "en": "Addon telegram",
+          "ru": "Аддон telegram"
+        },
+        "version": "3.0.2"
+      },
+      "tier": "official"
+    },
+    {
+      "doc": "addon.getmikan.yookassa.json",
+      "doc_sha256": "31e5245092b34e16352f76c3a3811d42fb52406fe4b969b8e6c91f48f967de43",
+      "iid": "yookassa",
+      "ref": "getmikan/yookassa",
+      "summary": {
+        "description": {
+          "en": "For the tests"
+        },
+        "name": {
+          "en": "Addon yookassa",
+          "ru": "Аддон yookassa"
+        },
+        "version": "3.0.0"
+      },
+      "tier": "official"
+    }
+  ],
+  "expires": "2027-05-14T12:00:00Z",
+  "format": 3,
+  "revoked_keys": [
+    {
+      "at": "2026-06-01T10:00:00Z",
+      "fp": "SHA256:AIbswG+W6HHNT0KtCmqMXn4DPZzHr6jESNu9bIgxP48",
+      "reason": "key leaked"
+    }
+  ],
+  "revoked_refs": [
+    {
+      "at": "2026-06-01T10:00:00Z",
+      "reason": "the provider closed",
+      "ref": "getmikan/rollypay"
+    }
+  ],
+  "seq": 412,
+  "timestamp_keys": [
+    "ed25519:MCowBQYDK2VwAyEA9SFjC/9fhF0OlwA61pXjCfYzqDKbDBiKmy+vK7K/i+k="
+  ]
+}

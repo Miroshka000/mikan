@@ -1,41 +1,33 @@
 // Package botpanel is the panel's side of the Telegram bot: Local answers the bot addon's calls
 // from the panel's store, settings and billing in the bot's model (served over the Panel API by
-// RPCHandler), and Panel tells the addon of the notices that are due and sends the admin's
-// broadcasts. The bot's screens are the addon's (tgbot).
+// RPCHandler), and Panel sends the admin's broadcasts. The bot's screens are the addon's (tgbot).
 package botpanel
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"regexp"
-	"strings"
 	"time"
 
+	"mikan/internal/bottext"
+	"mikan/internal/panel/addons/account"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/events"
 	"mikan/internal/panel/model"
-	"mikan/internal/panel/panelimport"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/subpage"
 	"mikan/internal/panel/tgate"
 	"mikan/internal/panel/tgbot"
+	"mikan/internal/panel/tglink"
 )
 
-// Backend is tgbot.Backend and what only the panel's side of the bot reads: the notices about
-// the term and the traffic (which were told, tg_notices) and the broadcasts' targets. The
-// addon never asks for these, so tgbot.Remote has none of them and the Panel API opens none:
-// a list of every subscriber's account is not the addon's to read.
+// Backend is tgbot.Backend and what only the panel's side of the bot reads: the broadcasts'
+// targets. The addon never asks for them, so tgbot.Remote does not have them and the Panel API
+// does not open them: a list of every subscriber's account is not the addon's to read.
 type Backend interface {
 	tgbot.Backend
-	// Notices are the subscriptions that may get a notice now.
-	Notices(ctx context.Context, now time.Time) ([]db.ListNoticeSubscriptionsRow, error)
-	// NoticesTold are the notices these subscriptions were told, as long as they are remembered.
-	NoticesTold(ctx context.Context, userIDs []int64) ([]db.ListTgNoticesOfRow, error)
-	NoticeDelivered(ctx context.Context, userID int64, kind string, period int64, at time.Time) error
-	PruneNotices(ctx context.Context, before time.Time) error
 	// BroadcastTargets are the accounts a broadcast goes to.
 	BroadcastTargets(ctx context.Context) ([]int64, error)
 }
@@ -63,23 +55,20 @@ type Local struct {
 
 var _ Backend = (*Local)(nil)
 
-// nativeToken is the panel's own subscription token: 24 letters and digits.
-var nativeToken = regexp.MustCompile(`^[A-Za-z0-9]{24}$`)
-
 func (l *Local) TagCampaign(ctx context.Context, tgID int64, code string) (bool, error) {
 	return domain.NewCampaigns(l.Store, l.Now).Tag(ctx, tgID, code)
 }
 
-func (l *Local) Config(ctx context.Context) tgbot.Config {
+func (l *Local) Config(ctx context.Context) bottext.Config {
 	// A setup saved before an option existed gets that option's default. A saved menu
 	// replaces the default one whole.
-	cfg, lang, saved := tgate.ReadSetup(ctx, l.Settings, func(lang string) tgbot.Config {
-		def := tgbot.Default(lang)
+	cfg, lang, saved := tgate.ReadSetup(ctx, l.Settings, func(lang string) bottext.Config {
+		def := bottext.Default(lang)
 		def.Buttons = nil
 		return def
 	})
 	if !saved {
-		return tgbot.Default(lang)
+		return bottext.Default(lang)
 	}
 	_ = cfg.Validate()
 	return cfg
@@ -158,75 +147,34 @@ func (l *Local) UserOfCode(ctx context.Context, code string) (int64, error) {
 	return l.Gateway.UserOfCode(ctx, code)
 }
 
-// UserOfAddress: the own token is a path segment of 24 letters and digits. An old panel's
-// address is taken as the panel serves it (panelimport.LinkToken), and only while old links
-// are set up; the signature of a token Marzban or PasarGuard signed is checked as there
-// (Verifier.User).
+// links is what links subscriptions to accounts.
+func (l *Local) links() *tglink.Service {
+	return tglink.New(tglink.Deps{Store: l.Store, Settings: l.Settings, Users: l.Users, Now: l.Now})
+}
+
 func (l *Local) UserOfAddress(ctx context.Context, urlPath string) (int64, bool) {
-	for seg := range strings.SplitSeq(urlPath, "/") {
-		if !nativeToken.MatchString(seg) {
-			continue
-		}
-		if u, err := l.Store.Q.GetUserBySubToken(ctx, seg); err == nil {
-			return u.ID, true
-		}
-	}
-	legacyPath, verifier, err := panelimport.LoadLegacy(ctx, l.Settings)
-	if err != nil {
-		return 0, false
-	}
-	token, _, ok := panelimport.LinkToken(urlPath, legacyPath)
-	if !ok {
-		return 0, false
-	}
-	if u, ok := verifier.User(ctx, l.Store.Q, token); ok {
-		return u.ID, true
-	}
-	return 0, false
+	id, ok, err := l.links().UserOfAddress(ctx, urlPath)
+	return id, ok && err == nil
 }
 
-// Link: a subscription has one owner. An owner who cannot be asked, as they blocked the
-// bot, is not in the way.
+// Link is told as one by the address: the bot of protocol 2 does not say that it had a code.
 func (l *Local) Link(ctx context.Context, tgID, userID int64) (tgbot.Linked, error) {
-	row, err := l.Store.Q.GetUser(ctx, userID)
+	done, err := l.links().Link(ctx, tgID, userID, events.LinkedByLink)
 	if err != nil {
 		return tgbot.Linked{}, err
 	}
-	u := model.User(row)
-	prev, err := l.Store.Q.GetTgLink(ctx, userID)
-	switch {
-	case err == nil && prev.TgID == tgID:
-		_ = l.SetCurrent(ctx, tgID, userID)
-		return tgbot.Linked{Status: tgbot.LinkAlready, User: u}, nil
-	case err != nil && !errors.Is(err, sql.ErrNoRows):
-		return tgbot.Linked{}, err
+	out := tgbot.Linked{User: done.User}
+	switch done.Status {
+	case tglink.Already:
+		out.Status = tgbot.LinkAlready
+	case tglink.Limit:
+		out.Status = tgbot.LinkLimit
+	case tglink.Taken:
+		out.Status, out.Owner = tgbot.LinkTaken, done.Owner
+	default:
+		out.Status = tgbot.LinkDone
 	}
-	// The check and the link are one transaction under the account's and the subscription's
-	// locks (domain.LinkTg): two links at once do not pass the limit together, nor take a
-	// subscription from each other unseen.
-	owner := prev.TgID
-	err = l.Store.TxRC(ctx, func(q *db.Queries) error {
-		return domain.LinkTg(ctx, q, tgID, userID, model.MaxLinks, l.Now(), func(p int64) bool {
-			owner = p
-			return l.reachable(ctx, p)
-		})
-	})
-	switch {
-	case errors.Is(err, domain.ErrLinkLimit):
-		return tgbot.Linked{Status: tgbot.LinkLimit, User: u}, nil
-	case errors.Is(err, domain.ErrLinkTaken):
-		return tgbot.Linked{Status: tgbot.LinkTaken, User: u, Owner: owner}, nil
-	case err != nil:
-		return tgbot.Linked{}, err
-	}
-	_ = l.SetCurrent(ctx, tgID, userID)
-	return tgbot.Linked{Status: tgbot.LinkDone, User: u}, nil
-}
-
-// reachable: the account has a chat with the bot and has not blocked it, so it can be asked.
-func (l *Local) reachable(ctx context.Context, tgID int64) bool {
-	ch, err := l.Store.Q.GetTgChat(ctx, tgID)
-	return err == nil && ch.Blocked == 0
+	return out, nil
 }
 
 func (l *Local) Owner(ctx context.Context, userID int64) (int64, error) {
@@ -234,23 +182,30 @@ func (l *Local) Owner(ctx context.Context, userID int64) (int64, error) {
 	return link.TgID, err
 }
 
+// Transfer takes the subscription from whoever owns it: the bot of protocol 2 does not say whose
+// yes it has.
 func (l *Local) Transfer(ctx context.Context, userID, to int64) error {
-	// The owner asked for it: whoever owned it lets it go (keep nil).
-	err := l.Store.TxRC(ctx, func(q *db.Queries) error {
-		return domain.LinkTg(ctx, q, to, userID, model.MaxLinks, l.Now(), nil)
-	})
-	if errors.Is(err, domain.ErrLinkLimit) {
-		return model.ErrLinkLimit
-	}
+	from, err := l.links().Owner(ctx, userID)
 	if err != nil {
 		return err
 	}
-	_ = l.SetCurrent(ctx, to, userID)
-	return nil
+	err = l.links().Transfer(ctx, userID, from, to)
+	if errors.Is(err, domain.ErrLinkLimit) {
+		return model.ErrLinkLimit
+	}
+	return err
 }
 
+// Unlink takes the subscription from its account; ErrNotFound for one no account owns.
 func (l *Local) Unlink(ctx context.Context, userID int64) error {
-	return l.Store.Q.UnlinkTg(ctx, userID)
+	from, err := l.links().Owner(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if from == 0 {
+		return model.ErrNotFound
+	}
+	return l.links().Unlink(ctx, userID, from)
 }
 
 func (l *Local) User(ctx context.Context, id int64) (model.User, error) {
@@ -278,41 +233,16 @@ func (l *Local) GrantsLeft(ctx context.Context, userID int64, now time.Time) (mo
 	return out, nil
 }
 
-// Pools are the user's groups of their own limit, among the groups the user reaches, as the
-// subscription's page shows them (domain.UserGroups: a group none of whose servers the user
-// may use says nothing).
+// Pools are the user's groups of their own limit (account.Pools).
 func (l *Local) Pools(ctx context.Context, userID int64, now time.Time) ([]tgbot.Pool, error) {
-	q := l.Store.Q
-	rows, err := q.ListUserPools(ctx, userID)
-	if err != nil || len(rows) == 0 {
-		return nil, err
-	}
-	u, err := q.GetUser(ctx, userID)
+	u, err := l.Store.Q.GetUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	reach, err := domain.UserGroups(ctx, q, u)
-	if err != nil {
-		return nil, err
-	}
-	names, err := domain.PoolNames(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	grants, err := domain.UserGrantsLeft(ctx, q, userID, now)
-	if err != nil {
-		return nil, err
-	}
-	var out []tgbot.Pool
-	for _, r := range rows {
-		if r.Mode != domain.PoolOwn || !reach[r.PoolID] {
-			continue // in the main traffic, without a limit, closed or out of reach: nothing to count down
-		}
-		extra := grants.Pool(userID, r.PoolID)
-		out = append(out, tgbot.Pool{Name: names[r.PoolID], Used: r.UsedUp + r.UsedDown, Limit: r.TrafficLimit.Int64, Extra: extra,
-			Exhausted: domain.PoolExhausted(r, extra)})
-	}
-	return out, nil
+	pools, err := account.Pools(ctx, l.Store.Q, []db.User{u}, now)
+	return model.Each(pools[userID], func(p account.AccountPool) tgbot.Pool {
+		return tgbot.Pool{Name: p.Name, Used: p.Used, Limit: p.Limit, Extra: p.Packages, Exhausted: p.Exhausted}
+	}), err
 }
 
 func (l *Local) DeviceBinding(ctx context.Context) bool {
@@ -358,23 +288,6 @@ func (l *Local) ReissueState(ctx context.Context, userID int64) (model.ReissueSt
 func (l *Local) Reissue(ctx context.Context, userID int64) error {
 	_, err := l.Users.ReissueByOwner(ctx, userID, "bot")
 	return err
-}
-
-func (l *Local) Notices(ctx context.Context, now time.Time) ([]db.ListNoticeSubscriptionsRow, error) {
-	return l.Store.Q.ListNoticeSubscriptions(ctx, now.Unix())
-}
-
-func (l *Local) NoticesTold(ctx context.Context, userIDs []int64) ([]db.ListTgNoticesOfRow, error) {
-	return l.Store.Q.ListTgNoticesOf(ctx, userIDs)
-}
-
-func (l *Local) NoticeDelivered(ctx context.Context, userID int64, kind string, period int64, at time.Time) error {
-	_, err := l.Store.Q.AddTgNotice(ctx, db.AddTgNoticeParams{UserID: userID, Kind: kind, Period: period, SentAt: at.Unix()})
-	return err
-}
-
-func (l *Local) PruneNotices(ctx context.Context, before time.Time) error {
-	return l.Store.Q.PruneTgNotices(ctx, before.Unix())
 }
 
 func (l *Local) BroadcastTargets(ctx context.Context) ([]int64, error) {

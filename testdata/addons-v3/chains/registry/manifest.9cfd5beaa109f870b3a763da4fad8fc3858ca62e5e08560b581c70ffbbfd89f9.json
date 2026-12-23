@@ -1,0 +1,23 @@
+{
+  "description": {
+    "en": "For the tests"
+  },
+  "engines": {
+    "addon-api": "\u003e=3.0 \u003c4"
+  },
+  "manifest": 3,
+  "name": {
+    "en": "Addon referrals"
+  },
+  "publisher": {
+    "key": "ed25519:MCowBQYDK2VwAyEAA5e5SKALy/3eakJD/HFkKUHf3G3KmevWNdp9MnPwZTQ=",
+    "ns": "acme"
+  },
+  "ref": "acme/referrals",
+  "runtime": {
+    "digest": "sha256:61b576d99ddb8a299274fcf5371bc02f10e5b230036c43ba663a6452743a3e02",
+    "image": "ghcr.io/acme/referrals",
+    "type": "container"
+  },
+  "version": "1.4.0"
+}

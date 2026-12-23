@@ -1,5 +1,5 @@
 # Точки расширения протокола аддонов v3 (spec-v3 §8, сводная таблица §8.0).
-# Контракт, права, меры, кому и с какой фазы; поля элемента payment.invoice (§8.14).
+# Контракт, права, меры, кому и с какой фазы; поля элементов полосы payments (§8.14).
 format: 1
 
 # Vocabularies are repeated here so the generator validates every entry
@@ -7,11 +7,24 @@ format: 1
 tiers: [core, official, verified, community, local]
 danger_levels: [low, sens, crit]
 
+# Why a contribution or a scope of a valid manifest is not active: the grant's inactive list
+# {point | scope, reason} the handshake returns and the consent window shows (§3.4, §12.2).
+inactive_reasons:
+  phase:
+    ru: "Эта версия панели их ещё не поддерживает. Они заработают в одной из следующих, и панель сначала спросит согласие"
+    en: "This version of the panel does not support them yet. They start working in a later one, and the panel asks for consent first"
+  unsupported:
+    ru: "Эта версия панели их не знает. Аддон работает и без них: автор отметил их как необязательные"
+    en: "This version of the panel does not know them. The addon works without them: its author marked them as optional"
+
 # Entry fields:
 #   since        API minor the point belongs to; phase says when the panel opens it.
 #   phase        integer, or a map when parts of the point open in different phases.
 #   section      spec section with the normative text.
-#   contributes  manifest path that declares the point (§3.4); null when there is none.
+#   contributes  manifest path that declares the point (§3.4); null when there is none. A part
+#                may name its own path instead. Every path of contributes in
+#                manifest.schema.json belongs to exactly one point or part: the panel finds
+#                the phase and the tiers of a contribution by it (a test holds them together).
 #   internal     true: not part of the public SDK or author docs.
 #   scopes       scopes the point needs; [] means none (the grant still bounds the data).
 #   danger.base  level of the contribution itself, or "scopes" when it is the max of the
@@ -72,7 +85,7 @@ points:
   events:
     since: "3.0"
     section: "7.1"
-    contributes: events
+    contributes: null   # by part: subscribe and publish open in different phases
     title: {ru: "События", en: "Events"}
     contract: "Подписка на события по группам; публикация своих событий x.<ns>.<name>.*."
     scopes: ["events.<группа>:read"]
@@ -85,8 +98,10 @@ points:
     phase: {groups: 1, x_events: 2}
     parts:
       groups:
+        contributes: events.subscribe
         contract: "Подписка на группы и типы событий панели (§7.1)."
       x_events:
+        contributes: events.publish
         contract: "Свои события x.<ns>.<name>.* со схемой и классами полей (§7.4); чтение чужих — events.x:read."
         budgets: [publish_per_min]
 
@@ -196,6 +211,24 @@ points:
       - "ручное ревью в реестре; у источников и local согласие пишет «код никто не проверял»"
       - "вместе с users:read(pii) любого охвата грант crit (К5)"
 
+  bot.links:
+    since: "3.0"
+    phase: 1
+    section: "8.3"
+    contributes: bot.links
+    title: {ru: "Ссылки в сообщениях бота", en: "Links in bot messages"}
+    contract: >-
+      Хосты, на которые аддон ставит ссылки в своих сообщениях: в тексте, в кнопках и в медиа
+      по URL. Ссылки на приложения пишутся плейсхолдером {{mikan:import:<app>}}. Хост из поля
+      настроек с x-mikan-links добавляется к списку после согласия админа (§3.3).
+    # Links matter only with a way to send: bot.holder, bot:chats or, from phase 2, bot:send.
+    scopes: []
+    danger: {base: low}
+    tiers: [core, official, verified, community, local]
+    measures:
+      - "ссылка на хост вне списка — 403 link_host_denied"
+      - "в окне согласия хосты ссылок — канал вывода: опасность гранта считается вместе с тем, что он читает"
+
   bot.chats:
     since: "3.0"
     # Phase 1 is the owner's decision of 2026-12-15 (§18, question 14), not the proposed phase 2.
@@ -223,7 +256,7 @@ points:
       - "ссылки по §8.3"
       - "выдача — изменение согласия: опасность гранта пересчитывается, публичный чат при чтении pii даёт crit"
       - "migrate_to_chat_id или исключение бота снимают выдачу, админ видит причину"
-      - "аудит addon.chat_granted и addon.chat_revoked"
+      - "аудит addon.chat_granted, addon.chat_revoked и addon.chat_published"
     parts:
       holder:
         requires_point: bot.holder
@@ -277,14 +310,110 @@ points:
     contributes: ui.pages
     title: {ru: "Страницы админки", en: "Admin pages"}
     contract: >-
-      Бандл статики по sha256 из манифеста: аддон загружает tar при рукопожатии
+      Бандл статики по sha256 из манифеста: аддон загружает tar или tar в gzip при рукопожатии
       (PUT /api/v1/addon/ui/bundle), панель отдаёт файлы с https://addons.<домен>/ui/<iid>/<sha256>/
-      или по запасному пути /_a/<iid>/<sha256>/. Кадр общается с панелью мостом v3 (bridge.yaml).
+      или по запасному пути /_a/<k>/<iid>/<sha256>/, где k = HMAC(ключ панели, iid|sha256).
+      Кадр общается с панелью мостом v3 (bridge.yaml).
     scopes: []   # data comes only through the grant's scopes
     danger: {base: scopes}
     tiers: [core, official, verified, community, local]
+    # What PUT /api/v1/addon/ui/bundle takes (§8.6). sha256 is over the body as uploaded, so
+    # contributes.ui.bundle is the sha256 of the .tar or .tar.gz file itself. Every tar reader
+    # must unpack the archive to the files the panel took, so the panel holds it to the reading
+    # they share, each field of a header as writers fill it:
+    # - every header ustar or PAX by its magic, not GNU tar's own format (its default), a GNU
+    #   long name or link name, star's format or a tar older than ustar;
+    # - the name field of every header, a PAX header's too, of ASCII letters, digits and
+    #   . _ - / @ up to NULs alone, and its link name field of NULs alone: bsdtar and Python's
+    #   tarfile look in the first bytes of an archive for a compressed or uuencoded stream
+    #   before tar (uuencoded lines, a bzip2 block, an lzma header) and unpack the archive such
+    #   bytes hide;
+    # - each number of a header (mode, uid, gid, size, mtime, checksum, the device numbers
+    #   unless NULs alone) octal digits between spaces and NULs, or base-256 after 0x80 or
+    #   0xff as GNU tar writes it, the mode and the checksum in octal alone: archive/tar skips
+    #   a NUL before the digits and a byte after the NUL that ends them, Python's tarfile and
+    #   bsdtar stop at the first NUL, Python ends the archive at another base-256 and fails to
+    #   set a mode in base-256, and bsdtar takes a first header with another field for no tar
+    #   and may unpack a zip found in the archive instead;
+    # - a file of the type '0', not the old '\0' (Python's tarfile takes one whose header's
+    #   name ends with "/" for a directory); no link name on a file or a directory, by a PAX
+    #   record linkpath or the header's field (bsdtar unpacks such a file as a hard link);
+    # - at most one PAX header before an entry, of at least one record (bsdtar stops the
+    #   archive at an empty one), its records as POSIX writes them (each key once, each length
+    #   in decimal digits alone) and zeros after them to the end of their block (Python's
+    #   tarfile reads records there), none of them empty, each key of at most
+    #   500 bytes (bsdtar drops a record of a longer one and every record after it) and with no
+    #   space or tab at its start (GNU tar skips them after the length and reads " path" as
+    #   path), its size record in decimal digits alone without a zero before them (Python's
+    #   tarfile reads a size of more than 4300 digits as 0) and its path record, if any, the
+    #   entry's name;
+    # - no global PAX header (git archive of a commit writes one, of a tree none); no directory
+    #   whose header claims data and no PAX record of a sparse file (GNU.sparse.*,
+    #   SCHILY.realsize, SUN.holesdata);
+    # - the two zero blocks at the archive's end and only zeros after them; the members of a
+    #   gzip with no reserved flag bit (gzip(1) refuses one, bsdtar takes it for no gzip or for
+    #   the end of the stream) and nothing after the last one.
+    # A Content-Length past body_max is refused unread.
+    bundle:
+      formats: [tar, tar+gzip]     # ustar or PAX; the panel tells gzip by its first bytes 1f 8b
+      body_max: 16MiB
+      unpacked_max: 32MiB          # file contents after unpacking, counted as they are read
+      # The tar stream after gunzip, counted as it is read: headers, PAX records, padding and
+      # the zeros after the archive's end. A gzip of 16 MiB may unpack into gigabytes of
+      # headers or zeros that unpacked_max never sees; this bounds them.
+      stream_max: 48MiB
+      files_max: 1000
+      # Entries of the archive, files and directories alike: directories are no files, and
+      # the headers that only describe the next entry are bounded by stream_max.
+      entries_max: 2000
+      path_max: 256                # bytes of one path, as it is checked
+      # Each path, of a file or a directory. tar writes a directory's name with a trailing "/"
+      # (assets/): a directory's name is checked without one dir_suffix, then the entry is
+      # skipped; a file's name never ends with it. No segment ends with a dot, which Windows
+      # drops: js./app.js would unpack over js/app.js there. A path comes once, in any case of
+      # its letters, as macOS and Windows unpack App.js and app.js to one file: a repeat, also
+      # of a directory and a file of one name after the suffix is cut, refuses the bundle. The
+      # folders of a path count too: a file of a folder's name (app.js and app.js/x.js, either
+      # first) refuses the bundle, while a directory's own entry may follow the paths in it.
+      name: '^[A-Za-z0-9._-]*[A-Za-z0-9_-](/[A-Za-z0-9._-]*[A-Za-z0-9_-])*$'
+      dir_suffix: "/"
+      # Segments a path never has. The name pattern refuses them already, as no segment ends
+      # with a dot; the rule stands apart from the pattern so a looser one keeps them out.
+      segments_denied: [".", ".."]
+      # What no segment starts with. bsdtar on macOS, its tar, takes a file whose name starts
+      # with ._ for the AppleDouble metadata of the next entry and unpacks no file of it, while
+      # the panel would serve it. It writes such entries itself for files with extended
+      # attributes: a bundle is packed there with COPYFILE_DISABLE=1 or --no-mac-metadata.
+      segment_prefixes_denied: ["._"]
+      entry: index.html            # every page opens it and learns its page from the bridge's init
+      # The only extensions, matched in lower case after the last dot of the file name; any
+      # other refuses the bundle. No wasm (the frame's CSP has no wasm-unsafe-eval), xml, xhtml.
+      types:
+        html: "text/html; charset=utf-8"
+        js: "text/javascript; charset=utf-8"
+        mjs: "text/javascript; charset=utf-8"
+        css: "text/css; charset=utf-8"
+        json: "application/json"
+        map: "application/json"
+        txt: "text/plain; charset=utf-8"
+        svg: "image/svg+xml"
+        png: "image/png"
+        jpg: "image/jpeg"
+        jpeg: "image/jpeg"
+        gif: "image/gif"
+        webp: "image/webp"
+        avif: "image/avif"
+        ico: "image/x-icon"
+        woff: "font/woff"
+        woff2: "font/woff2"
+        ttf: "font/ttf"
+        otf: "font/otf"
+    parts:
+      bundle:
+        contributes: ui.bundle
+        contract: "sha256 бандла, с которым пришли страницы; правила файла — bundle выше."
     measures:
-      - "разбор tar потоком в памяти: только обычные файлы, имена [A-Za-z0-9._-]+(/…)*, до 1000 файлов и 32 МиБ, иначе 422 bundle_invalid"
+      - "разбор tar (ustar или PAX) или tar в gzip потоком в памяти: только обычные файлы и каталоги без имени ссылки, имена [A-Za-z0-9._-]+(/…)* без сегментов . и .., без сегментов, начинающихся с ._, и без точки в конце сегмента, имя каталога — без завершающего /, повтор пути без учёта регистра и файл с именем папки — отказ; поле имени каждого заголовка — латинские буквы, цифры и ._-/@, затем только NUL, поле имени ссылки — только NUL; каждое число заголовка — восьмеричные цифры между пробелами и NUL или, кроме режима и контрольной суммы, base-256 с первым байтом 0x80 или 0xFF; записи PAX как пишет POSIX, хотя бы одна, после них до конца блока нули, без пустых значений, ключ до 500 байт без пробела и табуляции в начале, size только из цифр без нуля в начале; члены gzip без зарезервированных битов флагов; до 1000 файлов, 2000 записей, 32 МиБ после распаковки и 48 МиБ распакованного потока tar, иначе 422 bundle_invalid"
       - "файлы хранятся по sha256 содержимого, имя из tar на файловую систему не попадает; Content-Type из закрытой таблицы, nosniff"
       - "iframe sandbox=allow-scripts, CSP sandbox с connect-src 'none', Referrer-Policy: no-referrer"
       - "порт моста только первой загрузке кадра; чужая загрузка уничтожает кадр и пишется в аудит"
@@ -385,6 +514,7 @@ points:
     scopes: [alerts:send]
     danger: {base: low}
     tiers: [core, official, verified, community, local]
+    budgets: [alerts_per_day]
     measures:
       - "рамка и подпись «аддон <имя>»"
       - "простой текст без кнопок и ссылок"
@@ -449,7 +579,7 @@ points:
   subscription.transform:
     since: "3.0"
     section: "8.10"
-    contributes: transform
+    contributes: null   # by part; transform.formats is subscription.format
     title: {ru: "Политика выдачи подписки", en: "Subscription policy"}
     contract: >-
       PUT /api/v1/addon/transform/policy: правила порядка, скрытия, имени и no_auto.
@@ -464,8 +594,10 @@ points:
       - "rename — шаблон из плейсхолдеров и до 32 символов без URL, @ и длинных чисел"
       - "превью у админа"
     parts:
-      policy: {}
+      policy:
+        contributes: transform.policy
       servers:
+        contributes: transform.servers
         contract: "Свои серверы аддона в подписке; админ видит разницу и одобряет."
         scopes: [transform:servers]
         danger: {base: crit}
@@ -478,7 +610,7 @@ points:
     since: "3.0"
     phase: 3
     section: "4.3"
-    contributes: null   # §3.4 has no key for it yet
+    contributes: transform.formats   # the §3.4 table has no row for it; the schema keeps it under transform
     title: {ru: "Свой формат подписки", en: "Custom subscription format"}
     contract: >-
       Модуль WASM, чистая функция над проекцией; ответ отдаёт панель по ссылке владельца
@@ -590,7 +722,7 @@ points:
     since: "3.0"
     phase: {lane: 1, wasm: 3}
     section: "8.14"
-    contributes: null
+    contributes: null   # by part: the lane's adapter declares contributes.payment
     internal: true   # owner's decision: official only, outside the public SDK and author docs
     title: {ru: "Способ оплаты", en: "Payment provider"}
     contract: >-
@@ -614,6 +746,15 @@ points:
       - "выход только на api_hosts; pay_url принимается только на checkout_hosts (Р2)"
       - "новый хост — расширение прав уровня crit, автообновлением не применяется"
       - "вебхук провайдера принимает панель; без опроса полосы payments способ скрыт, вебхук — 503 с Retry-After"
+    parts:
+      lane:
+        contributes: payment   # internal key of manifest.schema.json, outside the §3.4 table
+        contract: "Адаптер берёт работу полосой payments: элементы items ниже."
+      wasm:
+        contract: "Адаптер модулем WASM в отдельном процессе (§11.2)."
+    # The types of the fields below: int64, integer, string, boolean, object, array<T> and map<T>,
+    # an object with names of its own and values of T.
+    #
     # Present in every item of the lane, as with each protocol 1 call today.
     item_common_fields:
       settings: {type: object, class: public, note: "несекретные настройки установки"}
@@ -672,3 +813,108 @@ points:
         required: false
         class: pii
         note: "Telegram ID покупателя; только у адаптера с возможностью telegram_buyer"
+    # The bodies of the other kinds, beside item_common_fields as invoice_fields is; payment.check
+    # has nothing of its own.
+    body_fields:
+      payment.status:
+        external_id: {type: string, required: true, class: public, note: "из ответа payment.invoice"}
+      payment.webhook:
+        remote_ip: {type: string, required: true, class: public, note: "адрес, с которого пришло уведомление"}
+        headers: {type: "map<array<string>>", required: true, class: pii, note: "без webhook.headers.dropped, без заголовков из secret_headers и без тех, что названы в inject.header секретов манифеста: в них может прийти ключ, который админ ещё не вписал"}
+        secret_headers:
+          type: "map<string>"
+          required: true
+          class: public
+          note: >-
+            имя заголовка → имя секрета установки, чьё значение в нём пришло; пустой, когда таких нет.
+            Сверяет панель за постоянное время до постановки элемента и сам заголовок из headers
+            убирает: значения ключа адаптер не видит, а отправитель вписать сюда ничего не может
+        body_base64: {type: string, required: true, class: pii, note: "тело байт в байт: подпись считают по нему"}
+      payment.refund:
+        external_id: {type: string, required: true, class: public}
+        amount:
+          type: object
+          required: true
+          class: public
+          fields:
+            minor: {type: int64, required: true}
+            currency: {type: string, required: true}
+            exp: {type: integer, required: true, note: "2 у RUB, USD и EUR"}
+        idempotency_key: {type: string, required: true, class: public, note: "mikan-refund-, mikan-trial- или mikan-promo-late-<payment_id>"}
+    # The result of an answer by kind. One not of this form is adapter_bad_answer; a field that is
+    # not here is ignored. The result of payment.refund is empty.
+    result_fields:
+      payment.check:
+        ok: {type: boolean, required: true}
+        problems:
+          type: "array<object>"
+          note: "только при ok: false; пределы — problems в inbox.yaml"
+          fields:
+            field: {type: string, required: true}
+            code: {type: string, required: true}
+            message: {type: "map<string>"}
+      payment.invoice:
+        external_id: {type: string, required: true, pattern: '^[!-~]{1,256}$'}
+        pay_url: {type: string, required: true, format: url}
+      payment.status:
+        status: {type: string, required: true, values: [pending, paid, canceled, refunded]}
+        amount:
+          type: object
+          required: true
+          fields:
+            minor: {type: int64, required: true, note: "не меньше нуля"}
+            currency: {type: string, required: true}
+            exp: {type: integer, required: true, note: "2 у RUB, USD и EUR, другое значение — ответ не по форме"}
+      payment.webhook:
+        external_id: {type: string, pattern: '^[!-~]{1,256}$', note: "без него — уведомление не о счёте"}
+    # What an error of an answer, or no answer, means. retry: false is a refusal: the code stays in
+    # payments.error and a provider's webhook gets 403. retry: true is a method that does not answer
+    # now: billing leaves it alone until its next pass and a webhook gets 503 with Retry-After.
+    # Codes of the provider's own refusals are <id>_<code>, such as yookassa_refund_canceled.
+    errors:
+      bad_credentials: {by: adapter, retry: false, ru: "Провайдер не принял ключи", en: "The provider refused the keys"}
+      bad_request: {by: adapter, retry: false, ru: "Запрос не по форме или поддельное уведомление", en: "A malformed request or a forged notification"}
+      not_found: {by: adapter, retry: false, ru: "У провайдера нет такого счёта", en: "The provider has no such invoice"}
+      adapter_misconfigured: {by: adapter, retry: false, ru: "Адаптер обратился к хосту или секрету, которых нет в его манифесте", en: "The adapter named a host or a secret its manifest does not have"}
+      provider_unavailable: {by: adapter, retry: true, ru: "Провайдер не ответил или ответил непонятно", en: "The provider did not answer, or answered nonsense"}
+      internal_error: {by: adapter, retry: true, ru: "Сбой в адаптере", en: "A failure of the adapter"}
+      addon_unavailable: {by: panel, retry: true, ru: "Адаптер не опрашивает полосу payments", en: "The adapter does not poll the lane payments"}
+      addon_timeout: {by: panel, retry: true, ru: "Адаптер не ответил до дедлайна", en: "The adapter did not answer by the deadline"}
+      adapter_bad_answer: {by: panel, retry: true, ru: "Результат не по форме result_fields", en: "The result is not of the form of result_fields"}
+      checkout_host_denied: {by: panel, retry: false, ru: "pay_url ведёт не на checkout_hosts: счёт не создан", en: "pay_url leads outside checkout_hosts: no invoice is made"}
+    # A provider's notification on its way into payment.webhook. A larger body gets 413, more
+    # headers 400; the headers are counted without the dropped ones, their names in any case. One
+    # over in_hand_max of the installation, each in hand until the status of its invoice is known, or
+    # over per_second_max gets 503 with Retry-After: the rest of the lane, and of the requests the
+    # adapter may make in a second, stays for the invoices and the refunds. One address, an IPv6 one
+    # with its /64, takes per_address of these, less for refused_for_s after the adapter refused a
+    # notification from it: a flood of forged ones leaves the provider's their places. Addresses that
+    # are not of the internet, a proxy's or a NAT's, tell no sender and have no part of their own.
+    webhook:
+      body_max: 64KiB
+      in_hand_max: 8
+      per_second_max: 5
+      per_address:
+        in_hand_max: 4
+        per_second_max: 2
+        refused_per_second_max: 1
+        refused_for_s: 60
+      headers:
+        names_max: 64
+        total_max: 16KiB
+        dropped: [Cookie, Authorization, Connection, Keep-Alive, TE, Trailer, Transfer-Encoding, Upgrade, Forwarded, X-Real-Ip]
+        dropped_prefixes: [Proxy-, X-Forwarded-]
+      retry_after_s: 30
+    # What /verify of a secret takes beside verify.algs of egress.yaml, only with the Mikan-Item of
+    # a live payment.webhook of the same installation. They are here and not there because the
+    # reference for authors is made of egress.yaml. mac is hex in either case.
+    verify:
+      per_item_max: 8
+      algs:
+        hmac-sha256-sha256key: {ru: "HMAC-SHA256 с ключом SHA-256 от секрета", en: "HMAC-SHA256 keyed with the SHA-256 of the secret"}
+        md5-colon-secret: {ru: "MD5 от <данные>:<секрет>", en: "MD5 of <data>:<secret>"}
+      vectors:
+        - {alg: hmac-sha256-sha256key, secret: "12345:AAexample", data: '{"update_type":"invoice_paid","payload":{"invoice_id":528890}}', mac: bea90027e52cba942ed5e4746013aa8072417703562173af73f63280b08ced33}
+        - {alg: hmac-sha256-sha256key, secret: "12345:AAexample", data_base64: "/wD+e30=", mac: 2578c69499cac7fa4b44cb691408b3db50b00854e50f9296945a53b35f3f544a}
+        - {alg: md5-colon-secret, secret: "cl_example_token", data: '199.00:88123', mac: d1f1deede6adf7cdb998c31f8fcbff62}
+        - {alg: md5-colon-secret, secret: "cl_example_token", data_base64: "z/Do4uXyOjg4MTIz", mac: 9a53875536cee2ce73cce7f574be9be2}

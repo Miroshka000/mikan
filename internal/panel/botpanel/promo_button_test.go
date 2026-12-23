@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/subpage"
 	"mikan/internal/panel/tgate"
-	"mikan/internal/panel/tgbot"
 	"mikan/internal/tgapi"
 )
 
@@ -44,7 +44,7 @@ func hasPromo(rows [][]string) bool {
 
 // menuOf is the main menu the account chat gets with cfg saved as the bot's setup: the
 // keyboard the screens drew, as Telegram got it.
-func (e *env) menuOf(cfg tgbot.Config, chat int64) *tgapi.Keyboard {
+func (e *env) menuOf(cfg bottext.Config, chat int64) *tgapi.Keyboard {
 	e.t.Helper()
 	if err := settings.Set(e.ctx, e.set, tgate.KeyConfig, cfg); err != nil {
 		e.t.Fatal(err)
@@ -79,7 +79,7 @@ func TestPromoButtonInMenu(t *testing.T) {
 	e := setup(t)
 	e.link(555) // the menu of an account with one subscription
 
-	cfg := tgbot.Default("ru")
+	cfg := bottext.Default("ru")
 	rows := menuTexts(t, e.menuOf(cfg, 555))
 	if !hasPromo(rows) {
 		t.Fatalf("a default bot shows the promo codes button: %v", rows)
@@ -123,7 +123,7 @@ func TestPromoButtonInMenu(t *testing.T) {
 	if last := rows[len(rows)-1]; len(last) != 1 || !strings.HasPrefix(last[0], "🔁 Подписки") {
 		t.Fatalf("the subscriptions button: %v", rows)
 	}
-	if err := e.st.Q.UnlinkTg(e.ctx, second.ID); err != nil {
+	if _, err := e.st.Q.UnlinkTg(e.ctx, second.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -152,7 +152,7 @@ func promoPage(on bool) subpage.Page {
 func TestPromoButtonFollowsThePromoBlock(t *testing.T) {
 	e := setup(t)
 	e.link(555)
-	cfg := tgbot.Default("ru")
+	cfg := bottext.Default("ru")
 	if rows := menuTexts(t, e.menuOf(cfg, 555)); !hasPromo(rows) {
 		t.Fatalf("the default page shows the block: %v", rows)
 	}
@@ -189,7 +189,7 @@ func TestPromoButtonFollowsThePromoBlock(t *testing.T) {
 func TestMenuRowsAfterHiding(t *testing.T) {
 	e := setup(t)
 	e.link(555)
-	cfg := tgbot.Default("ru")
+	cfg := bottext.Default("ru")
 	for i := range cfg.Buttons {
 		if cfg.Buttons[i].Action == "sub" {
 			cfg.Buttons[i].On = false // devices keeps its «in one row» flag with nothing before it
@@ -206,7 +206,7 @@ func TestMenuRowsAfterHiding(t *testing.T) {
 // existed shows the button.
 func TestPromoButtonSaved(t *testing.T) {
 	e := setup(t)
-	cfg := tgbot.Default("ru")
+	cfg := bottext.Default("ru")
 	cfg.PromoButton = false
 	if err := settings.Set(e.ctx, e.set, tgate.KeyConfig, cfg); err != nil {
 		t.Fatal(err)

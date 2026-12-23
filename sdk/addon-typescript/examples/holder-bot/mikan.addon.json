@@ -8,7 +8,7 @@
     "en": "Subscription menu, purchases via the panel checkout, notices and posts to a staff chat"
   },
   "homepage": "https://github.com/Miroshka000/mikan/tree/dev/sdk/addon-typescript/examples/holder-bot",
-  "publisher": {"ns": "example", "key": "ed25519:MCowBQYDK2VwAyEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
+  "publisher": {"ns": "example", "key": "ed25519:MCowBQYDK2VwAyEA2Ms8lqKe/oZm3IE5CoD2uJxTPbLoCRKlr6kJYrFnDDI="},
   "engines": {"addon-api": ">=3.0 <4"},
   "runtime": {
     "type": "container",
@@ -19,15 +19,15 @@
   },
   "permissions": [
     {"scope": "bot:holder", "limits": {"messages_per_day": 500},
-     "why": {"ru": "Вести бота сервиса: меню, покупки, ответы подписчикам"}},
+     "why": {"ru": "Вести бота сервиса: меню, покупки, ответы подписчикам", "en": "Run the service bot: menu, purchases and replies"}},
     {"scope": "bot:notices",
-     "why": {"ru": "Сообщать подписчикам об оплате, сроке и трафике"}},
+     "why": {"ru": "Сообщать подписчикам об оплате, сроке и трафике", "en": "Tell subscribers about payments, expiry and traffic"}},
     {"scope": "accounts:read", "objects": "subject",
-     "why": {"ru": "Показать подписчику его подписки и предложения одним экраном"}},
+     "why": {"ru": "Показать подписчику его подписки и предложения одним экраном", "en": "Show the subscriber their subscriptions, offers and balance"}},
     {"scope": "billing:invoice", "objects": "subject",
-     "why": {"ru": "Выставить счёт через кассу панели, когда подписчик нажал «Купить»"}},
+     "why": {"ru": "Выставить счёт через кассу панели, когда подписчик нажал «Купить»", "en": "Issue an invoice via the panel checkout when the subscriber asks"}},
     {"scope": "bot:chats", "optional": true, "limits": {"messages_per_day": 200},
-     "why": {"ru": "Писать персоналу об оплатах в чат, который вы выдадите аддону"}}
+     "why": {"ru": "Писать персоналу об оплатах в чат, который вы выдадите аддону", "en": "Post payments to the staff chat you grant the addon"}}
   ],
   "settings": {
     "type": "object",
@@ -46,14 +46,14 @@
         "type": "integer",
         "x-mikan-ref": "chat",
         "title": {"ru": "Чат персонала", "en": "Staff chat"},
-        "description": {"ru": "Один из чатов, выданных аддону; пусто — первый выданный"}
+        "description": {"ru": "Один из чатов, выданных аддону; пусто — первый выданный", "en": "One of the chats granted to the addon; empty means the first one"}
       },
       "status_url": {
         "type": "string",
         "format": "url",
         "x-mikan-egress": true,
         "title": {"ru": "Страница статуса сервиса", "en": "Service status page"},
-        "description": {"ru": "Кнопка «Проверить» открывает её через egress-прокси"}
+        "description": {"ru": "Кнопка «Проверить» открывает её через egress-прокси", "en": "Check opens it through the egress proxy"}
       }
     }
   },

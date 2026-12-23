@@ -205,18 +205,68 @@ func (q *Queries) ExpireExtraDevices(ctx context.Context, now int64) ([]ExpireEx
 	return items, nil
 }
 
-const expirePayments = `-- name: ExpirePayments :execrows
-UPDATE payments SET status = 'expired' WHERE status = 'pending' AND created_at < $1
-AND (external_id IS NOT NULL OR pay_url <> '' OR NOT starts_with(payload, 'web_'))
+const expirePayments = `-- name: ExpirePayments :many
+WITH due AS MATERIALIZED (
+  SELECT p.id FROM payments p
+  WHERE p.status = 'pending' AND p.created_at < $1
+    AND (p.external_id IS NOT NULL OR p.pay_url <> '' OR NOT starts_with(p.payload, 'web_'))
+  ORDER BY p.created_at LIMIT $2::INT
+  FOR UPDATE SKIP LOCKED)
+UPDATE payments SET status = 'expired' FROM due WHERE payments.id = due.id
+RETURNING payments.id, payments.provider, payments.payload, payments.external_id, payments.tg_id, payments.kind, payments.user_id, payments.tariff_id, payments.package_id, payments.tariff_name, payments.amount, payments.currency, payments.status, payments.error, payments.pay_url, payments.created_at, payments.paid_at, payments.applied_at, payments.refunded_at, payments.term_days, payments.revert
 `
 
-// Incomplete web invoices are expired under their checkout lock (web_checkout.sql).
-func (q *Queries) ExpirePayments(ctx context.Context, createdAt int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, expirePayments, createdAt)
+type ExpirePaymentsParams struct {
+	Before int64
+	Lim    int32
+}
+
+// The next lim invoices nobody paid, expired, each given once: the one that expires it. A row
+// being changed now (paid at this very moment) is left to the next pass. Incomplete web
+// invoices are expired under their checkout lock (web_checkout.sql).
+func (q *Queries) ExpirePayments(ctx context.Context, arg ExpirePaymentsParams) ([]Payment, error) {
+	rows, err := q.db.QueryContext(ctx, expirePayments, arg.Before, arg.Lim)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	items := []Payment{}
+	for rows.Next() {
+		var i Payment
+		if err := rows.Scan(
+			&i.ID,
+			&i.Provider,
+			&i.Payload,
+			&i.ExternalID,
+			&i.TgID,
+			&i.Kind,
+			&i.UserID,
+			&i.TariffID,
+			&i.PackageID,
+			&i.TariffName,
+			&i.Amount,
+			&i.Currency,
+			&i.Status,
+			&i.Error,
+			&i.PayUrl,
+			&i.CreatedAt,
+			&i.PaidAt,
+			&i.AppliedAt,
+			&i.RefundedAt,
+			&i.TermDays,
+			&i.Revert,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const findOpenPayment = `-- name: FindOpenPayment :one
@@ -275,7 +325,7 @@ func (q *Queries) FindOpenPayment(ctx context.Context, arg FindOpenPaymentParams
 const findOpenPayments = `-- name: FindOpenPayments :many
 SELECT id, provider, payload, external_id, tg_id, kind, user_id, tariff_id, package_id, tariff_name, amount, currency, status, error, pay_url, created_at, paid_at, applied_at, refunded_at, term_days, revert FROM payments
 WHERE tg_id = $1 AND tariff_id = $2 AND provider = $3 AND kind = $4
-  AND user_id IS NOT DISTINCT FROM NULLIF(CAST($5 AS BIGINT), 0)
+  AND (user_id IS NOT DISTINCT FROM NULLIF(CAST($5 AS BIGINT), 0) OR kind = 'new' AND status = 'applied')
   AND (status = 'pending' AND pay_url <> '' AND created_at > $6
     OR provider = 'balance' AND status IN ('paid', 'applied') AND created_at > $7)
 ORDER BY id DESC
@@ -292,7 +342,8 @@ type FindOpenPaymentsParams struct {
 }
 
 // The open invoices of the purchase, and its balance payments of just now: a second tap or
-// a retry of the screen gets the payment made, not a second charge.
+// a retry of the screen gets the payment made, not a second charge. The payment for a new
+// subscription has the one it made once it is applied.
 func (q *Queries) FindOpenPayments(ctx context.Context, arg FindOpenPaymentsParams) ([]Payment, error) {
 	rows, err := q.db.QueryContext(ctx, findOpenPayments,
 		arg.TgID,

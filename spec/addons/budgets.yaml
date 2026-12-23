@@ -1,7 +1,8 @@
 # Бюджеты прав аддонов (§4.6): единица, окно, умолчание, максимум и к чему применяется.
 # Умолчания — из §4.6. Максимумы с пометкой «предложение» в спецификации не заданы и ждут решения владельца.
 # window: 1s, 1m, 1h, 1d — фиксированное окно (строка addon_budget_use с window_start); null — квота или граница без окна.
-# counter: memory — частота в памяти панели на установку и эпоху; tx — условный UPDATE в транзакции действия; size — занятый объём.
+# counter: memory — частота в памяти панели на установку и эпоху; tx — условный UPDATE в транзакции действия; size — занятый объём;
+# meter — счёт того, что уже прошло: байты туннеля заранее неизвестны, поэтому предел превышается на то, что успело пройти до обрыва.
 format: 1
 budgets:
   rps:
@@ -80,8 +81,11 @@ budgets:
     window: 1d
     counter: tx
     default: 0
-    max: 1000  # предложение
-    applies: [catalog:write, inbounds:write, traffic-control:write, users:write, org:write]
+    max: 50000  # предложение
+    applies: [catalog:write, inbounds:write, traffic-control:write, users:write, org:write, users:annotate, users.fields:write, campaigns:write, pages:write]
+    note:
+      ru: "умолчание и максимум у каждой области свои, они в таблице областей: пометки и поля аддон пишет по вызову на подписку, поэтому у них 5000 и 50000"
+      en: "each scope has a default and a maximum of its own, in the table of scopes: annotations and fields take a call per subscription, so theirs are 5000 and 50000"
 
   # «Границы цены» из §4.6: диапазон цен, который задаёт админ; в сутки не расходуется.
   # Цена сверяется в пересчёте на 30 дней, иначе дешёвый длинный срок обходил бы границу.
@@ -186,6 +190,14 @@ budgets:
       ru: "у каждой области свой счётчик: посты в выданные чаты тратят бюджет bot:chats, сообщения в личные чаты по инициативе держателя — бюджет bot:holder"
       en: "each scope counts on its own: posts to granted chats spend the bot:chats budget, the holder's own-initiative private messages spend the bot:holder budget"
 
+  alerts_per_day:
+    unit: alerts
+    window: 1d
+    counter: tx
+    default: 100
+    max: 10000
+    applies: [alerts:send]
+
   recipients_per_day:
     unit: recipients
     window: 1d
@@ -197,17 +209,21 @@ budgets:
   egress_mib_per_day:
     unit: MiB
     window: 1d
-    counter: tx
+    counter: meter
     default: {community: 256, local: 256, official: 1024, verified: 1024}
     max: 10240  # предложение
     applies: [egress, net/fetch]
+    # Одна книга на прокси и net/fetch, сутки UTC.
+    note:
+      ru: "байты соединений в обе стороны вместе с TLS за сутки UTC; прокси и net/fetch тратят один бюджет. На исчерпании открытые туннели рвутся: сверх предела проходит только то, что успело пройти до обрыва"
+      en: "the bytes of connections both ways with TLS in a UTC day; the proxy and net/fetch spend one budget. When it runs out open tunnels are cut: only what passed before the cut goes over the limit"
 
   kv_mib:
     unit: MiB
     kind: quota
     window: null
     counter: size
-    default: 256  # addons.kv_limit_mib (addons/panelapi/kv.go:249-252)
+    default: 256  # addons.kv_limit_mib (addons/addonkv/limit.go)
     max: 4096  # предложение
     applies: [storage.kv]
 

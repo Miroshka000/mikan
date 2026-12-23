@@ -32,7 +32,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
-use crate::config::Config;
+use crate::config::{Config, Kind};
 use crate::lock::{self, Wait};
 use crate::ops::Install;
 use crate::panelfs;
@@ -436,11 +436,7 @@ fn apply(install: &mut Install, target: &Target, plan: Plan, say: &mut dyn FnMut
 
     // Until the database migrates, the configuration from before can come back as it was.
     let prepared = (|| -> Result<()> {
-        if !install.node {
-            setup::postgres_env(&mut install.config)?;
-        }
-        install.config.set("MIKAN_IMAGE", &target.image)?;
-        install.config.set("MIKAN_VERSION", &target.version)?;
+        prepare_settings(&mut install.config, target)?;
         docker::ensure_compose(root, &install.config)?;
         if !install.node {
             docker::postgres_ready()?;
@@ -466,6 +462,18 @@ fn apply(install: &mut Install, target: &Target, plan: Plan, say: &mut dyn FnMut
         say(&format!("Remove {} by hand: {e:#}", root.join(crate::config::LEGACY).display()));
     }
     Ok(Outcome::Running)
+}
+
+/// Puts into config what the new version runs on: its image and version, and what a panel needs
+/// and has not yet, the credentials of its database and, with addons v3 on, the key of their
+/// secrets.
+fn prepare_settings(config: &mut Config, target: &Target) -> Result<()> {
+    if config.kind() != Kind::Node {
+        setup::postgres_env(config)?;
+        setup::addon_master_key_env(config)?;
+    }
+    config.set("MIKAN_IMAGE", &target.image)?;
+    config.set("MIKAN_VERSION", &target.version)
 }
 
 /// The new version is up: the data is sealed, the units and the installer follow, and the
@@ -616,6 +624,7 @@ fn follow_new_command(say: &mut dyn FnMut(&str)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::ADDON_MASTER_KEY;
 
     #[test]
     fn schema_change_is_read_from_the_migrate_report() {
@@ -624,6 +633,40 @@ mod tests {
         assert_eq!(schema_change("PostgreSQL schema version: 1 -> 2\n"), Some((1, 2)));
         assert_eq!(schema_change("PostgreSQL schema is ready; no legacy SQLite database\n"), None);
         assert_eq!(schema_change("PostgreSQL schema version: one -> 2\n"), None);
+    }
+
+    fn target() -> Target {
+        Target { image: "new-image".into(), version: "0.5.4.0".into(), manifest: None, ahead: None }
+    }
+
+    // Without addons v3 an update prepares what it always did: the image and the version, and the
+    // database's credentials of a panel that has none. A node is no server of addons, whatever its
+    // settings say.
+    #[test]
+    fn without_addons_v3_an_update_prepares_what_it_always_did() {
+        for settings in [
+            "MIKAN_DATABASE_URL=postgresql://mikan:pw@localhost/mikan\nMIKAN_IMAGE=old-image\nMIKAN_POSTGRES_PASSWORD=pw\nMIKAN_VERSION=0.5.3.1\nPANEL_PORT=2053\n",
+            "MIKAN_ADDONS_V3=on\nMIKAN_IMAGE=old-image\nMIKAN_MODE=node\nMIKAN_VERSION=0.5.3.1\nNODE_API_PORT=25305\n",
+        ] {
+            let mut config = Config::from_env_text("x", settings).unwrap();
+            prepare_settings(&mut config, &target()).unwrap();
+            let want = settings.replace("old-image", "new-image").replace("0.5.3.1", "0.5.4.0");
+            assert_eq!(config.to_env_text().unwrap(), want);
+        }
+        let mut sqlite = Config::from_env_text("x", "MIKAN_IMAGE=old-image\nMIKAN_VERSION=0.4.4\n").unwrap();
+        prepare_settings(&mut sqlite, &target()).unwrap();
+        assert!(sqlite.get("MIKAN_POSTGRES_PASSWORD").is_some() && sqlite.get("MIKAN_DATABASE_URL").is_some());
+        assert_eq!(sqlite.get(ADDON_MASTER_KEY), None);
+    }
+
+    // With addons v3 on an update makes the key of their secrets, and the update after it keeps it.
+    #[test]
+    fn with_addons_v3_an_update_makes_the_master_key_once() {
+        let mut config = Config::from_env_text("x", "MIKAN_ADDONS_V3=on\nMIKAN_IMAGE=old-image\nMIKAN_VERSION=0.5.3.1\n").unwrap();
+        prepare_settings(&mut config, &target()).unwrap();
+        let key = config.get(ADDON_MASTER_KEY).unwrap().to_owned();
+        prepare_settings(&mut config, &target()).unwrap();
+        assert_eq!(config.get(ADDON_MASTER_KEY), Some(key.as_str()));
     }
 
     #[test]

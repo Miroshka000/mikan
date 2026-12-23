@@ -18,6 +18,7 @@ import (
 
 	"github.com/pquerna/otp/totp"
 
+	"mikan/internal/panel/addons/v3index"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
@@ -90,9 +91,10 @@ func newHarness(t *testing.T, with ...func(*Options)) *harness {
 		"apple-touch-icon.png": {Data: []byte("\x89PNG touch")},
 		"secret.txt":           {Data: []byte("not for the subscription path")},
 	}
-	// No test reaches the real registry of community addons: a closed port answers at once.
+	// No test reaches the real registry of community addons, nor what addons v3 come from: a closed
+	// port answers at once.
 	opts := Options{Version: "test", Web: web, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: h.clock, Resolve: testResolve,
-		AddonsCommunity: "http://127.0.0.1:1/index.json"}
+		AddonsCommunity: "http://127.0.0.1:1/index.json", AddonsV3Catalog: closedSite(v3index.Catalog()), AddonsV3Registry: closedSite(v3index.Registry())}
 	for _, f := range with {
 		f(&opts)
 	}
@@ -111,6 +113,12 @@ func newHarness(t *testing.T, with ...func(*Options)) *harness {
 	h.client.Jar = jar
 	h.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return h
+}
+
+// closedSite is a site of addons v3 moved to a port nobody listens on.
+func closedSite(s v3index.Site) v3index.Site {
+	s.URL = "http://127.0.0.1:1/index.v3.json"
+	return s
 }
 
 func (h *harness) do(method, path string, body any, hdr map[string]string) (*http.Response, []byte) {

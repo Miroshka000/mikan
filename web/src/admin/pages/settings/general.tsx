@@ -5,6 +5,7 @@ import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react"
 import { api, errorText, unwrap, type NodeMode, type Schemas } from "../../../api/client";
 import { qk, useLocalNode, useNodes, useUpdates } from "../../../api/hooks";
 import { Confirm } from "../../../components/overlay";
+import { Refusals } from "../../../components/refusals";
 import { QueryBoundary, StaleNotice } from "../../../components/query";
 import { useToast } from "../../../components/toast";
 import { CardHead, Disclosure, FormActions } from "../../../components/layout";
@@ -12,7 +13,7 @@ import { Button, Field, Pill, Skeleton } from "../../../components/ui";
 import { SwitchRow } from "../../../components/switch";
 import { getLocale, LOCALES, t } from "../../../i18n";
 import { commit, useDraft } from "../../../lib/draft";
-import { fieldErrors } from "../../../lib/fields";
+import { fieldErrors, looseErrors } from "../../../lib/fields";
 import { inlineMarkdown } from "../../../lib/inline-md";
 import { ago, utcHourLabel } from "../../../lib/format";
 import { ownNode } from "../../../lib/local-node";
@@ -23,6 +24,9 @@ import { Select } from "../../../components/select";
 import { lastRunText, releasePill, updateWait } from "./general-model";
 
 const serviceForm = (s: Schemas["SettingsView"]) => ({ brand: s.brand, public_host: s.public_host, domain: s.domain, support_url: s.support_url, quiet_hour_utc: s.quiet_hour_utc });
+
+/** The fields the service's card shows its refusals under: another name of the panel's that does not lead to a new address (the subscriptions' or the addons' domain) is said over the card. */
+const SERVICE_FIELDS = ["brand", "public_host", "domain", "support_url", "quiet_hour_utc"] as const;
 
 /** The panel's own look at its server's address: a move it made by itself, or one it is about to make. */
 function AddressCheck({ c }: { c: Schemas["AddressStatus"] | undefined }) {
@@ -61,6 +65,7 @@ export function ServiceCard({ s }: { s: Schemas["SettingsView"] }) {
     <section className="card glass reveal">
       <form onSubmit={submit} noValidate>
         <CardHead title={t("settings.service")} sub={t("settings.serviceSub")} />
+        <Refusals list={looseErrors(errors, SERVICE_FIELDS)} />
         <Field label={t("settings.brand")} htmlFor="s-brand" hint={t("settings.brandHint")} error={errors.brand}>
           <input id="s-brand" className="input" value={form.brand} onChange={set("brand")} maxLength={40} aria-invalid={!!errors.brand} />
         </Field>

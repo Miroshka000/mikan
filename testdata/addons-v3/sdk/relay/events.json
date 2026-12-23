@@ -1,0 +1,45 @@
+{"cases": [
+  {"name": "the calls for an event have the keys of the SDK, in every delivery the same",
+   "session": {"inbox": {"lanes": ["events"], "max_wait_ms": 25000}},
+   "handlers": {"event": [
+     {"calls": [{"op": {"id": "create-folder", "method": "POST", "path": "/api/v1/folders"}, "body": {"name": "sekret"}}, {"op": {"id": "extend-user", "method": "POST", "path": "/api/v1/users/1042/extend"}, "body": {"days": 7}}, {"op": {"id": "create-folder", "method": "POST", "path": "/api/v1/folders"}, "key": "own", "body": {"name": "sekret"}}],
+      "http": {"want": {"method": "POST", "path": "/mikan/v3/event", "headers": {"Mikan-Item": "evt:81234", "Mikan-Lane": "events", "Mikan-Lease": "l_a", "Mikan-Deadline": "600000", "Authorization": null}, "body": {"id": 81234, "lane": "events", "kind": "event", "body": {"type": "payment.paid"}}}, "status": 500}},
+     {"calls": [{"op": {"id": "create-folder", "method": "POST", "path": "/api/v1/folders"}, "body": {"name": "sekret"}}, {"op": {"id": "extend-user", "method": "POST", "path": "/api/v1/users/1042/extend"}, "body": {"days": 7}}],
+      "http": {"want": {"method": "POST", "path": "/mikan/v3/event", "headers": {"Mikan-Item": "evt:81234", "Mikan-Lease": "l_b"}}, "status": 200, "body": "taken"}}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session", "headers": {"Authorization": "Bootstrap mab_test_1"}, "body": {"sdk": "relay/1.0.0", "ref": "acme/referrals", "version": "1.4.0", "features": ["inbox.batch", "kv.batch", "ui.bundle", "relay"]}}, "reply": {}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 81234, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 81234, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/folders", "headers": {"Idempotency-Key": "evt:81234:1", "Mikan-Item": "81234", "Mikan-Api": "3.0", "Authorization": "Bearer mat_test_1"}}, "reply": {"body": {}}, "times": 2},
+     {"id": "extended", "expect": {"method": "POST", "path": "/api/v1/users/1042/extend", "headers": {"Idempotency-Key": "evt:81234:0"}, "body": {"days": 7}}, "reply": {"body": {}}, "times": 2},
+     {"id": "own", "expect": {"method": "POST", "path": "/api/v1/folders", "headers": {"Idempotency-Key": "own"}}, "reply": {"body": {}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 81234, "lease": "l_b", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 81234, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}]}}, "after": "own", "at_ms": [60000, 60000]},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 81234}}, "reply": {"body": {"upto": 81234}}}],
+   "want": {"handled": {"event": 2}}},
+  {"name": "400 and 404 pass an event over",
+   "session": {"inbox": {"lanes": ["events"], "max_wait_ms": 25000}},
+   "handlers": {"event": [{"http": {"status": 400, "body": {"code": "no_such_order"}}}, {"http": {"status": 404, "body": "404 page not found"}}, {"http": {"status": 204}}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 5, "type": "payment.paid"}}, {"id": 6, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 6, "type": "payment.paid"}}, {"id": 7, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 7, "type": "payment.paid"}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 7}}, "reply": {"body": {"upto": 7}}}],
+   "want": {"handled": {"event": 3}}},
+  {"name": "the panel's refusal by a budget, passed on, holds the event back until the budget opens",
+   "session": {"inbox": {"lanes": ["events"], "max_wait_ms": 25000}},
+   "handlers": {"event": [{"calls": [{"op": {"id": "extend-user", "method": "POST", "path": "/api/v1/users/1042/extend"}, "body": {"days": 7}, "error": "budget_exhausted"}], "http": {"status": 429, "headers": {"Retry-After": "300"}, "body": {"status": 429, "detail": "budget_exhausted"}}}, {"http": {"status": 200}}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 5, "type": "payment.paid"}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/users/1042/extend", "headers": {"Idempotency-Key": "evt:5:0"}}, "reply": {"status": 429, "headers": {"Retry-After": "300"}, "body": {"status": 429, "title": "Budget", "detail": "budget_exhausted"}}},
+     {"id": "told", "expect": {"method": "POST", "path": "/api/v1/addon/status", "body": {"status": "degraded", "code": "budget_exhausted"}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_b", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 5, "type": "payment.paid"}}]}}, "after": "told", "at_ms": [300000, 300000]},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 5}}, "reply": {"body": {"upto": 5}}}],
+   "want": {"handled": {"event": 2}}},
+  {"name": "events wait for an application that is down, and what it has begun counts as a try",
+   "session": {"inbox": {"lanes": ["events"], "max_wait_ms": 25000}},
+   "handlers": {"event": [{"http": {"down": "cut"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "cut"}}, {"http": {"status": 200}}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/status", "body": {"status": "ok"}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 600000, "body": {"id": 5, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}]}}, "times": 14},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/status", "body": {"status": "degraded", "code": "events_waiting"}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/status", "body": {"status": "ok"}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 5}}, "reply": {"body": {"upto": 5}}}],
+   "want": {"handled": {"event": 14}}}
+]}

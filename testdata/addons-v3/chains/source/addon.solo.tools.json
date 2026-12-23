@@ -1,0 +1,32 @@
+{
+  "format": 3,
+  "publisher": {
+    "key": "ed25519:MCowBQYDK2VwAyEAG8MAemfoJrrLEal0qogaQpguxtyidEW89XTKlTeHa20=",
+    "ns": "solo"
+  },
+  "ref": "solo/tools",
+  "versions": [
+    {
+      "digest": "sha256:39a79b71213e1413365b8c38b9114460156ae8a5466a1953fc802929e841c96c",
+      "manifest_sha256": "7c7627fbc96556d39ff2889b8cca211a22a719da5387ed7e555f860f1c956895",
+      "manifest_sig": "oFgoJSxsguFpU6loY+fuvM4INkGEzKHRyontRBZdGFCqz/JlxU9EwY3aNUd/Fmmtso2pQcrxzk+2cmkAzWH0Bw==",
+      "published_at": "2026-06-01T10:00:00Z",
+      "source": {
+        "commit": "687d66eb9d55ddd33c7f05581c82717089ef0faf",
+        "repo": "github.com/solo/tools"
+      },
+      "version": "0.1.0"
+    },
+    {
+      "digest": "sha256:a9abcc7d4f66fe8716d9dfcffe654d6c11fb3e185e526e77986c0377fc7d1c92",
+      "manifest_sha256": "1ada4a8ddb909861f98c80591adb1b1a50b8f2c0435a32aa17c13a1570301fd2",
+      "manifest_sig": "vaawZhE97O5va5ukkGoFAR5S6TnmZSJcHtkefF52s6mJhSD6uDNJcN0SDLsX3O2UFkOv5cWwutEHadTebGaeAQ==",
+      "published_at": "2026-06-01T10:00:00Z",
+      "source": {
+        "commit": "dd8d9258217442e61e7b98825a3ffd77b8d02b15",
+        "repo": "github.com/solo/tools"
+      },
+      "version": "0.2.0"
+    }
+  ]
+}

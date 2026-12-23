@@ -8,7 +8,11 @@ import (
 
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/store"
+	"mikan/internal/panel/store/db"
 )
+
+// issued is the within of a session that writes nothing besides its token.
+func issued(*db.Queries) error { return nil }
 
 func accessRecord(token, iid string, epoch int64, at time.Time) v3auth.AccessRecord {
 	return v3auth.AccessRecord{
@@ -25,11 +29,11 @@ func TestIssueAccessKeepsNewestOfEpoch(t *testing.T) {
 	at := time.Unix(1_800_000_000, 0)
 	// Three in the same second: the order of issue, not created_at, says which is oldest.
 	for _, tok := range []string{"mat_a", "mat_b", "mat_c"} {
-		if err := tokens.IssueAccess(ctx, accessRecord(tok, "subs", 2, at), v3auth.LiveAccessPerEpoch); err != nil {
+		if err := tokens.IssueAccess(ctx, accessRecord(tok, "subs", 2, at), v3auth.LiveAccessPerEpoch, issued); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := tokens.IssueAccess(ctx, accessRecord("mat_prev", "subs", 1, at), v3auth.LiveAccessPerEpoch); err != nil {
+	if err := tokens.IssueAccess(ctx, accessRecord("mat_prev", "subs", 1, at), v3auth.LiveAccessPerEpoch, issued); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tokens.AccessByHash(ctx, hashOf("mat_a")); !errors.Is(err, v3auth.ErrNotFound) {
@@ -52,19 +56,42 @@ func TestTokensKeepOnlyHashes(t *testing.T) {
 	addInstall(t, st, "subs", 3)
 	rec := accessRecord("mat_x", "subs", 1, time.Unix(1_800_000_000, 0))
 	rec.Hash = "mat_" + rec.Hash[:43]
-	if err := NewTokens(st).IssueAccess(context.Background(), rec, 2); err == nil {
+	if err := NewTokens(st).IssueAccess(context.Background(), rec, 2, issued); err == nil {
 		t.Fatal("a raw token was stored")
 	}
 }
 
 func TestIssueAccessForUnknownInstallFails(t *testing.T) {
 	st := openStore(t)
-	if err := NewTokens(st).IssueAccess(context.Background(), accessRecord("mat_x", "nobody", 1, time.Now()), 2); err == nil {
+	if err := NewTokens(st).IssueAccess(context.Background(), accessRecord("mat_x", "nobody", 1, time.Now()), 2, issued); err == nil {
 		t.Fatal("a token of no installation was stored")
 	}
 }
 
-func TestDeleteInstallTokensDropsTokensAndInteractions(t *testing.T) {
+// A within that fails stores no token: the handshake's transaction commits whole or not at all.
+func TestIssueAccessStoresNothingWhenWithinFails(t *testing.T) {
+	st := openStore(t)
+	addInstall(t, st, "subs", 3)
+	refused := errors.New("refused")
+	rec := accessRecord("mat_x", "subs", 1, time.Unix(1_800_000_000, 0))
+	err := NewTokens(st).IssueAccess(context.Background(), rec, 2, func(q *db.Queries) error {
+		if err := q.SetAddonInstallState(context.Background(), db.SetAddonInstallStateParams{Iid: "subs", State: "stopped", UpdatedAt: 2}); err != nil {
+			return err
+		}
+		return refused
+	})
+	if !errors.Is(err, refused) {
+		t.Fatalf("err = %v, want the refusal", err)
+	}
+	if n := countRows(t, st, `SELECT count(*) FROM addon_tokens`); n != 0 {
+		t.Fatalf("%d tokens stored", n)
+	}
+	if n := countRows(t, st, `SELECT count(*) FROM addon_installs WHERE state = 'running'`); n != 1 {
+		t.Fatal("the write of within stayed")
+	}
+}
+
+func TestDropInstallTokensDropsTokensAndInteractions(t *testing.T) {
 	st := openStore(t)
 	addInstall(t, st, "subs", 3)
 	addInstall(t, st, "other", 3)
@@ -72,15 +99,15 @@ func TestDeleteInstallTokensDropsTokensAndInteractions(t *testing.T) {
 	ctx := context.Background()
 	at := time.Unix(1_800_000_000, 0)
 	for _, r := range []v3auth.AccessRecord{accessRecord("mat_1", "subs", 1, at), accessRecord("mat_2", "subs", 2, at), accessRecord("mat_o", "other", 1, at)} {
-		if err := tokens.IssueAccess(ctx, r, 2); err != nil {
+		if err := tokens.IssueAccess(ctx, r, 2, issued); err != nil {
 			t.Fatal(err)
 		}
 	}
 	addInteraction(t, st, "itx_s", "subs", 1_800_000_900)
 
-	n, err := tokens.DeleteInstallTokens(ctx, "subs")
-	if err != nil || n != 2 {
-		t.Fatalf("dropped %d, %v; want 2", n, err)
+	n, interactions, err := dropInstallTokens(ctx, st.Q, "subs")
+	if err != nil || n != 2 || interactions != 1 {
+		t.Fatalf("dropped %d tokens and %d interactions, %v; want 2 and 1", n, interactions, err)
 	}
 	if _, err := tokens.AccessByHash(ctx, hashOf("mat_1")); !errors.Is(err, v3auth.ErrNotFound) {
 		t.Fatalf("token after suspension: err = %v", err)

@@ -12,7 +12,8 @@ use anyhow::{Context, Result, bail};
 
 use super::check::secret_leftover;
 use super::{
-    DUMP, PRE_POSTGRES, PRE_RESTORE, PRE_UPDATE, SQLITE, SQLITE_COPY, SQLITE_SHM, SQLITE_WAL, TOP, dump_postgres, exists, panel_name,
+    ADDONS_MOMENT, DUMP, PRE_POSTGRES, PRE_RESTORE, PRE_UPDATE, SQLITE, SQLITE_COPY, SQLITE_SHM, SQLITE_WAL, TOP, dump_postgres, exists,
+    panel_name,
 };
 use crate::clock::Utc;
 use crate::config::{self, Config};
@@ -89,12 +90,13 @@ pub(super) enum Squeeze {
 
 /// What tar leaves out of every archive. What the node's panel and the updater say to each
 /// other (data/node/update) is of the moment: a restore must not bring back an old request,
-/// or a status that says an update runs. The panel's own directory is not a member at all.
+/// or a status that says an update runs. The panel's own directory is not a member at all. The
+/// same goes for what the panel and this host say of addons v3 (ADDONS_MOMENT).
 /// A secret's write cut short leaves its temporary file in secrets/, which is no secret: each
 /// goes by its own name, as a pattern matches below any directory in GNU's tar and BusyBox's
 /// alike, and only GNU's takes --anchored.
 fn excludes(root: &Path) -> Vec<String> {
-    let mut out = vec!["--exclude=data/node/update".to_owned()];
+    let mut out: Vec<String> = ["data/node/update"].iter().chain(&ADDONS_MOMENT).map(|path| format!("--exclude={path}")).collect();
     if let Ok(dir) = fs::read_dir(root.join(config::SECRETS)) {
         out.extend(
             dir.flatten()

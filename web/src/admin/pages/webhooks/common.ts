@@ -28,7 +28,7 @@ export const eventLabel = (type: string) => tMaybe(`webhooks.events.${type}`) ??
 const GROUPS = ["payments", "subscribers", "devices", "nodes", "other"] as const;
 export type Group = (typeof GROUPS)[number];
 
-const GROUP_OF: Record<string, Group> = { payment: "payments", balance: "payments", user: "subscribers", traffic: "subscribers", trial: "subscribers", device: "devices", node: "nodes" };
+const GROUP_OF: Record<string, Group> = { payment: "payments", balance: "payments", promo: "payments", user: "subscribers", account: "subscribers", traffic: "subscribers", trial: "subscribers", device: "devices", node: "nodes", inbound: "nodes" };
 
 /** The event types as the picker lists them: by what they are about, each section in the API's order. */
 export function groupedTypes(types: string[]): { group: Group; types: string[] }[] {

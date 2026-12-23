@@ -13,7 +13,7 @@ HTTP header names are case-insensitive, so read them without regard to case. The
 
 ## Request
 
-A subscription is served at the link the panel gives the client, on `GET`. A `HEAD` request returns the headers of the term, traffic, page, announcement, binding, branding and Happ, the client group's own headers and a response rule's headers, without a body: this is how apps learn the term and traffic. `Content-Type`, `Content-Disposition`, `X-Mikan-Groups`, `X-Mikan-Conn`, `X-Mikan-Sections`, `X-Bypass-Preset`, `routing` and the reason headers of a notice in place of the servers are not on it, on `HEAD` the panel neither binds a device nor hands out keys, and a `HEAD` does not go into the request log.
+A subscription is served at the link the panel gives the client, on `GET`. A `HEAD` request returns the headers of the term, traffic, page, announcement, move, binding, branding and Happ, the client group's own headers and a response rule's headers, without a body: this is how apps learn the term and traffic. `Content-Type`, `Content-Disposition`, `X-Mikan-Groups`, `X-Mikan-Conn`, `X-Mikan-Sections`, `X-Bypass-Preset`, `routing` and the reason headers of a notice in place of the servers are not on it, on `HEAD` the panel neither binds a device nor hands out keys, and a `HEAD` does not go into the request log.
 
 What the panel reads from the request:
 
@@ -121,7 +121,7 @@ curl -sS -D - -o /dev/null \
 
 ## Answer
 
-The headers of the term and traffic, page and announcement, binding, branding and Happ, and the client group's own headers go with a profile and with a notice in place of the servers (see [A notice in place of the servers](#a-notice-in-place-of-the-servers)), and `Content-Disposition`, `X-Mikan-Groups`, `X-Mikan-Sections` and `X-Bypass-Preset` go with a profile only; for `routing` see [Happ and INCY](#happ-and-incy). On `HEAD` all go except `Content-Type`, `Content-Disposition`, `X-Mikan-Groups`, `X-Mikan-Conn`, `X-Mikan-Sections`, `X-Bypass-Preset`, `routing` and the reason headers of the binding table. An example answer to the request above with binding, support and an announcement turned on:
+The headers of the term and traffic, page and announcement, move, binding, branding and Happ, and the client group's own headers go with a profile and with a notice in place of the servers (see [A notice in place of the servers](#a-notice-in-place-of-the-servers)), and `Content-Disposition`, `X-Mikan-Groups`, `X-Mikan-Sections` and `X-Bypass-Preset` go with a profile only; for `routing` see [Happ and INCY](#happ-and-incy). On `HEAD` all go except `Content-Type`, `Content-Disposition`, `X-Mikan-Groups`, `X-Mikan-Conn`, `X-Mikan-Sections`, `X-Bypass-Preset`, `routing` and the reason headers of the binding table. An example answer to the request above with binding, support and an announcement turned on:
 
 ```http
 HTTP/1.1 200 OK
@@ -174,6 +174,21 @@ The fields of `Subscription-Userinfo`:
 `Announce` is the **Announcement** field (or a client group's own announcement) with the same variables as the title. Apps get it as one line of up to 200 characters: line breaks turn into spaces. INCY, Mikan, Kabosu and SMProxy are the exception: they get up to 5 lines with their indents, up to 200 characters in all. On the subscription page and in the Mini App the announcement is longer: up to 10 lines and 1000 characters. Without an announcement there is neither `Announce` nor `Announce-Url`.
 
 `Announce-Url` is the **Announcement link**: `https://` or `tg://`, by the same rules as `Support-Url`.
+
+### Moving a subscription
+
+:::note[New in 0.5.4.0]
+The panel sends these headers from 0.5.4.0.
+:::
+
+| Header | Value |
+|---|---|
+| `X-Subscription-Url` | the subscription's link at the new address, only when one is set |
+| `X-Subscription-Fallback-Url` | the subscription's link at the spare address, only when one is set |
+
+The addresses are set in **Settings → Subscription → Moving subscriptions**, see [Moving subscriptions](/mikan/en/subscriptions/domain/#moving-subscriptions). The link is the one the panel hands the client now, with the same secret path and token, at another address: `https://<address>/<path>/<token>`, with the port when it is not 443. The old link of a client brought over from another panel gets the client's mikan link in the header.
+
+An app that reads these headers fetches the subscription at `X-Subscription-Url` and changes the profile's link only when the subscription opens there; otherwise it tries again at the next update. It remembers `X-Subscription-Fallback-Url` from its last good update and moves there when its own link stops answering. Mikan and Kabosu take both headers only from a subscription fetched over `https`. Which apps read them is in the More column of [Compatible apps](/mikan/en/subscriptions/compatible-apps/).
 
 ### Device binding
 

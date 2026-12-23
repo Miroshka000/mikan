@@ -5,7 +5,7 @@ description: Moving users from Marzban, PasarGuard, Remnawave and 3x-ui, the acc
 
 import { Steps } from '@astrojs/starlight/components';
 
-**Settings → Import** moves users from Marzban, PasarGuard, Remnawave or 3x-ui. You do not need access to the old panel's database: everything goes through its API, and the old panel itself is not changed. The whole move in order, from installing to turning the old panel off: [Moving to mikan](/mikan/en/start/migrate/).
+Users from Marzban, PasarGuard, Remnawave or 3x-ui move to mikan with their term, traffic and device limit, and their old subscription links keep working. The import is in **Settings → Import**. You do not need access to the old panel's database: everything goes through its API, and the old panel itself is not changed. The whole move in order, from installing to turning the old panel off: [Moving to mikan](/mikan/en/start/migrate/).
 
 ## Move users
 
@@ -61,6 +61,8 @@ For clients to change nothing, point the old domain at the mikan server and set 
 - Set the subscription port in **Settings → Subscription** if the old panel served subscriptions on a different port.
 
 The bot accepts old links, and the user card shows the old link (Remnawave, 3x-ui) or that it works. Reissuing a link disables the old one too.
+
+An old Remnawave or 3x-ui link rests on one token. When it is too short or plain to be a secret (under 16 characters, or with characters other than Latin letters, digits, `_` and `-`), mikan does not take it over, and the user comes without the old link. "Check" and the import's report show how many on the "without the old link" line, with the first names. To find all of them, look in the old panel for the same sign: a subscription token (Remnawave's short UUID, 3x-ui's `subId`) under 16 characters or with other characters. Send these people new links.
 
 ## The Bedolaga sales bot
 

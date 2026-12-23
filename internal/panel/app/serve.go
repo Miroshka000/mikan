@@ -25,6 +25,7 @@ import (
 	"mikan/internal/nodeapi"
 	"mikan/internal/nodetls"
 	"mikan/internal/panel/acme"
+	"mikan/internal/panel/addons/v3net"
 	"mikan/internal/panel/autotune"
 	"mikan/internal/panel/config"
 	"mikan/internal/panel/dnscheck"
@@ -50,6 +51,9 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	// The last lines of the log, secrets cut out, for the Diagnostics page.
 	logs := logbuf.New(logbuf.DefaultLines)
 	logger := slog.New(logs.Handler(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel})))
+	if limit := limitMemory(cgroupRoot); limit > 0 {
+		logger.Info("soft memory limit", "mib", limit>>20)
+	}
 	dsn, err := store.DatabaseURL()
 	if err != nil {
 		return err
@@ -91,12 +95,16 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	// Behind a proxy the client's address is read from X-Forwarded-For, of the proxies on
 	// this server and its private networks and of those named in MIKAN_TRUSTED_PROXIES.
 	server.SetTrustedProxies(cfg.TrustedProxies)
+	v3net.Set(cfg.AddonsSubnet) // never of the addons' bridge, nor does a webhook go there
 	if cfg.TrustProxy {
 		logger.Info("X-Forwarded-For is read from proxies on this server, on its private networks and in MIKAN_TRUSTED_PROXIES", "networks", len(cfg.TrustedProxies))
 	}
-	opts := Options{Version: version, Web: web, TrustProxy: cfg.TrustProxy, SupportOff: cfg.SupportOff, LocalNodeOff: cfg.LocalNodeOff, Log: logger, Now: time.Now,
+	opts := Options{Version: version, Web: web, TrustProxy: cfg.TrustProxy, SupportOff: cfg.SupportOff, LocalNodeOff: cfg.LocalNodeOff, AddonsV3: cfg.AddonsListen != "", Log: logger, Now: time.Now,
 		Autotune: autotune.DefaultOptions().Scaled(cfg.AutotuneScale), TelegramAPI: cfg.TelegramAPI,
 		DataDir: cfg.DataDir, Dev: cfg.Dev, Releases: updates.Fetch(release.IndexURL, release.LatestURL), DNS: dnscheck.New(), Reach: reach.New("", nil, time.Now), Geo: ipgeo.New(nil, time.Now), Logs: logs}
+	if opts.AddonsV3Catalog, opts.AddonsV3Registry, err = devAddonSites(cfg); err != nil {
+		return err
+	}
 	botURL := cfg.SupportBotURL
 	if botURL == "" {
 		botURL = support.DefaultBotURL
@@ -106,19 +114,26 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 		return fmt.Errorf("MIKAN_SUPPORT_BOT_URL: %w", err)
 	}
 	opts.SupportBot = bot
+	if opts.AddonsV3 {
+		opts.AddonKeys = loadAddonKeys(logger)
+	}
 	nodesDir := filepath.Join(tlsDir, "nodes")
 	nodeCerts := tlscert.NewNodeStore(filepath.Join(tlsDir, "custom-nodes"), time.Now)
 	opts.NodeCerts = nodeCerts
+	opts.EgressPolicy, opts.EgressSpool = config.EgressDirs()
+	opts.AddonsSubnet = cfg.AddonsSubnet
 	set := settings.New(st.Q)
 	var (
-		certs     *acme.Manager
-		subCerts  *acme.Manager
-		formers   *acme.Formers
-		nodesACME *acme.Nodes
+		certs       *acme.Manager
+		subCerts    *acme.Manager
+		addonsCerts *acme.Manager
+		formers     *acme.Formers
+		nodesACME   *acme.Nodes
 	)
-	// The subscription domain gets its own certificate. With a domain the panel answers its
-	// own names alone, a client on its server that names nothing (the health check) gets the
-	// local certificate; at its address alone, clients that name another get the panel's.
+	// The subscription domain and the addons' domain get their own certificates. With a
+	// domain the panel answers its own names alone, a client on its server that names nothing
+	// (the health check) gets the local certificate; at its address alone, clients that name
+	// another get the panel's.
 	local, err := tlscert.NewLocalCert(time.Now())
 	if err != nil {
 		return fmt.Errorf("tls: %w", err)
@@ -127,16 +142,20 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	if err != nil {
 		return err
 	}
-	names := &tlscert.BySNI{Panel: holder, Sub: &tlscert.Holder{}, Local: local}
+	names := &tlscert.BySNI{Panel: holder, Sub: &tlscert.Holder{}, Addons: &tlscert.Holder{}, Local: local}
 	names.SetPanelName(address.Domain)
+	names.SetAddonsName(address.AddonsName())
 	if !address.SubExternal {
 		names.SetName(address.SubDomain)
 	}
 	if !cfg.Dev {
 		certs = acme.New(cfg.DataDir, holder, self, set, logger, time.Now)
-		subCerts = acme.NewSub(cfg.DataDir, names.Sub, set, certs.Challenge(), logger, time.Now)
+		subCerts = acme.NewExtra(cfg.DataDir, acme.SubDomain, names.Sub, set, certs.Challenge(), logger, time.Now)
 		subCerts.Load(ctx)
 		opts.SubCerts = subCerts
+		addonsCerts = acme.NewExtra(cfg.DataDir, acme.AddonsDomain, names.Addons, set, certs.Challenge(), logger, time.Now)
+		addonsCerts.Load(ctx)
+		opts.AddonsCerts = addonsCerts
 		// The certificate already on disk is served before the nodes are first synced: links
 		// drop the pin once it is public, so the local node must start with it too.
 		certs.Load(ctx)
@@ -250,7 +269,7 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	if paths.Admin == "" {
 		logger.Warn("panel is not initialized yet: run `mikan admin bootstrap`")
 	}
-	subPort.SetHandler(p.SubOnly())
+	subPort.SetHandler(p.SubHandler)
 	if port, _, err := settings.Get[int](ctx, settings.New(st.Q), settings.KeySubPort); err == nil {
 		subPort.Start(port)
 	}
@@ -270,14 +289,17 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 		}
 	}()
 	running.Go(func() { p.Run(workers) })
-	running.Go(func() {
-		if err := serveAddonListener(workers, cfg.AddonsListen, p.addonsAPI); err != nil {
-			logger.Error("addon listener stopped", "err", err)
-		}
-	})
+	if addrs := cfg.AddonListeners(); len(addrs) > 0 {
+		running.Go(func() {
+			if err := p.addonServer(addrs).run(workers); err != nil {
+				logger.Error("addon listener stopped", "err", err)
+			}
+		})
+	}
 	if certs != nil {
 		running.Go(func() { certs.Run(workers) })
 		running.Go(func() { subCerts.Run(workers) })
+		running.Go(func() { addonsCerts.Run(workers) })
 		running.Go(func() { formers.Run(workers) })
 		running.Go(func() { nodesACME.Run(workers) })
 		// kill -HUP (an external tool's renewal hook) serves a new custom certificate now.
@@ -292,12 +314,13 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 				case <-hup:
 					certs.Renew()
 					subCerts.Renew()
+					addonsCerts.Renew()
 				}
 			}
 		})
 	}
 
-	httpSrv := httpServer(subDomainRouter{names: names, sub: p.SubOnly(), all: p.Handler})
+	httpSrv := httpServer(p.Handler)
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err

@@ -1,0 +1,22 @@
+{"cases": [
+  {"name": "a hundred reads keep to twenty a second",
+   "session": {"inbox": {"lanes": ["interactive"], "max_wait_ms": 25000}, "grant": {"rev": 7, "state": "active", "scopes": [{"scope": "alerts:send"}, {"scope": "users:read", "objects": "subject"}, {"scope": "users:grant", "objects": "event"}], "inactive": [{"scope": "bot:send", "reason": "phase"}]}},
+   "handlers": {"ui.rpc": [{"calls": [{"op": {"id": "get-addon-settings", "method": "GET", "path": "/api/v1/addon/settings", "rate": "protocol"}, "times": 100}], "result": {"done": true}}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["interactive"]}}, "reply": {"body": {"items": [{"id": "call_1", "lease": "l_r", "lane": "interactive", "kind": "ui.rpc", "deadline_ms": 15000, "ctx": {"page": "stats"}, "body": {"method": "summary", "params": {"q": "sekret"}}}]}}},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/settings"}, "reply": {"body": {}}, "times": 20, "at_ms": [0, 1000]},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/settings"}, "reply": {"body": {}}, "times": 20, "at_ms": [0, 2000]},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/settings"}, "reply": {"body": {}}, "times": 20, "at_ms": [1000, 3000]},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/settings"}, "reply": {"body": {}}, "times": 20, "at_ms": [2000, 4000]},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/settings"}, "reply": {"body": {}}, "times": 20, "at_ms": [3000, 5000]},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_r", "body": {"ok": true, "result": {"done": true}}}, "reply": {"status": 204}, "at_ms": [4000, 6000]}]},
+  {"name": "five changes a second",
+   "session": {"inbox": {"lanes": ["interactive"], "max_wait_ms": 25000}, "grant": {"rev": 7, "state": "active", "scopes": [{"scope": "alerts:send"}, {"scope": "users:read", "objects": "subject"}, {"scope": "users:grant", "objects": "event"}], "inactive": [{"scope": "bot:send", "reason": "phase"}]}},
+   "handlers": {"ui.rpc": [{"calls": [{"op": {"id": "send-addon-alert", "method": "POST", "path": "/api/v1/addon/alerts", "scope": "alerts:send", "idempotency": true}, "body": {"text": "sekret"}, "times": 11}], "result": {"done": true}}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["interactive"]}}, "reply": {"body": {"items": [{"id": "call_1", "lease": "l_r", "lane": "interactive", "kind": "ui.rpc", "deadline_ms": 15000, "ctx": {"page": "stats"}, "body": {"method": "summary", "params": {"q": "sekret"}}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/alerts"}, "reply": {"body": {}}, "times": 5, "at_ms": [0, 0]},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/alerts"}, "reply": {"body": {}}, "times": 5, "at_ms": [1000, 1000]},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/alerts"}, "reply": {"body": {}}, "at_ms": [2000, 2000]},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_r", "body": {"ok": true, "result": {"done": true}}}, "reply": {"status": 204}}]}
+]}

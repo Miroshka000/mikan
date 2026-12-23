@@ -7,9 +7,9 @@ description: Что такое протокол аддонов v3 для авт�
 Аддоны v3 ещё не вышли. Это документация по утверждённой спецификации для тех, кто готовит аддон заранее. До беты детали могут уточняться; изменения записываются в [историю изменений](/mikan/addons-v3/changelog/).
 :::
 
-v3 — единственный протокол аддонов mikan с релиза v3. Протоколы v1 и v2 удаляются в том же релизе: переходного периода и прослойки v2 поверх v3 нет. На запрос по протоколу v2 панель v3 отвечает 410 `protocol_removed`.
-
 Этот раздел для тех, кто пишет аддоны: бота-держателя, страницу в админке, обработчик событий. Если у вас аддон на v2, начните с [перехода с v2](/mikan/addons-v3/migrate-v2/).
+
+v3 — единственный протокол аддонов mikan с релиза v3. Протоколы v1 и v2 удаляются в том же релизе: переходного периода и прослойки v2 поверх v3 нет. На запрос по протоколу v2 панель v3 отвечает 410 `protocol_removed`.
 
 ## Что такое аддон v3
 
@@ -88,10 +88,11 @@ v3 — единственный протокол аддонов mikan с рел�
 
 - [Переход с v2](/mikan/addons-v3/migrate-v2/) — что менять в аддоне v2: права, методы, события, ссылки, данные.
 - [Манифест](/mikan/addons-v3/manifest/) — `mikan.addon.json`: поля, права, `contributes`, настройки и секреты.
+- [Подпись манифеста](/mikan/addons-v3/publish/) — ключ издателя, подпись и файл `.sig` командами OpenSSL, пока нет CLI.
 - [Рантайм](/mikan/addons-v3/runtime/) — контейнер, токены, очередь `inbox`, жизненный цикл.
 - [Бот](/mikan/addons-v3/bot/) — держатель бота, плейсхолдеры, уведомления, выданные чаты.
 - [Прокси](/mikan/addons-v3/proxy/) — выход в интернет из Go, Node и Python.
 - [Свой бот](/mikan/addons-v3/own-bot/) — бот админа на любом фреймворке без SDK.
 - [Примеры](/mikan/addons-v3/examples/) — держатель бота на Go, TypeScript и Python.
-- Справочник: [области](/mikan/addons-v3/reference/scopes/), [операции](/mikan/addons-v3/reference/operations/), [события](/mikan/addons-v3/reference/events/), [ошибки](/mikan/addons-v3/reference/errors/), [бюджеты](/mikan/addons-v3/reference/budgets/), [методы Bot API](/mikan/addons-v3/reference/bot-methods/).
+- Справочник: [области](/mikan/addons-v3/reference/scopes/), [операции](/mikan/addons-v3/reference/operations/), [события](/mikan/addons-v3/reference/events/), [ошибки](/mikan/addons-v3/reference/errors/), [бюджеты](/mikan/addons-v3/reference/budgets/), [методы Bot API](/mikan/addons-v3/reference/bot-methods/), [выход в сеть и секреты](/mikan/addons-v3/reference/egress/).
 - [История изменений](/mikan/addons-v3/changelog/) — что поменялось в этой документации.

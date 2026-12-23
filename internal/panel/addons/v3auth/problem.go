@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
@@ -39,6 +42,22 @@ func NewProblem(code addonauth.Code, lang spec.Lang) *Problem {
 	return &Problem{Type: problemType, Title: http.StatusText(e.Status), Status: e.Status, Detail: e.Code, Hint: e.Hint.In(lang)}
 }
 
+// RateLimitedProblem is 429 rate_limited naming the limit that ran out in errors[0].value: a
+// rate of budgets.yaml (rps, mutations), the sessions of a minute or the polls an installation
+// may hold.
+func RateLimitedProblem(limit string, lang spec.Lang) *Problem {
+	p := NewProblem(addonauth.CodeRateLimited, lang)
+	p.Errors = []*huma.ErrorDetail{{Message: string(addonauth.CodeRateLimited), Value: limit}}
+	return p
+}
+
+// RateLimited is RateLimitedProblem for a service or handler to return, with Retry-After in
+// whole seconds, at least one; its hint is English until the handler calls SetLang.
+func RateLimited(limit string, wait time.Duration) error {
+	secs := max(1, int64(math.Ceil(wait.Seconds())))
+	return huma.ErrorWithHeaders(RateLimitedProblem(limit, spec.LangEn), http.Header{"Retry-After": {strconv.FormatInt(secs, 10)}})
+}
+
 // SetLang puts the hint into lang: the services refuse in English, as they do not know the
 // request's language, and the handler that writes the refusal asks for the reader's. It
 // changes p in place, so an error that wraps it keeps its headers (Retry-After).
@@ -54,7 +73,7 @@ func (p *Problem) SetLang(lang spec.Lang) {
 func (p *Problem) MarshalJSON() ([]byte, error) {
 	type plain Problem // the same fields without this method
 	out := plain(*p)
-	out.Hint = p.filledHint()
+	out.Hint = p.FilledHint()
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false) // a hint shows {{mikan:import:<app>}} as it is
@@ -64,10 +83,10 @@ func (p *Problem) MarshalJSON() ([]byte, error) {
 	return bytes.TrimRight(b.Bytes(), "\n"), nil
 }
 
-// filledHint is the hint with errors[0].value in its placeholder. A refusal that has no value
-// to give, such as a suspension the admin gave no reason for, loses the aside " ({reason})"
-// rather than show the author a template; any other placeholder stays.
-func (p *Problem) filledHint() string {
+// FilledHint is the hint with errors[0].value in its placeholder, as MarshalJSON writes it. A refusal
+// that has no value to give, such as a suspension the admin gave no reason for, loses the aside
+// " ({reason})" rather than show the author a template; any other placeholder stays.
+func (p *Problem) FilledHint() string {
 	e, ok := spec.Errors[p.Detail]
 	if !ok || e.Value == "" {
 		return p.Hint
@@ -77,6 +96,16 @@ func (p *Problem) filledHint() string {
 		return strings.ReplaceAll(p.Hint, " ("+placeholder+")", "")
 	}
 	return strings.ReplaceAll(p.Hint, placeholder, fmt.Sprint(p.Errors[0].Value))
+}
+
+// WithValue puts value into errors[0] under the name errors.yaml gives the code's value (the
+// reason of grant_suspended): the addon reads it there, and the hint's placeholder shows it.
+// An empty value names nothing, and the hint loses its aside.
+func (p *Problem) WithValue(value string) *Problem {
+	if value != "" {
+		p.Errors = []*huma.ErrorDetail{{Location: spec.Errors[p.Detail].Value, Message: p.Detail, Value: value}}
+	}
+	return p
 }
 
 func (p *Problem) Error() string { return p.Detail }

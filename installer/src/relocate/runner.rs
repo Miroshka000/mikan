@@ -9,8 +9,8 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
-use super::{Runner, UPDATE_TIMER};
-use crate::{docker, lock, release, system};
+use super::{Runner, old};
+use crate::release;
 
 /// The move through the system's ssh and this server.
 pub(super) struct System {
@@ -73,13 +73,7 @@ impl Runner for System {
     }
 
     fn stop_old(&mut self) -> Result<()> {
-        let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
-        crate::addon::down();
-        docker::compose_run(&["stop"])?;
-        if Path::new("/etc/systemd/system").join(UPDATE_TIMER).exists() {
-            system::run_quiet("systemctl", &["disable", "--now", UPDATE_TIMER]).context("turn the daily update off")?;
-        }
-        Ok(())
+        old::stop()
     }
 
     fn latest_stable(&mut self) -> Result<String> {
