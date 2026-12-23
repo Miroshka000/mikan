@@ -157,6 +157,10 @@ func TestAddonActionKeepsItsKey(t *testing.T) {
 			action.Undone(ctx)
 			return errors.Join(err, huma.Error502BadGateway("provider"))
 		}, first: 502, again: 502, detail: "provider", changed: 2},
+		{name: "done, something else taken back on the way", do: func(w *changeWorld, ctx context.Context) error {
+			action.Undone(ctx)
+			return w.change(ctx)
+		}, first: 200, again: 200, changed: 1, used: 1},
 		{name: "refused", do: func(*changeWorld, context.Context) error { return huma.Error409Conflict("no") },
 			first: 409, again: 409, detail: "no"},
 		{name: "rolled back", do: func(w *changeWorld, ctx context.Context) error {

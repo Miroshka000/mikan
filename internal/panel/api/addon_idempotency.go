@@ -211,11 +211,11 @@ func (h *handlers) addonAfterAction(ctx huma.Context, a *addonAction, held *held
 		outcome.failed = errOutcomeUnknown
 	}
 	switch {
-	case outcome.happened && a.ledger.Undone():
-		h.addonTakeBack(bg, op, a)
 	case outcome.happened && done:
 		h.addonDone(bg, ctx, a, held)
 		return
+	case outcome.happened && a.ledger.Undone():
+		h.addonTakeBack(bg, op, a)
 	case outcome.failed != nil:
 		h.addonRefund(bg, op, a, h.refuseAction(ctx, outcome.failed))
 		return
@@ -288,7 +288,7 @@ func refundAll(ctx context.Context, budgets v3auth.BudgetStore, q *db.Queries, s
 }
 
 // addonTakeBack frees the key of an action its handler took back after the commit (action.Undone)
-// and returns all it spent: a retry runs it anew. The line of the journal stays.
+// and refused, and returns all it spent: a retry runs it anew. The line of the journal stays.
 func (h *handlers) addonTakeBack(ctx context.Context, op string, a *addonAction) {
 	err := a.gate.Tx(ctx, func(q *db.Queries) error {
 		if err := a.gate.Idempotency.Release(ctx, q, a.call.iid, a.call.key); err != nil {
