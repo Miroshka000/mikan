@@ -187,13 +187,22 @@ func tooManyAttempts(wait time.Duration) error {
 // verifyPassword runs the password hash. Each run takes 64 MiB: only a few at a time, so
 // a burst of logins queues instead of exhausting the server's memory.
 func (h *handlers) verifyPassword(ctx context.Context, password, hash string) (bool, error) {
-	select {
-	case h.hashSem <- struct{}{}:
-	case <-ctx.Done():
-		return false, ctx.Err()
+	release, err := takeSlot(ctx, h.hashSem)
+	if err != nil {
+		return false, err
 	}
-	defer func() { <-h.hashSem }()
+	defer release()
 	return auth.VerifyPassword(password, hash)
+}
+
+// takeSlot waits for one of the slots of heavy work while ctx lasts; release gives it back.
+func takeSlot(ctx context.Context, slots chan struct{}) (release func(), err error) {
+	select {
+	case slots <- struct{}{}:
+		return func() { <-slots }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (h *handlers) login(ctx context.Context, in *loginInput) (*loginOutput, error) {

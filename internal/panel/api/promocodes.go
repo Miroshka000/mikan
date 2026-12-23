@@ -14,6 +14,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/promo"
 	"mikan/internal/panel/store"
@@ -425,11 +426,13 @@ func (h *handlers) listPromocodeRedemptions(ctx context.Context, in *promoRedemp
 	if err := addonRedemptionSearch(ctx, q); err != nil {
 		return nil, err
 	}
-	xs, e := h.d.Store.Q.ListPromoRedemptionsWithCode(ctx, db.ListPromoRedemptionsWithCodeParams{Q: q, Lim: in.Limit, RowOffset: in.Offset})
+	// The digits of an id may be a part of a code, which an addon does not see.
+	_, addon := v3auth.PrincipalOf(ctx)
+	xs, e := h.d.Store.Q.ListPromoRedemptionsWithCode(ctx, db.ListPromoRedemptionsWithCodeParams{Q: q, ByCode: !addon, Lim: in.Limit, RowOffset: in.Offset})
 	if e != nil {
 		return nil, e
 	}
-	n, e := h.d.Store.Q.CountPromoRedemptions(ctx, q)
+	n, e := h.d.Store.Q.CountPromoRedemptions(ctx, db.CountPromoRedemptionsParams{Q: q, ByCode: !addon})
 	if e != nil {
 		return nil, e
 	}

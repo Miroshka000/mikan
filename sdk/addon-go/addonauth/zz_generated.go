@@ -836,6 +836,7 @@ var operations = map[string]operationRule{
 		scope:       "users:grant",
 		object:      &objectRef{from: "path", name: "id", resource: "user"},
 		idempotency: true,
+		bodyBudgets: []string{"tariff_id"},
 	},
 	"clear-node-certificate": {
 		method: "DELETE",

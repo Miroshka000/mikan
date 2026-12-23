@@ -68,12 +68,13 @@ func TextsOf(m *manifest.Manifest) Texts {
 }
 
 // CleanText is a text of an addon's author fit to stand among the panel's own: in each language
-// one line of at most limit characters, without those that hide, or reorder what is around them.
+// one line of at most limit characters, without those that hide, or reorder what is around them. A
+// language with nothing to read is left out.
 // It is plain text still: whoever puts it into a page escapes it.
 func CleanText(t manifest.Text, limit int) manifest.Text {
 	out := make(manifest.Text, len(t))
 	for lang, s := range t {
-		if s = CleanLine(s, limit); s != "" {
+		if s = CleanLine(s, limit); readable(s) {
 			out[lang] = s
 		}
 	}

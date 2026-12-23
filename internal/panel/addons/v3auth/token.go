@@ -29,7 +29,8 @@ const (
 	// LiveAccessPerEpoch: a new mat_ pushes out the oldest past two per installation and
 	// epoch, so that ten sessions do not make ten allowances (§4.6).
 	LiveAccessPerEpoch = 2
-	// SessionsPerMinute bounds create-addon-session per installation, each one audited.
+	// SessionsPerMinute bounds create-addon-session per installation. The journal has the first
+	// session of an epoch and one of a changed grant, not each renewal.
 	SessionsPerMinute = 6
 )
 

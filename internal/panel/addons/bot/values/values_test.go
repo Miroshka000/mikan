@@ -187,10 +187,10 @@ func TestPlaceholderOutOfPlace(t *testing.T) {
 		{tgtext.Plain, "{{mikan:sub_qr}}"},
 	} {
 		_, _, err := send(resolver(&panel{}), private, text, c.mode, c.src)
-		refused(t, string(c.mode)+" "+c.src, err, addonauth.CodePlaceholderDenied)
+		_ = refused(t, string(c.mode)+" "+c.src, err, addonauth.CodePlaceholderDenied)
 	}
 	_, err := values.FromEntities("x", []tgtext.Entity{{Type: tgtext.TextLink, Length: 1, URL: "{{mikan:sub_link}}"}})
-	refused(t, "the address of an entity", err, addonauth.CodePlaceholderDenied)
+	_ = refused(t, "the address of an entity", err, addonauth.CodePlaceholderDenied)
 }
 
 // The value is only for the one who gets the message, and a refusal does not tell another's
@@ -237,7 +237,7 @@ func TestChats(t *testing.T) {
 				}
 				continue
 			}
-			refused(t, name+" in "+string(chat.Kind), err, addonauth.CodePlaceholderDenied)
+			_ = refused(t, name+" in "+string(chat.Kind), err, addonauth.CodePlaceholderDenied)
 		}
 	}
 }
@@ -263,7 +263,7 @@ func TestLength(t *testing.T) {
 			t.Errorf("%d of %d: %v", c.before, c.field.Max, err)
 		}
 		if !c.ok {
-			refused(t, "too long", err, addonauth.CodeMessageTooLong)
+			_ = refused(t, "too long", err, addonauth.CodeMessageTooLong)
 		}
 	}
 }
@@ -283,11 +283,11 @@ func TestWhole(t *testing.T) {
 	}
 	for _, anchor := range []string{"promocodes?tgWebAppData=x", "tgWebAppData=x", "a&b=c", "%3Fa", "a%26b", "a#b", "", "A", "a\n", strings.Repeat("a", 33)} {
 		_, _, err := values.Whole("{{mikan:mini_app#"+anchor+"}}", mini)
-		refused(t, "anchor "+anchor, err, addonauth.CodePlaceholderDenied)
+		_ = refused(t, "anchor "+anchor, err, addonauth.CodePlaceholderDenied)
 	}
 	for _, value := range []string{"https://acme.dev/?{{mikan:sub_link}}", "{{mikan:sub_link}} ", "{{mikan:sub_link}}{{mikan:sub_link}}", "{{mikan:sub_link", "{{mikan:happ_link}}", "{{mikan:mini_app}}", "{{mikan:miniapp:shop}}"} {
 		_, _, err := values.Whole(value, button)
-		refused(t, value, err, addonauth.CodePlaceholderDenied)
+		_ = refused(t, value, err, addonauth.CodePlaceholderDenied)
 	}
 	if _, ok, err := values.Whole("https://acme.dev", button); ok || err != nil {
 		t.Errorf("an address of the addon's: %v %v", ok, err)

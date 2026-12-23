@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 
 use super::inspect::{config_volumes, containers};
 use super::manifest::layers_size;
-use super::{Container, Engine, LABEL_IID, container_name};
+use super::{Container, Engine, LABEL_IID, container_name, taken};
 use crate::addon::archive::arch;
 use crate::addon::v3::compose::{CLIENT_PROXIES, FILE, PROJECT};
 use crate::addon::v3::image::RunRef;
@@ -79,7 +79,11 @@ impl Docker {
 
     /// What docker args prints; an error says what docker said last.
     fn ask(&self, args: &[&str]) -> Result<Vec<u8>> {
-        let out = docker::output_within(self.command(args), self.limit)?;
+        self.ask_within(args, self.limit)
+    }
+
+    fn ask_within(&self, args: &[&str], limit: Duration) -> Result<Vec<u8>> {
+        let out = docker::output_within(self.command(args), limit)?;
         Ok(docker::check(out).with_context(|| format!("docker {}", args.join(" ")))?.stdout)
     }
 
@@ -116,17 +120,17 @@ impl Docker {
         bail!("docker manifest inspect: {}", said.lines().find(|line| !line.trim().is_empty()).unwrap_or("it failed"))
     }
 
-    /// Has Docker take what a stopped pull wrote off the disk, which had before bytes free; the bytes
+    /// Has Docker take what a stopped pull wrote off the disks, which had before bytes free; the bytes
     /// that are still there in the end.
-    fn give_back(&self, before: u64) -> Result<u64> {
+    fn give_back(&self, before: &[u64]) -> Result<u64> {
         let containerds = self.disks.get().is_some_and(|dirs| dirs.iter().any(|dir| dir == Path::new(CONTAINERD_ROOT)));
-        wait_back(before, GIVE_BACK_LIMIT, PULL_TICK, &mut || {
+        wait_back(before, GIVE_BACK_LIMIT, PULL_TICK, &mut |left| {
             // Each time: the pull may end in Docker later than its command. Docker's older store lets
             // go by itself.
             if containerds {
-                self.ask(&PRUNE_PULLS)?;
+                self.ask_within(&PRUNE_PULLS, self.limit.min(left))?;
             }
-            self.disk_free()
+            self.disks_free()
         })
     }
 }
@@ -184,19 +188,23 @@ impl Engine for Docker {
     }
 
     fn disk_free(&self) -> Result<u64> {
+        self.disks_free()?.into_iter().min().context("Docker has no disk")
+    }
+
+    fn disks_free(&self) -> Result<Vec<u64>> {
         if self.disks.get().is_none() {
             let info = self.ask(&["info", "--format", DISKS])?;
             // Another thread may have asked at the same time, and been told the same.
             let _ = self.disks.set(image_dirs(&String::from_utf8_lossy(&info)));
         }
-        least_free(self.disks.get().into_iter().flatten().map(|dir| (self.free)(dir)))
+        free_of_each(self.disks.get().into_iter().flatten().map(|dir| (self.free)(dir)))
     }
 
     fn pull(&self, image: &RunRef, go_on: &mut dyn FnMut() -> bool) -> Result<()> {
-        let before = self.disk_free();
+        let before = self.disks_free();
         let pull = self.command(&["pull", "--quiet", &image.to_string()]);
         let Ended::Stopped(why) = run_while(pull, self.limit, PULL_TICK, go_on).context("docker pull")? else { return Ok(()) };
-        match before.and_then(|before| self.give_back(before)) {
+        match before.and_then(|before| self.give_back(&before)) {
             Ok(0) => bail!("docker pull: {why}"),
             Ok(left) => bail!("docker pull: {why}, and {} MiB of it are still on the disk: docker image prune", left.div_ceil(1 << 20)),
             Err(e) => bail!("docker pull: {why}, and what it wrote may still be on the disk: {e:#}"),
@@ -204,12 +212,13 @@ impl Engine for Docker {
     }
 }
 
-/// Asks free every tick for up to limit until as much is free as before; the bytes that are missing
-/// in the end, 0 for none.
-fn wait_back(before: u64, limit: Duration, tick: Duration, free: &mut dyn FnMut() -> Result<u64>) -> Result<u64> {
+/// Asks free every tick for up to limit until as much is free on each disk as before; the bytes that
+/// are missing in the end, 0 for none. free is told how long it may take: a docker that hangs is
+/// waited for no longer than one that has not let go yet.
+fn wait_back(before: &[u64], limit: Duration, tick: Duration, free: &mut dyn FnMut(Duration) -> Result<Vec<u64>>) -> Result<u64> {
     let started = Instant::now();
     loop {
-        let missing = before.saturating_sub(free()?);
+        let missing = taken(before, &free(limit.saturating_sub(started.elapsed()).max(tick))?);
         if missing <= GIVE_BACK_SLACK {
             return Ok(0);
         }
@@ -220,11 +229,11 @@ fn wait_back(before: u64, limit: Duration, tick: Duration, free: &mut dyn FnMut(
     }
 }
 
-/// The least of what is free in the directories a pull writes to, Docker's own first. A containerd
-/// that keeps its files elsewhere has nothing at its usual place.
-fn least_free(mut free: impl Iterator<Item = Option<u64>>) -> Result<u64> {
+/// What is free in each of the directories a pull writes to, Docker's own first. A containerd that
+/// keeps its files elsewhere has nothing at its usual place.
+fn free_of_each(mut free: impl Iterator<Item = Option<u64>>) -> Result<Vec<u64>> {
     let own = free.next().flatten().context("the free disk where Docker keeps its files is not known")?;
-    Ok(free.flatten().fold(own, u64::min))
+    Ok(std::iter::once(own).chain(free.flatten()).collect())
 }
 
 /// The directories a pull writes to, in what docker info says to DISKS.
@@ -508,9 +517,13 @@ esac"#
     #[test]
     fn a_stopped_pull_is_waited_for_until_the_disk_is_as_it_was() {
         const GIB: u64 = 1 << 30;
-        let waited = |free: &[u64], limit| {
+        let waited = |free: &[u64], limit: Duration| {
             let mut answers = free.iter();
-            let missing = wait_back(10 * GIB, limit, TICK, &mut || answers.next().copied().context("asked once more")).unwrap();
+            let mut ask = |left: Duration| {
+                assert!(left <= limit.max(TICK), "{left:?} of {limit:?}");
+                Ok(vec![100 * GIB, *answers.next().context("asked once more")?])
+            };
+            let missing = wait_back(&[100 * GIB, 10 * GIB], limit, TICK, &mut ask).unwrap();
             (missing, answers.len())
         };
         assert_eq!(waited(&[GIB, 9 * GIB, 10 * GIB - GIVE_BACK_SLACK, 0], 20 * SECOND), (0, 1));
@@ -520,16 +533,19 @@ esac"#
 
     // Docker's directory and containerd's may be on two disks: the pull writes to both.
     #[test]
-    fn the_free_disk_is_that_of_the_fuller_one() {
+    fn each_disk_a_pull_writes_to_is_asked() {
         for (free, want) in [
-            (vec![Some(7)], Some(7)),
-            (vec![Some(7), Some(3)], Some(3)),
-            (vec![Some(3), Some(7)], Some(3)),
-            (vec![Some(7), None], Some(7)),
+            (vec![Some(7)], Some(vec![7])),
+            (vec![Some(7), Some(3)], Some(vec![7, 3])),
+            (vec![Some(7), None], Some(vec![7])),
             (vec![None, Some(3)], None),
         ] {
-            assert_eq!(least_free(free.clone().into_iter()).ok(), want, "{free:?}");
+            assert_eq!(free_of_each(free.clone().into_iter()).ok(), want, "{free:?}");
         }
+        let (dir, docker) = engine("two-disks", "echo /var/lib/docker; echo '[[\"driver-type\",\"io.containerd.snapshotter.v1\"]]'");
+        let docker = Docker { free: |dir| Some(if dir == Path::new(CONTAINERD_ROOT) { 3 } else { 7 }), ..docker };
+        assert_eq!((docker.disks_free().unwrap(), docker.disk_free().unwrap()), (vec![7, 3], 3));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     // The registry is asked by the client on the host, outside of any container: what it sends there

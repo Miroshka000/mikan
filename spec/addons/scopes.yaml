@@ -466,9 +466,10 @@ scopes:
     resource: promocode
     title: {ru: "Промокоды: чтение", en: "Promo codes: read"}
     consent:
-      ru: "Видеть промокоды ({objects}) и их погашения{pii:, с Telegram ID}"
-      en: "See promo codes ({objects}) and their redemptions{pii:, with Telegram ID}"
+      ru: "Видеть промокоды ({objects}) без самих кодов и их погашения{pii:, с Telegram ID}"
+      en: "See promo codes ({objects}) without the codes themselves, and their redemptions{pii:, with Telegram ID}"
     objects: {allowed: [own, all], default: own}
+    # The code itself is class admin: whoever knows it can use it (days, traffic, up to 100% off).
     # Redemptions carry the redeemer's tg_id, and q finds a redemption by it: both are pii.
     fields: {base: public, optional: [pii]}
     danger: {base: low, fields: {pii: sens}}
@@ -881,13 +882,13 @@ scopes:
     resource: promocode
     title: {ru: "События промокодов", en: "Promo code events"}
     consent:
-      ru: "Получать погашения промокодов {objects}: код, скидка, подписка"
-      en: "Receive promo code redemptions of {objects}: code, discount, subscription"
+      ru: "Получать погашения промокодов {objects}: код (кто его видит, может применить), скидка, подписка"
+      en: "Receive promo code redemptions of {objects}: code (whoever sees it can use it), discount, subscription"
     objects: {allowed: [contacts, own, segment, all], default: own}
     fields: {base: public}
     danger: {base: sens}
     tiers: [core, official, verified, community, local]
-    review: {registry: auto}
+    review: {registry: auto, manual_if: {objects: [all]}}
     v2: []
 
   events.x:read:

@@ -215,7 +215,11 @@ func askUDP(ctx context.Context, through device, reach *report.Reach) error {
 	if err != nil {
 		return err
 	}
-	if via, shared := sharedAddr(target.Addr(), own); shared {
+	near, err := through.networks()
+	if err != nil {
+		return err
+	}
+	if via, shared := sharedAddr(target.Addr(), near); shared {
 		return askEverybody(ctx, through, reach, target, via, own)
 	}
 	// Connected, so that an ICMP error for the datagram comes back as the read's.
@@ -305,6 +309,11 @@ func askPing(ctx context.Context, via device, reach *report.Reach) error {
 		network, everywhere, protocol = "udp6", "::", protocolICMPv6
 		request, reply = ipv6.ICMPTypeEchoRequest, ipv6.ICMPTypeEchoReply
 	}
+	// Before the socket, which not every user may open: a device that is not there is no refusal.
+	index, err := via.index()
+	if err != nil {
+		return err
+	}
 	conn, err := icmp.ListenPacket(network, everywhere)
 	if err != nil {
 		return err
@@ -317,7 +326,7 @@ func askPing(ctx context.Context, via device, reach *report.Reach) error {
 	if err != nil {
 		return err
 	}
-	if err := via.sendPing(conn, message, target); err != nil {
+	if err := sendPing(conn, message, target, index); err != nil {
 		return err
 	}
 	answer := make([]byte, maxDatagram)
@@ -389,15 +398,19 @@ func ownNetworks() ([]netip.Prefix, error) {
 	if err != nil {
 		return nil, err
 	}
-	own := make([]netip.Prefix, 0, len(addrs))
+	return prefixes(addrs)
+}
+
+func prefixes(addrs []net.Addr) ([]netip.Prefix, error) {
+	networks := make([]netip.Prefix, 0, len(addrs))
 	for _, addr := range addrs {
 		network, err := netip.ParsePrefix(addr.String())
 		if err != nil {
 			return nil, err
 		}
-		own = append(own, network)
+		networks = append(networks, network)
 	}
-	return own, nil
+	return networks, nil
 }
 
 func isOwn(addr netip.Addr, own []netip.Prefix) bool {

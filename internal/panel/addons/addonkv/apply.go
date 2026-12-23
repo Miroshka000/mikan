@@ -2,6 +2,7 @@ package addonkv
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -81,7 +82,7 @@ func (s *Store) Apply(ctx context.Context, ns string, ops []Op) ([]Result, error
 		if err != nil {
 			return nil, err
 		}
-		return newBatch(rows, now, 0).run(ops), nil
+		return newBatch(rows, now).run(ops), nil
 	}
 	// A batch that only reads and deletes gives room back: it needs neither the quota nor the
 	// scan of the namespace, nor its lock.
@@ -95,11 +96,14 @@ func (s *Store) Apply(ctx context.Context, ns string, ops []Op) ([]Result, error
 	}
 	var results []Result
 	err := s.st.TxRC(ctx, func(q *db.Queries) error {
-		b, err := lockBatch(ctx, q, ns, keys, now, grows, quota)
+		held, err := lockBatch(ctx, q, ns, keys, now, grows, quota)
 		if err != nil {
 			return err
 		}
-		results = b.run(ops)
+		var b *batch
+		if results, b, err = held.settle(ctx, q, ops); err != nil {
+			return err
+		}
 		return b.write(ctx, q, ns)
 	})
 	if err != nil {
@@ -140,9 +144,10 @@ type slot struct {
 
 func (v slot) live(now int64) bool { return v.version > 0 && (v.expires == 0 || v.expires > now) }
 
-// size is what the value takes of the quota while it lives.
-func (v slot) size(key string, now int64) int64 {
-	if !v.live(now) {
+// size is what the key takes of the quota: its row takes the disk until it is deleted, so an
+// expired value counts as a live one does.
+func (v slot) size(key string) int64 {
+	if v.version == 0 {
 		return 0
 	}
 	return quotaSize(key, v.value)
@@ -160,21 +165,32 @@ func (v slot) entry(key string) Entry {
 type batch struct {
 	now     int64
 	quota   int64 // bytes the namespace may take; 0: no bound
-	used    int64 // what its live values take now
+	used    int64 // what its values take now
 	slots   map[string]slot
 	stored  map[string]bool // the key has a row in the table, live or expired
 	changed map[string]bool
 }
 
-func newBatch(rows []db.AddonKv, now, quota int64) *batch {
-	b := &batch{now: now, quota: quota, slots: make(map[string]slot, len(rows)), stored: make(map[string]bool, len(rows)),
+func newBatch(rows []db.AddonKv, now int64) *batch {
+	b := &batch{now: now, slots: make(map[string]slot, len(rows)), stored: make(map[string]bool, len(rows)),
 		changed: map[string]bool{}}
 	for _, r := range rows {
 		v := slot{value: r.Value, version: r.Version, expires: r.ExpiresAt.Int64}
 		b.slots[r.Key], b.stored[r.Key] = v, true
-		b.used += v.size(r.Key, now)
+		b.used += v.size(r.Key)
 	}
 	return b
+}
+
+// heldKeys is what a batch of writes holds under its locks: the rows of its keys, and what the
+// others of the namespace take.
+type heldKeys struct {
+	ns     string
+	keys   []string
+	rows   []db.AddonKv
+	now    int64
+	quota  int64 // bytes the namespace may take; 0: no bound
+	others int64 // what the values of the other keys take
 }
 
 // lockBatch locks the rows of keys and reads what the rest of the namespace takes, which the
@@ -182,7 +198,7 @@ func newBatch(rows []db.AddonKv, now, quota int64) *batch {
 // namespace at a time is what keeps its quota, and the keys no row holds yet (if_absent, an
 // incr from 0), to their checks, as no row lock covers a row not written yet. A batch that
 // reads and deletes locks only the rows it finds: it gives room back and writes no new key.
-func lockBatch(ctx context.Context, q *db.Queries, ns string, keys []string, now int64, grows bool, quota int64) (*batch, error) {
+func lockBatch(ctx context.Context, q *db.Queries, ns string, keys []string, now int64, grows bool, quota int64) (*heldKeys, error) {
 	if grows {
 		if err := q.LockAddonKV(ctx, ns); err != nil {
 			return nil, err
@@ -192,15 +208,55 @@ func lockBatch(ctx context.Context, q *db.Queries, ns string, keys []string, now
 	if err != nil {
 		return nil, err
 	}
-	b := newBatch(rows, now, quota)
+	held := &heldKeys{ns: ns, keys: keys, rows: rows, now: now, quota: quota}
 	if quota > 0 {
-		others, err := q.AddonKVSizeExcept(ctx, db.AddonKVSizeExceptParams{AddonID: ns, Keys: keys, Now: now, RowBytes: RowBytes})
+		held.others, err = q.AddonKVSizeExcept(ctx, db.AddonKVSizeExceptParams{AddonID: ns, Keys: keys, RowBytes: RowBytes})
 		if err != nil {
 			return nil, err
 		}
-		b.used += others
 	}
-	return b, nil
+	return held, nil
+}
+
+// batch is the keys held, before any operation of theirs.
+func (h *heldKeys) batch() *batch {
+	b := newBatch(h.rows, h.now)
+	b.quota, b.used = h.quota, b.used+h.others
+	return b
+}
+
+// settle runs ops on the keys held. While one is refused for want of room, it deletes a batch of
+// what has expired in the namespace and runs them again from the start: an addon never waits for
+// the sweep to write over what it let expire. The expired values of the batch's own keys go too,
+// those it does not write over with the batch.
+func (h *heldKeys) settle(ctx context.Context, q *db.Queries, ops []Op) ([]Result, *batch, error) {
+	b := h.batch()
+	results := b.run(ops)
+	for round, more := 0, true; more && round < reclaimRounds && slices.ContainsFunc(results, outOfRoom); round++ {
+		gone, err := q.ReclaimAddonKV(ctx, db.ReclaimAddonKVParams{AddonID: h.ns, Keys: h.keys, Now: h.now, RowBytes: RowBytes, Batch: reclaimBatch})
+		if err != nil {
+			return nil, nil, err
+		}
+		h.others -= gone.Freed
+		more = gone.Deleted == reclaimBatch
+		b = h.batch()
+		b.dropExpired()
+		results = b.run(ops)
+	}
+	return results, b, nil
+}
+
+func outOfRoom(r Result) bool { return errors.Is(r.Err, ErrQuotaExceeded) }
+
+// dropExpired gives back the room of the batch's keys whose values have expired, as if the sweep
+// had been: a key written again starts at version 1.
+func (b *batch) dropExpired() {
+	for key, v := range b.slots {
+		if !v.live(b.now) {
+			b.used -= v.size(key)
+			b.slots[key], b.changed[key] = slot{}, true
+		}
+	}
 }
 
 func (b *batch) run(ops []Op) []Result {
@@ -245,7 +301,7 @@ func (b *batch) delete(op Op) Result {
 	if op.IfMatch != nil && (!v.live(b.now) || v.version != *op.IfMatch) {
 		return Result{Err: ErrVersionMismatch}
 	}
-	b.used -= v.size(op.Key, b.now)
+	b.used -= v.size(op.Key)
 	b.slots[op.Key], b.changed[op.Key] = slot{}, true
 	return Result{}
 }
@@ -273,12 +329,12 @@ func (b *batch) incr(op Op) Result {
 }
 
 // set writes value under key over whatever is there. The version goes on from the row of the
-// key, an expired value's too until Prune drops it. A key deleted, here or before, has no row
-// to go on from and starts again at 1: an ETag read before the delete may match the new value,
-// as the package says.
+// key, an expired value's too until the sweep or a write short of room drops it. A key deleted,
+// here or before, has no row to go on from and starts again at 1: an ETag read before the delete
+// may match the new value, as the package says.
 func (b *batch) set(key string, value []byte, expires int64) Result {
 	v := b.slots[key]
-	used := b.used - v.size(key, b.now) + quotaSize(key, value)
+	used := b.used - v.size(key) + quotaSize(key, value)
 	if b.quota > 0 && used > b.quota {
 		return Result{Err: ErrQuotaExceeded}
 	}

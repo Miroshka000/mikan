@@ -1582,7 +1582,6 @@ type PromoBody struct {
 }
 
 type PromoCodeView struct {
-	Code              string     `json:"code"`
 	CreatedAt         time.Time  `json:"created_at"`
 	Currency          string     `json:"currency"`
 	Description       string     `json:"description"`
@@ -1614,7 +1613,6 @@ type PromoListOutputBody struct {
 
 type PromoRedemptionView struct {
 	Bytes          int64      `json:"bytes"`
-	Code           string     `json:"code"`
 	Currency       string     `json:"currency"`
 	Days           int64      `json:"days"`
 	DiscountAmount int64      `json:"discount_amount"`

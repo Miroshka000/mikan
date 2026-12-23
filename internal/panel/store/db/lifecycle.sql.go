@@ -498,6 +498,22 @@ func (q *Queries) SlideUserTerms(ctx context.Context, arg SlideUserTermsParams) 
 	return err
 }
 
+const takeNextTariff = `-- name: TakeNextTariff :one
+DELETE FROM user_next_tariffs WHERE user_id = $1 RETURNING tariff_id, term_days
+`
+
+type TakeNextTariffRow struct {
+	TariffID int64
+	TermDays sql.NullInt64
+}
+
+func (q *Queries) TakeNextTariff(ctx context.Context, userID int64) (TakeNextTariffRow, error) {
+	row := q.db.QueryRowContext(ctx, takeNextTariff, userID)
+	var i TakeNextTariffRow
+	err := row.Scan(&i.TariffID, &i.TermDays)
+	return i, err
+}
+
 const takeUserStarts = `-- name: TakeUserStarts :many
 DELETE FROM user_starts WHERE user_id = ANY($1::bigint[]) RETURNING user_id, frozen_at
 `

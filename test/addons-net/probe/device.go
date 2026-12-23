@@ -39,35 +39,58 @@ func (d device) dialer() *net.Dialer { return &net.Dialer{Control: d.bind} }
 
 func (d device) listener() *net.ListenConfig { return &net.ListenConfig{Control: d.bind} }
 
-// sendPing sends an echo request. Package icmp keeps its socket to itself, so the interface goes
-// along with the message, which is the same to the kernel.
-func (d device) sendPing(conn *icmp.PacketConn, message []byte, target netip.Addr) error {
+// sendPing sends an echo request. Package icmp keeps its socket to itself, so the interface, by its
+// index or 0 for none, goes along with the message, which is the same to the kernel.
+func sendPing(conn *icmp.PacketConn, message []byte, target netip.Addr, index int) error {
 	to := net.UDPAddrFromAddrPort(netip.AddrPortFrom(target, 0))
-	if d == "" {
-		_, err := conn.WriteTo(message, to)
-		return err
-	}
-	index, err := d.index()
-	if err != nil {
-		return err
-	}
-	if target.Is4() {
+	var err error
+	switch {
+	case index == 0:
+		_, err = conn.WriteTo(message, to)
+	case target.Is4():
 		_, err = conn.IPv4PacketConn().WriteTo(message, &ipv4.ControlMessage{IfIndex: index}, to)
-	} else {
+	default:
 		_, err = conn.IPv6PacketConn().WriteTo(message, &ipv6.ControlMessage{IfIndex: index}, to)
 	}
 	return err
 }
 
+// index is the interface's among the machine's, 0 when none is named.
 func (d device) index() (int, error) {
+	if d == "" {
+		return 0, nil
+	}
+	ifi, err := d.named()
+	return ifi.Index, err
+}
+
+// networks are the addresses of the interface, each with its network, and those of the machine when
+// none is named: what goes out of one interface with an address of another gets no answer back.
+func (d device) networks() ([]netip.Prefix, error) {
+	if d == "" {
+		return ownNetworks()
+	}
+	ifi, err := d.named()
+	if err != nil {
+		return nil, err
+	}
+	addrs, err := ifi.Addrs()
+	if err != nil {
+		return nil, err
+	}
+	return prefixes(addrs)
+}
+
+// named is the interface, or the kernel's error for a socket bound to one that is not there.
+func (d device) named() (net.Interface, error) {
 	interfaces, err := net.Interfaces()
 	if err != nil {
-		return 0, err
+		return net.Interface{}, err
 	}
 	for _, ifi := range interfaces {
 		if ifi.Name == string(d) {
-			return ifi.Index, nil
+			return ifi, nil
 		}
 	}
-	return 0, os.NewSyscallError("setsockopt", syscall.ENODEV)
+	return net.Interface{}, os.NewSyscallError("setsockopt", syscall.ENODEV)
 }

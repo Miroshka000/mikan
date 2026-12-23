@@ -129,6 +129,9 @@ func (h *Host) Apply(ctx context.Context, a v3auth.HostApply) error {
 // nothing to give up. As Apply it outlives ctx.
 func (h *Host) Retract(ctx context.Context, iid string) error { return h.tell(ctx, iid) }
 
+// GrantsChanged implements v3auth.Host. Run writes want.json, and tries again by itself when it cannot.
+func (h *Host) GrantsChanged() { h.ask() }
+
 // tell has the host told what the grants say after a change of iid's.
 func (h *Host) tell(ctx context.Context, iid string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wantTimeout)

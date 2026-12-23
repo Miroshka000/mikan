@@ -28,7 +28,7 @@ var Scopes = map[string]Scope{
 	"events.devices:read":        {Since: "3.0", Review: Review{Registry: "auto", ManualObjects: []string{"all"}, ManualFields: []string{"pii"}}},
 	"events.nodes:read":          {Since: "3.0", Review: Review{Registry: "auto"}},
 	"events.payments:read":       {Since: "3.0", Review: Review{Registry: "auto", ManualObjects: []string{"all"}, ManualFields: []string{"pii"}}},
-	"events.promo:read":          {Since: "3.0", Review: Review{Registry: "auto"}},
+	"events.promo:read":          {Since: "3.0", Review: Review{Registry: "auto", ManualObjects: []string{"all"}}},
 	"events.users:read":          {Since: "3.0", Review: Review{Registry: "auto", ManualObjects: []string{"all"}, ManualFields: []string{"pii"}}},
 	"events.x:read":              {Since: "3.0", Review: Review{Registry: "auto", ManualFields: []string{"pii"}}},
 	"hooks:before.device.bind":   {Since: "3.0", Review: Review{Registry: "manual"}},

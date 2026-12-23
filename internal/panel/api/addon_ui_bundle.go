@@ -145,7 +145,11 @@ func (h *handlers) uploadUIBundle(ctx context.Context, iid, bundle string, in *a
 	// client waits for the answer or not: net/http cancels the request's context once the
 	// client hangs up after its last byte, and a save cut there would leave the files written
 	// without an index, for the next upload to read and write them all again.
-	if err := gate.UIBundles.Save(context.WithoutCancel(ctx), iid, b); err != nil {
+	ctx = context.WithoutCancel(ctx)
+	if err := h.addonStillIn(ctx, in.lang); err != nil {
+		return err // stopped or removed while the body came: the bundle is not at fault
+	}
+	if err := gate.UIBundles.Save(ctx, iid, b); err != nil {
 		// Paused as a refusal is: nothing else bounds an addon that uploads again at once.
 		gate.uploads.refuse(iid, bundle, h.d.Now())
 		return err

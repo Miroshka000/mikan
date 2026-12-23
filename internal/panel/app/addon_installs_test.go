@@ -91,6 +91,25 @@ func TestAdminStopsAndStartsAnAddon(t *testing.T) {
 	}
 }
 
+// The host learns at once that the admin took bot:holder away: the build is to run without the bot's
+// token (host.yaml, want_v3), not to keep it until the panel looks at the grants by itself.
+func TestHostHearsOfAHolderNoMore(t *testing.T) {
+	a := newHostedAddon(t, true)
+	if _, err := a.st.DB.ExecContext(context.Background(), `UPDATE addon_grants_v3 SET permissions = '{"bot:holder": {}, "users:read": {"objects": ["all"]}}'`); err != nil {
+		t.Fatal(err)
+	}
+	a.signIn()
+	hears(a, v3host.WantFile, func(w v3host.Want) bool { return w.Installs["own-bot"].Holder })
+	resp, body := a.do(http.MethodPatch, ownBotPath+"/grant", map[string]any{"rev": 1, "take": []string{"bot:holder"}}, map[string]string{"X-CSRF-Token": a.csrf})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("take: %d %s", resp.StatusCode, body)
+	}
+	hears(a, v3host.WantFile, func(w v3host.Want) bool {
+		in, there := w.Installs["own-bot"]
+		return there && in.Run && !in.Holder
+	})
+}
+
 // A host without addons v3 takes no start, and the addon stays stopped (§14.4); on a panel where they
 // are off nothing starts at all, while what is installed can be read and stopped.
 func TestAdminStartsNoAddonWithoutItsHost(t *testing.T) {

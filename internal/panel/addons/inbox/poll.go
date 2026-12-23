@@ -61,7 +61,7 @@ type PollRequest struct {
 	// Grantee is who the poll acts for, as the request's middleware read its credential.
 	Grantee Grantee
 	// ReadAt is when the middleware began to read Grantee. The addon may send the body after its
-	// headers as slowly as the server lets it, so a Grantee older than freshFor, or older than the
+	// headers as slowly as the server lets it, so a Grantee older than FreshFor, or older than the
 	// last revocation of the installation's access, is read again before the poll serves any lane;
 	// zero counts as old. Of two processes the later read tells which one runs (meet).
 	ReadAt time.Time
@@ -82,9 +82,9 @@ func (r PollRequest) bounded() PollRequest {
 	return r
 }
 
-// freshFor is how old a poll's Grantee may be for the poll to act on it: between the
-// middleware's read and the poll lies only the body of the request, which an SDK sends at once.
-const freshFor = time.Second
+// FreshFor is how old the read of a request's credential may be for the request to act on it: between
+// the middleware's read and the action lies only the body of the request, which an SDK sends at once.
+const FreshFor = time.Second
 
 // revokedFor is how long after a revocation every new poll of the installation reads its
 // credential again: longer than the 30 seconds the panel's server gives a request to arrive
@@ -175,10 +175,10 @@ func (d *Dispatcher) startPoll(req PollRequest, stop context.CancelCauseFunc) (w
 }
 
 // fresh: at now, a poll may act on the Grantee its middleware read at readAt. The read is less
-// than freshFor old, and no revocation of the installation's access came within revokedFor:
+// than FreshFor old, and no revocation of the installation's access came within revokedFor:
 // the read may have come before it. Under d.mu.
 func (d *Dispatcher) fresh(iid string, readAt, now time.Time) bool {
-	if readAt.IsZero() || now.Sub(readAt) >= freshFor {
+	if readAt.IsZero() || now.Sub(readAt) >= FreshFor {
 		return false
 	}
 	at, revoked := d.revoked[iid]

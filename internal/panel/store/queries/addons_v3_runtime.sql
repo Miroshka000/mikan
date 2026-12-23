@@ -74,7 +74,7 @@ WHERE r.iid = sqlc.arg(iid) AND r.migrate_from = sqlc.arg(moved_from) AND i.iid 
   AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 n WHERE n.iid = r.iid AND n.slot = 'next' AND n.state = 'active')
 RETURNING r.migrate_failures;
 
--- name: SaveAddonSession :exec
+-- name: SaveAddonSession :one
 -- A handshake of iid (§12.2) and the rev of the grant its answer told. One of another epoch is
 -- another process: it begins with that grant, and what the one before reported of itself goes. The
 -- same process makes one on grant.changed itself and whenever its token runs out: the rev is seen
@@ -82,7 +82,8 @@ RETURNING r.migrate_failures;
 -- and a renewal in between would take it away. The last check and the last
 -- refusal stay for the admin's card. An installation removed since the handshake keeps none of
 -- it (§9.4): installed anew, it counts the revs of its grant from the start. The lock of its row
--- waits for a removal under way.
+-- waits for a removal under way. news: the handshake is the first of its epoch, or tells a grant
+-- the addon has not seen; the row read there is the one before this statement.
 INSERT INTO addon_runtime (iid, grant_rev_seen, last_session_at, session_epoch, sdk, features, lanes)
 SELECT i.iid, sqlc.arg(grant_rev), sqlc.arg(at), sqlc.arg(epoch), sqlc.arg(sdk), sqlc.arg(features)::TEXT[], sqlc.arg(lanes)::TEXT[]
 FROM addon_installs i
@@ -96,7 +97,9 @@ ON CONFLICT (iid) DO UPDATE SET
   reported_status = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_status ELSE '' END,
   reported_code = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_code ELSE '' END,
   reported_message = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_message ELSE '{}' END,
-  reported_at = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_at ELSE 0 END;
+  reported_at = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_at ELSE 0 END
+RETURNING COALESCE((SELECT was.session_epoch <> addon_runtime.session_epoch OR was.grant_rev_seen < addon_runtime.grant_rev_seen
+  FROM addon_runtime was WHERE was.iid = addon_runtime.iid), true)::BOOL AS news;
 
 -- name: SaveAddonRefusal :exec
 -- The code of the last refusal of a handshake of iid, its first one maybe. A removed
@@ -107,14 +110,21 @@ WHERE i.iid = sqlc.arg(iid) AND i.protocol = 3 AND i.state <> 'removed'
 ON CONFLICT (iid) DO UPDATE SET refused_code = EXCLUDED.refused_code, refused_at = EXCLUDED.refused_at;
 
 -- name: SaveAddonReport :one
--- What the addon reports of itself, and whether its status or code changed by it; no row when its
--- last report came later than before. A report from past at, which a clock set back since leaves
--- behind, holds none back.
+-- What the addon reports of itself; no row when its last report came later than before. A report
+-- from past at, which a clock set back since leaves behind, holds none back. noted: the report
+-- changed its status or code, and is among the first lines of an hour of changes, which begins with
+-- the first past hour_before; unnoted counts those of the hour before that were not.
 UPDATE addon_runtime r SET reported_status = sqlc.arg(status), reported_code = sqlc.arg(code),
-  reported_message = sqlc.arg(message)::TEXT::JSONB, reported_at = sqlc.arg(at)
-FROM (SELECT w.iid, w.reported_status, w.reported_code FROM addon_runtime w WHERE w.iid = sqlc.arg(iid) FOR UPDATE) was
+  reported_message = sqlc.arg(message)::TEXT::JSONB, reported_at = sqlc.arg(at),
+  noted_from = CASE WHEN was.changed AND was.anew THEN sqlc.arg(at) ELSE r.noted_from END,
+  noted_changes = CASE WHEN NOT was.changed THEN r.noted_changes WHEN was.anew THEN 1 ELSE r.noted_changes + 1 END
+FROM (SELECT w.iid, w.noted_changes,
+    (w.reported_status <> sqlc.arg(status) OR w.reported_code <> sqlc.arg(code)) AS changed,
+    (w.noted_from <= sqlc.arg(hour_before)::BIGINT OR w.noted_from > sqlc.arg(at)) AS anew
+  FROM addon_runtime w WHERE w.iid = sqlc.arg(iid) FOR UPDATE) was
 WHERE r.iid = was.iid AND (r.reported_at <= sqlc.arg(before)::BIGINT OR r.reported_at > sqlc.arg(at))
-RETURNING (was.reported_status <> r.reported_status OR was.reported_code <> r.reported_code)::BOOL AS changed;
+RETURNING (was.changed AND r.noted_changes <= sqlc.arg(lines)::INT)::BOOL AS noted,
+  (CASE WHEN was.changed AND was.anew THEN GREATEST(was.noted_changes - sqlc.arg(lines)::INT, 0) ELSE 0 END)::INT AS unnoted;
 
 -- name: SaveAddonCheck :exec
 UPDATE addon_runtime SET check_status = sqlc.arg(status), check_problems = sqlc.arg(problems)::TEXT::JSONB, check_at = sqlc.arg(at)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -87,7 +88,7 @@ func (a *hostedAddon) handshake(epoch int) *httptest.ResponseRecorder {
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", v3auth.BootstrapScheme+addonHostBootstrap(epoch))
 	w := httptest.NewRecorder()
-	addonListener(netip.MustParseAddrPort(addonHostAddr), a.p.addonsAPI).ServeHTTP(w, r)
+	addonListener(netip.MustParseAddrPort(addonHostAddr), a.p.addonsAPI, slog.New(slog.DiscardHandler)).ServeHTTP(w, r)
 	return w
 }
 

@@ -403,7 +403,7 @@ func TestPollReadBeforeARevocationTakesNothing(t *testing.T) {
 				h := newHarness(t)
 				h.events.give(event(81234))
 				readAt := h.clock.Now()
-				h.clock.Advance(500 * time.Millisecond) // within freshFor: the revocation alone makes it stale
+				h.clock.Advance(500 * time.Millisecond) // within FreshFor: the revocation alone makes it stale
 				h.grantees.set(Grantee{}, refuse(addonauth.CodeGrantSuspended, "admin"))
 				h.d.Revoke(testIID)
 				got := ended(t, h.pollWith(t.Context(), PollRequest{Grantee: h.g, ReadAt: readAt, Credential: testCredential,

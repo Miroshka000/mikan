@@ -8,6 +8,7 @@ import { useState, type ReactNode } from "react";
 import { api, unwrap, type Schemas } from "../../../api/client";
 import { Drawer } from "../../../components/overlay";
 import { QueryBoundary } from "../../../components/query";
+import { SwitchRow } from "../../../components/switch";
 import { Button, EmptyState, Skeleton } from "../../../components/ui";
 import { t, tMaybe } from "../../../i18n";
 import { pagedItems } from "../../../lib/paging";
@@ -59,16 +60,18 @@ function target(e: Entry): ReactNode {
 
 export function AuditCard() {
   const [all, setAll] = useState(false);
+  const [withoutAddons, setWithoutAddons] = useState(false);
   const list = useInfiniteQuery({
-    queryKey: ["audit"],
+    queryKey: ["audit", withoutAddons],
     initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) => unwrap(api.GET("/api/v1/audit", { params: { query: { before: pageParam || undefined, limit: PAGE } }, signal })),
+    queryFn: ({ pageParam, signal }) => unwrap(api.GET("/api/v1/audit", { params: { query: { before: pageParam || undefined, limit: PAGE, without_addons: withoutAddons || undefined } }, signal })),
     getNextPageParam: (last) => last.next || undefined,
     placeholderData: keepPreviousData,
   });
   return (
     <section className="card glass reveal" aria-labelledby="audit-title" aria-busy={list.isFetching}>
       <CardHead title={t("audit.title")} sub={t("audit.sub")} id="audit-title" />
+      <SwitchRow label={t("audit.withoutAddons")} checked={withoutAddons} onChange={setWithoutAddons} />
       <QueryBoundary
         query={list}
         pending={
