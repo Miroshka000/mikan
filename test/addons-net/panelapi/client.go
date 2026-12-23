@@ -151,6 +151,10 @@ type Card struct {
 	} `json:"grant"`
 }
 
+// Runs says whether the panel takes the installation for running: degraded is one that does less than
+// it should, as the probe, which never asks for its work.
+func (c Card) Runs() bool { return c.State == "running" || c.State == "degraded" }
+
 // Cards are the installations of the panel.
 func (c *Client) Cards(ctx context.Context) ([]Card, error) {
 	var list struct {

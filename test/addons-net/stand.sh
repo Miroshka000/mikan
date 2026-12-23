@@ -119,6 +119,9 @@ stand_up() {
   fi
 }
 
+stand_wire_is_gone() { [ ! -e "/sys/class/net/$STAND_WIRE" ]; }
+
+# The namespace is one of its own by now, not this server's.
 stand_is_apart() {
   [ "$(readlink "/proc/$(cat "$STAND_RUN/internet.pid")/ns/net")" != "$(readlink /proc/self/ns/net)" ]
 }
@@ -145,9 +148,7 @@ stand_internet() {
   names=''
   for name in allowed other panel private metadata mixed rebind; do names="$names${names:+,}$name.$STAND_ZONE"; done
   stand_far "$STAND_PROGRAMS/target" -journal -tls :443 -tls-name "$names" -tls-dir "$STAND_RUN" >"$STAND_RUN/target.log" &
-  echo $! >"$STAND_RUN/target.pid"
   stand_far "$STAND_PROGRAMS/probe" listen -udp "$STAND_INTERNET:443" >/dev/null &
-  echo $! >"$STAND_RUN/quic.pid"
   stand_far "$STAND_PROGRAMS/dnsauth" -zone "$STAND_ZONE" -listen "$STAND_DNS:53" \
     -rr "allowed 0 A $STAND_INTERNET" -rr "other 0 A $STAND_OTHER" -rr "panel 0 A $STAND_OTHER" \
     -rr 'private 0 A 10.77.0.10' -rr 'metadata 0 A 169.254.169.254' -rr 'loop 0 A 127.0.0.1' \
@@ -155,7 +156,6 @@ stand_internet() {
     -rr 'telegram4 0 A 149.154.167.220' -rr 'telegram6 0 AAAA 2001:b28:f23d:f001::a' \
     -rr "mixed 0 A 127.0.0.1,$STAND_INTERNET" -rr 'mixed 0 AAAA ::1' \
     -rr "rebind 0 A $STAND_INTERNET | 127.0.0.1 | $STAND_INTERNET | $STAND_SERVER" >"$STAND_RUN/dnsauth.log" &
-  echo $! >"$STAND_RUN/dnsauth.pid"
   stand_wait 'the internet' stand_answers
 }
 
@@ -265,9 +265,14 @@ stand_down() {
   if [ "${STAND_UFW:-0}" = 1 ]; then ufw --force disable >/dev/null; fi
   iptables -t nat -D POSTROUTING -o "$STAND_WIRE" -j MASQUERADE 2>/dev/null || true # a check has flushed it
   for addr in $STAND_CLOSED; do ip route del "$addr/32" 2>/dev/null || true; done
-  # The wire goes with the namespace, and that with its last process.
-  for name in target quic dnsauth internet; do
-    if [ -s "$STAND_RUN/$name.pid" ]; then kill "$(cat "$STAND_RUN/$name.pid")" 2>/dev/null || true; fi
-  done
+  # The wire goes with the namespace, and that with its last process: whoever still held it, the next
+  # stand on this server could not lay its own.
+  if [ -s "$STAND_RUN/internet.pid" ] && stand_is_apart; then
+    internet=$(readlink "/proc/$(cat "$STAND_RUN/internet.pid")/ns/net")
+    for process in /proc/[0-9]*; do
+      if [ "$(readlink "$process/ns/net")" = "$internet" ]; then kill "${process#/proc/}" 2>/dev/null || true; fi
+    done
+    stand_wait 'the end of the internet' stand_wire_is_gone
+  fi
   rm -rf /run/netstand
 }

@@ -148,7 +148,7 @@ func (p *adminPanel) running(addons []addon) error {
 		return fmt.Errorf("the panel has %d installations", len(cards))
 	}
 	for _, card := range cards {
-		if card.State != "running" {
+		if !card.Runs() {
 			return fmt.Errorf("%s is %s (%s)", card.IID, card.State, card.StateReason)
 		}
 		if in, err := here.install(card.IID); err != nil || in.Status != v3host.StatusRunning || !isRunning(containerOf(card.IID)) {
