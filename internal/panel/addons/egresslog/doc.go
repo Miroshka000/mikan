@@ -15,11 +15,15 @@
 // number of names, so an hour of an installation has egress.JournalHostsPerHour rows of names; the
 // counts that come past them are kept under the mask that let the host through, else under other.
 // What did not go through has half of those rows at most: names that lead nowhere cannot push the
-// hosts an addon did reach out of the journal. Two writers at once may take the hour a row or two
+// hosts an addon did reach out of the journal. A host the installation's list has by its exact name is
+// never folded for want of room, however its connections end (egress.Row.Listed). Two writers at once may take the hour a row or two
 // over its bound: that bounds the table and is no promise.
 //
 // The proxy reads what addons send, so nothing of the spool is taken on its word: egress.ReadSpool
 // checks each line, rows of no installation are dropped, and every sum has an end.
+//
+// A name of an installation that led to a node, the panel or this server (egress.Names) comes by the
+// spool as well: Store.OnNamesClosed hears of it, for the admin.
 //
 // # The budget
 //

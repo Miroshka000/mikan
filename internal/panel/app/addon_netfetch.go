@@ -26,7 +26,9 @@ func (w *wiring) addonNetFetch() {
 	local := egress.NewLocal(egress.Options{Subnet: w.o.AddonsSubnet, Names: func() []string { return policy().PanelNames() }, Log: w.o.Log})
 	journal := egresslog.NewStore(w.st, w.o.Now)
 	journal.OnExhausted(p.addonEgressExhausted)
-	names := egress.NewNames(egress.NamesOptions{})
+	names := egress.NewNames(egress.NamesOptions{Closed: func(c egress.ClosedName) {
+		p.tellAdminOfClosedNames(context.Background(), []egress.ClosedName{c}) // the request may end before the notice is out
+	}})
 	p.addonFetches = netfetch.NewRunner(netfetch.Options{Policy: policy, Local: local, Names: names, Journal: journal,
 		Client: netfetch.Client{Agent: "mikan-addons/" + w.o.Version}, Log: w.o.Log, Now: w.o.Now})
 	if w.o.AddonsV3 {

@@ -34,8 +34,8 @@ func TestRecordFetch(t *testing.T) {
 		"crm 0 api.acme.dev:443 proxy ok 1 1 1 0", "crm 0 other:0 fetch host 1 0 0 0")
 }
 
-// Both ways out share the rows of an hour: net/fetch finds it as full as the proxy left it, and a row
-// of the proxy's is not its own.
+// Both ways out share the rows of an hour: net/fetch finds it as full as the proxy left it, and a host of
+// the list has a row of each.
 func TestRecordFetchInAFullHour(t *testing.T) {
 	w := newWorld(t, "crm")
 	for i := range hourRows {
@@ -47,7 +47,7 @@ func TestRecordFetchInAFullHour(t *testing.T) {
 	w.record("crm", Fetch{Host: "b.example.com", Mask: "*.example.com", Port: 443, Result: egress.CodeOK, Up: 1})
 	w.record("crm", Fetch{Host: "h0.acme.dev", Port: 443, Result: egress.CodeOK, Up: 1})
 	got := w.lines(`SELECT concat_ws(' ', host || ':' || port, conns, up, with_secret) FROM addon_egress_log WHERE kind = 'fetch' ORDER BY host`)
-	if want := "*.example.com:443 2 2 1, other:0 1 1 0"; strings.Join(got, ", ") != want {
+	if want := "*.example.com:443 2 2 1, h0.acme.dev:443 1 1 0"; strings.Join(got, ", ") != want {
 		t.Errorf("%q, want %s", got, want)
 	}
 }
