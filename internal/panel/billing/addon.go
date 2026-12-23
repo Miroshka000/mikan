@@ -137,9 +137,6 @@ func (s *Service) addonWebhook(ctx context.Context, w http.ResponseWriter, r *ht
 	case errors.Is(err, errAddonOff) && !s.knownAddon(ctx, id):
 		http.NotFound(w, r)
 		return
-	case errors.Is(err, v3pay.ErrBodyTooLarge):
-		tooLarge(w)
-		return
 	case errors.Is(err, v3pay.ErrTooManyHeaders):
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return

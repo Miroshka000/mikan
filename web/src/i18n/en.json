@@ -718,8 +718,6 @@
       "addon_settings_refused": "The payment provider refused the settings ({value}).",
       "addon_unreachable": "The payment method does not answer.",
       "checkout_host_denied": "The payment page is at an address this payment method is not allowed to lead to.",
-      "addon_unavailable": "The payment method is not answering now.",
-      "addon_timeout": "The payment method did not answer in time.",
       "adapter_bad_answer": "The payment method sent an answer the panel cannot read.",
       "bad_credentials": "The payment provider refused the keys.",
       "provider_unavailable": "The payment provider is unavailable.",

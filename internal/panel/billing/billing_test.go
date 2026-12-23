@@ -172,6 +172,11 @@ func (e *env) users() int {
 }
 
 func (e *env) hook(provider, token, ip string, body []byte, hdr map[string]string) int {
+	return e.notify(provider, token, ip, body, hdr).Code
+}
+
+// notify is the panel's whole answer to a provider's notification.
+func (e *env) notify(provider, token, ip string, body []byte, hdr map[string]string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodPost, "/"+provider+"/"+token, bytes.NewReader(body))
 	r.RemoteAddr = ip + ":40000"
 	for k, v := range hdr {
@@ -179,7 +184,7 @@ func (e *env) hook(provider, token, ip string, body []byte, hdr map[string]strin
 	}
 	w := httptest.NewRecorder()
 	e.s.Webhook().ServeHTTP(w, r)
-	return w.Code
+	return w
 }
 
 func TestDiscountedStarsInvoicePersistsAmountAndReusesInvoice(t *testing.T) {

@@ -1,0 +1,175 @@
+package billing
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"testing"
+
+	"mikan/internal/panel/addons/inbox"
+	"mikan/internal/panel/addons/v3pay/v3paytest"
+	"mikan/internal/panel/settings"
+)
+
+// An adapter installed by v3 is asked by v3 alone, silent or not, whatever still runs under its
+// name; the others of v1 go on beside it.
+func TestInstalledAdapterNeverGoesToV1(t *testing.T) {
+	e, dir, in := protocolsEnv(t)
+	ctx := t.Context()
+	old, other := newStub("yookassa"), newStub("other")
+	runStubs(t, dir, old, other)
+	e.switchOn("yookassa")
+	e.switchOn("other")
+	old.turn.Lock()
+	clear(old.calls)
+	old.turn.Unlock()
+
+	a := runV3(e, in, yookassa)
+	if av := e.s.Available(ctx); !slices.Equal(av.Addons, []string{"other", "yookassa"}) {
+		t.Fatalf("on offer: %v", av.Addons)
+	}
+	want := []AddonCheckout{{"yookassa", "ЮKassa", true}, {"other", "Fake", false}, {"ghost", "ghost", false}}
+	if got := e.s.AddonCheckouts(ctx, []string{"yookassa", "other", "ghost"}, "ru"); !slices.Equal(got, want) {
+		t.Fatalf("at the checkout: %+v", got)
+	}
+	p := e.invoice(555, 0, "addon:yookassa")
+	a.stop()
+	if av := e.s.Available(ctx); !slices.Equal(av.Addons, []string{"other"}) {
+		t.Fatalf("on offer without a poll: %v", av.Addons)
+	}
+	if code := e.hook("yookassa", e.token, "203.0.113.9", notice(p), signed); code != http.StatusServiceUnavailable {
+		t.Fatalf("the webhook: %d", code)
+	}
+	e.s.Reconcile(ctx)
+	if err := e.s.refundCharge(ctx, p, p.ExternalID.String, "key"); err == nil {
+		t.Fatal("refunded by nobody")
+	}
+	old.turn.Lock()
+	defer old.turn.Unlock()
+	if len(old.calls) != 0 {
+		t.Fatalf("the adapter of v1 was asked %v", old.calls)
+	}
+}
+
+// A provider sends its notification again while the adapter is moving to v3, waits for the consent
+// or is suspended: the payment is not lost.
+func TestWebhookOfAMethodNotInForce(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		make func(e *env)
+		code int
+	}{
+		{"before the move", func(e *env) {
+			must(e.t, settings.Set(e.t.Context(), e.s.d.Settings, "addon.yookassa", AddonConfig{Enabled: true}))
+		}, http.StatusServiceUnavailable},
+		{"the move failed", func(e *env) { e.moved("failed", "broken") }, http.StatusServiceUnavailable},
+		{"gone before the move", func(e *env) {
+			must(e.t, settings.Set(e.t.Context(), e.s.d.Settings, "addon.yookassa", AddonConfig{Enabled: true}))
+			e.moved("leftover", "")
+		}, http.StatusNotFound},
+		{"suspended", func(e *env) {
+			e.installV3(yookassa)
+			e.exec(`UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = 'admin', suspended_at = 1`)
+		}, http.StatusServiceUnavailable},
+		{"without a consent", func(e *env) {
+			e.installV3(yookassa)
+			e.exec(`DELETE FROM addon_grants_v3`)
+		}, http.StatusServiceUnavailable},
+		{"removed", func(e *env) {
+			e.installV3(yookassa)
+			e.exec(`UPDATE addon_installs SET state = 'removed', removed_at = 1`)
+			e.exec(`DELETE FROM addon_grants_v3`)
+		}, http.StatusNotFound},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, _, _ := protocolsEnv(t)
+			c.make(e)
+			if code := e.hook("yookassa", e.token, "203.0.113.9", []byte(`{}`), signed); code != c.code {
+				t.Fatalf("%d, want %d", code, c.code)
+			}
+		})
+	}
+}
+
+func (e *env) exec(query string, args ...any) {
+	e.t.Helper()
+	if _, err := e.st.DB.ExecContext(e.t.Context(), query, args...); err != nil {
+		e.t.Fatalf("%s: %v", query, err)
+	}
+}
+
+// moved is the move of yookassa to v3 with an outcome.
+func (e *env) moved(outcome, code string) {
+	e.t.Helper()
+	const run = "0123456789abcdef0123456789abcdef"
+	e.exec(`INSERT INTO addon_migration_runs (id, release, basis, ack, holder, started_at) VALUES ($1, '0.5.4.0', 'update', 'terminal', 'none', 1)`, run)
+	e.exec(`INSERT INTO addon_migrations (iid, run_id, outcome, code, protocol, at) VALUES ('yookassa', $1, $2, $3, 1, 1)`, run, outcome, code)
+}
+
+// An invoice the adapter does not open fails with a code the admin has a text for.
+func TestInvoiceNotOpenedByV3(t *testing.T) {
+	e, _, in := protocolsEnv(t)
+	a := runV3(e, in, yookassa)
+	for i, c := range []struct {
+		name   string
+		answer inbox.Answer
+		code   string
+	}{
+		{"refused", v3paytest.Fail("bad_credentials", false), "bad_credentials"},
+		{"its provider is down", v3paytest.Fail("provider_unavailable", true), "provider_unavailable"},
+		{"a page elsewhere", v3paytest.OK(json.RawMessage(`{"external_id": "x", "pay_url": "https://evil.example/1"}`)), "checkout_host_denied"},
+		{"nonsense", v3paytest.OK(json.RawMessage(`{}`)), "adapter_bad_answer"},
+	} {
+		a.answer("payment.invoice", c.answer)
+		_, err := e.s.Invoice(t.Context(), InvoiceRequest{TgID: int64(1000 + i), TariffID: e.sale.ID, Provider: "addon:yookassa"})
+		if !errors.Is(err, ErrProviderOff) || err.Error() != "provider_off: "+c.code {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if p := e.lastPayment(); p.Status != PaymentFailed || p.Error != c.code || p.PayUrl != "" {
+			t.Errorf("%s: the payment %+v", c.name, p)
+		}
+	}
+}
+
+// A silent method is asked once a pass, however many invoices are open; one that refuses an invoice
+// is asked about the others. Its description needs no answer: a code is taken by it, and the invoice
+// then says the method is off.
+func TestSilentAdapterOfV3(t *testing.T) {
+	e, _, in := protocolsEnv(t)
+	a := runV3(e, in, yookassa)
+	first := e.invoice(555, 0, "addon:yookassa")
+	e.invoice(556, 0, "addon:yookassa")
+	a.answer("payment.status", v3paytest.Fail("provider_unavailable", true))
+	e.s.Reconcile(t.Context())
+	if n := a.got("payment.status"); n != 1 {
+		t.Fatalf("down, it was asked %d times", n)
+	}
+	if got := e.notify("yookassa", e.token, "203.0.113.9", notice(first), signed); got.Code != http.StatusServiceUnavailable || got.Header().Get("Retry-After") != "30" {
+		t.Fatalf("the status is not known: %d", got.Code)
+	}
+	a.answer("payment.status", v3paytest.Fail("not_found", false))
+	e.s.Reconcile(t.Context())
+	if n := a.got("payment.status"); n != 4 {
+		t.Fatalf("refusing, it was asked %d times", n-2)
+	}
+	a.stop()
+	_, err := e.s.Invoice(t.Context(), InvoiceRequest{TgID: 557, TariffID: e.sale.ID, Provider: "addon:yookassa", PromoCode: e.promoCode("SALE")})
+	if !bare(err, ErrProviderOff) {
+		t.Fatalf("with a code: %v", err)
+	}
+}
+
+// Headers over the bound of the contract refuse the notification itself.
+func TestWebhookWithTooManyHeaders(t *testing.T) {
+	e, _, in := protocolsEnv(t)
+	a := runV3(e, in, yookassa)
+	many := map[string]string{}
+	for i := range 65 {
+		many[fmt.Sprintf("X-H%d", i)] = "1"
+	}
+	if code := e.hook("yookassa", e.token, "203.0.113.9", []byte(`{}`), many); code != http.StatusBadRequest || a.got("payment.webhook") != 0 {
+		t.Fatalf("%d", code)
+	}
+}
