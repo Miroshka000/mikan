@@ -49,7 +49,10 @@ type Panel struct {
 // NewPanel begins the case; bootstrap is the file the SDK reads its bootstrap from.
 func NewPanel(c Case, bootstrap string) (*Panel, error) {
 	p := &Panel{c: c, bootstrap: bootstrap, began: time.Now(), served: make([]int, len(c.Steps)), ids: map[string]bool{}, moved: make(chan struct{})}
-	return p, p.rotate()
+	if err := p.rotate(); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 func (p *Panel) rotate() error {

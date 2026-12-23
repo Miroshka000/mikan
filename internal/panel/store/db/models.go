@@ -248,6 +248,7 @@ type AddonPanelMedium struct {
 type AddonRuntime struct {
 	Iid             string
 	GrantRevSeen    int64
+	GrantRevTold    int64
 	SettingsRevDue  int64
 	MigrateFrom     string
 	MigrateFailures int32
