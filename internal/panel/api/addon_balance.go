@@ -36,18 +36,26 @@ type creditBalanceInput struct {
 	AddonHintLang
 	Account string `path:"account" doc:"Ручка аккаунта acc_… этой установки"`
 	Body    struct {
-		_      struct{}     `additionalProperties:"true"`
-		Amount CreditAmount `json:"amount"`
-		Reason string       `json:"reason" minLength:"1" maxLength:"200" doc:"За что: видит только админ в журнале"`
+		_      struct{}      `additionalProperties:"true"`
+		Amount BalanceAmount `json:"amount"`
+		Reason string        `json:"reason" minLength:"1" maxLength:"200" doc:"За что: видит только админ в журнале"`
 	}
 }
 
-// CreditAmount is the money of a credit.
-type CreditAmount struct {
+// BalanceAmount is money put on a balance: a credit, a top-up.
+type BalanceAmount struct {
 	_        struct{} `additionalProperties:"true"`
 	Minor    int64    `json:"minor" minimum:"1" maximum:"1000000000" doc:"В наименьших единицах валюты"`
 	Currency string   `json:"currency" minLength:"1" maxLength:"8" doc:"Валюта баланса"`
 	Exp      int      `json:"exp" doc:"Сколько знаков после запятой у валюты: у валют баланса 2"`
+}
+
+// check refuses an amount written in other units than the balance is kept in.
+func (a BalanceAmount) check() error {
+	if a.Exp != balanceExp {
+		return fieldErr("body.amount.exp", "expected "+strconv.Itoa(balanceExp))
+	}
+	return nil
 }
 
 func (h *handlers) registerAddonBalance() {
@@ -70,8 +78,8 @@ func (h *handlers) creditAccountBalance(ctx context.Context, in *creditBalanceIn
 		return nil, err
 	}
 	amount := in.Body.Amount
-	if amount.Exp != balanceExp {
-		return nil, fieldErr("body.amount.exp", "expected "+strconv.Itoa(balanceExp))
+	if err := amount.check(); err != nil {
+		return nil, err
 	}
 	reason := spec.CleanLine(in.Body.Reason, creditReasonMax)
 	if reason == "" {

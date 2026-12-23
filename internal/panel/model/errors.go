@@ -31,6 +31,9 @@ var (
 	// ErrOwnerDeclined: they refused it this account less than a day ago.
 	ErrOwnerBusy     = errors.New("busy")
 	ErrOwnerDeclined = errors.New("declined")
+	// ErrPhotoUsed: the screenshot of a transfer was sent with another top-up. The bot of protocol 2
+	// does not say which picture it is, so it is never told this.
+	ErrPhotoUsed = errors.New("photo_used")
 )
 
 // The refusals of a purchase: why the buyer cannot have it (an invoice, a package, a device,

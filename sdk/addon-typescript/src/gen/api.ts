@@ -93,6 +93,20 @@ export interface AccountDevice {
   traffic: number;
 }
 
+export interface AccountGiven {
+  summary: string;
+  user: number;
+}
+
+export interface AccountInvoice {
+  amount: Money;
+  expires_at?: string;
+  pay_url?: string;
+  payment?: number;
+  status: "pending" | "paid" | "confirmation_pending" | (string & {});
+  title: string;
+}
+
 export interface AccountPool {
   exhausted: boolean;
   limit: number;
@@ -182,6 +196,13 @@ export interface AddonCurrentInputBody {
   user: number;
 }
 
+export interface AddonInvoiceInputBody {
+  kind: "new" | "renew" | "package" | "device" | "trial" | (string & {});
+  method: string;
+  offer: string;
+  user?: number;
+}
+
 export interface AddonMenuInputBody {
   message_id: number;
 }
@@ -194,8 +215,20 @@ export interface AddonPromocodesOutputBody {
   accepts: boolean;
 }
 
+export interface AddonTopupAmountInputBody {
+  amount: BalanceAmount;
+}
+
 export interface AddonTopupDraftOutputBody {
   draft?: AccountTopup;
+}
+
+export interface AddonTopupInputBody {
+  amount?: BalanceAmount;
+}
+
+export interface AddonTopupPictureInputBody {
+  message_id: number;
 }
 
 export interface AppCatalog {
@@ -305,6 +338,12 @@ export interface AutoWhyReports {
   ok: number;
   /** Only where the grant has pii in fields. */
   top?: AutoWhyNetwork[];
+}
+
+export interface BalanceAmount {
+  currency: string;
+  exp: number;
+  minor: number;
 }
 
 export interface BalanceEntry {
@@ -583,14 +622,8 @@ export interface CreateUsersBatchOutputBody {
   users: BatchUser[];
 }
 
-export interface CreditAmount {
-  currency: string;
-  exp: number;
-  minor: number;
-}
-
 export interface CreditBalanceInputBody {
-  amount: CreditAmount;
+  amount: BalanceAmount;
   reason: string;
 }
 
@@ -2949,12 +2982,15 @@ export const OPERATIONS = {
   "ban-device": { id: "ban-device", method: "POST", path: "/api/v1/users/{id}/bound-devices/{device}/ban", scope: "users:moderate", since: "3.0", idempotency: true },
   "batch-addon-kv": { id: "batch-addon-kv", method: "POST", path: "/api/v1/addon/kv-batch", since: "3.0" },
   "batch-get-users": { id: "batch-get-users", method: "POST", path: "/api/v1/users/batch-get", scope: "users:read", since: "3.0", rate: "read" },
+  "cancel-account-topup": { id: "cancel-account-topup", method: "DELETE", path: "/api/v1/accounts/{account}/topups/{id}", scope: "billing:invoice", since: "3.0", idempotency: true, interaction: true },
   "check-node": { id: "check-node", method: "POST", path: "/api/v1/nodes/{id}/check", scope: "nodes.check:run", since: "3.0", idempotency: true },
   "check-node-geo": { id: "check-node-geo", method: "POST", path: "/api/v1/nodes/{id}/geo", scope: "nodes.check:run", since: "3.0", idempotency: true },
   "check-node-regions": { id: "check-node-regions", method: "POST", path: "/api/v1/nodes/{id}/regions", scope: "nodes.check:run", since: "3.0", idempotency: true },
   "check-node-russia": { id: "check-node-russia", method: "POST", path: "/api/v1/nodes/{id}/check-russia", scope: "nodes.check:run", since: "3.0", idempotency: true },
   "clear-next-tariff": { id: "clear-next-tariff", method: "DELETE", path: "/api/v1/users/{id}/next-tariff", scope: "users:grant", since: "3.0", idempotency: true, event: true },
   "clear-traffic-detail": { id: "clear-traffic-detail", method: "DELETE", path: "/api/v1/traffic-detail/sites", scope: "traffic-control:write", since: "3.0", idempotency: true },
+  "create-account-invoice": { id: "create-account-invoice", method: "POST", path: "/api/v1/accounts/{account}/invoices", scope: "billing:invoice", since: "3.0", idempotency: true, interaction: true },
+  "create-account-topup": { id: "create-account-topup", method: "POST", path: "/api/v1/accounts/{account}/topups", scope: "billing:invoice", since: "3.0", idempotency: true, interaction: true },
   "create-addon-session": { id: "create-addon-session", method: "POST", path: "/api/v1/addon/session", since: "3.0", rate: "protocol" },
   "create-campaign": { id: "create-campaign", method: "POST", path: "/api/v1/campaigns", scope: "campaigns:write", since: "3.0", idempotency: true },
   "create-folder": { id: "create-folder", method: "POST", path: "/api/v1/folders", scope: "org:write", since: "3.0", idempotency: true },
@@ -3129,10 +3165,13 @@ export const OPERATIONS = {
   "set-pool-tariffs": { id: "set-pool-tariffs", method: "PUT", path: "/api/v1/pools/{id}/tariffs", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "set-site-filter": { id: "set-site-filter", method: "PUT", path: "/api/v1/filters/site", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "set-user-pools": { id: "set-user-pools", method: "PUT", path: "/api/v1/users/{id}/pools", scope: "users:grant", since: "3.0", idempotency: true, event: true },
+  "start-account-trial": { id: "start-account-trial", method: "POST", path: "/api/v1/accounts/{account}/trial", scope: "billing:invoice", since: "3.0", idempotency: true, interaction: true },
   "stats-nodes": { id: "stats-nodes", method: "GET", path: "/api/v1/stats/nodes", scope: "stats:read", since: "3.0" },
   "stats-overview": { id: "stats-overview", method: "GET", path: "/api/v1/stats/overview", scope: "stats:read", since: "3.0" },
   "stats-traffic": { id: "stats-traffic", method: "GET", path: "/api/v1/stats/traffic", scope: "stats:read", since: "3.0" },
+  "submit-account-topup": { id: "submit-account-topup", method: "POST", path: "/api/v1/accounts/{account}/topups/{id}/submit", scope: "billing:invoice", since: "3.0", idempotency: true, interaction: true },
   "tag-account-campaign": { id: "tag-account-campaign", method: "POST", path: "/api/v1/accounts/{account}/campaign", scope: "accounts:act", since: "3.0", idempotency: true, interaction: true },
+  "take-account-free-plan": { id: "take-account-free-plan", method: "POST", path: "/api/v1/accounts/{account}/free-plan", scope: "billing:invoice", since: "3.0", idempotency: true, interaction: true },
   "telegram-preview": { id: "telegram-preview", method: "POST", path: "/api/v1/telegram/preview", scope: "service:read", since: "3.0" },
   "test-sub-rules": { id: "test-sub-rules", method: "POST", path: "/api/v1/sub-rules/test", scope: "traffic-control:write", since: "3.0" },
   "transfer-user": { id: "transfer-user", method: "POST", path: "/api/v1/users/{id}/transfer", scope: "accounts:link", since: "3.0", idempotency: true, interaction: true },
@@ -3140,6 +3179,7 @@ export const OPERATIONS = {
   "unbind-account-device": { id: "unbind-account-device", method: "POST", path: "/api/v1/accounts/{account}/users/{id}/devices/{device}/unbind", scope: "accounts:act", since: "3.0", idempotency: true, interaction: true },
   "unbind-device": { id: "unbind-device", method: "DELETE", path: "/api/v1/users/{id}/bound-devices/{device}", scope: "users:moderate", since: "3.0", idempotency: true },
   "unlink-user": { id: "unlink-user", method: "POST", path: "/api/v1/users/{id}/unlink", scope: "accounts:link", since: "3.0", idempotency: true, interaction: true },
+  "update-account-topup": { id: "update-account-topup", method: "PATCH", path: "/api/v1/accounts/{account}/topups/{id}", scope: "billing:invoice", since: "3.0", idempotency: true, interaction: true },
   "update-campaign": { id: "update-campaign", method: "PATCH", path: "/api/v1/campaigns/{id}", scope: "campaigns:write", since: "3.0", idempotency: true },
   "update-exit-dns": { id: "update-exit-dns", method: "PUT", path: "/api/v1/exit-dns", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "update-filters": { id: "update-filters", method: "PATCH", path: "/api/v1/filters", scope: "traffic-control:write", since: "3.0", idempotency: true },
@@ -3207,6 +3247,30 @@ export class AccountsArea {
 
   constructor(caller: Caller) {
     this.#caller = caller;
+  }
+
+  /**
+   * cancelAccountTopup is cancel-account-topup, DELETE /api/v1/accounts/{account}/topups/{id}.
+   * Scope billing:invoice. Only in an interaction of the subscriber.
+   */
+  cancelAccountTopup(account: string, id: number, options?: WriteOptions): Promise<void> {
+    return this.#caller.send({ ...options, op: OPERATIONS["cancel-account-topup"], path: [account, String(id)] });
+  }
+
+  /**
+   * createAccountInvoice is create-account-invoice, POST /api/v1/accounts/{account}/invoices. Scope
+   * billing:invoice. Only in an interaction of the subscriber.
+   */
+  createAccountInvoice(account: string, body: AddonInvoiceInputBody, options?: WriteOptions): Promise<AccountInvoice> {
+    return this.#caller.json({ ...options, op: OPERATIONS["create-account-invoice"], path: [account], body });
+  }
+
+  /**
+   * createAccountTopup is create-account-topup, POST /api/v1/accounts/{account}/topups. Scope
+   * billing:invoice. Only in an interaction of the subscriber.
+   */
+  createAccountTopup(account: string, body: AddonTopupInputBody, options?: WriteOptions): Promise<AccountTopup> {
+    return this.#caller.json({ ...options, op: OPERATIONS["create-account-topup"], path: [account], body });
   }
 
   /**
@@ -3328,11 +3392,35 @@ export class AccountsArea {
   }
 
   /**
+   * startAccountTrial is start-account-trial, POST /api/v1/accounts/{account}/trial. Scope
+   * billing:invoice. Only in an interaction of the subscriber.
+   */
+  startAccountTrial(account: string, options?: WriteOptions): Promise<AccountGiven> {
+    return this.#caller.json({ ...options, op: OPERATIONS["start-account-trial"], path: [account] });
+  }
+
+  /**
+   * submitAccountTopup is submit-account-topup, POST /api/v1/accounts/{account}/topups/{id}/submit.
+   * Scope billing:invoice. Only in an interaction of the subscriber.
+   */
+  submitAccountTopup(account: string, id: number, body: AddonTopupPictureInputBody, options?: WriteOptions): Promise<AccountTopup> {
+    return this.#caller.json({ ...options, op: OPERATIONS["submit-account-topup"], path: [account, String(id)], body });
+  }
+
+  /**
    * tagAccountCampaign is tag-account-campaign, POST /api/v1/accounts/{account}/campaign. Scope
    * accounts:act. Only in an interaction of the subscriber.
    */
   tagAccountCampaign(account: string, body: AddonCampaignInputBody, options?: WriteOptions): Promise<AddonCampaignOutputBody> {
     return this.#caller.json({ ...options, op: OPERATIONS["tag-account-campaign"], path: [account], body });
+  }
+
+  /**
+   * takeAccountFreePlan is take-account-free-plan, POST /api/v1/accounts/{account}/free-plan. Scope
+   * billing:invoice. Only in an interaction of the subscriber.
+   */
+  takeAccountFreePlan(account: string, options?: WriteOptions): Promise<AccountGiven> {
+    return this.#caller.json({ ...options, op: OPERATIONS["take-account-free-plan"], path: [account] });
   }
 
   /**
@@ -3342,6 +3430,14 @@ export class AccountsArea {
    */
   unbindAccountDevice(account: string, id: number, device: number, options?: WriteOptions): Promise<AddonAccountUnbindOutputBody> {
     return this.#caller.json({ ...options, op: OPERATIONS["unbind-account-device"], path: [account, String(id), String(device)] });
+  }
+
+  /**
+   * updateAccountTopup is update-account-topup, PATCH /api/v1/accounts/{account}/topups/{id}. Scope
+   * billing:invoice. Only in an interaction of the subscriber.
+   */
+  updateAccountTopup(account: string, id: number, body: AddonTopupAmountInputBody, options?: WriteOptions): Promise<AccountTopup> {
+    return this.#caller.json({ ...options, op: OPERATIONS["update-account-topup"], path: [account, String(id)], body });
   }
 }
 

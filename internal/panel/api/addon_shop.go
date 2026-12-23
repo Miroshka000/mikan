@@ -91,15 +91,6 @@ func (h *handlers) accounts() *account.Service {
 	return account.New(deps)
 }
 
-// accountsFor are the accounts as p is answered: to an addon that is not mikan's own a payment from
-// the balance is not offered, as it may not spend it by itself.
-func (h *handlers) accountsFor(p v3auth.Principal) *account.Service {
-	if p.Tier == addonauth.TierOfficial || p.Tier == addonauth.TierCore {
-		return h.accounts()
-	}
-	return h.accounts().WithoutBalance()
-}
-
 // interlocutor is the installation that calls with the account of its interaction. The middleware
 // lets nobody without both to an operation of an account; a call that got past it is refused.
 func interlocutor(ctx context.Context, lang spec.Lang) (v3auth.Principal, int64, error) {
@@ -111,12 +102,11 @@ func interlocutor(ctx context.Context, lang spec.Lang) (v3auth.Principal, int64,
 }
 
 func (h *handlers) getAddonShop(ctx context.Context, _ *struct{}) (*addonShopOutput, error) {
-	p, _ := v3auth.PrincipalOf(ctx)
-	return &addonShopOutput{Body: h.accountsFor(p).Shop(ctx)}, nil
+	return &addonShopOutput{Body: h.accounts().Shop(ctx)}, nil
 }
 
 func (h *handlers) listAccountOffers(ctx context.Context, in *addonOffersInput) (*addonOffersOutput, error) {
-	p, tgID, err := interlocutor(ctx, in.lang)
+	_, tgID, err := interlocutor(ctx, in.lang)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +114,7 @@ func (h *handlers) listAccountOffers(ctx context.Context, in *addonOffersInput) 
 	if in.Kind != "" {
 		kinds = []string{in.Kind}
 	}
-	offers, err := h.accountsFor(p).Offers(ctx, tgID, in.User, kinds)
+	offers, err := h.accounts().Offers(ctx, tgID, in.User, kinds)
 	if err != nil {
 		return nil, localized(account.Refused(err), in.lang)
 	}

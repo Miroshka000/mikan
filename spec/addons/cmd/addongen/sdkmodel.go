@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -249,14 +250,14 @@ func (t *sdkTypes) operation(out *sdkOperation, op sdkDocOperation) error {
 		if !strings.HasPrefix(status, "2") {
 			continue
 		}
-		if answered {
-			return errors.New("two successes: a method of a client has one type of answer, so give them one status or one schema and drop the other")
-		}
-		answered = true
-		var err error
-		if out.Answer, err = t.content(op.Responses[status]); err != nil {
+		answer, err := t.content(op.Responses[status])
+		if err != nil {
 			return fmt.Errorf("the answer %s: %w", status, err)
 		}
+		if answered && !reflect.DeepEqual(answer, out.Answer) {
+			return errors.New("two successes of two types: a method of a client has one type of answer, so give them one status or one schema")
+		}
+		out.Answer, answered = answer, true
 	}
 	if !answered {
 		return errors.New("no success among its answers")

@@ -70,7 +70,7 @@ func TestSDKModelRefuses(t *testing.T) {
 	}
 	for name, c := range map[string]struct{ old, now, want string }{
 		"a header":                 {`"name": "hidden", "in": "query"`, `"name": "hidden", "in": "header"`, "list-things"},
-		"two successes":            {`"responses": {"201": {`, `"responses": {"200": {"description": "OK"}, "201": {`, "create-thing"},
+		"two types of successes":   {`"responses": {"201": {`, `"responses": {"200": {"description": "OK"}, "201": {`, "create-thing"},
 		"a choice":                 {`"tags": {"type": "array", "items": {"type": "string"}}, "till"`, `"tags": {"oneOf": [{"type": "string"}]}, "till"`, "Create-thingRequest.tags"},
 		"two types":                {`"type": ["string", "null"], "format": "date-time"}, "state"`, `"type": ["string", "integer"]}, "state"`, "Thing.till"},
 		"an object without a name": {`"part": {"$ref": "#/components/schemas/Part"}}},`, `"part": {"type": "object", "properties": {"a": {"type": "string"}}}}},`, "Create-thingRequest.part"},

@@ -1,16 +1,19 @@
 -- name: GetOpenAddonQuestion :one
--- The question of the kind about the subscription: there is one at a time.
-SELECT * FROM addon_questions WHERE user_id = sqlc.arg(user_id)::BIGINT AND kind = sqlc.arg(kind);
+-- The question of the kind about the subscription, or to the account about its balance: there is one
+-- at a time of either.
+SELECT * FROM addon_questions
+WHERE kind = sqlc.arg(kind) AND (user_id = sqlc.arg(user_id)::BIGINT OR kind = 'balance_invoice' AND chat_id = sqlc.arg(chat_id)::BIGINT)
+ORDER BY id LIMIT 1;
 
 -- name: GetAddonQuestionByNonce :one
 SELECT * FROM addon_questions WHERE nonce_sha256 = $1;
 
 -- name: AddAddonQuestion :one
--- No row when another question of the kind about the subscription is there.
+-- No row when there is one GetOpenAddonQuestion gives.
 INSERT INTO addon_questions (nonce_sha256, kind, iid, user_id, chat_id, to_tg_id, request, created_at, expires_at)
 VALUES (sqlc.arg(nonce_sha256), sqlc.arg(kind), sqlc.narg(iid), sqlc.narg(user_id), sqlc.arg(chat_id), sqlc.narg(to_tg_id),
   sqlc.arg(request), sqlc.arg(created_at), sqlc.arg(expires_at))
-ON CONFLICT (user_id, kind) WHERE user_id IS NOT NULL DO NOTHING
+ON CONFLICT DO NOTHING
 RETURNING id;
 
 -- name: SetAddonQuestionMessage :exec

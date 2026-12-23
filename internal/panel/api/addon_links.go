@@ -93,18 +93,23 @@ func confirmationOf(asked v3store.Question) *addonConfirmationOutput {
 	return &addonConfirmationOutput{Body: AddonConfirmation{Status: string(addonauth.CodeConfirmationPending), User: asked.User, ExpiresAt: asked.ExpiresAt.UTC()}}
 }
 
-// questionRefusal is err of a question (package ask) as an addon's call is answered. A refusal that
+// questionRefusal is err of a transfer or an unlink as an addon's call is answered. A refusal that
 // tells of the subscription keeps what the call spent: given back, it would let the addon try id after
 // id.
 func questionRefusal(ctx context.Context, err error, lang spec.Lang) error {
+	if !errors.Is(err, tgate.ErrOff) && !errors.Is(err, ask.ErrMayNot) && !errors.Is(err, model.ErrLinkLimit) {
+		markOutsideWork(ctx)
+	}
+	return notAsked(err, ask.ScopeLink, lang)
+}
+
+// notAsked is err of a question (package ask), asked for by scope, as an addon's call is answered.
+func notAsked(err error, scope string, lang spec.Lang) error {
 	switch {
 	case errors.Is(err, tgate.ErrOff):
 		return huma.Error409Conflict("bot_off")
 	case errors.Is(err, ask.ErrMayNot):
-		return decisionProblem(addonauth.Decision{Code: addonauth.CodeScopeDenied, Status: http.StatusForbidden, Value: ask.ScopeLink}, lang)
-	}
-	if !errors.Is(err, model.ErrLinkLimit) {
-		markOutsideWork(ctx)
+		return decisionProblem(addonauth.Decision{Code: addonauth.CodeScopeDenied, Status: http.StatusForbidden, Value: scope}, lang)
 	}
 	return localized(account.Refused(err), lang)
 }

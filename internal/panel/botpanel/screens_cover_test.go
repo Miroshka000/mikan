@@ -39,7 +39,10 @@ var wordTables = map[string][]wordTable{
 
 // otherWords are the words this bot does not say: the panel's own answers to its questions
 // (addons/bot/ask), and those of the bot of 3.x (internal/telegrambot).
-var otherWords = []string{"CopyLink", "RemoveAsked", "RemoveKept", "TopupPhotoUsed", "TryAgain"}
+var otherWords = []string{
+	"CopyLink", "RemoveAsked", "RemoveKept", "TopupPhotoUsed", "TryAgain",
+	"BalanceAsk", "BalanceAskFor", "BalanceYes", "BalanceKept", "BalancePriceChanged", "BalanceShort", "BalanceRefused",
+}
 
 func TestScreensCover(t *testing.T) {
 	commands := commandsOf(t, "../tgbot")

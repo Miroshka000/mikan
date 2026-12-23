@@ -34,6 +34,7 @@ func TestRefused(t *testing.T) {
 		{model.ErrLinkLimit, 409, "account_refused", "link_limit"},
 		{model.ErrOwnerBusy, 409, "account_refused", "busy"},
 		{model.ErrOwnerDeclined, 409, "account_refused", "declined"},
+		{model.ErrPhotoUsed, 409, "account_refused", "photo_used"},
 		{promo.ErrRefundUnsupported, 409, "account_refused", "promo_unavailable"},
 	} {
 		var p *v3auth.Problem
