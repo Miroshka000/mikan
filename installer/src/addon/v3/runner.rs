@@ -26,7 +26,7 @@ use super::engine::cli::Docker;
 use super::engine::{Container, Engine};
 use super::failure::Failure;
 use super::handshake::{Clock, Uptime};
-use super::image::{self, RunRef};
+use super::image::{self, ImageFault, RunRef, VolumePath};
 use super::nft::Tables;
 use super::sound::refusal;
 use super::state::{self, HostState};
@@ -158,11 +158,24 @@ impl<'a> Runner<'a> {
         let Runtime::Container { image, .. } = &launch.build.runtime else { return Ok(()) };
         self.ground()?;
         let place = alloc::assign(&mut self.host, launch.iid)?;
-        if let Err(fault) = image::ready(self.tools.engine, image, say) {
+        if let Err(fault) = self.image(image, say) {
             self.register(launch, place);
             return Err(fault.into());
         }
         Ok(())
+    }
+
+    /// image::ready, for one of this server's own only if mikan built it: docker load gives any image any
+    /// name.
+    fn image(&self, image: &RunRef, say: &mut dyn FnMut(&str)) -> Result<Vec<VolumePath>, ImageFault> {
+        if let RunRef::Local { id } = image
+            && !self.host.v3.builds.contains_key(id)
+        {
+            return Err(ImageFault::Unavailable(format!(
+                "the image {id} is none that mikan addon build made on this server, as its records go: build it again"
+            )));
+        }
+        image::ready(self.tools.engine, image, say)
     }
 
     /// Starts a build in the place of what ran before, a container in an epoch of its own. false when
@@ -176,7 +189,7 @@ impl<'a> Runner<'a> {
 
     fn start_container(&mut self, launch: &Launch, image: &RunRef, limits: Limits, say: &mut dyn FnMut(&str)) -> Result<bool, Trouble> {
         let (iid, holder) = (launch.iid, launch.holder);
-        let volumes = image::ready(self.tools.engine, image, say)?;
+        let volumes = self.image(image, say)?;
         self.ground()?;
         let place = alloc::assign(&mut self.host, iid)?;
         if self.held(iid) {

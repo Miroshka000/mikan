@@ -213,6 +213,9 @@ func writeHostGoLimits(b *bytes.Buffer, h addonspec.HostFile) {
 	b.WriteString("\n// What the restarts of the last HealthWindow mean (§12.4): the host stops a container at\n// CrashloopRestarts, the panel shows an installation degraded from DegradedRestarts or one that ran\n// out of memory. A health.json older than HealthStale is not counted.\nconst (\n")
 	fmt.Fprintf(b, "HealthPeriod = %d * time.Second\nHealthWindow = %d * time.Minute\nHealthStale = %d * time.Minute\n", h.Health.PeriodS, h.Health.WindowMin, h.Health.StaleMin)
 	fmt.Fprintf(b, "CrashloopRestarts = %d\nDegradedRestarts = %d\n)\n", h.Health.CrashloopRestarts, h.Health.DegradedRestarts)
+	b.WriteString("\n// What mikan addon build holds itself to (§2.8): the name of its images begins with LocalImagePrefix,\n// LocalBuildsMax of them are on record, and each has at most LocalBuildLinesMax lines in From and as\n// many in External, none over LocalBuildLineMaxBytes.\nconst (\n")
+	fmt.Fprintf(b, "LocalImagePrefix = %q\nLocalBuildsMax = %d\n", h.LocalBuild.ImagePrefix, h.LocalBuild.Kept)
+	fmt.Fprintf(b, "LocalBuildLinesMax = %d\nLocalBuildLineMaxBytes = %d\n)\n", h.LocalBuild.LinesMax, h.LocalBuild.LineMaxBytes)
 }
 
 // commentWidth is where the generated comments break, their prefix included.

@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
+use super::GRANT_ENV;
+
 pub(super) const TERM: &str = "xterm-256color";
 
 /// The shell on a pty, in its own session and so its own process group.
@@ -59,7 +61,7 @@ impl Shell {
             .env("SHELL", prog)
             .env("LANG", "C.UTF-8")
             .env("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-            .env("MIKAN_SUPPORT_GRANT", grant.to_string())
+            .env(GRANT_ENV, grant.to_string())
             .current_dir(if Path::new("/root").read_dir().is_ok() { "/root" } else { "/" })
             .stdin(Stdio::from(slave.try_clone()?))
             .stdout(Stdio::from(slave.try_clone()?))

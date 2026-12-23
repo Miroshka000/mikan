@@ -7,7 +7,11 @@ use std::net::Ipv4Addr;
 use std::ops::RangeInclusive;
 
 use super::Net;
-use crate::addon::r#gen::{CONTAINER_UID_BASE, EXTERNAL_ADDR, EXTERNAL_DIGEST_PREFIX, Last, Outcome, RuntimeType, StateInstall, Status};
+use super::local_build::{dockerfile, manifest};
+use crate::addon::r#gen::{
+    CONTAINER_UID_BASE, EXTERNAL_ADDR, EXTERNAL_DIGEST_PREFIX, LOCAL_BUILD_LINE_MAX_BYTES, LOCAL_BUILD_LINES_MAX, Last, LocalBuild,
+    Outcome, RuntimeType, StateInstall, Status,
+};
 use crate::addon::validate::{valid_digest, valid_id};
 use crate::release::is_sha256_hex;
 use crate::text;
@@ -114,6 +118,21 @@ fn sound_outcome(last: &Last) -> Result<(), Fault> {
         && last.code.bytes().all(|b| b.is_ascii_lowercase() || b == b'_' || b.is_ascii_digit());
     hold(if last.state == Outcome::Done { last.code.is_empty() } else { code }, "the code of its last outcome is wrong")?;
     hold(last.error == one_line(&last.error), "the error of its last outcome is not one short line")
+}
+
+/// Whether build is what mikan addon build writes of the image with this ID (types.local_build of
+/// host.yaml).
+pub fn sound_local_build(id: &str, build: &LocalBuild) -> Result<(), Fault> {
+    let shown = |line: &String| !line.is_empty() && line.len() <= LOCAL_BUILD_LINE_MAX_BYTES as usize && *line == dockerfile::plain(line);
+    let lines = |lines: &[String]| lines.len() <= LOCAL_BUILD_LINES_MAX as usize && lines.iter().all(shown);
+    hold(valid_digest(id), "this is no ID of an image")?;
+    hold(manifest::name_of(&build.r#ref).is_some(), "its ref is not local/<name>")?;
+    hold(is_sha256_hex(&build.context_sha256), "its context_sha256 is not 64 hex digits")?;
+    hold(
+        !build.from.is_empty() && lines(&build.from) && lines(&build.external),
+        "its lines are none of a Dockerfile's as mikan writes them",
+    )?;
+    hold(NUMBER.contains(&build.built_at), "the time it was built at is out of range")
 }
 
 /// error as the state takes it: one line, cut to ERROR_MAX. An error may quote a document of the
