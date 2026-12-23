@@ -423,6 +423,8 @@ func New(d Deps) (http.Handler, huma.API, error) { return newAPI(d, (*handlers).
 
 // newAPI is New with the gate every request passes before its handler; a test lets one in past
 // the credentials.
+//
+//nolint:funlen // a call for each part of the API, one after another
 func newAPI(d Deps, gate func(h *handlers, ctx huma.Context, next func(huma.Context))) (http.Handler, huma.API, error) {
 	hideInternal(d.Log)
 	mux := http.NewServeMux()

@@ -445,7 +445,7 @@ const (
 // at, and at the first where it ends for certain. So it does at a bracket nobody opened in the path.
 // Before reach the last end is known (search), and the path is read for the first one before to.
 func pathEnds(text []char, from, to, reach int) (first, last int) {
-	var open [len(opening)]int
+	var open brackets
 	first = -1
 	for last = from; last < len(text); last++ {
 		c := text[last]
@@ -458,20 +458,30 @@ func pathEnds(text []char, from, to, reach int) (first, last int) {
 		if from < reach && (first >= 0 || last >= to) {
 			break
 		}
-		if n := strings.IndexRune(opening, c.r); n >= 0 {
-			open[n]++
-		}
-		if n := strings.IndexRune(closing, c.r); n >= 0 {
-			if open[n] == 0 {
-				break
-			}
-			open[n]--
+		if open.closesNone(c.r) {
+			break
 		}
 	}
 	if first < 0 {
 		first = last
 	}
 	return first, last
+}
+
+// brackets are how many of each kind a path has open.
+type brackets [len(opening)]int
+
+// closesNone takes in the next character of the path: whether it closes a bracket nobody opened in it.
+func (b *brackets) closesNone(r rune) bool {
+	if n := strings.IndexRune(opening, r); n >= 0 {
+		b[n]++
+	}
+	n := strings.IndexRune(closing, r)
+	if n < 0 {
+		return false
+	}
+	b[n]--
+	return b[n] < 0
 }
 
 // endsPath: a path goes no further than r for certain: a space, a line break, a quotation mark or

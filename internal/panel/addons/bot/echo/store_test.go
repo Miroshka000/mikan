@@ -1,6 +1,7 @@
 package echo_test
 
 import (
+	"bytes"
 	"context"
 	"strings"
 	"testing"
@@ -87,7 +88,7 @@ func TestWithTheDatabase(t *testing.T) {
 	}
 	// "%00" is no text for PostgreSQL: it neither fails the batch nor takes the one beside it along.
 	batch := [][]byte{[]byte(`{"text":"https://a.example/%00 a.example/%2500 a.example/%FF"}`), []byte(`{"text":"https://a.example/x/` + token + `x"}`)}
-	if out, err := r.Updates(ctx, "iid", batch); err != nil || string(out[0]) != string(batch[0]) || string(out[1]) != `{"text":"{{mikan:sub_link}}"}` {
+	if out, err := r.Updates(ctx, "iid", batch); err != nil || !bytes.Equal(out[0], batch[0]) || string(out[1]) != `{"text":"{{mikan:sub_link}}"}` {
 		t.Errorf("%s (%v)", out, err)
 	}
 	known := func(fileID string) bool {

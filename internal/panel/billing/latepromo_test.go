@@ -31,7 +31,6 @@ func (e *env) discounted(provider string) db.Payment {
 // A late discounted payment that went back is told refunded once, whoever closes it first: the
 // panel that sent the money back, or Telegram's word of the refund.
 func TestLateRefundIsToldOnce(t *testing.T) {
-	ctx := context.Background()
 	const charge = "late-charge"
 	for _, c := range []struct {
 		name    string
@@ -41,15 +40,15 @@ func TestLateRefundIsToldOnce(t *testing.T) {
 	}{
 		{"the panel is first", func(*env) {}, nil, []string{events.PaymentCreated, events.PaymentRefunded}},
 		{"Telegram is first", func(e *env) {
-			e.tg.onRefund = func() { must(e.t, e.s.StarsRefunded(ctx, 555, charge)) }
+			e.tg.onRefund = func() { must(e.t, e.s.StarsRefunded(e.t.Context(), 555, charge)) }
 		}, nil, []string{events.PaymentCreated, events.PaymentRefunded}},
 		{"the refund is not taken for a day", func(e *env) { e.tg.refundErr = errors.New("Telegram unavailable") },
 			func(e *env, p db.Payment) error {
-				if err := e.s.StarsPaid(ctx, 555, p.Payload, charge, p.Currency, p.Amount); err == nil {
+				if err := e.s.StarsPaid(e.t.Context(), 555, p.Payload, charge, p.Currency, p.Amount); err == nil {
 					return errors.New("the refund went through")
 				}
 				e.now = e.now.Add(pendingTTL)
-				e.s.Reconcile(ctx)
+				e.s.Reconcile(e.t.Context())
 				e.tg.refundErr = nil
 				return nil
 			}, []string{events.PaymentCreated, events.PaymentExpired, events.PaymentRefunded}},
@@ -65,17 +64,17 @@ func TestLateRefundIsToldOnce(t *testing.T) {
 			if c.pay != nil {
 				must(t, c.pay(e, p))
 				woken = hub.Wait()
-				e.s.Reconcile(ctx)
+				e.s.Reconcile(t.Context())
 			} else {
-				must(t, e.s.StarsPaid(ctx, 555, p.Payload, charge, p.Currency, p.Amount))
+				must(t, e.s.StarsPaid(t.Context(), 555, p.Payload, charge, p.Currency, p.Amount))
 			}
 			select {
 			case <-woken:
 			default:
 				t.Error("a waiting reader is not woken")
 			}
-			must(t, e.s.StarsRefunded(ctx, 555, charge))
-			e.s.Reconcile(ctx)
+			must(t, e.s.StarsRefunded(t.Context(), 555, charge))
+			e.s.Reconcile(t.Context())
 			if got := typesOf(e.events()); !slices.Equal(got, c.want) {
 				t.Fatalf("told %v, want %v", got, c.want)
 			}

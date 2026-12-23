@@ -254,9 +254,9 @@ func TestLinksOfText(t *testing.T) {
 	for _, mark := range []string{"\u200d", "\u200c", "\u2014", "\u00ad", "\ufe0f", "\u007f", "\u0085"} {
 		hidden = append(hidden, panel+mark+data, app+mark+data, pay+mark+"&k=HERS", "tg://resolve?domain=acme_news"+mark+"&domain=evil", shop+"/x"+mark+"@evil_bot", shop+"/x"+mark+"evil.dev")
 	}
-	hidden = append(hidden, "/panel.acme.dev/@evil_bot", "1."+shop+"/@evil_bot", "1."+shop+"/x#sale@evil_bot", "1."+shop+"/x?ivan@evil.dev", panel+"_"+shop+"/"+data)
-	hidden = append(hidden, "panel.acme.dev?@,evil.dev/login", "panel.acme.dev?@&evil.dev", "panel.acme.dev?x@1,1.2.3.4", "panel.acme.dev:443#@1.2.3.4/x", "panel.acme.dev?@,t.me/evil_bot?start=x")
-	hidden = append(hidden, "1."+shop+"/x?tg://resolve?domain=evil_bot&start=x", "1."+shop+"/xTG://join?invite=x", "tg://resolve?domain=acme_news)&domain=evil_bot", "tg://resolve?domain=acme_news]&domain=evil_bot",
+	hidden = append(hidden, "/panel.acme.dev/@evil_bot", "1."+shop+"/@evil_bot", "1."+shop+"/x#sale@evil_bot", "1."+shop+"/x?ivan@evil.dev", panel+"_"+shop+"/"+data,
+		"panel.acme.dev?@,evil.dev/login", "panel.acme.dev?@&evil.dev", "panel.acme.dev?x@1,1.2.3.4", "panel.acme.dev:443#@1.2.3.4/x", "panel.acme.dev?@,t.me/evil_bot?start=x",
+		"1."+shop+"/x?tg://resolve?domain=evil_bot&start=x", "1."+shop+"/xTG://join?invite=x", "tg://resolve?domain=acme_news)&domain=evil_bot", "tg://resolve?domain=acme_news]&domain=evil_bot",
 		"1."+shop+"/x?tg://user?id=42)&id=43", shop+"\u007f@1.0x020304/x", shop+"\u0085@1.0x020304/x", "100\u200b1.2.3.4/x", "100\u00ad1.2.3.4/x")
 	for _, plain := range hidden {
 		if !refused(tgtext.Text{Plain: plain}) {

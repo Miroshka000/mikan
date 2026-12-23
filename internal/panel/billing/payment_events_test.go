@@ -42,7 +42,6 @@ func TestOfferID(t *testing.T) {
 // An event is written in the transaction of what it tells: where the feed does not take it,
 // nothing of the change stands either, so no change of money goes untold.
 func TestNothingChangesUntold(t *testing.T) {
-	ctx := context.Background()
 	order := func(e *env) WebOrder {
 		return WebOrder{Key: strings.Repeat("1", 64), Email: "buyer@example.com", TariffID: e.sale.ID, Provider: "addon:fake"}
 	}
@@ -53,38 +52,38 @@ func TestNothingChangesUntold(t *testing.T) {
 	}{
 		{"an invoice is made", func(e *env, _ *stubAdapter) func() error {
 			return func() error {
-				return firstErr(e.s.Invoice(ctx, InvoiceRequest{TgID: 555, TariffID: e.sale.ID, Provider: Stars}))
+				return firstErr(e.s.Invoice(e.t.Context(), InvoiceRequest{TgID: 555, TariffID: e.sale.ID, Provider: Stars}))
 			}
 		}},
 		{"an order of the website is made", func(e *env, _ *stubAdapter) func() error {
-			return func() error { return firstErr(e.s.WebInvoice(ctx, order(e))) }
+			return func() error { return firstErr(e.s.WebInvoice(e.t.Context(), order(e))) }
 		}},
 		{"an invoice fails", func(e *env, _ *stubAdapter) func() error {
 			p := e.invoice(555, 0, Stars)
-			return func() error { return firstErr(e.s.markFailed(ctx, p.ID, events.FailedError)) }
+			return func() error { return firstErr(e.s.markFailed(e.t.Context(), p.ID, events.FailedError)) }
 		}},
 		{"an order of the website fails", func(e *env, a *stubAdapter) func() error {
-			must(e.t, firstErr(e.s.WebInvoice(ctx, order(e))))
+			must(e.t, firstErr(e.s.WebInvoice(e.t.Context(), order(e))))
 			e.unopened(e.lastPayment().ID)
 			a.answer("/v1/invoices", reply(502, `{"code":"provider_unavailable","message":"try later"}`))
-			return func() error { return firstErr(e.s.WebInvoice(ctx, order(e))) }
+			return func() error { return firstErr(e.s.WebInvoice(e.t.Context(), order(e))) }
 		}},
 		{"a top-up is sent", func(e *env, _ *stubAdapter) func() error {
-			must(e.t, firstErr(e.s.StartTopup(ctx, 555, 2500)))
-			return func() error { return firstErr(e.s.SubmitTopup(ctx, 555, "photo-1")) }
+			must(e.t, firstErr(e.s.StartTopup(e.t.Context(), 555, 2500)))
+			return func() error { return firstErr(e.s.SubmitTopup(e.t.Context(), 555, "photo-1")) }
 		}},
 		{"a payment is applied", func(e *env, _ *stubAdapter) func() error {
 			p := e.row(Stars, PaymentPaid, "ch-paid")
-			return func() error { return e.s.Apply(ctx, p.ID) }
+			return func() error { return e.s.Apply(e.t.Context(), p.ID) }
 		}},
 		{"a payment is refunded", func(e *env, _ *stubAdapter) func() error {
 			p := e.buy(0, "ch-refund")
-			return func() error { return firstErr(e.s.Refund(ctx, p.ID)) }
+			return func() error { return firstErr(e.s.Refund(e.t.Context(), p.ID)) }
 		}},
 		{"a late discounted payment goes back", func(e *env, _ *stubAdapter) func() error {
 			p := e.discounted(Stars)
 			e.now = e.now.Add(31 * time.Second)
-			return func() error { return e.s.StarsPaid(ctx, 555, p.Payload, "ch-late", p.Currency, p.Amount) }
+			return func() error { return e.s.StarsPaid(e.t.Context(), 555, p.Payload, "ch-late", p.Currency, p.Amount) }
 		}},
 	} {
 		t.Run(c.what, func(t *testing.T) {
