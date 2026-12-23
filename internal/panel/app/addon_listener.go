@@ -6,6 +6,7 @@ import (
 	"mikan/internal/panel/addons/uiserve"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3pay"
 	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/api"
@@ -44,6 +45,8 @@ func (w *wiring) addonsV3() {
 	w.addonSecrets()
 	w.deps.AddonSettings = v3settings.New(st, w.p.AddonGrants, w.p.AddonSecrets, w.p.settledAddon(), now)
 	w.deps.AddonInstalls = w.addonInstalls()
+	w.p.AddonPayments = v3pay.New(v3pay.Deps{Store: v3store.NewPayments(st.Q, w.p.AddonHost), Secrets: w.p.AddonSecrets,
+		Inbox: w.p.AddonInbox, Log: w.o.Log, Now: now})
 	w.p.AddonTokens = v3auth.NewTokens(installs, w.p.AddonGrants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, now)
 	grantees.Tokens = w.p.AddonTokens
 	if w.p.addonV3Host != nil {

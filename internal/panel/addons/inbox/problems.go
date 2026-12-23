@@ -32,9 +32,9 @@ var adminLangs = []string{string(spec.LangRu), string(spec.LangEn)}
 // fieldName is the name of a field of a form (identifier in manifest.schema.json).
 var fieldName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
-// verdictOf reads the result of an answer to configure, {ok, problems}. Values that fit have no
-// problems, whatever the addon lists beside them.
-func verdictOf(result json.RawMessage) (Verdict, error) {
+// VerdictOf reads the result of an answer to configure, {ok, problems}, which payment.check of the
+// payments lane has too. Values that fit have no problems, whatever the addon lists beside them.
+func VerdictOf(result json.RawMessage) (Verdict, error) {
 	var in struct {
 		OK       json.RawMessage `json:"ok"`
 		Problems json.RawMessage `json:"problems"`
