@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3trust"
@@ -118,13 +119,18 @@ func (x *Index) saying(ctx context.Context, p *place, ref string) []Document {
 			}
 		}
 	}
+	// The first that can be read whole is enough. One without its publisher's serves only when there is no other.
+	var witness []Document
 	for _, ref := range refs[:min(len(refs), pinTries)] {
-		if docs := docsRead(x.document(ctx, p, c, ref)); len(docs) > 0 {
-			documents = append(documents, docs...)
+		doc, missing := x.document(ctx, p, c, ref)
+		if docs := docsRead(doc, missing); len(witness) == 0 || missing == nil {
+			witness = docs
+		}
+		if missing == nil {
 			break
 		}
 	}
-	whole, err := x.bodies(documents)
+	whole, err := x.bodies(slices.Concat(documents, witness))
 	if err != nil {
 		x.log.Warn("addons: the host is not told what an index of protocol 3 says", "place", p.record, "ref", ref, "err", err)
 		return nil

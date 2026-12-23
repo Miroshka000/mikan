@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"time"
 
 	"mikan/internal/egress"
@@ -99,7 +100,8 @@ func (in *Ingester) tick(ctx context.Context) {
 // transaction of its own that knows it by its name, so that a file met again adds nothing, and removes
 // it then. A file that cannot be read is removed as well, or it would lie there for good. The error is
 // the first one of a file that could not be read or removed, which holds up no other, or the
-// database's, which ends the round: its file waits with the rest for the next one.
+// database's or one of the server's own want (isPassing), which ends the round: its file waits with the
+// rest for the next one.
 func (in *Ingester) round(ctx context.Context) (taken, error) {
 	var t taken
 	names, err := egress.SpoolFiles(in.dir)
@@ -109,6 +111,9 @@ func (in *Ingester) round(ctx context.Context) (taken, error) {
 	var fileErr error
 	for _, name := range names[:min(len(names), filesPerRound)] {
 		batch, err := in.read(in.dir, name, in.store.now())
+		if isPassing(err) {
+			return t, fmt.Errorf("egresslog: the spool: %w", err)
+		}
 		if err != nil {
 			t.unread++
 			fileErr = cmp.Or(fileErr, err)
@@ -123,6 +128,12 @@ func (in *Ingester) round(ctx context.Context) (taken, error) {
 		return t, fmt.Errorf("egresslog: the spool: %w", fileErr)
 	}
 	return t, nil
+}
+
+// isPassing: the server has no memory or no descriptor left to read a file with. The file is as good as
+// ever.
+func isPassing(err error) bool {
+	return slices.ContainsFunc([]error{syscall.EMFILE, syscall.ENFILE, syscall.ENOMEM, syscall.EINTR}, func(want error) bool { return errors.Is(err, want) })
 }
 
 // take brings what the file name holds into the database and counts it in t.

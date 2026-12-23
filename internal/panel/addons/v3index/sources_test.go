@@ -536,7 +536,7 @@ func TestOnChangeDoesNotWaitForASlowPlace(t *testing.T) {
 		}
 	}
 	indexes, err := x.AtHand(t.Context())
-	if err != nil || len(indexes) != 2 || indexes[0].Docs[v3trusttest.Telegram] == nil || indexes[1].Docs[v3trusttest.Notes] == nil {
+	if err != nil || len(indexes) != 3 || indexes[0].Docs[v3trusttest.Telegram] == nil || indexes[1].Docs[v3trusttest.Notes] == nil || indexes[2].Root != nil {
 		t.Errorf("at hand are %+v, %v", indexes, err)
 	}
 	close(release)

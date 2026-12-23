@@ -67,8 +67,8 @@ func (r *Runner) Fetch(ctx context.Context, iid string, req *Request, secrets Se
 	}
 	defer leave()
 	answer, err := r.fetch(ctx, iid, req, secrets)
-	if err != nil && ctx.Err() != nil {
-		return nil, context.Cause(ctx) // and not what a cancelled query of the database says
+	if ctx.Err() != nil {
+		return nil, context.Cause(ctx) // and not what a cancelled query of the database says, nor an answer that came too late
 	}
 	return answer, err
 }

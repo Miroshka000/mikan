@@ -108,8 +108,8 @@ func unicodeEscape(text string) (char string, size int) {
 	return string(unit), 6
 }
 
-// maxHTMLEscape is the longest character reference of HTML read: "&#1114111;" and shorter.
-const maxHTMLEscape = 10
+// maxHTMLEscape is the longest character reference there is.
+const maxHTMLEscape = len("&CounterClockwiseContourIntegral;")
 
 // htmlEscape is a character reference of HTML: &amp;, &#95; or &#x5f;.
 func htmlEscape(text string) (char string, size int) {
@@ -117,6 +117,9 @@ func htmlEscape(text string) (char string, size int) {
 		return "", 0
 	}
 	end := strings.IndexByte(text[:min(len(text), maxHTMLEscape)], ';') + 1
+	if strings.LastIndexByte(text[:end], '&') > 0 {
+		return "", 0 // the reference begins further on
+	}
 	if char = html.UnescapeString(text[:end]); char == text[:end] {
 		return "", 0
 	}

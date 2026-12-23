@@ -89,7 +89,8 @@ const (
 // botTokens yields where text holds a Telegram bot's token. The id is a whole run of digits
 // after no token character, so the letters of a Bot API address ("bot123:…") leave the panel's
 // own token to be found by its value. In the bytes of a format (binary) what goes on past the
-// token as Telegram mints it is taken for the format's.
+// token as Telegram mints it is taken for the format's, and so is a letter before the id; a number
+// with a hash after its colon is no token there either.
 func botTokens(text string, binary bool) iter.Seq[span] {
 	return func(yield func(span) bool) {
 		for colon := range occurrences(text, ":") {
@@ -97,15 +98,19 @@ func botTokens(text string, binary bool) iter.Seq[span] {
 			for id <= maxBotID && id < colon.from && digits[text[colon.from-id-1]] {
 				id++
 			}
-			before := colon.from - id
 			secret := base64url.lead(text[colon.to:], maxBotSecret+1)
-			if id < minBotID || id > maxBotID || secret < minBotSecret || secret > maxBotSecret || before > 0 && base64url[text[before-1]] {
+			if id < minBotID || secret < minBotSecret {
 				continue
 			}
 			if binary {
-				secret = min(secret, mintedBotSecret)
+				id, secret = min(id, maxBotID), min(secret, mintedBotSecret)
+				if hexDigits.lead(text[colon.to:], secret) == secret {
+					continue
+				}
+			} else if before := colon.from - id; id > maxBotID || secret > maxBotSecret || before > 0 && base64url[text[before-1]] {
+				continue
 			}
-			if !yield(span{before, colon.to + secret}) {
+			if !yield(span{colon.from - id, colon.to + secret}) {
 				return
 			}
 		}

@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -112,6 +114,26 @@ func TestRoundRemovesAFileItCannotRead(t *testing.T) {
 	}
 	w.wantJournal("crm 0 api.acme.dev:443 proxy ok 1 0 0 0")
 	w.wantFiles()
+}
+
+// The server may be out of descriptors for a while: a file is not lost by that.
+func TestRoundKeepsAFileItCannotReadNow(t *testing.T) {
+	w := newWorld(t, "crm")
+	w.proxy.Add(egress.Row{IID: "crm", Host: "api.acme.dev", Port: 443, Result: egress.CodeOK, Conns: 1}, w.now)
+	w.flush()
+	files, read := w.files(), w.in.read
+	w.in.read = func(string, string, time.Time) (egress.Batch, error) {
+		return egress.Batch{}, &fs.PathError{Op: "openat", Path: "x", Err: syscall.EMFILE}
+	}
+	if got, err := w.in.round(context.Background()); got != (taken{}) || !errors.Is(err, syscall.EMFILE) {
+		t.Errorf("%+v %v", got, err)
+	}
+	w.wantFiles(files...)
+	w.in.read = read
+	if got, err := w.in.round(context.Background()); err != nil || got != (taken{files: 1}) {
+		t.Errorf("%+v %v", got, err)
+	}
+	w.wantJournal("crm 0 api.acme.dev:443 proxy ok 1 0 0 0")
 }
 
 // A file whose transaction fails stays whole for the next round: nothing of it is in, its name

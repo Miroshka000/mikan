@@ -18,7 +18,8 @@ import (
 // data of the addon are its still, so what an unfinished move of them waits for stays
 // (addon_runtime.migrate_from). With the build in force failed, or suspended while the installation was
 // starting for the update, there is nothing to run: the installation is stopped, and its tokens and
-// interactions go. A start then needs no new consent.
+// interactions go. A start then needs no new consent. An update approved before the word of the build in
+// force came runs all the same: the host has not tried it yet.
 //
 // The grant in force takes a rev past both slots'. So f names no slot any more, and the host, which
 // tries no build again under the rev it failed with, tries it once the admin starts the installation or
@@ -40,7 +41,7 @@ func (s *Grants) StartFailed(ctx context.Context, q *db.Queries, iid string, f v
 	if err := q.SetAddonGrantRev(ctx, db.SetAddonGrantRevParams{Iid: iid, Rev: slots.nextRev()}); err != nil {
 		return v3auth.Suspension{}, fmt.Errorf("v3store: the rev of the grant of %q: %w", iid, err)
 	}
-	stops := inForce && slots.runs(inst.State)
+	stops := inForce && slots.toRun() == slots.current && slots.runs(inst.State)
 	if update {
 		stops = inst.State == v3auth.InstallInstalling && !active(slots.current)
 		if err := s.dropNext(ctx, q, iid, f); err != nil {
