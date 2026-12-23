@@ -19,6 +19,7 @@ import (
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/addonkv"
+	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/panelapi"
 	"mikan/internal/panel/addons/uiserve"
@@ -86,6 +87,9 @@ type Panel struct {
 	AddonHost   *v3store.HostTable
 	AddonTokens *v3auth.Tokens
 	AddonGrants *v3store.Grants
+	// BotHolder keeps the bot's updates for the installation that holds the bot (§8.2); nil when
+	// addons v3 are off.
+	BotHolder *holder.Holder
 	// AddonInbox is where the addons take their work and where what asks one of them waits for it
 	// (spec §12.3), AddonControl its control lane: the settings offered, a stop asked for, and what
 	// the panel tells an addon by itself. AddonHealths tells how the installations do (§12.4).

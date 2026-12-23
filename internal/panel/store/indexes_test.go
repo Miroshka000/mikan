@@ -107,6 +107,10 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		// The pictures the panel sent: by the id a call names, and as their subscription goes.
 		{"SELECT 1 FROM addon_panel_media WHERE file_sha256 = 'a'", "addon_panel_media", "addon_panel_media_file"},
 		{"DELETE FROM addon_panel_media WHERE user_id = 1", "addon_panel_media", "addon_panel_media_user"},
+		// The updates of the bot's holder, those nobody holds, and the sweep of the messages.
+		{"SELECT update_id FROM addon_updates WHERE holder_iid = 'a' AND update_id >= 1 ORDER BY update_id LIMIT 100", "addon_updates", "addon_updates_holder"},
+		{"SELECT count(*) FROM addon_updates WHERE holder_iid IS NULL", "addon_updates", "addon_updates_holder"},
+		{"DELETE FROM addon_bot_messages WHERE kind = 'incoming' AND at <= 1", "addon_bot_messages", "addon_bot_messages_at"},
 		{secretManifests, "addon_manifests", "addon_manifests_pkey"},
 		{"SELECT iid, count(*) FROM addon_secrets WHERE key_id < 'a' OR key_id > 'a' GROUP BY iid ORDER BY iid", "addon_secrets", "addon_secrets_key_id"},
 		// The feed of events: the round that prunes it (feed.Prune), the deliveries each event takes

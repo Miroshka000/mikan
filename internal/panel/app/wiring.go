@@ -11,6 +11,7 @@ import (
 	"mikan/internal/hostchan"
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/addonkv"
+	"mikan/internal/panel/addons/bot/holder"
 	addonpages "mikan/internal/panel/addons/pages"
 	"mikan/internal/panel/addons/panelapi"
 	"mikan/internal/panel/api"
@@ -311,7 +312,11 @@ func (w *wiring) telegram() {
 	}
 	p.Telegram = botpanel.New(botpanel.Deps{Backend: backend, Outbox: p.Gateway.Outbox, Emit: emit, Log: o.Log, Now: o.Now})
 	// The updates wait in the buffer for the addon that holds the bot.
-	p.Gateway.SetHandler(p.AddonsAPI.BotSlot())
+	var buffer tgate.Handler = p.AddonsAPI.BotSlot()
+	if p.BotHolder != nil {
+		buffer = holder.NewRouter(p.BotHolder, buffer)
+	}
+	p.Gateway.SetHandler(buffer)
 	deps.Telegram, deps.Gateway = p.Telegram, p.Gateway
 	p.Support.SetNotifier(p.tellAdminOfSupport)
 	p.Billing.SetTelegram(p.Gateway)

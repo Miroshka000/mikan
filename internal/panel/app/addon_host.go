@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"mikan/internal/pace"
+	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
@@ -48,7 +49,20 @@ func (p *Panel) addonHooks() v3auth.Hooks {
 	if p.addonV3Host != nil {
 		hooks.Host = p.addonV3Host
 	}
+	if p.BotHolder != nil {
+		hooks.Bot = p.BotHolder
+	}
 	return hooks
+}
+
+// botHolder keeps the bot's updates for the installation that holds the bot, when addons v3 are on.
+// The gateway, which knows the panel's codes, is wired later and before any update comes.
+func (w *wiring) botHolder() {
+	if !w.o.AddonsV3 {
+		return
+	}
+	w.p.BotHolder = holder.New(holder.Deps{Store: w.st, Settings: w.set, Log: w.o.Log, Now: w.o.Now,
+		LinkCode: func(word string) bool { return w.p.Gateway.SignedLinkCode(word) }})
 }
 
 // addonInstalls is what the admin's API of the installations asks outside the database, of the parts of

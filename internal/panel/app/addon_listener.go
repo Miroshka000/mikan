@@ -111,6 +111,7 @@ func (w *wiring) addonsV3() {
 		Events: feed, Chats: v3store.ClosedChats{},
 	}, now)
 	grantees := w.addonInbox(feed, objects, runtimes)
+	w.botHolder()
 	w.p.AddonGrants = v3store.NewGrants(w.p.addonHooks(), w.p.AddonHost, now)
 	w.deps.AddonGrants = w.p.AddonGrants
 	w.deps.AddonSettings = v3settings.New(st, w.p.AddonGrants, w.p.AddonControl, now)
