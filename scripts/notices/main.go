@@ -8,8 +8,8 @@
 // For each package the program uses, the license files are taken from the
 // package's directory and every directory above it up to the module root: a
 // package that carries code under its own license keeps that license next to
-// the module's. Nothing is fetched: the modules must be in the module cache,
-// as they are after a build or `go mod download`.
+// the module's. A module that is not in the module cache yet is downloaded
+// by go list, as a build would download it.
 //
 // A module that ships no license file stops the run, so that a new
 // dependency without one is noticed before a release goes out without its

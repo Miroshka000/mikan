@@ -1,4 +1,4 @@
-# The licenses cargo about takes for the crates the installer is built from (notices.sh); a
+# The licenses cargo about takes for the crates the installer is built from (notices.py); a
 # crate under another one fails the release until it is read and added here. Where a crate
 # offers a choice, the first one of this list is taken.
 accepted = [
