@@ -344,9 +344,9 @@ var ErrUnverified = errors.New("v3settings: the adapter of a payment method that
 // Save asks the addon what it makes of c and saves it, the secrets with the values, by the admin by:
 // force saves it over the problems of the addon, which are a *RefusedError otherwise. Settings or a
 // build that changed since Propose are v3auth.ErrSettingsChanged and v3auth.ErrStale, and what a raise
-// of the grant is refused with is Raise's (v3store.Grants). A payment method that is on is saved only as its
-// provider takes it: force saves nothing over a problem, and silence is ErrUnverified. An admin gone with his request saves
-// nothing.
+// of the grant is refused with is Raise's (v3store.Grants). A payment method that is on is saved only
+// as its provider takes it: force saves nothing over a problem, and silence is ErrUnverified. An admin
+// gone with his request saves nothing.
 func (s *Service) Save(ctx context.Context, c *Change, by int64, force bool) (v3auth.SavedSettings, error) {
 	iid := c.state.Install.IID
 	verdict, err := s.offer(ctx, c)

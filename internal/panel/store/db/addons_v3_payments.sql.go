@@ -66,10 +66,10 @@ type ListAddonPaymentAdaptersRow struct {
 
 // The payment adapters of protocol 3 (§8.14), or the one of iid when it is given: every slot of the
 // grants of those a slot of which takes payments, as which build runs is the host's to say, with
-// whether the admin offers the method and what he saved, of rev 0 for nothing. The catalog alone has them: a slot's
-// payment_provider is the official's. The states are read as they are; a removed one is no method.
-// body is the manifest of the slot, empty for one the caller has among known: a manifest does not
-// change under its sha256.
+// whether the admin offers the method and what he saved, of rev 0 for nothing. The catalog alone has
+// them: a slot's payment_provider is the official's. The states are read as they are; a removed one is
+// no method. body is the manifest of the slot, empty for one the caller has among known: a manifest
+// does not change under its sha256.
 func (q *Queries) ListAddonPaymentAdapters(ctx context.Context, arg ListAddonPaymentAdaptersParams) ([]ListAddonPaymentAdaptersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listAddonPaymentAdapters, pq.Array(arg.Known), arg.Iid)
 	if err != nil {

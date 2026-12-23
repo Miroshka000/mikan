@@ -113,10 +113,10 @@ type SettingsSave struct {
 	// Enabled is whether the payment method was on as the values were checked: one that is on takes
 	// none its provider does not.
 	Enabled  bool
-	Values         map[string]any
-	Verified       v3auth.Verified
-	Problems       []v3auth.AddonProblem
-	By             int64
+	Values   map[string]any
+	Verified v3auth.Verified
+	Problems []v3auth.AddonProblem
+	By       int64
 	// Fields are those the save changes, and Hosts what it opens, for the journal: a value is never
 	// in it (§10.5).
 	Fields, Hosts []string

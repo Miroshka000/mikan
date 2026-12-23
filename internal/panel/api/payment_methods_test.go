@@ -25,26 +25,26 @@ const (
 	shopWithAnother = `{"rev": 1, "values": {"shop_id": "500200"}, "secrets": {"secret_key": "` + anotherShopKey + `"}, "force": true}`
 )
 
-// shopWorld is newOwnerWorld with the official adapter of YooKassa, nothing saved in its form.
-type shopWorld struct {
+// methodWorld is newOwnerWorld with the official adapter of YooKassa, nothing saved in its form.
+type methodWorld struct {
 	*v3World
 	verdict atomic.Pointer[string] // what the adapter answers payment.check with
 	// during runs while the adapter has the item.
 	during func()
 }
 
-func newShopWorld(t *testing.T) *shopWorld {
+func newMethodWorld(t *testing.T) *methodWorld {
 	t.Helper()
-	w := &shopWorld{v3World: newOwnerWorld(t)}
-	w.settings.Verifier = w.pay
+	w := &methodWorld{v3World: newOwnerWorld(t)}
+	w.settings.Verifier = w.methods
 	v3paytest.Install(t, w.st, "yookassa")
 	return w
 }
 
-func (w *shopWorld) answers(verdict string) { w.verdict.Store(&verdict) }
+func (w *methodWorld) answers(verdict string) { w.verdict.Store(&verdict) }
 
 // polls has the adapter run and answer with verdict.
-func (w *shopWorld) polls(verdict string) *v3paytest.Adapter {
+func (w *methodWorld) polls(verdict string) *v3paytest.Adapter {
 	w.t.Helper()
 	w.answers(verdict)
 	return v3paytest.Run(w.t, w.payInbox, "yookassa", func(string, json.RawMessage) (inbox.Answer, bool) {
@@ -55,13 +55,15 @@ func (w *shopWorld) polls(verdict string) *v3paytest.Adapter {
 	})
 }
 
-func (w *shopWorld) enable(on string) addonAnswer {
+func (w *methodWorld) enable(on string) addonAnswer {
 	return w.admin(http.MethodPatch, shopPath, `{"enabled": `+on+`}`)
 }
 
-func (w *shopWorld) put(body string) addonAnswer { return w.admin(http.MethodPut, shopSettings, body) }
+func (w *methodWorld) put(body string) addonAnswer {
+	return w.admin(http.MethodPut, shopSettings, body)
+}
 
-func (w *shopWorld) method() PaymentMethodView {
+func (w *methodWorld) method() PaymentMethodView {
 	w.t.Helper()
 	got := decoded[struct{ Items []PaymentMethodView }](w.t, w.admin(http.MethodGet, methodsPath, ""))
 	if len(got.Items) != 1 {
@@ -70,8 +72,8 @@ func (w *shopWorld) method() PaymentMethodView {
 	return got.Items[0]
 }
 
-// refusedAt fails the test unless a is a 422 with the codes of want at their places.
-func refusedAt(t *testing.T, what string, a addonAnswer, want map[string]string) {
+// refusedPlaces fails the test unless a is a 422 with the codes of want at their places.
+func refusedPlaces(t *testing.T, what string, a addonAnswer, want map[string]string) {
 	t.Helper()
 	expect(t, what, a, http.StatusUnprocessableEntity, "validation")
 	at := refusalDetails(t, a)
@@ -86,9 +88,9 @@ func refusedAt(t *testing.T, what string, a addonAnswer, want map[string]string)
 // A method that is off is filled in by halves, and is offered once it is whole and its provider takes the
 // saved keys (§8.14).
 func TestPaymentMethodIsSwitchedOn(t *testing.T) {
-	w := newShopWorld(t)
+	w := newMethodWorld(t)
 	expect(t, "half of the form", w.put(`{"rev": 0, "values": {}}`), http.StatusOK, "")
-	refusedAt(t, "half filled in", w.enable("true"), map[string]string{"body.values.shop_id": "setting_required", "body.secrets.secret_key": "setting_required"})
+	refusedPlaces(t, "half filled in", w.enable("true"), map[string]string{"body.values.shop_id": "setting_required", "body.secrets.secret_key": "setting_required"})
 	if m := w.method(); m.Reason != "incomplete" || strings.Join(m.Missing, " ") != "shop_id secret_key" || m.Enabled || m.Available {
 		t.Errorf("half filled in: %+v", m)
 	}
@@ -96,7 +98,7 @@ func TestPaymentMethodIsSwitchedOn(t *testing.T) {
 	expect(t, "on with no adapter polling", w.enable("true"), http.StatusServiceUnavailable, "addon_unavailable")
 
 	adapter := w.polls(badKey)
-	refusedAt(t, "a key the provider does not take", w.enable("true"), map[string]string{"body.secrets.secret_key": "addon_problem"})
+	refusedPlaces(t, "a key the provider does not take", w.enable("true"), map[string]string{"body.secrets.secret_key": "addon_problem"})
 	if m := w.method(); m.Enabled || m.Reason != "off" {
 		t.Errorf("refused, and %+v", m)
 	}
@@ -126,11 +128,11 @@ func TestPaymentMethodIsSwitchedOn(t *testing.T) {
 // A method that is on keeps its working key unless the provider takes the new one: force does not help,
 // and an adapter that is silent saves nothing. No answer, line or item has the value of a key.
 func TestMethodThatIsOnKeepsAWorkingKey(t *testing.T) {
-	w := newShopWorld(t)
+	w := newMethodWorld(t)
 	adapter := w.polls(takenKey)
 	expect(t, "the form", w.put(shopWithItsKey), http.StatusOK, "")
 	expect(t, "on", w.enable("true"), http.StatusOK, "")
-	kept := func(what string, rev int, key string) {
+	kept := func(what string, rev int64, key string) {
 		t.Helper()
 		got, err := w.secrets.Values(t.Context(), "yookassa", []string{"secret_key"})
 		if err != nil || got[0] != key || w.count(`SELECT rev FROM addon_settings_v3 WHERE enabled`) != rev {
@@ -139,15 +141,15 @@ func TestMethodThatIsOnKeepsAWorkingKey(t *testing.T) {
 	}
 	w.answers(badKey)
 	refused := w.put(shopWithAnother)
-	refusedAt(t, "a bad key", refused, map[string]string{"body.secrets.secret_key": "addon_problem"})
+	refusedPlaces(t, "a bad key", refused, map[string]string{"body.secrets.secret_key": "addon_problem"})
 	kept("a bad key", 1, secretValue)
 	if check := w.admin(http.MethodPost, "/api/v1/addon-installs/yookassa/check", ""); !strings.Contains(check.body, `"status":"fail"`) || !strings.Contains(check.body, `"field":"secret_key"`) {
 		t.Errorf("the button «Check»: %s", check.body)
 	}
 	w.answers(takenKey)
 	asked := len(adapter.Items())
-	refusedAt(t, "no key", w.put(`{"rev": 1, "values": {"shop_id": "500100"}, "secrets": {"secret_key": null}, "force": true}`), map[string]string{"body.secrets.secret_key": "setting_required"})
-	refusedAt(t, "no shop", w.put(`{"rev": 1, "values": {}, "force": true}`), map[string]string{"body.values.shop_id": "setting_required"})
+	refusedPlaces(t, "no key", w.put(`{"rev": 1, "values": {"shop_id": "500100"}, "secrets": {"secret_key": null}, "force": true}`), map[string]string{"body.secrets.secret_key": "setting_required"})
+	refusedPlaces(t, "no shop", w.put(`{"rev": 1, "values": {}, "force": true}`), map[string]string{"body.values.shop_id": "setting_required"})
 	if len(adapter.Items()) != asked {
 		t.Error("the adapter was asked about a form that is not whole")
 	}
@@ -178,7 +180,7 @@ func TestMethodThatIsOnKeepsAWorkingKey(t *testing.T) {
 // A form is saved half filled in by the word that its method is off: one switched on while the adapter
 // looked is not.
 func TestSaveAgainstTheSwitch(t *testing.T) {
-	w := newShopWorld(t)
+	w := newMethodWorld(t)
 	w.polls(takenKey)
 	expect(t, "the form", w.put(shopWithItsKey), http.StatusOK, "")
 	w.during = func() { w.exec(`UPDATE addon_settings_v3 SET enabled = true`) }
@@ -191,7 +193,7 @@ func TestSaveAgainstTheSwitch(t *testing.T) {
 // An operator sees the methods, without the secret address of their webhooks, and switches none, whatever
 // his level.
 func TestOperatorAndPaymentMethods(t *testing.T) {
-	w := newShopWorld(t)
+	w := newMethodWorld(t)
 	operator := w.operator(support.CreateInput{Level: support.LevelChange, Extended: true, ShowPeople: true})
 	list := operator(http.MethodGet, methodsPath, "")
 	expect(t, "the list", list, http.StatusOK, "")

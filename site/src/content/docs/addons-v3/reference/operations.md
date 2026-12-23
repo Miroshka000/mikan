@@ -933,7 +933,7 @@ description: "Каждая операция /api/v1 панели для аддо
 | `update-torrent` | `PATCH /api/v1/torrent` | `traffic-control:write` | — | — | — | да |
 | `list-torrent-hits` | `GET /api/v1/torrent/hits` | `traffic.detail:read` | список: только открытые подписки | `pii` | — | — |
 
-## payment_methods
+## Аддоны v3: способы оплаты
 
 | Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
 |---|---|---|---|---|---|---|
