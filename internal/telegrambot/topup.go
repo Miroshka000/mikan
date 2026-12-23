@@ -95,6 +95,12 @@ func startTopup(ctx context.Context, b *Bot, t *Turn, _ string) (next, notice st
 	return cmdTopup, "", nil
 }
 
+// buttonAmount is the amount a button carries, in minor units.
+func buttonAmount(arg string) (minor int64, ok bool) {
+	minor, err := strconv.ParseInt(arg, 10, 64)
+	return minor, err == nil && minor > 0
+}
+
 // nameTopupAmount is "ba:<minor units>": the amount of the top-up, which it opens when there is none.
 func nameTopupAmount(ctx context.Context, b *Bot, t *Turn, arg string) (next, notice string, err error) {
 	on := t.onBalance()
@@ -109,8 +115,8 @@ func nameTopupAmount(ctx context.Context, b *Bot, t *Turn, arg string) (next, no
 	if draft != nil {
 		back = cmdTopup
 	}
-	minor, bad := strconv.ParseInt(arg, 10, 64)
-	if bad != nil || minor <= 0 {
+	minor, ok := buttonAmount(arg)
+	if !ok {
 		return back, t.W.TopupBad, nil
 	}
 	amount := api.Money{Minor: minor, Currency: on.Currency, Exp: on.Exp}

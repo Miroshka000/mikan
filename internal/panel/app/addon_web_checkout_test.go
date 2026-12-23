@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -175,7 +176,7 @@ func testWebCheckout(t *testing.T, w *payWorld, a *payAdapter) {
 	if err != nil || u.Source != domain.UserFromWeb || u.Contact != "buyer@example.com" || u.Note != "Покупка на сайте" || !strings.HasPrefix(u.Name, "Заказ с сайта ") {
 		t.Fatalf("web subscriber: source %s, contact %q, error %v", u.Source, u.Contact, err)
 	}
-	if _, err := h.st.Q.GetTgLink(ctx, u.ID); err != sql.ErrNoRows {
+	if _, err := h.st.Q.GetTgLink(ctx, u.ID); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("subscriber has a Telegram link before linking: %v", err)
 	}
 	setWebsite(true)
