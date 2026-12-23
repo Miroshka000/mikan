@@ -4,6 +4,46 @@
  */
 
 export interface paths {
+    "/api/v1/accounts/{account}/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Офферы аккаунта
+         * @description Что аккаунт может купить или взять сейчас. Цена у каждого способа оплаты своя и такая, какой её выставит счёт. С `user` — только то, что продаётся этой подписке; чужая подписка — 404.
+         */
+        get: operations["list-account-offers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/promocodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Промокоды аккаунта
+         * @description Принимает ли Mini App промокоды у этого подписчика. Самих кодов в ответе нет.
+         */
+        get: operations["list-account-promocodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon-catalog": {
         parameters: {
             query?: never;
@@ -3760,6 +3800,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Магазин
+         * @description Настройки магазина: продаёт ли панель сейчас, какие способы оплаты работают, есть ли пробный период и бесплатный тариф. Тарифы, сроки и цены — в офферах аккаунта: цена продления зависит от подписки.
+         */
+        get: operations["get-shop"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stats/nodes": {
         parameters: {
             query?: never;
@@ -6237,6 +6297,9 @@ export interface components {
             from: string;
             to: string;
         };
+        AddonOffersOutputBody: {
+            items: components["schemas"]["Offer"][];
+        };
         AddonOption: {
             label: {
                 [key: string]: string;
@@ -6378,6 +6441,10 @@ export interface components {
             /** @description Поле настроек; нет — о форме целиком */
             field?: string;
             message: components["schemas"]["AddonWords"];
+        };
+        AddonPromocodesOutputBody: {
+            /** @description Mini App принимает промокоды у этого подписчика */
+            accepts: boolean;
         };
         AddonRPCInputBody: {
             /** @description Любой JSON для аддона */
@@ -10226,6 +10293,16 @@ export interface components {
              */
             type?: "url-test" | "fallback" | "load-balance";
         };
+        Money: {
+            currency: string;
+            /**
+             * Format: int64
+             * @description Сколько знаков после запятой: у XTR 0, у остальных 2
+             */
+            exp: number;
+            /** Format: int64 */
+            minor: number;
+        };
         NetworkReports: {
             /** @description Страна, ISO 3166-1 alpha-2 */
             country?: string;
@@ -10754,6 +10831,70 @@ export interface components {
             expired: boolean;
             traffic_100: boolean;
             traffic_90: boolean;
+        };
+        Offer: {
+            /** @description Продление переведёт подписку на этот тариф с другого */
+            changes_tariff?: boolean;
+            /** @description Состав тарифа: группы серверов и подарки, по строке */
+            contents?: string[];
+            /** @description Текст админа о тарифе: простой текст с переводами строк */
+            description?: string;
+            /** @description У kind=device */
+            device?: components["schemas"]["OfferDevice"];
+            /** @description Первый срок тарифа */
+            first_term?: boolean;
+            /** @description Постоянный id: t_<тариф>_<дней>, p_<пакет>, d, trial, free */
+            id: string;
+            /** @enum {string} */
+            kind: "new" | "renew" | "package" | "device" | "trial" | "free";
+            /** @description Цена у каждого способа оплаты; пусто — платить не нужно */
+            prices: components["schemas"]["OfferPrice"][];
+            /** @description Срок и пределы одной строкой на языке бота */
+            summary: string;
+            /** Format: int64 */
+            tariff_id?: number;
+            /**
+             * Format: int64
+             * @description Срок тарифа в днях; 0 — без срока
+             */
+            term_days?: number;
+            title: string;
+            /**
+             * Format: int64
+             * @description Чья подписка: у renew, package и device
+             */
+            user?: number;
+        };
+        OfferDevice: {
+            /**
+             * Format: int64
+             * @description Сколько мест куплено
+             */
+            bought: number;
+            /** @description Место остаётся при продлении */
+            kept: boolean;
+            /**
+             * Format: int64
+             * @description Предел устройств сейчас
+             */
+            limit: number;
+            /**
+             * Format: int64
+             * @description Сколько мест можно купить
+             */
+            max: number;
+            /**
+             * Format: date-time
+             * @description До какого числа место, если оно не остаётся; null — без срока
+             */
+            until: string | null;
+        };
+        OfferPrice: {
+            amount: components["schemas"]["Money"];
+            /** @description stars, balance или id платёжного аддона */
+            method: string;
+            /** @description Название для подписчика на языке бота */
+            title: string;
         };
         OrderCustomFieldsInputBody: {
             /** @description Все поля этого scope, каждое один раз, в том порядке, в каком их показывают карточки */
@@ -11533,6 +11674,12 @@ export interface components {
             events?: string[];
             name?: string;
             url?: string;
+        };
+        PayMethod: {
+            /** @description stars, balance или id платёжного аддона */
+            method: string;
+            /** @description Название для подписчика на языке бота */
+            title: string;
         };
         PaymentAccess: {
             /** Format: int64 */
@@ -13021,6 +13168,30 @@ export interface components {
             tls_fragment: "off" | "record" | "tcp";
             /** @description Искать сайты маскировки REALITY не только в /24 ноды, но и в соседних /24 её /16, до 20 найденных сайтов или 2 минут. Много подключений: хостер может принять это за сканирование сети */
             wide_sni_scan: boolean;
+        };
+        Shop: {
+            /** @description Бесплатный тариф; null — его нет */
+            free_plan: components["schemas"]["ShopFreePlan"];
+            /** @description Способы оплаты, которые сейчас работают */
+            methods: components["schemas"]["PayMethod"][];
+            /** @description Продаются ли новые подписки или только продление */
+            new_subscriptions: boolean;
+            /** @description Продаёт ли панель сейчас: продажи включены и работает хотя бы один способ оплаты */
+            selling: boolean;
+            /** @description Пробный период; null — его нет */
+            trial: components["schemas"]["ShopTrial"];
+        };
+        ShopFreePlan: {
+            /** @description Нужна подписка на канал */
+            needs_channel: boolean;
+            /** Format: int64 */
+            tariff_id: number;
+        };
+        ShopTrial: {
+            /** @description Пробный период платный: его покупают счётом */
+            paid: boolean;
+            /** Format: int64 */
+            tariff_id: number;
         };
         SingBoxServers: {
             /**
@@ -14988,6 +15159,75 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "list-account-offers": {
+        parameters: {
+            query?: {
+                /** @description Только офферы этой подписки аккаунта */
+                user?: number;
+                /** @description Что ещё можно купить или взять; без него — продление и новые подписки */
+                kind?: "package" | "device" | "trial" | "free";
+            };
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonOffersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-account-promocodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonPromocodesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-addon-catalog": {
         parameters: {
             query?: {
@@ -23702,6 +23942,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Status"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-shop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Shop"];
                 };
             };
             /** @description Error */
