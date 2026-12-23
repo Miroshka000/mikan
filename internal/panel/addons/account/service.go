@@ -33,21 +33,10 @@ type Deps struct {
 }
 
 // Service answers for the accounts.
-type Service struct {
-	d         Deps
-	noBalance bool
-}
+type Service struct{ d Deps }
 
 // New is the service over d.
 func New(d Deps) *Service { return &Service{d: d} }
-
-// WithoutBalance is s that offers no payment from the balance: for an installation that may not
-// spend it (§16.6). What only the balance pays for is not offered then at all.
-func (s *Service) WithoutBalance() *Service {
-	out := *s
-	out.noBalance = true
-	return &out
-}
 
 // PromoCodes says whether the Mini App takes promo codes of the account tgID, by the rule of its own
 // promo requests: the page of one of its subscriptions shows the block, or the panel's page while it

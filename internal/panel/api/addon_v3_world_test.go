@@ -40,6 +40,7 @@ import (
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/botpanel"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/model"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
@@ -76,6 +77,7 @@ type v3World struct {
 	tokens   *v3auth.Tokens
 	grants   *v3store.Grants
 	users    *domain.Users
+	billing  *billing.Service
 	clock    atomic.Int64 // unix seconds: every request moves it on by one, past the rate's window
 	cookie   string       // the admin's session
 	csrf     string       // its CSRF token, for the admin's changes
@@ -184,6 +186,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.settings = v3settings.New(st, w.grants, w.secrets, w.reviewer, w.now)
 	w.payInbox = v3paytest.NewInbox()
 	w.methods = v3pay.New(v3pay.Deps{Store: v3store.NewPayments(st.Q, w.host), Tx: st.Tx, Secrets: w.secrets, Inbox: w.payInbox, Log: log, Now: w.now})
+	w.billing = billing.New(billing.Deps{Store: st, Settings: set, Users: w.users, Log: log, Now: w.now, MaxLinks: model.MaxLinks})
 	handler, panel, err := New(Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
 		Telegram: botpanel.New(botpanel.Deps{Backend: &botpanel.Local{Store: st, Settings: set, SubBase: subBase, MiniApp: func() bool { return !w.noPage.Load() }, Now: w.now},
@@ -191,7 +194,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		IPLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), UserLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), TOTP: auth.NewTOTPGuard(),
 		Users: w.users, Devices: domain.NewDevices(st, pool, noChanges{}, w.now), Pool: pool, Changes: noChanges{}, Packages: domain.NewPackages(st, w.now),
 		Campaigns:  domain.NewCampaigns(st, w.now),
-		Billing:    billing.New(billing.Deps{Store: st, Settings: set, Users: w.users, Log: log, Now: w.now}),
+		Billing:    w.billing,
 		SubBase:    subBase,
 		Online:     w.liveOnline,
 		NodeOnline: w.nodeOnline,
@@ -199,7 +202,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		AddonPages: w.addonPages(set, log), Support: w.support,
 		AddonInstalls: w.outside.installs(),
 		AddonAlerts:   w.alerts,
-		AddonQuestions: ask.New(ask.Deps{Store: st, Bot: linksOutbox{w}, Told: w.users.Told, Log: log, Now: w.now,
+		AddonQuestions: ask.New(ask.Deps{Store: st, Billing: w.billing, Bot: linksOutbox{w}, Told: w.users.Told, Log: log, Now: w.now,
 			Links: tglink.New(tglink.Deps{Store: st, Settings: set, Users: w.users, Now: w.now})}),
 		BotHolder:  w.holder,
 		AddonChats: w.chatsOf(chats.Deps{Store: st, Settings: set, Grants: w.grants}),

@@ -194,8 +194,10 @@ areas:
         ru: >-
           счёт по офферу: kind, offer и user — из оффера, method — из его prices. status — pending (ждёт
           оплаты) или paid: баланс списан сразу, pay_url нет. title — что куплено. Кнопка с pay_url
-          своего счёта проходит проверку ссылок. Оплату с баланса, которую начал неофициальный аддон,
-          подписчик подтверждает кнопкой панели: тогда ответ — 202 confirmation_pending. Отказы: 409
+          своего счёта проходит проверку ссылок. Открытый счёт за ту же покупку приходит ещё раз.
+          Оплату с баланса, которую начал неофициальный аддон,
+          подписчик подтверждает кнопкой панели: тогда ответ — 202 confirmation_pending без payment.
+          Вопрос ждёт час, у аккаунта он один: новая покупка заменяет прежнюю. Отказы: 409
           account_refused с причиной, 503 payment_unavailable, если касса не ответила
         request: {kind: renew, offer: t_3_30, user: 1042, method: yookassa}
         status: 201
@@ -224,7 +226,8 @@ areas:
         interaction: required
         idempotency: required
         ru: >-
-          начать пополнение переводом: сумма в валюте баланса, в границах из GET …/balance. Черновик у
+          начать пополнение переводом: сумма в валюте баланса, в границах из GET …/balance. Без amount
+          черновик ждёт сумму. Черновик у
           аккаунта один, новый заменяет прежний. details — реквизиты словами админа
         request: {amount: {minor: 50000, currency: RUB, exp: 2}}
         status: 201
@@ -255,9 +258,10 @@ areas:
         ru: >-
           отправить пополнение админу на проверку. message_id — входящее сообщение подписчика с картинкой
           перевода не старше 48 часов: картинку панель находит сама, file_id операция не принимает.
-          Один снимок — одна заявка: уже поданный — 409 account_refused с причиной photo_used
+          Один снимок — одна заявка: уже поданный — 409 account_refused с причиной photo_used.
+          Отклонённый может подать снова только тот же аккаунт
         request: {message_id: 1207}
-        response: {topup: 58, status: pending, amount: {minor: 100000, currency: RUB, exp: 2}}
+        response: {topup: 58, status: pending, amount: {minor: 100000, currency: RUB, exp: 2}, details: ""}
       - op: transfer-user
         method: POST
         path: "/api/v1/users/{id}/transfer"

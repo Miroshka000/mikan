@@ -52,10 +52,10 @@ func questionOf(row db.AddonQuestion, err error) (Question, error) {
 		To: row.ToTgID.Int64, Message: row.MessageID.Int64, Request: row.Request, CreatedAt: time.Unix(row.CreatedAt, 0), ExpiresAt: time.Unix(row.ExpiresAt, 0)}, nil
 }
 
-// OpenQuestion is the question of kind about subscription user, over or not; v3auth.ErrNotFound:
-// there is none.
-func OpenQuestion(ctx context.Context, q *db.Queries, user int64, kind QuestionKind) (Question, error) {
-	return questionOf(q.GetOpenAddonQuestion(ctx, db.GetOpenAddonQuestionParams{UserID: user, Kind: string(kind)}))
+// OpenQuestion is the question that stands in the way of asked, over or not: one of its kind about its
+// subscription, or to its account about the balance. v3auth.ErrNotFound: there is none.
+func OpenQuestion(ctx context.Context, q *db.Queries, asked Question) (Question, error) {
+	return questionOf(q.GetOpenAddonQuestion(ctx, db.GetOpenAddonQuestionParams{UserID: asked.User, Kind: string(asked.Kind), ChatID: asked.Chat}))
 }
 
 // QuestionOfNonce is the question whose buttons carry the nonce of that hash; v3auth.ErrNotFound:
@@ -64,8 +64,8 @@ func QuestionOfNonce(ctx context.Context, q *db.Queries, nonceSHA256 string) (Qu
 	return questionOf(q.GetAddonQuestionByNonce(ctx, nonceSHA256))
 }
 
-// AddQuestion keeps a question and gives its id. false: there is one of its kind about its
-// subscription already.
+// AddQuestion keeps a question and gives its id. false: there is one in its way already
+// (OpenQuestion).
 func AddQuestion(ctx context.Context, q *db.Queries, asked Question) (id int64, added bool, err error) {
 	request := asked.Request
 	if request == nil {

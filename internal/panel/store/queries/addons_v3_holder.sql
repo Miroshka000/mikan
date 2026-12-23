@@ -112,6 +112,12 @@ INSERT INTO addon_bot_messages (iid, chat_id, message_id, kind, file_id, file_un
 VALUES (sqlc.arg(iid), sqlc.arg(chat_id), sqlc.arg(message_id), 'incoming', sqlc.arg(file_id)::TEXT, sqlc.arg(file_unique_id)::TEXT, sqlc.arg(at))
 ON CONFLICT DO NOTHING;
 
+-- name: GetAddonIncomingPicture :one
+-- The picture of a message that came to iid after since.
+SELECT CAST(file_id AS TEXT) AS file_id, CAST(file_unique_id AS TEXT) AS file_unique_id FROM addon_bot_messages
+WHERE iid = sqlc.arg(iid) AND chat_id = sqlc.arg(chat_id) AND message_id = sqlc.arg(message_id)
+  AND kind = 'incoming' AND file_id IS NOT NULL AND at > sqlc.arg(since)::BIGINT;
+
 -- name: ListAddonBotMessages :many
 -- Which of the messages, a chat and a number each, iid may name and whose they are. The message of
 -- a chat's menu is the holder's own whoever sent it. An incoming one counts after since.
