@@ -11,8 +11,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/action"
+	"mikan/internal/panel/domain"
 	"mikan/internal/panel/filters"
-
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
@@ -260,7 +261,12 @@ func (h *handlers) deleteFolder(ctx context.Context, in *folderIDInput) (*struct
 				freed = int(r.N)
 			}
 		}
-		if _, err := q.LockFolderUsers(ctx, sql.NullInt64{Int64: in.ID, Valid: true}); err != nil {
+		ids, err := q.LockFolderUsers(ctx, sql.NullInt64{Int64: in.ID, Valid: true})
+		if err != nil {
+			return err
+		}
+		before, err := domain.LookAtUsers(ctx, q, h.d.Now(), ids)
+		if err != nil {
 			return err
 		}
 		n, err := q.DeleteFolder(ctx, in.ID)
@@ -270,12 +276,15 @@ func (h *handlers) deleteFolder(ctx context.Context, in *folderIDInput) (*struct
 		if n == 0 {
 			return huma.Error404NotFound("not_found")
 		}
-		return filters.DropAudience(ctx, q, filters.AudienceFolders, []int64{in.ID})
+		if err := filters.DropAudience(ctx, q, filters.AudienceFolders, []int64{in.ID}); err != nil {
+			return err
+		}
+		return before.Tell(ctx, q, action.By(ctx))
 	})
 	if err != nil {
 		return nil, err
 	}
-	h.d.Changes.PoliciesChanged()
+	h.d.Users.Changed()
 	h.audit(ctx, sessionOf(ctx).AdminID, "folder.delete", "folder", strconv.FormatInt(in.ID, 10), map[string]any{"users": freed})
 	return nil, nil
 }

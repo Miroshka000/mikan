@@ -13,6 +13,7 @@ import (
 
 	"mikan/internal/panel/filters"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
@@ -407,6 +408,14 @@ func (h *handlers) deleteGroup(ctx context.Context, in *groupIDInput) (*struct{}
 				freed = r.N
 			}
 		}
+		ids, err := q.ListGroupUserIDs(ctx, in.ID)
+		if err != nil {
+			return err
+		}
+		before, err := domain.LookAtUsers(ctx, q, h.d.Now(), ids)
+		if err != nil {
+			return err
+		}
 		if hosts, err = q.RemoveGroupFromHosts(ctx, in.ID); err != nil {
 			return err
 		}
@@ -417,13 +426,16 @@ func (h *handlers) deleteGroup(ctx context.Context, in *groupIDInput) (*struct{}
 		if _, err := q.DeleteGroup(ctx, in.ID); err != nil {
 			return err
 		}
-		return filters.DropAudience(ctx, q, filters.AudienceGroups, []int64{in.ID})
+		if err := filters.DropAudience(ctx, q, filters.AudienceGroups, []int64{in.ID}); err != nil {
+			return err
+		}
+		return before.Tell(ctx, q, action.By(ctx))
 	})
 	if err != nil {
 		return nil, err
 	}
-	h.d.Changes.PoliciesChanged() // its clients are back on their tariffs' servers
-	settings.Touch()              // and on the panel's appearance
+	h.d.Users.Changed() // its clients are back on their tariffs' servers
+	settings.Touch()    // and on the panel's appearance
 	h.audit(ctx, sessionOf(ctx).AdminID, "group.delete", "group", strconv.FormatInt(in.ID, 10), map[string]any{"users": freed, "hosts": hosts})
 	return nil, nil
 }

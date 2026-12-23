@@ -112,6 +112,25 @@ func TestAddonsV3MigrationKeepsTheData(t *testing.T) {
 	}
 }
 
+// A subscription an addon made is the admin's to a panel that knows no such source.
+func TestAddonsV3MigrationDownKeepsTheAddonsUsers(t *testing.T) {
+	ctx := context.Background()
+	s := openAtVersion(ctx, t, addonsV3Version)
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO users (name, sub_token, source, period_start, created_at, updated_at) VALUES ('a', 'a', 'addon', 1, 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	p, err := postgresProvider(ctx, s.DB, postgresFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DownTo(ctx, addonsV3Version-1); err != nil {
+		t.Fatal(err)
+	}
+	if got := queryLines(ctx, t, s.DB, `SELECT source FROM users`); !slices.Equal(got, []string{"admin"}) {
+		t.Errorf("the source is %q", got)
+	}
+}
+
 // openAtVersion is a fresh schema migrated up to version alone: OpenTest's schema emptied and
 // migrated anew.
 func openAtVersion(ctx context.Context, t *testing.T, version int64) *Store {

@@ -450,6 +450,12 @@ func TestRedeemTrafficAndDays(t *testing.T) {
 	if want := fmt.Sprintf(`{"promo_id":%d,"code":%q}`, p2.ID, p2.Code); evs[2].Data != want || evs[2].UserID.Int64 != 1 || evs[2].TgID.Int64 != 77 {
 		t.Fatalf("told %+v, want %s", evs[2], want)
 	}
+	// What a bonus changed of the subscription is told too: the days' end, not the traffic, which
+	// changed no limit.
+	evs, err = st.Q.ListAddonEvents(ctx, db.ListAddonEventsParams{Types: []string{events.UserUpdated}, Lim: 10})
+	if err != nil || len(evs) != 1 || evs[0].UserID.Int64 != 1 || !strings.Contains(evs[0].Data, `"expires_at"`) || !strings.Contains(evs[0].Data, `"by":"subscriber"`) {
+		t.Fatalf("told %+v, %v", evs, err)
+	}
 }
 
 func TestRedeemBonusRejectsDisabledUser(t *testing.T) {

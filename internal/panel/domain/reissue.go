@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/settings"
@@ -143,7 +144,7 @@ func (s *Users) ReissueByOwner(ctx context.Context, id int64, via string) (db.Us
 	if err != nil {
 		return db.User{}, err
 	}
-	s.hub.Kick() // the devices it unbound
+	s.hub.Kick()
 	s.changes.PoliciesChanged()
 	return s.Get(ctx, id)
 }
@@ -165,7 +166,7 @@ func (s *Users) reissueByOwner(ctx context.Context, rules ReissueRules, id int64
 		if !st.Next.IsZero() {
 			return ErrReissueCooldown
 		}
-		if err := s.reissueOn(ctx, q, id, now.Unix()); err != nil {
+		if err := s.reissueOn(ctx, q, id, now.Unix(), action.ByOr(ctx, action.Subscriber)); err != nil {
 			return err
 		}
 		if err := q.AddLinkReissue(ctx, db.AddLinkReissueParams{UserID: id, At: now.Unix()}); err != nil {

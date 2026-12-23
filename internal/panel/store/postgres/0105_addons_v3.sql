@@ -659,9 +659,16 @@ WHERE NOT EXISTS (SELECT 1 FROM user_starts s WHERE s.user_id = d.user_id)
       AND CASE WHEN s.value IS JSON OBJECT THEN s.value::JSON -> 'notify' ->> d.kind = 'false' ELSE false END))
 ON CONFLICT DO NOTHING;
 
+-- Where a subscription comes from (users.source): an addon may make one too.
+ALTER TABLE users DROP CONSTRAINT users_source_check;
+ALTER TABLE users ADD CONSTRAINT users_source_check CHECK (source IN ('admin', 'bot', 'trial', 'import', 'free', 'web', 'addon'));
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
+UPDATE users SET source = 'admin' WHERE source = 'addon';
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_source_check;
+ALTER TABLE users ADD CONSTRAINT users_source_check CHECK (source IN ('admin', 'bot', 'trial', 'import', 'free', 'web'));
 DROP TABLE IF EXISTS addon_bot_messages;
 ALTER TABLE addon_updates DROP COLUMN IF EXISTS holder_iid, DROP COLUMN IF EXISTS tg_id, DROP COLUMN IF EXISTS kind,
   DROP COLUMN IF EXISTS link, DROP COLUMN IF EXISTS delivered_at;

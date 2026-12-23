@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
@@ -103,20 +104,42 @@ func (e Extension) until(now time.Time, exp sql.NullInt64, billingDay sql.NullIn
 func (s *Users) Update(ctx context.Context, id int64, p Patch) (db.User, error) {
 	var out db.User
 	err := s.st.Tx(ctx, func(q *db.Queries) (err error) {
-		out, err = s.updateOn(ctx, q, id, p)
+		out, err = s.updateTold(ctx, q, id, p)
 		return err
 	})
 	if err == nil {
-		// A wait that ended is told (events.UserStarted).
-		if p.StartsOnConnect != nil || p.ExpiresAt != nil || p.ClearExpiry {
-			s.hub.Kick()
-		}
-		s.changes.PoliciesChanged()
+		s.Changed()
 	}
 	return out, err
 }
 
-// updateOn applies a patch on q's transaction; the caller tells the nodes.
+// updateTold is updateOn that tells the addons what changed (events.UserUpdated), for a change
+// with no event of its own. The end of a wait has one (events.UserStarted), with the term.
+func (s *Users) updateTold(ctx context.Context, q *db.Queries, id int64, p Patch) (db.User, error) {
+	before, err := LookAtUsers(ctx, q, s.now(), []int64{id})
+	if err != nil {
+		return db.User{}, err
+	}
+	waited, err := Waiting(ctx, q, id)
+	if err != nil {
+		return db.User{}, err
+	}
+	out, err := s.updateOn(ctx, q, id, p)
+	if err != nil {
+		return out, err
+	}
+	var told []string
+	if waited {
+		if waits, err := Waiting(ctx, q, id); err != nil {
+			return out, err
+		} else if !waits {
+			told = []string{changedState, changedExpiry}
+		}
+	}
+	return out, before.Tell(ctx, q, action.By(ctx), told...)
+}
+
+// updateOn applies a patch on q's transaction; the caller tells the nodes and the addons.
 func (s *Users) updateOn(ctx context.Context, q *db.Queries, id int64, p Patch) (db.User, error) {
 	// The folder is locked before the user's row, as a deleted folder locks its own first
 	// and then its users': the two never wait for each other in a circle. So is the group.

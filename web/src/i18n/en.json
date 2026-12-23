@@ -1309,6 +1309,7 @@
       "web": "Website",
       "trial": "Trial",
       "free": "Free plan",
+      "addon": "Addon",
       "import": "Imported"
     },
     "sourceHints": {
@@ -1317,6 +1318,7 @@
       "web": "Bought on the website",
       "trial": "The bot's free trial",
       "free": "The free plan from the bot or the Mini App",
+      "addon": "Made by an addon",
       "import": "Brought over from another panel"
     },
     "hiddenChip": "Hidden: {n}",

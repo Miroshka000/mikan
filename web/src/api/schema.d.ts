@@ -7558,7 +7558,7 @@ export interface components {
              * @default all
              * @enum {string}
              */
-            source: "all" | "admin" | "bot" | "web" | "trial" | "free" | "import";
+            source: "all" | "admin" | "bot" | "web" | "trial" | "free" | "addon" | "import";
             /**
              * @default all
              * @enum {string}
@@ -9986,7 +9986,7 @@ export interface components {
              */
             hidden_total: number;
             items: components["schemas"]["UserView"][];
-            /** @description Пользователи по источникам (admin, bot, web, trial, free, import) среди подходящих под папку, группу и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект */
+            /** @description Пользователи по источникам (admin, bot, web, trial, free, addon, import) среди подходящих под папку, группу и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект */
             source_counts: {
                 [key: string]: number;
             };
@@ -12255,10 +12255,10 @@ export interface components {
             /** Format: date-time */
             resets_at: string | null;
             /**
-             * @description Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, import — перенесён из другой панели. Заполняется при создании, не меняется
+             * @description Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, addon — создан аддоном, import — перенесён из другой панели. Заполняется при создании, не меняется
              * @enum {string}
              */
-            source: "admin" | "bot" | "web" | "trial" | "free" | "import";
+            source: "admin" | "bot" | "web" | "trial" | "free" | "addon" | "import";
             /**
              * Format: int64
              * @description Мбит/с в каждую сторону; null — без ограничения
@@ -14610,10 +14610,10 @@ export interface components {
             /** Format: date-time */
             resets_at: string | null;
             /**
-             * @description Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, import — перенесён из другой панели. Заполняется при создании, не меняется
+             * @description Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, addon — создан аддоном, import — перенесён из другой панели. Заполняется при создании, не меняется
              * @enum {string}
              */
-            source: "admin" | "bot" | "web" | "trial" | "free" | "import";
+            source: "admin" | "bot" | "web" | "trial" | "free" | "addon" | "import";
             /**
              * Format: int64
              * @description Мбит/с в каждую сторону; null — без ограничения
@@ -26307,7 +26307,7 @@ export interface operations {
                 /** @description all — любая; none — ни в какой группе; число — id группы. Группа клиента — своя или его тарифа (effective_group_id) */
                 group?: string;
                 /** @description Откуда пользователь, см. source у пользователя */
-                source?: "all" | "admin" | "bot" | "web" | "trial" | "free" | "import";
+                source?: "all" | "admin" | "bot" | "web" | "trial" | "free" | "addon" | "import";
                 /** @description show — вместе со скрытыми (по умолчанию: скрытие касается только списка в панели); hide — без скрытых; only — только скрытые */
                 hidden?: "hide" | "show" | "only";
                 limit?: number;

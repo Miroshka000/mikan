@@ -59,7 +59,7 @@ type UserView struct {
 	BoundDevices  int64                  `json:"bound_devices" doc:"Привязанные устройства: с привязкой это занятые места"`
 	OnlineAt      *time.Time             `json:"online_at"`
 	TorrentBan    *time.Time             `json:"torrent_ban" doc:"До какого времени действует бан блокировщика торрентов; null — бана нет"`
-	Source        string                 `json:"source" enum:"admin,bot,web,trial,free,import" doc:"Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, import — перенесён из другой панели. Заполняется при создании, не меняется"`
+	Source        string                 `json:"source" enum:"admin,bot,web,trial,free,addon,import" doc:"Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, addon — создан аддоном, import — перенесён из другой панели. Заполняется при создании, не меняется"`
 	FolderID      *int64                 `json:"folder_id" doc:"Папка пользователя; null — вне папок"`
 	GroupID       *int64                 `json:"group_id" doc:"Своя группа клиента, заданная в карточке; null — группа его тарифа"`
 	// EffectiveGroupID is the group the user is in: its own, or its tariff's.
