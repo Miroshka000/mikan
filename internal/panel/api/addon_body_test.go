@@ -33,7 +33,18 @@ func allocated(do func()) uint64 {
 // object at each field it does not know, 318 MiB for 60 KB of them.
 func TestRefusalOfABodyIsBounded(t *testing.T) {
 	w := newV3World(t)
-	w.grant(map[string]v3store.StoredPermission{"service:read": {}}, nil)
+	w.grant(map[string]v3store.StoredPermission{"service:read": {}, "pages:write": {}, "traffic-control:write": {}}, nil)
+	w.exec(`UPDATE addon_installs SET ref = 'getmikan/' || iid, tier = 'official', source_kind = 'catalog' WHERE iid = $1`, v3IID)
+	list := func(n int, item string) string {
+		return "[" + strings.TrimSuffix(strings.Repeat(item+",", n), ",") + "]"
+	}
+	var fields strings.Builder
+	for i := range 49_000 {
+		fmt.Fprintf(&fields, `,"%05d":0`, i)
+	}
+	doc := func(language, text string) string {
+		return `{"title":"a","body":"b","i18n":{"` + language + `":` + text + `}}`
+	}
 	var unknown strings.Builder
 	for i := range 5000 {
 		fmt.Fprintf(&unknown, `, "k%05d": 0`, i)
@@ -45,10 +56,16 @@ func TestRefusalOfABodyIsBounded(t *testing.T) {
 		{"unknown fields", "/api/v1/telegram/preview", `{"text": "hi"` + unknown.String() + `}`, 16},
 		{"a field with a long name", "/api/v1/telegram/preview", `{"text": "hi", "` + strings.Repeat("k", 500<<10) + `": 0}`, 16},
 		{"a poll of no lanes", addonInboxPath + "/poll", `{"max": 1, "wait_ms": 0, "lanes": ` + zeros(8000) + `}`, 16},
-		{"a batch of no operations", kvPath + "-batch", `{"ops": ` + zeros(520_000) + `}`, 512},
+		{"a batch of no operations", kvPath + "-batch", `{"ops": ` + zeros(520_000) + `}`, 16},
+		{"a batch of empty operations", kvPath + "-batch", `{"ops": ` + list(349_000, "{}") + `}`, 16},
+		{"a batch of deep operations", kvPath + "-batch", `{"ops": ` + list(100, "["+list(100, `{"a":[]}`)+"]") + `}`, 64},
+		{"lists of routes", "/api/v1/settings/routes/preview", `{"sub_routes": {"lists": ` + list(349_000, "{}") + `}}`, 16},
+		{"as many lists of routes as a body may have", "/api/v1/settings/routes/preview", `{"sub_routes": {"lists": ` + list(8000, "{}") + `}}`, 64},
+		{"a language with a long name", "/api/v1/sub-docs", doc(strings.Repeat("k", 100<<10), "{"+fields.String()[1:]+"}"), 16},
+		{"a language of unknown fields", "/api/v1/sub-docs", doc(strings.Repeat("k", bodyNameMax), "{"+fields.String()[1:]+"}"), 64},
 	} {
 		var got addonAnswer
-		took := allocated(func() { got = w.addon(http.MethodPost, c.path, c.body) })
+		took := allocated(func() { got = w.addon(http.MethodPost, c.path, c.body, idempotencyHeader, "k") })
 		if got.status != http.StatusUnprocessableEntity {
 			t.Errorf("%s: %d, want 422", c.name, got.status)
 		}
@@ -59,6 +76,16 @@ func TestRefusalOfABodyIsBounded(t *testing.T) {
 			t.Errorf("%s: %d MiB allocated, want no more than %d", c.name, took>>20, c.mib)
 		}
 		t.Logf("%s: an answer of %d bytes, %d MiB allocated", c.name, len(got.body), took>>20)
+	}
+}
+
+// The bounds of a body are not for a value the addon keeps: long arrays in a batch are written as they are.
+func TestBatchOfLongValues(t *testing.T) {
+	w := newV3World(t)
+	op := func(key string) string { return `{"op": "put", "key": "` + key + `", "value": ` + zeros(32_000) + `}` }
+	got := w.addon(http.MethodPost, kvPath+"-batch", `{"ops": [`+op("a")+`,`+op("b")+`]}`)
+	if got.status != http.StatusOK || strings.Count(got.body, `"status":200`) != 2 {
+		t.Errorf("%d %s", got.status, got.body)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"slices"
@@ -64,7 +65,9 @@ func (a *inboxAddon) serve() {
 	a.url = "http://" + addr
 	ctx, cancel := context.WithCancel(context.Background())
 	served, worked := make(chan error, 1), make(chan struct{})
-	go func() { served <- serveAddonListener(ctx, addr, a.p.addonsAPI, a.p.AddonInbox.Close) }()
+	go func() {
+		served <- serveAddonListener(ctx, addr, a.p.addonsAPI, slog.New(slog.DiscardHandler), a.p.AddonInbox.Close)
+	}()
 	go func() {
 		defer close(worked)
 		runAll(ctx, a.p.addonV3Workers...)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
@@ -107,6 +108,10 @@ func (h *handlers) callAddonPageRPC(ctx context.Context, in *addonPageCallInput)
 func (h *handlers) pageCallBody(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
 	if len(params) == 0 {
 		params = json.RawMessage("{}")
+	}
+	// A poll of the addon that carried them deeper would fail each time, with all it brings.
+	if nestedPast(params, bodyDepthMax) {
+		return nil, fieldErr("body.params", "expected no more than "+strconv.Itoa(bodyDepthMax)+" levels of nesting")
 	}
 	call := map[string]any{"method": method, "params": params}
 	secrets, err := credscan.LoadSecrets(ctx, h.d.Store.Q, call)

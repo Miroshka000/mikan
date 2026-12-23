@@ -22,8 +22,8 @@ import (
 // The addon's own store on the addon listener (spec §9.2, addon_api.yaml): addonkv, which
 // Panel API v2 serves too, over the namespace of the installation the token names, never one
 // a request names (И9). A value is the bytes the addon put, as in v2 (§16.9.4); where an
-// answer is JSON (the list, the batch) a value that is JSON goes in it as it is and any other
-// in base64.
+// answer is JSON (the list, the batch) a value that is JSON goes in it as it is and any other,
+// one nested past bodyDepthMax too, in base64.
 
 // kvBudget is the budget of spec/addons/budgets.yaml a full store refuses with.
 const kvBudget = "kv_mib"
@@ -95,8 +95,8 @@ type addonKVListInput struct {
 // AddonKVItem is a key of the addon's store with its value.
 type AddonKVItem struct {
 	Key         string          `json:"key"`
-	Value       json.RawMessage `json:"value,omitempty" doc:"Значение, если это JSON в UTF-8: как JSON, без незначащих пробелов"`
-	ValueBase64 *string         `json:"value_base64,omitempty" doc:"Значение в base64, если это не JSON; у элемента всегда одно из двух полей"`
+	Value       json.RawMessage `json:"value,omitempty" doc:"Значение, если это JSON в UTF-8 с вложенностью до 100: как JSON, без незначащих пробелов"`
+	ValueBase64 *string         `json:"value_base64,omitempty" doc:"Любое другое значение, в base64; у элемента всегда одно из двух полей"`
 	Version     int64           `json:"version"`
 	ExpiresAt   *time.Time      `json:"expires_at" doc:"Когда значение истечёт; null — живёт до удаления"`
 }
@@ -148,8 +148,8 @@ type addonKVBatchInput struct {
 // AddonKVResult is what one operation of a batch came to.
 type AddonKVResult struct {
 	Status      int             `json:"status" doc:"Статус, как у такой же операции отдельно"`
-	Value       json.RawMessage `json:"value,omitempty" doc:"get: значение, если это JSON в UTF-8: как JSON, без незначащих пробелов"`
-	ValueBase64 *string         `json:"value_base64,omitempty" doc:"get: значение в base64, если это не JSON"`
+	Value       json.RawMessage `json:"value,omitempty" doc:"get: значение, если это JSON в UTF-8 с вложенностью до 100: как JSON, без незначащих пробелов"`
+	ValueBase64 *string         `json:"value_base64,omitempty" doc:"get: любое другое значение, в base64"`
 	Version     int64           `json:"version,omitempty" doc:"get и put: версия значения"`
 	Code        string          `json:"code,omitempty" doc:"Код отказа из справочника ошибок"`
 }
@@ -170,7 +170,7 @@ type addonKV struct {
 func (h *handlers) registerAddonKV() {
 	kv := addonKV{store: addonkv.New(h.d.Store, h.d.Settings, h.d.Now), stillIn: h.addonStillIn}
 	huma.Register(h.api, kvOperation("list-addon-kv", http.MethodGet, "/api/v1/addon/kv", "Ключи KV со значениями",
-		"Живые ключи по префиксу в порядке ключей. Значение, которое является JSON в UTF-8, приходит в `value` как JSON без незначащих пробелов, "+
+		"Живые ключи по префиксу в порядке ключей. Значение, которое является JSON в UTF-8 с вложенностью до 100, приходит в `value` как JSON без незначащих пробелов, "+
 			"другое — в `value_base64`; байт в байт значение отдаёт `GET /api/v1/addon/kv/{key}`. Страница — не больше `limit` ключей и около 1 МиБ "+
 			"значений, хотя бы одно: следующую даёт `cursor` из `next_cursor`, `null` — страница последняя."), kv.list)
 	get := kvOperation("get-addon-kv", http.MethodGet, kvKeyPath, "Значение KV",
@@ -405,9 +405,10 @@ func kvResult(kind addonkv.OpKind, r addonkv.Result, lang spec.Lang) AddonKVResu
 }
 
 // kvValue is a value as a JSON answer carries it: as it is when it is JSON, in base64 when it
-// is anything else the addon put.
+// is anything else the addon put. JSON nested past bodyDepthMax is anything else: with the levels of
+// the answer around it encoding/json might refuse the whole answer.
 func kvValue(b []byte) (json.RawMessage, *string) {
-	if utf8.Valid(b) && json.Valid(b) {
+	if utf8.Valid(b) && json.Valid(b) && !nestedPast(b, bodyDepthMax) {
 		return json.RawMessage(b), nil
 	}
 	s := base64.StdEncoding.EncodeToString(b)

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -23,7 +24,7 @@ func TestAddonListenerGuards(t *testing.T) {
 	api := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		reached, marked = true, v3auth.OnAddonListener(r.Context())
 	})
-	h := addonListener(netip.MustParseAddrPort(addr), api)
+	h := addonListener(netip.MustParseAddrPort(addr), api, slog.New(slog.DiscardHandler))
 	for _, tc := range []struct {
 		name, host, path, origin string
 		want                     int
@@ -50,7 +51,7 @@ func TestAddonListenerGuards(t *testing.T) {
 // The Host is compared as an address: an IPv6 listener answers the long spelling of its own
 // address too, and a name still never matches.
 func TestAddonListenerHostSpellings(t *testing.T) {
-	h := addonListener(netip.MustParseAddrPort("[::1]:9311"), http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	h := addonListener(netip.MustParseAddrPort("[::1]:9311"), http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), slog.New(slog.DiscardHandler))
 	for host, want := range map[string]int{
 		"[::1]:9311":              http.StatusOK,
 		"[0:0:0:0:0:0:0:1]:9311":  http.StatusOK,
@@ -92,7 +93,7 @@ func TestAddonListenerServesThePanelsGate(t *testing.T) {
 	bootstrap := v3auth.BootstrapPrefix + strings.Repeat("Q", v3auth.TokenChars-1) + "A"
 	h.p.AddonHost.Run("inst1", v3store.HostRuntime{Epoch: 1, RunningDigest: "sha256:b", Addr: netip.MustParseAddr("127.0.0.1")},
 		secure.SHA256Hex(bootstrap), "")
-	listener := addonListener(netip.MustParseAddrPort(addr), h.p.addonsAPI)
+	listener := addonListener(netip.MustParseAddrPort(addr), h.p.addonsAPI, slog.New(slog.DiscardHandler))
 	send := func(handler http.Handler, method, path, body, authorization string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://"+addr+path, strings.NewReader(body))
 		r.RemoteAddr = peer

@@ -492,7 +492,7 @@ export interface paths {
         };
         /**
          * Ключи KV со значениями
-         * @description Живые ключи по префиксу в порядке ключей. Значение, которое является JSON в UTF-8, приходит в `value` как JSON без незначащих пробелов, другое — в `value_base64`; байт в байт значение отдаёт `GET /api/v1/addon/kv/{key}`. Страница — не больше `limit` ключей и около 1 МиБ значений, хотя бы одно: следующую даёт `cursor` из `next_cursor`, `null` — страница последняя.
+         * @description Живые ключи по префиксу в порядке ключей. Значение, которое является JSON в UTF-8 с вложенностью до 100, приходит в `value` как JSON без незначащих пробелов, другое — в `value_base64`; байт в байт значение отдаёт `GET /api/v1/addon/kv/{key}`. Страница — не больше `limit` ключей и около 1 МиБ значений, хотя бы одно: следующую даёт `cursor` из `next_cursor`, `null` — страница последняя.
          */
         get: operations["list-addon-kv"];
         put?: never;
@@ -5770,9 +5770,9 @@ export interface components {
              */
             expires_at: string | null;
             key: string;
-            /** @description Значение, если это JSON в UTF-8: как JSON, без незначащих пробелов */
+            /** @description Значение, если это JSON в UTF-8 с вложенностью до 100: как JSON, без незначащих пробелов */
             value?: unknown;
-            /** @description Значение в base64, если это не JSON; у элемента всегда одно из двух полей */
+            /** @description Любое другое значение, в base64; у элемента всегда одно из двух полей */
             value_base64?: string;
             /** Format: int64 */
             version: number;
@@ -5819,9 +5819,9 @@ export interface components {
              * @description Статус, как у такой же операции отдельно
              */
             status: number;
-            /** @description get: значение, если это JSON в UTF-8: как JSON, без незначащих пробелов */
+            /** @description get: значение, если это JSON в UTF-8 с вложенностью до 100: как JSON, без незначащих пробелов */
             value?: unknown;
-            /** @description get: значение в base64, если это не JSON */
+            /** @description get: любое другое значение, в base64 */
             value_base64?: string;
             /**
              * Format: int64

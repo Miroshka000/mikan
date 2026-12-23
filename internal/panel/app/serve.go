@@ -51,6 +51,9 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	// The last lines of the log, secrets cut out, for the Diagnostics page.
 	logs := logbuf.New(logbuf.DefaultLines)
 	logger := slog.New(logs.Handler(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel})))
+	if limit := limitMemory(cgroupRoot); limit > 0 {
+		logger.Info("soft memory limit", "mib", limit>>20)
+	}
 	dsn, err := store.DatabaseURL()
 	if err != nil {
 		return err
@@ -283,7 +286,7 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	}()
 	running.Go(func() { p.Run(workers) })
 	running.Go(func() {
-		if err := serveAddonListener(workers, cfg.AddonsListen, p.addonsAPI, p.AddonInbox.Close); err != nil {
+		if err := serveAddonListener(workers, cfg.AddonsListen, p.addonsAPI, logger, p.AddonInbox.Close); err != nil {
 			logger.Error("addon listener stopped", "err", err)
 		}
 	})

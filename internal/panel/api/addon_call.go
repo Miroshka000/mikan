@@ -123,7 +123,8 @@ func (h *handlers) addonStillIn(ctx context.Context, lang spec.Lang) error {
 
 // addonBody is the body of the call, nil for an operation that reads its own, to a limit and a
 // refusal of its own (put-addon-kv). One byte past the limit is 413 body_too_large rather than
-// huma's refusal, which carries no code of errors.yaml. false: the request is answered.
+// huma's refusal, which carries no code of errors.yaml. A body whose shape alone would cost the panel
+// hundreds of MiB to refuse (bodyShapeFault) never gets to huma. false: the request is answered.
 func (h *handlers) addonBody(ctx huma.Context, mark addonauth.Mark) ([]byte, bool) {
 	limit := ctx.Operation().MaxBodyBytes // huma sets it where it decodes the body
 	if mark.Idempotency && (limit <= 0 || limit > addonBodyMax) {
@@ -132,7 +133,23 @@ func (h *handlers) addonBody(ctx huma.Context, mark addonauth.Mark) ([]byte, boo
 	if limit <= 0 {
 		return nil, true
 	}
-	return h.readAddonBody(ctx, limit)
+	body, ok := h.readAddonBody(ctx, limit)
+	if !ok {
+		return nil, false
+	}
+	if fault := bodyShapeFault(h.api.OpenAPI().Components.Schemas, jsonBodySchema(ctx.Operation()), body); fault != nil {
+		_ = huma.WriteErr(h.api, ctx, http.StatusUnprocessableEntity, "validation failed", fault)
+		return nil, false
+	}
+	return body, true
+}
+
+// jsonBodySchema is the schema of the JSON body op takes, nil when it documents none.
+func jsonBodySchema(op *huma.Operation) *huma.Schema {
+	if op.RequestBody == nil || op.RequestBody.Content["application/json"] == nil {
+		return nil
+	}
+	return op.RequestBody.Content["application/json"].Schema
 }
 
 // withBody is ctx with the body read before, ctx itself when body is nil.
