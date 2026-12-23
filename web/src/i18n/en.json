@@ -7813,6 +7813,8 @@
         "resume_undone": "Resume of an addon undone: the server did not take the request",
         "installed": "Addon installed",
         "approved": "Permissions of an addon approved",
+        "auto_installed": "Official bot installed automatically",
+        "migrated": "Addon moved to the new protocol with the rights it had",
         "version_approved": "Another version of an addon approved",
         "updated": "Addon moved to the approved version",
         "install_undone": "Installation of an addon undone: the server did not take the request",

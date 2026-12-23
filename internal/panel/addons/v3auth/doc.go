@@ -20,7 +20,8 @@
 //	addon_installs(iid text PK, ref, publisher_fp, tier, protocol smallint, version, digest,
 //	    manifest_sha256 → addon_manifests (NULL for protocol 1 and 2 alone), source_kind
 //	    'catalog'|'registry'|'source'|'local', source_id → addon_sources SET NULL (of a source
-//	    alone; a removed one lets it go), state (the nine of §11.4 the panel stores: not
+//	    alone; a removed one lets it go), repo_id, owner_id bigint NULL (GitHub's numbers, of
+//	    the registry alone), state (the nine of §11.4 the panel stores: not
 //	    degraded), state_reason, handle_key bytea NULL (32 bytes), created_at, updated_at,
 //	    removed_at (of a removed one alone), UNIQUE(ref, publisher_fp)). Protocol
 //	    3 takes its tier from source_kind (catalog official, registry community or verified,
@@ -32,7 +33,8 @@
 //	    permissions jsonb, segments jsonb (Segment's own keys, each a list or, annotations,
 //	    an object; no empty predicate), contacts_window_days int,
 //	    denied_optional text[], inactive jsonb, events text[], ui_bundle, payment_provider bool
-//	    (the manifest's contributes.payment: ProvidesPayments), approved_by bigint
+//	    (the manifest's contributes.payment: ProvidesPayments), approval
+//	    'admin'|'auto_install'|'migrated' (ApprovalKind), approved_by bigint
 //	    NULL → admins, approved_at, dev_until bigint NULL, PK (iid, slot))      §4.1, §4.9, §11.5
 //	addon_tokens(hash text PK, seq identity, iid → addon_installs ON DELETE CASCADE, epoch,
 //	    digest, addr text, created_at, expires_at), INDEX (iid, epoch, seq),
@@ -86,8 +88,8 @@
 //	    alone), answered_by bigint NULL → admins, PK (iid, scope))                         §4.8
 //	addon_settings_v3(iid PK → addon_installs ON DELETE CASCADE, rev, values jsonb (by the
 //	    field of the form), grant_rev, verified 'ok'|'unchecked'|'forced', problems jsonb (of a
-//	    forced one alone), updated_by bigint NULL → admins, updated_at): v3store.Settings
-//	    writes it                                                                  §3.3, §12.5
+//	    forced one alone), enabled bool (a payment adapter the admin offers), updated_by bigint
+//	    NULL → admins, updated_at): v3store.Settings writes it but for enabled     §3.3, §12.5
 //
 // v3store.Sweep, run by app.maintain every ten minutes, deletes what these tables keep past
 // its term, a batch at a time: answers past expires_at, windows of budgets that ended over a

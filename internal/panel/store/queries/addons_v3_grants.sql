@@ -15,11 +15,11 @@ SELECT iid FROM addon_installs WHERE iid = $1 AND protocol = 3 FOR UPDATE;
 -- (v3store.Grants.putSlot).
 INSERT INTO addon_grants_v3 (iid, slot, rev, state, suspend_reason, suspended_at, suspended_by, digest, manifest_sha256,
   consent_sha256, permissions, segments, contacts_window_days, denied_optional, inactive, events, ui_bundle,
-  payment_provider, approved_by, approved_at, approved_epoch, dev_until)
+  payment_provider, approval, approved_by, approved_at, approved_epoch, dev_until)
 SELECT i.iid, sqlc.arg(slot), sqlc.arg(rev), 'active', '', NULL, NULL, sqlc.arg(digest), m.sha256,
   sqlc.arg(consent_sha256), sqlc.arg(permissions)::TEXT::JSONB, sqlc.arg(segments)::TEXT::JSONB, sqlc.arg(contacts_window_days),
   sqlc.arg(denied_optional)::TEXT[], sqlc.arg(inactive)::TEXT::JSONB, sqlc.arg(events)::TEXT[], sqlc.arg(ui_bundle),
-  sqlc.arg(payment_provider), sqlc.narg(approved_by), sqlc.arg(approved_at), sqlc.arg(approved_epoch), sqlc.narg(dev_until)
+  sqlc.arg(payment_provider), sqlc.arg(approval), sqlc.narg(approved_by), sqlc.arg(approved_at), sqlc.arg(approved_epoch), sqlc.narg(dev_until)
 FROM addon_installs i
 JOIN addon_manifests m ON m.sha256 = sqlc.arg(manifest_sha256) AND m.ref = i.ref
   AND (m.publisher_fp = i.publisher_fp OR m.publisher_fp = ANY(sqlc.arg(chain_fps)::TEXT[]))
@@ -29,18 +29,19 @@ ON CONFLICT (iid, slot) DO UPDATE SET rev = EXCLUDED.rev, state = 'active', susp
   consent_sha256 = EXCLUDED.consent_sha256, permissions = EXCLUDED.permissions, segments = EXCLUDED.segments,
   contacts_window_days = EXCLUDED.contacts_window_days, denied_optional = EXCLUDED.denied_optional,
   inactive = EXCLUDED.inactive, events = EXCLUDED.events, ui_bundle = EXCLUDED.ui_bundle,
-  payment_provider = EXCLUDED.payment_provider, approved_by = EXCLUDED.approved_by, approved_at = EXCLUDED.approved_at, approved_epoch = EXCLUDED.approved_epoch,
-  dev_until = EXCLUDED.dev_until;
+  payment_provider = EXCLUDED.payment_provider, approval = EXCLUDED.approval, approved_by = EXCLUDED.approved_by,
+  approved_at = EXCLUDED.approved_at, approved_epoch = EXCLUDED.approved_epoch, dev_until = EXCLUDED.dev_until;
 
 -- name: SetAddonGrantScopes :execrows
 -- A new form of a slot's scopes the admin approved (narrowed or raised): its state, build and
--- what the handshake tells of the manifest stay. A raise is an approval, so it names who and
--- when; a narrowing keeps them (NULL).
+-- what the handshake tells of the manifest stay. A raise is an admin's approval, so it names who and
+-- when; a narrowing keeps them (NULL) and how the grant came about.
 UPDATE addon_grants_v3 SET rev = sqlc.arg(rev), consent_sha256 = sqlc.arg(consent_sha256),
   permissions = sqlc.arg(permissions)::TEXT::JSONB, segments = sqlc.arg(segments)::TEXT::JSONB,
   contacts_window_days = sqlc.arg(contacts_window_days), denied_optional = sqlc.arg(denied_optional)::TEXT[],
   events = sqlc.arg(events)::TEXT[], dev_until = sqlc.narg(dev_until),
-  approved_by = COALESCE(sqlc.narg(approved_by), approved_by), approved_at = COALESCE(sqlc.narg(approved_at), approved_at)
+  approval = CASE WHEN sqlc.narg(approved_at)::BIGINT IS NULL THEN approval ELSE 'admin' END,
+  approved_by = COALESCE(sqlc.narg(approved_by), approved_by), approved_at = COALESCE(sqlc.narg(approved_at)::BIGINT, approved_at)
 WHERE iid = sqlc.arg(iid) AND slot = sqlc.arg(slot);
 
 -- name: SuspendAddonGrant :execrows

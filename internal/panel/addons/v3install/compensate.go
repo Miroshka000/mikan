@@ -101,7 +101,8 @@ func dropNew(ctx context.Context, q *db.Queries, w written) error {
 	}
 	r := w.removed
 	return q.ReturnAddonRemoved(ctx, db.ReturnAddonRemovedParams{Iid: r.Iid, Tier: r.Tier, Protocol: r.Protocol, Version: r.Version, Digest: r.Digest,
-		ManifestSha256: r.ManifestSha256, SourceKind: r.SourceKind, StateReason: r.StateReason, UpdatedAt: r.UpdatedAt, RemovedAt: r.RemovedAt, SourceID: r.SourceID})
+		ManifestSha256: r.ManifestSha256, SourceKind: r.SourceKind, StateReason: r.StateReason, UpdatedAt: r.UpdatedAt, RemovedAt: r.RemovedAt, SourceID: r.SourceID,
+		RepoID: r.RepoID, OwnerID: r.OwnerID})
 }
 
 // dropNext takes the update held away and puts back the one it took the place of. When the update was
@@ -138,6 +139,6 @@ func putBack(ctx context.Context, q *db.Queries, g db.AddonGrantsV3, rev int64) 
 	return q.PutBackAddonGrantSlot(ctx, db.PutBackAddonGrantSlotParams{Iid: g.Iid, Slot: g.Slot, Rev: rev, State: g.State, SuspendReason: g.SuspendReason,
 		SuspendedAt: g.SuspendedAt, SuspendedBy: g.SuspendedBy, Digest: g.Digest, ManifestSha256: g.ManifestSha256, ConsentSha256: g.ConsentSha256,
 		ContactsWindowDays: g.ContactsWindowDays, DeniedOptional: g.DeniedOptional, Events: g.Events, UiBundle: g.UiBundle, PaymentProvider: g.PaymentProvider,
-		ApprovedBy: g.ApprovedBy, ApprovedAt: g.ApprovedAt, ApprovedEpoch: g.ApprovedEpoch, DevUntil: g.DevUntil,
+		Approval: g.Approval, ApprovedBy: g.ApprovedBy, ApprovedAt: g.ApprovedAt, ApprovedEpoch: g.ApprovedEpoch, DevUntil: g.DevUntil,
 		Permissions: string(g.Permissions), Segments: string(g.Segments), Inactive: string(g.Inactive)})
 }

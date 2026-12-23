@@ -510,6 +510,57 @@ func TestDevUntilEndsTheGrant(t *testing.T) {
 	v3authtest.WantSuspended(t, err, v3auth.SuspendDevMode)
 }
 
+// The grant and the journal tell how an approval came about (§16.3, §16.7), with what its caller has to
+// say of it, which the build it names stands over. A narrowing leaves that as it was; an admin who
+// widens the grant approves it himself.
+func TestApprovalTellsHowItCameAbout(t *testing.T) {
+	w := newGrantWorld(t)
+	approval := func() (kind string) {
+		t.Helper()
+		if err := w.st.DB.QueryRowContext(context.Background(), `SELECT approval FROM addon_grants_v3 WHERE slot = 'current'`).Scan(&kind); err != nil {
+			t.Fatal(err)
+		}
+		return kind
+	}
+	if kind := approval(); kind != "admin" {
+		t.Errorf("a window's approval is %q", kind)
+	}
+	wide := readAll()
+	wide["users:write"] = wide["users:read"]
+	rev := w.slots()[v3auth.SlotCurrent].Rev
+	for kind, line := range map[v3auth.ApprovalKind]string{v3auth.ApprovedAutoInstall: "addon.auto_installed", v3auth.ApprovedMigrated: "addon.migrated"} {
+		if err := w.tx(func(q *db.Queries) error {
+			done, err := w.grants.Approve(context.Background(), q, v3auth.Approval{IID: worldIID, Slot: v3auth.SlotCurrent, Kind: kind,
+				Details: map[string]any{"from": "2.0.0", "rev": 99}, Grant: v3auth.GrantRecord{Digest: worldBuild, Permissions: wide,
+					ManifestSHA256: sha256Hex(manifestBody(worldRef, "1.4.0")), ConsentSHA256: strings.Repeat("c", 64)}})
+			rev = done.Rev
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got := approval(); got != string(kind) {
+			t.Errorf("%s is stored as %q", kind, got)
+		}
+		if action, details := w.lastAudit(); action != line || details["from"] != "2.0.0" || details["rev"] != float64(rev) {
+			t.Errorf("%s in the journal: %s %v", kind, action, details)
+		}
+	}
+	before := approval()
+	rev, err := w.change(false, rev, readAll())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := approval(); got != before {
+		t.Errorf("a narrowing made %q of %q", got, before)
+	}
+	if _, err := w.change(true, rev, wide); err != nil {
+		t.Fatal(err)
+	}
+	if got := approval(); got != "admin" {
+		t.Errorf("widened by an admin it is %q", got)
+	}
+}
+
 // A stop leaves the grant active and takes the tokens away; nothing of the installation gets
 // in until it starts again, without a new consent (§11.4, В14).
 func TestStopAndStart(t *testing.T) {
@@ -557,25 +608,19 @@ func TestRemove(t *testing.T) {
 	w.session(1)
 	addInteraction(t, w.st, "itx_s", worldIID, worldStart.Add(time.Hour).Unix())
 	for _, q := range []string{
-		`INSERT INTO addon_idempotency (iid, key, request_sha256, status, body, created_at, expires_at) VALUES ($1, 'k', repeat('a', 64), 200, '', 1, 2)`,
-		`INSERT INTO addon_budget_use (iid, scope, budget, window_start, used) VALUES ($1, 'users:write', 'changes_per_day', 1, 1)`,
-		`INSERT INTO addon_contacts (iid, tg_id, first_at, last_at) VALUES ($1, 42, 1, 1)`,
-		`INSERT INTO addon_object_access (iid, kind, object_id, source, expires_at) VALUES ($1, 'user', '7', 'own', NULL)`,
-		`INSERT INTO addon_runtime (iid) VALUES ($1)`,
-		`INSERT INTO addon_secrets (iid, name, key_id, nonce, ciphertext, set_at) VALUES ($1, 'api_key', repeat('0', 16),
-			decode(repeat('00', 12), 'hex'), decode(repeat('00', 17), 'hex'), 1)`,
-		`INSERT INTO addon_event_cursors (iid, floor_id, acked_id, delivered_id, updated_at) VALUES ($1, 0, 0, 0, 1)`,
-		`WITH e AS (INSERT INTO addon_events (type, data, created_at) VALUES ('node.up', '{}', 1) RETURNING id)
-			INSERT INTO addon_event_deliveries (iid, event_id, scope, at) SELECT $1, id, 'events.nodes:read', 1 FROM e`,
-		`INSERT INTO addon_grant_requests (iid, scope, requested_at) VALUES ($1, 'users:write', 1)`,
-		`INSERT INTO addon_settings_v3 (iid, rev, values, grant_rev, verified, updated_at) VALUES ($1, 1, '{}', 1, 'ok', 1)`,
 		`INSERT INTO addon_account_refs (iid, ref, tg_id) VALUES ($1, 'acc_x', 42)`,
-		`INSERT INTO addon_updates (update_id, body, created_at, holder_iid, tg_id, kind) VALUES (1, '{}', 1, $1, 42, 'message')`,
-		`INSERT INTO addon_bot_messages (iid, chat_id, message_id, kind, at) VALUES ($1, 42, 1, 'own', 1)`,
 		`INSERT INTO addon_kv (addon_id, key, value, version, updated_at) VALUES ($1, 'k', 'v', 1, 1)`,
 		`UPDATE addon_installs SET handle_key = decode(repeat('ab', 32), 'hex') WHERE iid = $1`,
 	} {
 		exec(t, w.st, q, worldIID)
+	}
+	for table, row := range goesWithRemoval {
+		if row != "" {
+			exec(t, w.st, row, worldIID)
+		}
+		if countRows(t, w.st, `SELECT count(*) FROM `+table) == 0 {
+			t.Fatalf("%s is empty before the removal", table)
+		}
 	}
 	var tokens int64
 	if err := w.tx(func(q *db.Queries) error {
@@ -585,18 +630,16 @@ func TestRemove(t *testing.T) {
 	}); err != nil || tokens != 1 {
 		t.Fatalf("remove: %d tokens, %v", tokens, err)
 	}
-	for table, want := range map[string]int{"addon_grants_v3": 0, "addon_tokens": 0, "addon_interactions": 0, "addon_idempotency": 0,
-		"addon_budget_use": 0, "addon_contacts": 0, "addon_object_access": 0, "addon_runtime": 0, "addon_secrets": 0,
-		"addon_event_cursors": 0, "addon_event_deliveries": 0, "addon_grant_requests": 0, "addon_settings_v3": 0, "addon_bot_messages": 0, "addon_account_refs": 1} {
-		if n := countRows(t, w.st, `SELECT count(*) FROM `+table+` WHERE iid = $1`, worldIID); n != want {
-			t.Errorf("%s: %d rows, want %d", table, n, want)
+	for table := range goesWithRemoval {
+		if n := countRows(t, w.st, `SELECT count(*) FROM `+table); n != 0 {
+			t.Errorf("%s: %d rows outlive the removal", table, n)
 		}
+	}
+	if n := countRows(t, w.st, `SELECT count(*) FROM addon_account_refs WHERE iid = $1`, worldIID); n != 1 {
+		t.Errorf("the refs of the handles: %d rows", n)
 	}
 	if n := countRows(t, w.st, `SELECT count(*) FROM addon_kv WHERE addon_id = $1`, worldIID); n != 1 {
 		t.Errorf("KV: %d rows", n)
-	}
-	if n := countRows(t, w.st, `SELECT count(*) FROM addon_updates`); n != 0 {
-		t.Errorf("%d updates of the bot it held", n)
 	}
 	if n := countRows(t, w.st, `SELECT count(*) FROM addon_installs WHERE iid = $1 AND state = 'removed' AND removed_at = $2
 		AND handle_key IS NOT NULL`, worldIID, worldStart.Unix()); n != 1 {

@@ -106,11 +106,11 @@ func (s *Service) writeNew(ctx context.Context, q *db.Queries, o Order, hostIDs 
 		return err
 	}
 	w.iid = pick.IID
-	source, at := sql.NullInt64{Int64: v.SourceID, Valid: v.SourceID != 0}, s.d.Now().Unix()
+	source, repo, owner, at := known(v.SourceID), known(v.RepoID), known(v.OwnerID), s.d.Now().Unix()
 	if !pick.Removed {
 		w.added = true
 		err := q.AddAddonInstall(ctx, db.AddAddonInstallParams{Iid: w.iid, Ref: v.Ref, PublisherFp: v.PublisherFP, Tier: string(v.Tier), Version: v.Version,
-			Digest: v.Digest, SourceKind: string(v.Kind), SourceID: source, ManifestSha256: v.ManifestSHA256, At: at})
+			Digest: v.Digest, SourceKind: string(v.Kind), SourceID: source, RepoID: repo, OwnerID: owner, ManifestSha256: v.ManifestSHA256, At: at})
 		if err != nil {
 			return fmt.Errorf("v3install: add %q: %w", w.iid, err)
 		}
@@ -130,12 +130,15 @@ func (s *Service) writeNew(ctx context.Context, q *db.Queries, o Order, hostIDs 
 		return err
 	}
 	err = q.TakeBackAddonInstall(ctx, db.TakeBackAddonInstallParams{Iid: w.iid, Tier: string(v.Tier), Version: v.Version, Digest: v.Digest,
-		SourceKind: string(v.Kind), SourceID: source, ManifestSha256: v.ManifestSHA256, At: at})
+		SourceKind: string(v.Kind), SourceID: source, RepoID: repo, OwnerID: owner, ManifestSha256: v.ManifestSHA256, At: at})
 	if err != nil {
 		return fmt.Errorf("v3install: take %q back: %w", w.iid, err)
 	}
 	return nil
 }
+
+// known is an id of a Verified, NULL for 0: what its origin does not tell.
+func known(id int64) sql.NullInt64 { return sql.NullInt64{Int64: id, Valid: id != 0} }
 
 // writeUpdate readies the installation for another build in next, whose handshake makes it the one in
 // force, or for the build in force approved again.
