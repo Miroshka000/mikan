@@ -7,11 +7,12 @@ import (
 	"time"
 )
 
-// recheckEvery is how often Telegram is asked anew of one account.
+// recheckEvery is how often Telegram is asked of one account.
 const recheckEvery = 3 * time.Second
 
-// Rechecks are the accounts Telegram was asked about anew within recheckEvery, with its answers: a
-// tap on «I have joined» repeated at once gets the answer of the first. The zero value is ready.
+// Rechecks are the accounts Telegram was asked about within recheckEvery, with its answers, a silence
+// among them: a tap on «I have joined» repeated at once gets the answer of the first. The zero value is
+// ready.
 type Rechecks struct {
 	mu   sync.Mutex
 	last map[int64]*recheck

@@ -285,8 +285,8 @@ func (h *Holder) GiveUp(ctx context.Context, q *db.Queries, grants *v3store.Gran
 	if err != nil || !auto && !removed {
 		return "", err
 	}
-	if auto && former.Official != nil && former.Official.IID != iid {
-		change, err := h.officialReturn(ctx, q, grants, *former.Official)
+	if auto {
+		change, err := h.officialReturn(ctx, q, grants, former, iid)
 		if err != nil {
 			return "", err
 		}
@@ -297,6 +297,25 @@ func (h *Holder) GiveUp(ctx context.Context, q *db.Queries, grants *v3store.Gran
 		}
 	}
 	return iid, h.Release(ctx, q, iid)
+}
+
+// OfficialReturns: the official bot answers in the bot again once iid, which holds it, is stopped or
+// removed. GiveUp gives it the bot, or the panel installs it anew where it is not installed
+// (app/botaddon.go).
+func (h *Holder) OfficialReturns(ctx context.Context, q *db.Queries, grants *v3store.Grants, former Former, iid string) (bool, error) {
+	auto, err := Auto(ctx, q)
+	if err != nil || !auto {
+		return false, err
+	}
+	change, err := h.officialReturn(ctx, q, grants, former, iid)
+	if err != nil || change != nil {
+		return err == nil, err
+	}
+	installed, err := q.AddonIIDInstalled(ctx, addons.OfficialBotID)
+	if err != nil {
+		return false, fmt.Errorf("holder: whether the official bot is installed: %w", err)
+	}
+	return !installed, nil
 }
 
 // dismiss has the panel bring the official bot back by itself no more, once the admin removed it: iid,
@@ -315,9 +334,14 @@ func (h *Holder) dismiss(ctx context.Context, q *db.Queries, iid, slot string, f
 	return settings.Set(ctx, settings.New(q), AutoBotKey, false)
 }
 
-// officialReturn is the change that gives the official bot what it held, nil when it cannot have it now:
-// it is not there, does not run or waits for an update, or its manifest no longer asks to hold the bot.
-func (h *Holder) officialReturn(ctx context.Context, q *db.Queries, grants *v3store.Grants, was OfficialRights) (*v3auth.Change, error) {
+// officialReturn is the change that gives the official bot what it held once iid no longer has it, nil when
+// it cannot have it now: nobody took the bot from it, it is not there, does not run or waits for an update,
+// or its manifest no longer asks to hold the bot.
+func (h *Holder) officialReturn(ctx context.Context, q *db.Queries, grants *v3store.Grants, former Former, iid string) (*v3auth.Change, error) {
+	if former.Official == nil || former.Official.IID == iid {
+		return nil, nil
+	}
+	was := *former.Official
 	card, err := grants.Card(ctx, q, was.IID)
 	if errors.Is(err, v3auth.ErrNotFound) {
 		return nil, nil

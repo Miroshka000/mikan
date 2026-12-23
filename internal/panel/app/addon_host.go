@@ -87,7 +87,7 @@ func (w *wiring) botHolder() {
 	if !w.o.AddonsV3 {
 		return
 	}
-	w.p.BotHolder = holder.New(holder.Deps{Store: w.st, Settings: w.set, Log: w.o.Log, Now: w.o.Now,
+	w.p.BotHolder = holder.New(holder.Deps{Store: w.st, Settings: w.set, Reads: w.p.addonActivity, Log: w.o.Log, Now: w.o.Now,
 		LinkCode: func(word string) bool { return w.p.Gateway.SignedLinkCode(word) },
 		Client:   func() *tgapi.Client { return w.p.Gateway.Client() }})
 }

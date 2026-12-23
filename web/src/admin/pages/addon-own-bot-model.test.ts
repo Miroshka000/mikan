@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BOT_SCOPES, credentialsCommand, LINKS_MAX, NEW_BOT, ownBotManifest, type OwnBotForm } from "./addon-own-bot-model";
+import type { Schemas } from "../../api/client";
+import { BOT_SCOPES, credentialsCommand, HANDSHAKE_COMMAND, LINKS_MAX, NEW_BOT, ownBotManifest, waitsHandshake, type OwnBotForm } from "./addon-own-bot-model";
 
 /** The panel's own check reads the same files (TestCheckManifestOfOwnBot): a glob, not an import, as tsc of the image has neither. */
 const GOLDEN = "../../../../testdata/addons-v3/own-bot";
@@ -58,6 +59,13 @@ it.each<[string, Partial<OwnBotForm>, string[]]>([
   ["budgets that are no numbers", { messagesPerDay: "1e3" }, ["messagesPerDay"]],
 ])("refuses %s", (_, form, fields) => {
   expect(wrongOf(form)).toEqual(fields);
+});
+
+it("the handshake of a bot without an SDK is the command of the docs, asked for while something waits for it", () => {
+  expect(docs).toContain(HANDSHAKE_COMMAND);
+  expect(waitsHandshake({ state: "installing" })).toBe(true);
+  expect(waitsHandshake({ state: "running" })).toBe(false);
+  expect(waitsHandshake({ state: "running", next_grant: {} as Schemas["AddonGrantView"] })).toBe(true);
 });
 
 it.each([

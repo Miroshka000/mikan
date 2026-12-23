@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Ctx } from "../src/context.ts";
 import { test } from "node:test";
 import { Failure } from "../src/error.ts";
 import { ANSWER_BODY_MAX } from "../src/gen/contract.ts";
-import { nodeHandler } from "../src/node-handler.ts";
+import { fromRequest, nodeHandler } from "../src/node-handler.ts";
 import { isSafePath, requestOf, resultOf } from "../src/page-rpc.ts";
 
 const CTX = { page: "stats", caller: { admin_ref: "adm_X", role: "owner", lang: "ru" } };
@@ -51,7 +52,11 @@ test("an answer over the limit is an error", async () => {
 });
 
 test("nodeHandler hands the call to an application of node:http", async () => {
+  const seen: unknown[] = [];
   const handler = nodeHandler((request: IncomingMessage, response: ServerResponse) => {
+    seen.push(fromRequest(request));
+    assert.doesNotMatch(JSON.stringify([request.headers, request.headersDistinct, request.rawHeaders]), /mikan-call/i);
+    if (request.url === "/unusual") return void response.writeHead(999).end();
     if (request.url === "/nothing") return void response.writeHead(204).end();
     if (request.url === "/never") return;
     let body = "";
@@ -62,10 +67,13 @@ test("nodeHandler hands the call to an application of node:http", async () => {
     });
   });
   const post = requestOf({ ctx: CTX, body: { method: "http", params: { method: "POST", path: "/orders?day=1", body: { n: 1 } } } });
-  const answer = await handler(post);
+  const [ctx, other] = [{}, {}] as [Ctx, Ctx];
+  const answer = await handler(post, ctx);
   assert.equal(answer.status, 201);
   assert.deepEqual(await answer.json(), { method: "POST", url: "/orders?day=1", role: "owner", body: '{"n":1}' });
   const get = (path: string, signal?: AbortSignal): Request => requestOf({ ctx: CTX, body: { method: "http", params: { method: "GET", path } } }, signal);
-  assert.equal((await handler(get("/nothing"))).status, 204);
-  await assert.rejects(handler(get("/never", AbortSignal.timeout(50))));
+  assert.equal((await handler(get("/nothing"), other)).status, 204);
+  assert.deepEqual([seen[0] === ctx, seen[1] === other], [true, true]);
+  await assert.rejects(resultOf(await handler(get("/unusual"), ctx)), { code: "http_999" });
+  await assert.rejects(async () => handler(get("/never", AbortSignal.timeout(50)), ctx));
 });

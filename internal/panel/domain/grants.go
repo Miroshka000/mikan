@@ -510,10 +510,18 @@ func spendGrants(ctx context.Context, q *db.Queries, over map[[2]int64]int64, no
 // of the period drop to zero and the grants that last one period end. Other grants keep
 // what is left of them.
 func StartPeriod(ctx context.Context, q *db.Queries, userID, start int64, now time.Time) error {
+	if err := dropCounters(ctx, q, userID, start, now); err != nil {
+		return err
+	}
+	return endPeriodGrants(ctx, q, userID, now)
+}
+
+// dropCounters begins the period that starts at start for the main and pool counters alone.
+func dropCounters(ctx context.Context, q *db.Queries, userID, start int64, now time.Time) error {
 	if err := q.ResetUserTraffic(ctx, db.ResetUserTrafficParams{PeriodStart: start, UpdatedAt: now.Unix(), ID: userID}); err != nil {
 		return err
 	}
-	return endPeriod(ctx, q, userID, now)
+	return q.ResetUserPools(ctx, userID)
 }
 
 // StartPeriodIfOlder is StartPeriod for the scheduled resets, decided on a row read
@@ -524,7 +532,10 @@ func StartPeriodIfOlder(ctx context.Context, q *db.Queries, userID, start int64,
 	if err != nil || n == 0 {
 		return false, err
 	}
-	return true, endPeriod(ctx, q, userID, now)
+	if err := q.ResetUserPools(ctx, userID); err != nil {
+		return false, err
+	}
+	return true, endPeriodGrants(ctx, q, userID, now)
 }
 
 // startPeriods is StartPeriod now for many users at once.
@@ -541,10 +552,8 @@ func startPeriods(ctx context.Context, q *db.Queries, ids []int64, now time.Time
 	return GrantResetBoosts(ctx, q, ids, now)
 }
 
-func endPeriod(ctx context.Context, q *db.Queries, userID int64, now time.Time) error {
-	if err := q.ResetUserPools(ctx, userID); err != nil {
-		return err
-	}
+// endPeriodGrants ends the grants that last one period and gives the boost of a new one.
+func endPeriodGrants(ctx context.Context, q *db.Queries, userID int64, now time.Time) error {
 	if err := q.EndPeriodGrants(ctx, db.EndPeriodGrantsParams{Now: now.Unix(), UserID: userID}); err != nil {
 		return err
 	}

@@ -7,13 +7,13 @@ import { useSupportMode } from "../../api/support";
 import { Card } from "../../components/layout";
 import { QueryBoundary } from "../../components/query";
 import { Bar, Button, EmptyState, Segmented, Skeleton } from "../../components/ui";
-import { ADDON_ERRORS, ADDON_SCOPES } from "../../gen/addons";
+import { ADDON_ERRORS } from "../../gen/addons";
 import { t } from "../../i18n";
 import { bytes, dateShort, dateTime, num } from "../../lib/format";
 import { localized } from "../../lib/localized";
 import { pagedItems } from "../../lib/paging";
 import { EgressLimitCard } from "./addon-activity-limit";
-import { daysOf, failureText, hostsInOrder, hostText, messageText, PERIODS, type Activity, type Period } from "./addon-activity-model";
+import { daysOf, failureText, hostsInOrder, hostText, isIdle, messageText, operationText, PERIODS, readTitle, type Activity, type Period } from "./addon-activity-model";
 import { amountText, budgetTitle, objectsTitle } from "./addon-install-model";
 import { AuditRow } from "./settings/audit";
 
@@ -44,10 +44,10 @@ function Activities({ iid, name }: { iid: string; name: string }) {
       <QueryBoundary query={activity} pending={<Skeleton style={{ height: 240, borderRadius: 16 }} />} wrap={(state) => <section className="card glass">{state}</section>}>
         {(a) => (
           <>
-            <DaysCard hours={a.hours} />
+            <DaysCard activity={a} />
             <Changes key={days} iid={iid} days={days} first={a.changes} />
             <PeopleCard reads={a.reads} messages={a.messages} />
-            <RefusalsCard refusals={a.refusals} />
+            <RefusalsCard refusals={a.refusals} all={a.refusals_all} />
             <HostsCard hosts={a.hosts} all={a.hosts_all} />
             <EgressLimitCard iid={iid} name={name} limit={a.egress} />
             <BudgetsCard budgets={a.budgets} />
@@ -60,13 +60,11 @@ function Activities({ iid, name }: { iid: string; name: string }) {
 
 type Words = { ru: string; en: string };
 
-/** The contract's words; the name itself for one a later panel brings. */
-const scopeTitle = (scope: string): string => localized((ADDON_SCOPES as Record<string, { title: Words } | undefined>)[scope]?.title, scope);
+/** The contract's words; the code itself for one a later panel brings. */
 const refusalText = (code: string): string => localized((ADDON_ERRORS as Record<string, { text: Words } | undefined>)[code]?.text, code);
 
-function DaysCard({ hours }: { hours: Activity["hours"] }) {
-  const days = daysOf(hours);
-  if (days.length === 0) {
+function DaysCard({ activity }: { activity: Activity }) {
+  if (isIdle(activity)) {
     return (
       <section className="card glass">
         <EmptyState icon={ActivityIcon} title={t("addonActivity.empty")} text={t("addonActivity.emptyText")} />
@@ -76,8 +74,9 @@ function DaysCard({ hours }: { hours: Activity["hours"] }) {
   return (
     <Card title={t("addonActivity.days.title")} sub={t("addonActivity.days.sub")}>
       <Table
+        none={t("addonActivity.days.none")}
         head={[t("addonActivity.days.date"), t("addonActivity.days.objects"), t("addonActivity.days.messages"), t("addonActivity.days.traffic"), t("addonActivity.days.refused")]}
-        rows={days.map((d) => ({ key: d.date, cells: [dateShort(d.at), num(d.objects), num(d.messages), bytes(d.bytes), num(d.refused)] }))}
+        rows={daysOf(activity.hours).map((d) => ({ key: d.date, cells: [dateShort(d.at), num(d.objects), num(d.messages), bytes(d.bytes), num(d.refused)] }))}
       />
     </Card>
   );
@@ -125,7 +124,7 @@ function PeopleCard({ reads, messages }: Pick<Activity, "reads" | "messages">) {
         <Table
           none={t("addonActivity.people.noReads")}
           head={[t("addonActivity.people.scope"), t("addonActivity.people.selector"), t("addonActivity.people.calls"), t("addonActivity.people.objects")]}
-          rows={reads.map((r) => ({ key: `${r.scope} ${r.selector ?? ""}`, cells: [scopeTitle(r.scope), r.selector ? objectsTitle(r.selector) : "", num(r.calls), num(r.objects)] }))}
+          rows={reads.map((r) => ({ key: `${r.scope} ${r.selector ?? ""}`, cells: [readTitle(r.scope), r.selector ? objectsTitle(r.selector) : "", num(r.calls), num(r.objects)] }))}
         />
         <Table
           none={t("addonActivity.messages.none")}
@@ -137,14 +136,15 @@ function PeopleCard({ reads, messages }: Pick<Activity, "reads" | "messages">) {
   );
 }
 
-function RefusalsCard({ refusals }: Pick<Activity, "refusals">) {
+function RefusalsCard({ refusals, all }: { refusals: Activity["refusals"]; all: number }) {
   return (
     <Card title={t("addonActivity.refusals.title")} sub={t("addonActivity.refusals.sub")}>
       <Table
         none={t("addonActivity.refusals.none")}
         head={[t("addonActivity.refusals.why"), t("addonActivity.refusals.operation"), t("addonActivity.count")]}
-        rows={refusals.map((r) => ({ key: `${r.code} ${r.operation}`, cells: [refusalText(r.code), <span className="mono text-xs">{r.operation}</span>, num(r.calls)] }))}
+        rows={refusals.map((r) => ({ key: `${r.code} ${r.operation}`, cells: [refusalText(r.code), <span className="mono text-xs">{operationText(r.operation)}</span>, num(r.calls)] }))}
       />
+      {all > refusals.length ? <p className="muted mt-3 text-[13px]">{t("addonActivity.refusals.more", { n: num(all - refusals.length) })}</p> : null}
     </Card>
   );
 }
@@ -181,7 +181,7 @@ function BudgetsCard({ budgets }: Pick<Activity, "budgets">) {
           <li key={`${b.scope} ${b.name}`}>
             <p className="mb-2 flex flex-wrap justify-between gap-x-3">
               <span>
-                {scopeTitle(b.scope)}. {budgetTitle(b.name)}
+                {readTitle(b.scope)}. {budgetTitle(b.name)}
               </span>
               <span className="num">{t("addonActivity.budgets.used", { used: amountText(String(b.used), b.unit) ?? "", limit: amountText(String(b.limit), b.unit) ?? "" })}</span>
             </p>

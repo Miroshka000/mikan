@@ -177,7 +177,7 @@ func TestAddonServerLimitsConnections(t *testing.T) {
 	}
 }
 
-// A stop of the panel does not wait for an address that is not there.
+// A stop of the panel does not wait for an address that is not there, and ends with what was counted.
 func TestAddonServerStopsWhileItWaits(t *testing.T) {
 	tried := make(chan struct{}, len(gatewayAndLocal))
 	s, _ := testServer(func(context.Context, netip.AddrPort) (net.Listener, error) {
@@ -185,8 +185,9 @@ func TestAddonServerStopsWhileItWaits(t *testing.T) {
 		return nil, errors.New("cannot assign requested address")
 	})
 	s.again = time.Hour
-	polls := false
+	polls, counted := false, false
 	s.closePolls = func() { polls = true }
+	s.over = func() { counted = polls }
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() { served <- s.run(ctx) }()
@@ -196,8 +197,8 @@ func TestAddonServerStopsWhileItWaits(t *testing.T) {
 	cancel()
 	select {
 	case err := <-served:
-		if err != nil || !polls {
-			t.Errorf("the stop: %v, the polls closed %t", err, polls)
+		if err != nil || !polls || !counted {
+			t.Errorf("the stop: %v, the polls closed %t, what is counted written after them %t", err, polls, counted)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the stop waits for the address")

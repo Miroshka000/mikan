@@ -28,7 +28,18 @@ export interface CallOptions {
 }
 
 export interface WriteOptions extends CallOptions {
-  /** The tail of the Idempotency-Key in place of the number of the call, which parallel calls do not keep. One name is one action. */
+  /**
+   * The tail of the Idempotency-Key in place of the number of the call, which parallel calls do not
+   * keep: evt:<id>:<key> in the handler of an event. One name is one action: give each call its own.
+   *
+   * In a background task the key is run:<key>, and the name is of the whole installation: a call
+   * repeated under it within a day gets the answer of the first and does nothing more, so put into
+   * it what makes the action one, such as its date. Without a name each such call has a key of its
+   * own, and whoever repeats one does it twice.
+   *
+   * While an event is handled, a call of a scope granted with the selector event takes no name: it
+   * rejects with a KeyError.
+   */
   readonly key?: string;
 }
 

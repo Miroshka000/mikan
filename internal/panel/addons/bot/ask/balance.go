@@ -22,6 +22,10 @@ import (
 // ScopeInvoice is what an installation asks for a payment from the balance by.
 const ScopeInvoice = "billing:invoice"
 
+// balanceAsksPerHour is how many questions about its balance an account gets in an hour, of all the
+// installations together: as many as it may open invoices.
+const balanceAsksPerHour = 20
+
 // balanceRequest is what a QuestionBalance keeps: the order and what the subscriber reads of it.
 type balanceRequest struct {
 	Order    billing.Order `json:"order"`
@@ -29,6 +33,8 @@ type balanceRequest struct {
 	Summary  string        `json:"summary"`
 	Amount   int64         `json:"amount"`
 	Currency string        `json:"currency"`
+	// After is billing.Quoted's.
+	After int64 `json:"after"`
 }
 
 func requestOf(asked v3store.Question) (balanceRequest, error) {
@@ -39,19 +45,22 @@ func requestOf(asked v3store.Question) (balanceRequest, error) {
 	return r, nil
 }
 
-// samePurchase: a and b, questions of the balance, ask about the same at the same price.
+// samePurchase: a and b, questions of the balance, ask about the same at the same price, whatever was
+// paid for between them.
 func samePurchase(a, b v3store.Question) bool {
 	first, err := requestOf(a)
 	if err != nil {
 		return false
 	}
 	second, err := requestOf(b)
+	first.After, second.After = 0, 0
 	return err == nil && first == second
 }
 
 // Balance asks the account tgID, for the installation iid, whether its balance may pay for o, and
 // tells what that costs. An account is asked about one purchase at a time: another takes the place of
-// the one that waits. Its errors are those of Ask, and the refusals of an invoice (billing.Refusal).
+// the one that waits. Its errors are those of Ask, and the refusals of an invoice (billing.Refusal),
+// billing.ErrTooMany past balanceAsksPerHour among them.
 func (s *Questions) Balance(ctx context.Context, iid string, tgID int64, o billing.Order) (v3store.Question, billing.Quoted, error) {
 	if s.d.Bot.Outbox() == nil {
 		return v3store.Question{}, billing.Quoted{}, tgate.ErrOff
@@ -67,7 +76,7 @@ func (s *Questions) Balance(ctx context.Context, iid string, tgID int64, o billi
 	if has < cost.Amount {
 		return v3store.Question{}, billing.Quoted{}, billing.ErrBalanceLow
 	}
-	request, err := json.Marshal(balanceRequest{Order: o, Title: cost.Title, Summary: cost.Summary, Amount: cost.Amount, Currency: cost.Currency})
+	request, err := json.Marshal(balanceRequest{Order: o, Title: cost.Title, Summary: cost.Summary, Amount: cost.Amount, Currency: cost.Currency, After: cost.After})
 	if err != nil {
 		return v3store.Question{}, billing.Quoted{}, fmt.Errorf("ask: the order of a question: %w", err)
 	}
@@ -104,7 +113,7 @@ func (b balance) Yes(ctx context.Context, q *db.Queries, asked v3store.Question,
 		return Outcome{}, err
 	}
 	ctx = action.With(ctx, action.Call{Actor: action.Subscriber, AddonIID: asked.IID})
-	p, err := b.s.d.Billing.PayFromBalance(ctx, q, asked.Chat, r.Order, billing.Quoted{Amount: r.Amount, Currency: r.Currency})
+	p, err := b.s.d.Billing.PayFromBalance(ctx, q, asked.Chat, r.Order, billing.Quoted{Amount: r.Amount, Currency: r.Currency, After: r.After})
 	if text := unpaid(err, w); text != "" {
 		return Outcome{Text: text}, nil
 	}
@@ -115,7 +124,7 @@ func (b balance) Yes(ctx context.Context, q *db.Queries, asked v3store.Question,
 	if err := v3store.NewObjectAccess(q).RecordOwn(ctx, q, asked.IID, []v3auth.ObjectKey{{Kind: v3auth.ResourcePayment, ID: strconv.FormatInt(p.ID, 10)}}); err != nil {
 		return Outcome{}, err
 	}
-	return Outcome{Text: fmt.Sprintf(w.BalancePaid, html.EscapeString(w.Price(r.Amount, r.Currency))), After: func() {
+	return Outcome{Text: fmt.Sprintf(w.BalancePaid, html.EscapeString(w.Price(p.Amount, p.Currency))), After: func() {
 		b.s.d.Log.Info("telegram: a subscriber let the balance pay for an addon's order", "payment", p.ID, "addon", asked.IID)
 		if err := b.s.d.Billing.Apply(context.WithoutCancel(ctx), p.ID); err != nil {
 			b.s.d.Log.Warn("telegram: what the balance paid for waits for the reconcile pass", "payment", p.ID, "err", err)

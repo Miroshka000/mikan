@@ -13,6 +13,7 @@ import (
 
 	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3consent"
 	"mikan/internal/panel/addons/v3trust/v3trusttest"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/support"
@@ -132,6 +133,9 @@ func (w *v3World) used() int64 {
 func TestBotChangesHolder(t *testing.T) {
 	w, tg := newHandoverWorld(t)
 	w.wantHolder("installed", "notes")
+	if !w.botView().OfficialReturns { // the panel installs it anew
+		t.Error("told that no official bot returns, and none is installed")
+	}
 	w.useBot("notes")
 	if err := w.holder.NoteFace(context.Background(), func(f *holder.Face) { f.SetCommands("ru", true); f.SetMenuButton("web_app") }); err != nil {
 		t.Fatal(err)
@@ -264,17 +268,47 @@ func TestInstallTakesTheBot(t *testing.T) {
 	w.wantHolder("installed", "tools")
 }
 
+// What an approval cannot have is said before the admin's password is asked: his code of 2FA is still good
+// for the answer about the holder, and a stopped addon is not offered a bot it would not get.
+func TestApprovalAsksOfTheHolderFirst(t *testing.T) {
+	w, _ := newHandoverWorld(t)
+	approve := func(said, more string) addonAnswer {
+		const all = `{"denied": []}` // the window of an installed addon keeps what he denied it before
+		hash := decoded[v3consent.ConsentWindow](t, w.choose(tools, "0.2.0", all)).ConsentSHA256
+		return w.approveHash(tools, "0.2.0", hash, `, "ack": true, "choices": `+all+`, `+said+more)
+	}
+	w.exec(`UPDATE addon_installs SET state = 'stopped' WHERE iid = 'tools'`)
+	for _, more := range []string{"", `, "take_holder": true`} {
+		got := approve(strings.Trim(w.credentials(""), "{}"), more)
+		expect(t, "a stopped addon"+more, got, http.StatusConflict, "addon_state")
+		if got.value != "stopped" {
+			t.Errorf("its state is %q", got.value)
+		}
+	}
+	w.wantHolder("refused", "notes")
+
+	w.exec(`DELETE FROM addon_installs WHERE iid = 'tools'`)
+	said := strings.Trim(w.credentials(""), "{}")
+	expect(t, "without the admin's word", approve(said, ""), http.StatusConflict, "holder_taken")
+	expect(t, "with his word and the same code", approve(said, `, "take_holder": true`), http.StatusOK, "")
+	w.wantHolder("installed", "tools")
+}
+
 // The official bot another addon took the bot from has it again, as it held it, once that one is stopped or
-// removed, unless the admin does not want it back (AutoBotKey). A suspension leaves the bot where it is.
+// removed, unless the admin does not want it back (AutoBotKey) or it does not run. The admin is told
+// beforehand whether it will. A suspension leaves the bot where it is.
 func TestOfficialBotReturns(t *testing.T) {
 	for _, c := range []struct {
 		name, action string
 		auto         bool
+		official     v3auth.InstallState
+		returns      bool
 		slot         string
 	}{
-		{"removed", "remove", true, "telegram"}, {"stopped", "stop", true, "telegram"},
-		{"removed, not wanted back", "remove", false, ""}, {"stopped, not wanted back", "stop", false, "notes"},
-		{"suspended", "suspend", true, "notes"},
+		{"removed", "remove", true, v3auth.InstallRunning, true, "telegram"}, {"stopped", "stop", true, v3auth.InstallRunning, true, "telegram"},
+		{"removed, not wanted back", "remove", false, v3auth.InstallRunning, false, ""}, {"stopped, not wanted back", "stop", false, v3auth.InstallRunning, false, "notes"},
+		{"removed, the official one stopped", "remove", true, v3auth.InstallStopped, false, ""},
+		{"suspended", "suspend", true, v3auth.InstallRunning, true, "notes"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newMarketWorld(t)
@@ -289,6 +323,10 @@ func TestOfficialBotReturns(t *testing.T) {
 				if err := settings.Set(t.Context(), settings.New(w.st.Q), holder.AutoBotKey, false); err != nil {
 					t.Fatal(err)
 				}
+			}
+			w.exec(`UPDATE addon_installs SET state = $1 WHERE iid = 'telegram'`, string(c.official))
+			if view := w.botView(); view.OfficialReturns != c.returns {
+				t.Errorf("told that the official bot returns: %t", view.OfficialReturns)
 			}
 			body := ""
 			if c.action == "suspend" {

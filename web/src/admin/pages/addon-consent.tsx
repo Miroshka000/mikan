@@ -18,6 +18,7 @@ import { useRecordDrawer } from "../../lib/opening";
 import { ReauthFields } from "../reauth-fields";
 import { BuildFacts, Changes, Contributions, ImageOrigin, Outside, Pairs, Unfilled } from "./addon-consent-facts";
 import {
+  answersFor,
   approvalOf,
   consentRefusalOf,
   errorPaths,
@@ -26,6 +27,7 @@ import {
   NO_ANSWERS,
   NO_CHOICES,
   readChoices,
+  STOPPED,
   type Answers,
   type ConsentDraft,
   type ConsentRefusal,
@@ -142,9 +144,10 @@ function useConsent(target: ConsentTarget) {
 function useApproval(target: ConsentTarget, consent: Consent, done: (view: Installed) => void) {
   const toast = useToast();
   const approve = useApproveAddon(target);
-  const [answers, setAnswers] = useState<Answers>(NO_ANSWERS);
+  const [said, setAnswers] = useState<Answers>(NO_ANSWERS);
   const [refusal, setRefusal] = useState<ConsentRefusal>();
   const { w } = consent;
+  const answers = w ? answersFor(w, consent.draft, said) : said;
   const withPassword = !!w?.requires_reauth || !!refusal?.reauth.password || !!refusal?.reauth.totp;
   const ready = !!w && consent.current && isAnswered(w, answers, withPassword);
   const refused = (e: unknown) => {
@@ -338,6 +341,20 @@ function RefusalHelp({ refusal, target }: { refusal: ConsentRefusal | undefined;
           {t("addonConsent.openDevMode")}
         </Link>
       ) : null}
+      {refusal.code === STOPPED ? <StoppedLink iid={target.iid} /> : null}
     </>
+  );
+}
+
+/** The way to where the addon is started. The admin's own manifest may name no installation: it is among the installed ones then. */
+function StoppedLink({ iid }: { iid: string | undefined }) {
+  return iid ? (
+    <Link to="/addons/installed/$iid" params={{ iid }} className="link-btn text-[13px]">
+      {t("addonConsent.openStopped")}
+    </Link>
+  ) : (
+    <Link to="/addons" className="link-btn text-[13px]">
+      {t("addonConsent.openStopped")}
+    </Link>
   );
 }

@@ -59,7 +59,12 @@ Each is an `async def`. They share one event loop, so a call that blocks stops t
 
 `raise Fail("code", retry=False)` answers an item with a code of your own; for an event it means to pass it over. Any other exception has the event come again, ten times or an hour in all.
 
-An event may come more than once. The changes made by `ctx.api` carry a key made of the event's id, so a repeat of the handler changes nothing twice, as long as it makes the same calls in the same order. `key="bonus"` names a call whose place may vary, such as one of several made at once.
+An event may come more than once. The changes made by `ctx.api` carry a key made of the event's id, so a repeat of the handler changes nothing twice, as long as it makes the same calls in the same order. `key="bonus"` names a call whose place may vary, such as one of several made at once. One name is one action.
+
+- A call of a scope the admin granted by the event, such as `users:grant` for the payer alone, takes no `key=`: it raises `NamedKeyError` without a request, as the panel opens the object of the event to the numbered key alone.
+- Outside of an item, such as in `@addon.background`, the name is of the whole installation: a call repeated under it within a day does nothing more, so put into it what makes the action one, `key="daily_2026_12_23"`. Without a name each call has a key of its own, and a repeat does it twice.
+
+Several calls at once fit in an `asyncio.TaskGroup`: the SDK looks into the `ExceptionGroup` it raises. When one of the failures may pass, the item comes again.
 
 ## Ctx
 
@@ -77,22 +82,28 @@ An event may come more than once. The changes made by `ctx.api` carry a key made
 addon.page_rpc(app)  # any ASGI application: FastAPI, Starlette, Quart
 ```
 
-The calls of the addon's pages come to it as requests, without a server. The application gets no lifespan events, so open what it needs before `run()`. `request.scope["mikan"]` is the `ctx`, and its `caller` says who has the page open.
+The calls of the addon's pages come to it as requests, without a server. The application gets no lifespan events, so open what it needs before `run()`. The page has its answer as soon as the application has sent it; a `BackgroundTask` goes on after that, and has the same 8 seconds when the addon stops. `request.scope["mikan"]` is the `ctx`, and its `caller` says who has the page open.
 
 ## The bot
 
 The addon the admin has made the holder of the bot runs it with any framework:
 
 ```python
+import asyncio
+
 from aiogram import BaseMiddleware, Bot, Dispatcher
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
 
 dispatcher = Dispatcher()
+at_work = set()  # aiogram handles each update in a task of its own, which the SDK does not see
 
 
 class WithCtx(BaseMiddleware):
     async def __call__(self, handler, update, data):
+        task = asyncio.current_task()
+        at_work.add(task)
+        task.add_done_callback(at_work.discard)
         data["ctx"] = await addon.from_update(update)
         return await handler(update, data)
 
@@ -104,7 +115,16 @@ dispatcher.update.outer_middleware(WithCtx())
 async def updates(ctx):
     base, token = addon.bot_api()
     async with Bot(token, session=AiohttpSession(api=TelegramAPIServer.from_base(base))) as bot:
-        await dispatcher.start_polling(bot, handle_signals=False)
+        polling = asyncio.create_task(dispatcher.start_polling(bot, handle_signals=False, close_bot_session=False))
+        try:
+            await asyncio.shield(polling)
+        except asyncio.CancelledError:  # the addon stops: it takes no new updates and finishes those begun
+            await dispatcher.stop_polling()
+            if at_work:
+                await asyncio.wait(at_work)
+            raise
 ```
+
+A stop cancels `updates` and waits 8 seconds for it. Were it to end at once, the updates begun would be cut in the middle, and those aiogram has confirmed do not come again.
 
 `from_update` takes the dict of `getUpdates`, or the `Update` of aiogram or python-telegram-bot. The calls made by its `ctx` reach the subscriber's account, and their keys are made of `update_id`.

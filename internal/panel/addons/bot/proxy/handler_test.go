@@ -454,8 +454,8 @@ func TestLocalCalls(t *testing.T) {
 	}
 
 	w = newWorld(t)
-	w.exec(`INSERT INTO addon_updates (update_id, body, created_at, holder_iid, tg_id, kind)
-		VALUES (1, '{"update_id":1,"message":{"text":"a"}}', 1, 'subs', $1, 'message'), (2, '{"update_id":2,"message":{"text":"b"}}', 1, 'subs', $1, 'message')`, account)
+	w.exec(`INSERT INTO addon_updates (update_id, body, created_at, holder_iid, tg_id, kind, delivered_at)
+		VALUES (1, '{"update_id":1,"message":{"text":"a"}}', 1, 'subs', $1, 'message', 1), (2, '{"update_id":2,"message":{"text":"b"}}', 1, 'subs', $1, 'message', NULL)`, account)
 	if g := w.calls("getUpdates", `{"offset":2,"limit":"5","allowed_updates":["message"]}`); !g.OK || !strings.Contains(string(g.Result), `"interaction":"itx_`) || strings.Contains(string(g.Result), `"update_id":1`) {
 		t.Errorf("getUpdates: %+v", g)
 	}

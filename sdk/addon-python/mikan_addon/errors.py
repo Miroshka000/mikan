@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
@@ -18,6 +19,11 @@ class ScopeError(AddonError):
 class UnsupportedError(AddonError):
     """The operation came with a later minor of the addon API than the panel speaks. The call was not
     made."""
+
+
+class NamedKeyError(AddonError):
+    """key= names the key of a call whose scope the admin granted by the event, and the panel would not
+    open the object of the event to it. The call was not made."""
 
 
 class NoAnswer(AddonError):
@@ -117,12 +123,27 @@ class ManifestError(AddonError):
 Found = TypeVar("Found", bound=BaseException)
 
 
-def found_in(err: BaseException | None, kind: type[Found]) -> Found | None:
-    """The first error of the kind in err and what it was raised from."""
-    seen: set[int] = set()
-    while err is not None and id(err) not in seen:
-        if isinstance(err, kind):
-            return err
-        seen.add(id(err))
-        err = err.__cause__
-    return None
+Chain = Sequence[BaseException]
+
+
+def chains(err: BaseException, above: Chain = ()) -> list[Chain]:
+    """The failures err stands for, each with what it was raised from. There is one, but for a group,
+    such as one of asyncio.TaskGroup: each error of it is a failure of its own."""
+    chain = [*above]
+    at: BaseException | None = err
+    while at is not None and all(at is not one for one in chain):
+        chain.append(at)
+        if isinstance(at, BaseExceptionGroup):
+            return [one for each in at.exceptions for one in chains(each, chain)]
+        at = at.__cause__
+    return [chain]
+
+
+def first_of(chain: Chain, kind: type[Found]) -> Found | None:
+    """The first error of the kind in one failure."""
+    return next((err for err in chain if isinstance(err, kind)), None)
+
+
+def found_in(err: BaseException, kind: type[Found]) -> Found | None:
+    """The first error of the kind in any failure of err."""
+    return next((found for chain in chains(err) if (found := first_of(chain, kind)) is not None), None)

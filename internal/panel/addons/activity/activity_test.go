@@ -10,6 +10,7 @@ import (
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/storetest"
 )
@@ -105,6 +106,45 @@ func TestRecorderWritesTheHours(t *testing.T) {
 	w.rec.Run(stopped)
 	first[0].calls, first[0].objects = 3, 204
 	w.want("after the stop", append(first, counted{"read", "users:read", "own", hour + 3600, 1, 1})...)
+}
+
+// An hour names so many refusals of an installation, whenever they are written; the rest of a code is one
+// row. Another installation and the next hour have room of their own.
+func TestRecorderBoundsTheRefusals(t *testing.T) {
+	w := newWorld(t)
+	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
+		VALUES ('second', 'local/second', '', 'local', 2, '1.0.0', '', NULL, 'local', 'running', 1, 1)`)
+	operations := []string{"get-user", "list-users", "list-nodes", "get-account", "extend-user", "list-tariffs", "create-user", "delete-user", "list-payments", "update-user"}
+	all := len(operations) * len(spec.Errors)
+	if all < 2*refusalsPerHour {
+		t.Fatalf("%d refusals are too few to try", all)
+	}
+	try := func(iid string) {
+		for _, operation := range operations {
+			for code := range spec.Errors {
+				w.rec.Refused(iid, operation, http.StatusForbidden, code)
+			}
+			w.rec.Flush()
+		}
+	}
+	want := func(name, iid string, at int64) {
+		t.Helper()
+		var rows, calls, rest int
+		if err := w.st.DB.QueryRowContext(t.Context(), `SELECT count(*), sum(calls), count(*) FILTER (WHERE detail = 'other') FROM addon_activity WHERE iid = $1 AND hour = $2`, iid, at).
+			Scan(&rows, &calls, &rest); err != nil {
+			t.Fatal(err)
+		}
+		if rows-rest != refusalsPerHour || rest == 0 || rest > len(spec.Errors) || calls != all {
+			t.Errorf("%s: %d rows with %d of other and %d calls, want %d with a name and %d calls", name, rows, rest, calls, refusalsPerHour, all)
+		}
+	}
+	try("subs")
+	try("second")
+	want("the first", "subs", hour)
+	want("the second", "second", hour)
+	w.now = w.now.Add(time.Hour)
+	try("subs")
+	want("the next hour", "subs", hour+3600)
 }
 
 // What the database did not take waits for the next writing, with what came meanwhile.

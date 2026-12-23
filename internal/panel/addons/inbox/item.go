@@ -82,6 +82,9 @@ type Request struct {
 	// inbox.yaml, with the refusal the addon gets: the lease lives on until the deadline, so a
 	// fixed answer may follow. Nil takes any answer.
 	Check func(Answer) error
+	// Delivered is told once that a poll hands the item out, whatever comes of it; optional. It runs
+	// under the inbox's lock, so it neither waits nor calls the inbox.
+	Delivered func()
 	// Yields: the item gives its place in a full queue to one that does not, and its caller gets
 	// ErrUnavailable and puts it in again later. What the panel tells an addon by itself yields
 	// to what an admin waits for.

@@ -54,7 +54,7 @@ export class Ctx<S extends object = Record<string, unknown>> {
   readonly caller: PageCaller | undefined;
   /** The journal. The credentials of the addon are cut out of it, the partners' are not. */
   readonly log: Logger;
-  /** Aborted when the time of the handler is over: give it to whatever may take long. */
+  /** Aborted when the handler has ended or its time is over: give it to whatever may take long. */
   readonly signal: AbortSignal;
   readonly #runtime: Runtime;
   readonly #work: Work;

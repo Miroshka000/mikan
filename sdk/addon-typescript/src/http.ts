@@ -3,6 +3,15 @@ import { ApiError, isCode, NoAnswerError, type ErrorDetail } from "./error.ts";
 import type { Secret } from "./secret.ts";
 import { Scope } from "./time.ts";
 
+/** Request takes whole addresses alone; nobody goes to this one. */
+export const NOWHERE = "http://addon.invalid";
+
+/** The statuses whose answers have no body, which Response would refuse one with. */
+const BODILESS = new Set([204, 205, 304]);
+/** The statuses Response takes. A host may answer with any of three digits. */
+const STATUS_MIN = 200;
+const STATUS_MAX = 599;
+
 /** A request on the wire; path is escaped and carries the query. */
 export interface WireRequest {
   readonly method: string;
@@ -77,6 +86,13 @@ export function panelNetwork(address: string): Network {
     }
     return { status: answer.statusCode, headers: given, body: read };
   };
+}
+
+/** The response of a server that has answered, whatever its status. */
+export function responseOf(status: number, headers: Headers, body: ConstructorParameters<typeof Response>[0]): Response {
+  const isUsual = status >= STATUS_MIN && status <= STATUS_MAX;
+  const response = new Response(BODILESS.has(status) ? null : body, { status: isUsual ? status : STATUS_MAX, headers });
+  return isUsual ? response : Object.defineProperty(response, "status", { value: status });
 }
 
 /** All of a body, or undefined for one over max bytes, of which it reads no more. */

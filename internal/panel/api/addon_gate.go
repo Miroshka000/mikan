@@ -67,7 +67,7 @@ type AddonGate struct {
 	// links are the subscriptions whose link the panel sent last (send-subscription-link).
 	links linkSends
 
-	// rechecks are the accounts Telegram was asked about anew last (get-account-membership).
+	// rechecks are the accounts Telegram was asked about last (get-account-membership).
 	rechecks account.Rechecks
 
 	// uploads are the bundles read now (put-addon-ui-bundle).

@@ -181,11 +181,13 @@ class Addon:
         Accept-Language, which the page cannot set.
 
         An answer 2xx is the result of the call, up to a mebibyte. Any other is an error with the code of
-        {"code": …} in its body, or http_<status>."""
+        {"code": …} in its body, or http_<status>. What the application does after its answer, such as a
+        BackgroundTask, goes on without the page waiting for it."""
 
         async def take(item: Item, ctx: Ctx) -> Any:
+            assert self._run is not None  # the item came to it
             ctx.caller = caller_of(item.ctx)
-            return await call_app(app, request_of(item.body), ctx.caller, ctx)
+            return await call_app(app, request_of(item.body), ctx.caller, ctx, self._run.runner.start)
 
         _add(self._handlers, PAGE_CALL, take, take)
 

@@ -39,7 +39,7 @@ function Answers({ v }: { v: Schemas["BotHolderView"] }) {
         <p>{t("botHolder.nobodyText")}</p>
       )}
       {previous ? <p className="muted">{t("botHolder.previous", { name: holderName(previous) })}</p> : null}
-      {holder ? <p className="muted">{afterHolder(holder, v.official_returns)}</p> : null}
+      {holder ? <p className="muted">{afterHolder(holder, v)}</p> : null}
       {offers.length > 0 ? (
         <div>
           <p className="mb-1">{t("botHolder.offers")}:</p>

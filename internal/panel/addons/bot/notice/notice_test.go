@@ -208,6 +208,25 @@ func TestNoticesTellNothingOfAnothersSubscription(t *testing.T) {
 	}
 }
 
+// The infrastructure admin's own chat is closed to the holder: it hears of no payment of the account
+// and gets nothing that opens it, whether the chat was connected before or after the event.
+func TestNoNoticeOfTheAdminsOwnChat(t *testing.T) {
+	w := newWorld(t)
+	w.emit(events.PaymentPaid, phone, buyer, paidData())
+	w.setting(tgate.KeyInfraAdminChat, int64(buyer))
+	w.emit(events.UserExpiring, phone, buyer, events.Notice{Days: 3, ExpiresAt: w.now.Add(3 * day).Unix()})
+	w.none("the admin's chat")
+	var opened int64
+	must(t, w.st.DB.QueryRowContext(w.ctx, `SELECT (SELECT count(*) FROM addon_interactions) + (SELECT count(*) FROM addon_object_access)`).Scan(&opened))
+	if opened != 0 {
+		t.Errorf("%d interactions and accesses to the admin's account", opened)
+	}
+	w.emit(events.PaymentPaid, other, stranger, paidData())
+	if n := w.one(); n.TgID != stranger {
+		t.Errorf("the notice of another account: %+v", n)
+	}
+}
+
 func vars(n bot.Notice, names ...string) bool {
 	return slices.Equal(slices.Sorted(maps.Keys(n.Vars)), names)
 }

@@ -54,7 +54,11 @@ func (s *Source) Open(ctx context.Context, iid string) (v3store.Notices, error) 
 	if err != nil {
 		return nil, err
 	}
-	return &round{d: s.d, iid: iid, now: s.d.Now(), words: bottext.Words(setup.Lang), notify: setup.Notify, available: s.d.Available(ctx)}, nil
+	closed, err := holder.ClosedChat(ctx, s.d.Settings)
+	if err != nil {
+		return nil, err
+	}
+	return &round{d: s.d, iid: iid, closed: closed, now: s.d.Now(), words: bottext.Words(setup.Lang), notify: setup.Notify, available: s.d.Available(ctx)}, nil
 }
 
 // setup is the part of the admin's setup of the bot (tgate.KeyConfig) the notices go by.

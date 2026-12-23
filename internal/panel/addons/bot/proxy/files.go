@@ -105,6 +105,7 @@ func (h *Handler) download(ctx context.Context, conn *http.ResponseController, w
 	if size >= 0 {
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	}
+	h.d.Holder.CountRead(p.IID, 1) // a subscriber sent it
 	if n, err := io.Copy(w, io.LimitReader(body, most+1)); err != nil || n > most {
 		return errCut
 	}

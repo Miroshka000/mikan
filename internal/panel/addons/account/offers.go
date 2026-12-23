@@ -159,7 +159,10 @@ func plus(price, more int64) int64 {
 
 // packages are the traffic packages each of the subscriptions can use.
 func (c sale) packages(ctx context.Context) ([]Offer, error) {
-	var out []Offer
+	var (
+		out   []Offer
+		tills []till // the same for every subscription
+	)
 	for _, u := range c.users {
 		packages, av, err := c.s.d.Billing.PackageOffers(ctx, u.ID)
 		if errors.Is(err, ErrNotFound) {
@@ -168,7 +171,9 @@ func (c sale) packages(ctx context.Context) ([]Offer, error) {
 		if err != nil {
 			return nil, err
 		}
-		tills := c.s.tills(ctx, av, c.lang)
+		if tills == nil {
+			tills = c.s.tills(ctx, av, c.lang)
+		}
 		for _, p := range packages {
 			v := offerOf(PackageText(p, c.lang))
 			v.ID, v.Kind = billing.OfferID(billing.KindPackage, 0, 0, p.Package.ID), billing.KindPackage
@@ -181,7 +186,10 @@ func (c sale) packages(ctx context.Context) ([]Offer, error) {
 
 // devices are one more device for each of the subscriptions that may have it.
 func (c sale) devices(ctx context.Context) ([]Offer, error) {
-	var out []Offer
+	var (
+		out   []Offer
+		tills []till // the same for every subscription
+	)
 	for _, u := range c.users {
 		o, av, ok, err := c.s.d.Billing.DeviceOfferFor(ctx, u.ID)
 		if _, refused := model.Refusal(err); err != nil && !refused {
@@ -190,9 +198,12 @@ func (c sale) devices(ctx context.Context) ([]Offer, error) {
 		if !ok {
 			continue
 		}
+		if tills == nil {
+			tills = c.s.tills(ctx, av, c.lang)
+		}
 		v := offerOf(DeviceText(o, c.lang))
 		v.ID, v.Kind = billing.OfferID(billing.KindDevice, 0, 0, 0), billing.KindDevice
-		v.User, v.Prices = u.ID, pricesOf(c.s.tills(ctx, av, c.lang), o.Stars, o.Rub)
+		v.User, v.Prices = u.ID, pricesOf(tills, o.Stars, o.Rub)
 		v.Device = &OfferDevice{Limit: o.Limit, Bought: o.Extra, Max: o.Max, Kept: o.Keep}
 		if !o.Keep && o.Expiry.Valid {
 			until := model.Time(o.Expiry.Int64)

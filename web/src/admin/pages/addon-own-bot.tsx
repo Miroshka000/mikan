@@ -16,7 +16,7 @@ import type { OwnBotSearch } from "../search";
 import { ClosedForSupport } from "../support-closed";
 import { AddonConsentDrawer } from "./addon-consent";
 import { reasonsOf, stateOf } from "./addon-install-model";
-import { BOT_SCOPES, credentialsCommand, LINKS_MAX, MESSAGES_MAX, NEW_BOT, ownBotManifest, TRANSFERS_MAX, type OwnBotForm } from "./addon-own-bot-model";
+import { BOT_SCOPES, credentialsCommand, HANDSHAKE_COMMAND, LINKS_MAX, MESSAGES_MAX, NEW_BOT, ownBotManifest, TRANSFERS_MAX, waitsHandshake, type OwnBotForm } from "./addon-own-bot-model";
 import { BackToAddons } from "./addon-row";
 import { ownBotV3Docs } from "./market-common";
 import { ShieldBanner } from "./market-parts";
@@ -188,6 +188,13 @@ function Installed({ iid }: { iid: string }) {
                 <p key={why}>{why}</p>
               ))}
               <Credentials iid={iid} />
+              {waitsHandshake(view) ? (
+                <div>
+                  <p className="mb-3">{t("ownBot.handshake")}</p>
+                  <Command text={HANDSHAKE_COMMAND} />
+                  <p className="muted mt-3">{t("ownBot.handshakeNext")}</p>
+                </div>
+              ) : null}
               <div className="flex flex-wrap items-center gap-3">
                 <Link to="/addons/installed/$iid" params={{ iid }} className="btn btn-glass btn-sm">
                   {t("ownBot.openCard")}
@@ -204,7 +211,6 @@ function Installed({ iid }: { iid: string }) {
 
 function Credentials({ iid }: { iid: string }) {
   const id = useId();
-  const copy = useCopy();
   const [owner, setOwner] = useState("");
   const { command, isReady } = credentialsCommand(iid, owner.trim());
   return (
@@ -213,13 +219,20 @@ function Credentials({ iid }: { iid: string }) {
       <Field label={t("ownBot.owner")} htmlFor={id} hint={t("ownBot.ownerHint")} error={owner.trim() && !isReady ? t("ownBot.wrong.owner") : undefined}>
         <input id={id} className="input mono max-w-[320px]" autoComplete="off" spellCheck={false} value={owner} onChange={(e) => setOwner(e.target.value)} aria-invalid={!!owner.trim() && !isReady} />
       </Field>
-      <div className="panel-soft flex items-center gap-2 py-1 pr-1 pl-3">
-        <code className="mono min-w-0 flex-1 text-xs break-words">{command}</code>
-        <button type="button" className="icon-btn" disabled={!isReady} onClick={() => void copy(command, t("ownBot.copied"))} aria-label={t("ownBot.copyCommand")}>
-          <Copy size={18} aria-hidden />
-        </button>
-      </div>
+      <Command text={command} disabled={!isReady} />
       <p className="muted mt-3">{t("ownBot.credentialsNext")}</p>
+    </div>
+  );
+}
+
+function Command({ text, disabled = false }: { text: string; disabled?: boolean }) {
+  const copy = useCopy();
+  return (
+    <div className="panel-soft flex items-center gap-2 py-1 pr-1 pl-3">
+      <code className="mono min-w-0 flex-1 text-xs break-words">{text}</code>
+      <button type="button" className="icon-btn" disabled={disabled} onClick={() => void copy(text, t("ownBot.copied"))} aria-label={t("ownBot.copyCommand")}>
+        <Copy size={18} aria-hidden />
+      </button>
     </div>
   );
 }

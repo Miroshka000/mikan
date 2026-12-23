@@ -24,7 +24,7 @@ func init() {
 func addonGrantRefusal(err error) error {
 	var unbounded *domain.UnboundedError
 	switch {
-	case errors.Is(err, domain.ErrUserDisabled), errors.Is(err, domain.ErrNoTermEnd):
+	case errors.Is(err, domain.ErrUserDisabled), errors.Is(err, domain.ErrNoTermEnd), errors.Is(err, domain.ErrPeriodTraffic):
 		return huma.Error409Conflict(err.Error())
 	case errors.As(err, &unbounded):
 		return addonPastBudget("body."+unbounded.Field, grantBudget(unbounded.Budget))

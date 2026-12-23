@@ -69,6 +69,7 @@ type botWorld struct {
 	devices *domain.Devices
 	tg      *telegram.Server
 	addons  map[string]*botAddonProcess // by iid
+	stop    func()                      // ends what run started, and waits for it
 }
 
 // botAddonProcess is an installation in its container: an address of its own on the bridge, and there
@@ -275,9 +276,12 @@ func (w *botWorld) run() {
 		defer close(stopped)
 		runAll(ctx, workers...)
 	}()
-	w.t.Cleanup(func() {
+	w.stop = func() {
 		cancel()
 		<-stopped
+	}
+	w.t.Cleanup(func() {
+		w.stop()
 		if unknown := w.tg.Unknown(); len(unknown) > 0 {
 			w.t.Errorf("the fake Telegram does not know %q", unknown)
 		}

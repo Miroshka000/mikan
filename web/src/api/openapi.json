@@ -747,11 +747,16 @@
             "type": "array"
           },
           "refusals": {
-            "description": "В чём панель аддону отказала",
+            "description": "В чём панель аддону отказала: до 200 пар кода и операции, сначала самые частые",
             "items": {
               "$ref": "#/components/schemas/AddonRefusedCallView"
             },
             "type": "array"
+          },
+          "refusals_all": {
+            "description": "Сколько таких пар всего",
+            "format": "int64",
+            "type": "integer"
           },
           "since": {
             "format": "date-time",
@@ -764,6 +769,7 @@
           "hours",
           "reads",
           "refusals",
+          "refusals_all",
           "messages",
           "hosts",
           "hosts_all",
@@ -2819,7 +2825,7 @@
             "type": "string"
           },
           "messages": {
-            "description": "Отправлено сообщений",
+            "description": "Сообщений бота: отправлено, изменено и удалено",
             "format": "int64",
             "type": "integer"
           },
@@ -2829,6 +2835,7 @@
             "type": "integer"
           },
           "refused": {
+            "description": "Отказов API и бота, несостоявшихся соединений и запросов наружу",
             "format": "int64",
             "type": "integer"
           }
@@ -4271,7 +4278,7 @@
         "additionalProperties": false,
         "properties": {
           "calls": {
-            "description": "Ответов и пачек событий",
+            "description": "Ответов, пачек событий и апдейтов бота, элементов оплаты",
             "format": "int64",
             "type": "integer"
           },
@@ -4281,6 +4288,7 @@
             "type": "integer"
           },
           "scope": {
+            "description": "Область; payment.provider — счета и уведомления платёжного аддона",
             "type": "string"
           },
           "selector": {
@@ -4328,7 +4336,7 @@
             "type": "string"
           },
           "operation": {
-            "description": "operationId; other — не из контракта",
+            "description": "operationId; other — не из контракта, вызов без годного токена или операции сверх предела часа",
             "type": "string"
           }
         },
@@ -7322,7 +7330,7 @@
             "type": "array"
           },
           "official_returns": {
-            "description": "Держателя остановят или удалят — бота снова возьмёт официальный. false — админ удалил официального бота",
+            "description": "Держателя остановят или удалят — бота снова возьмёт официальный. false — админ его удалил, или он установлен, но сам бота не возьмёт: не работает, ждёт обновления или бота у него не забирали",
             "type": "boolean"
           },
           "previous": {
@@ -7362,7 +7370,7 @@
             "type": "array"
           },
           "official_returns": {
-            "description": "Держателя остановят или удалят — бота снова возьмёт официальный. false — админ удалил официального бота",
+            "description": "Держателя остановят или удалят — бота снова возьмёт официальный. false — админ его удалил, или он установлен, но сам бота не возьмёт: не работает, ждёт обновления или бота у него не забирали",
             "type": "boolean"
           },
           "previous": {

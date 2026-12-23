@@ -6656,8 +6656,13 @@ export interface components {
             messages: components["schemas"]["AddonBotUseView"][];
             /** @description Чтения персональных данных; отстают до минуты */
             reads: components["schemas"]["AddonReadView"][];
-            /** @description В чём панель аддону отказала */
+            /** @description В чём панель аддону отказала: до 200 пар кода и операции, сначала самые частые */
             refusals: components["schemas"]["AddonRefusedCallView"][];
+            /**
+             * Format: int64
+             * @description Сколько таких пар всего
+             */
+            refusals_all: number;
             /** Format: date-time */
             since: string;
         };
@@ -7487,7 +7492,7 @@ export interface components {
             hour: string;
             /**
              * Format: int64
-             * @description Отправлено сообщений
+             * @description Сообщений бота: отправлено, изменено и удалено
              */
             messages: number;
             /**
@@ -7495,7 +7500,10 @@ export interface components {
              * @description Прочитано объектов с персональными данными
              */
             objects: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Отказов API и бота, несостоявшихся соединений и запросов наружу
+             */
             refused: number;
         };
         AddonInactiveView: {
@@ -8063,7 +8071,7 @@ export interface components {
         AddonReadView: {
             /**
              * Format: int64
-             * @description Ответов и пачек событий
+             * @description Ответов, пачек событий и апдейтов бота, элементов оплаты
              */
             calls: number;
             /**
@@ -8071,6 +8079,7 @@ export interface components {
              * @description Объектов с персональными данными в них
              */
             objects: number;
+            /** @description Область; payment.provider — счета и уведомления платёжного аддона */
             scope: string;
             /** @description Селектор, который открыл объекты; нет — у области селекторов нет */
             selector?: string;
@@ -8086,7 +8095,7 @@ export interface components {
             calls: number;
             /** @description Код отказа или статус, например 422 */
             code: string;
-            /** @description operationId; other — не из контракта */
+            /** @description operationId; other — не из контракта, вызов без годного токена или операции сверх предела часа */
             operation: string;
         };
         AddonReportView: {
@@ -9230,7 +9239,7 @@ export interface components {
             holder?: components["schemas"]["BotHolderAddon"];
             /** @description Другие установки, которые просят bot:holder */
             offers: components["schemas"]["BotHolderOffer"][];
-            /** @description Держателя остановят или удалят — бота снова возьмёт официальный. false — админ удалил официального бота */
+            /** @description Держателя остановят или удалят — бота снова возьмёт официальный. false — админ его удалил, или он установлен, но сам бота не возьмёт: не работает, ждёт обновления или бота у него не забирали */
             official_returns: boolean;
             /** @description Кто держал бота до него */
             previous?: components["schemas"]["BotHolderAddon"];
@@ -9242,7 +9251,7 @@ export interface components {
             holder?: components["schemas"]["BotHolderAddon"];
             /** @description Другие установки, которые просят bot:holder */
             offers: components["schemas"]["BotHolderOffer"][];
-            /** @description Держателя остановят или удалят — бота снова возьмёт официальный. false — админ удалил официального бота */
+            /** @description Держателя остановят или удалят — бота снова возьмёт официальный. false — админ его удалил, или он установлен, но сам бота не возьмёт: не работает, ждёт обновления или бота у него не забирали */
             official_returns: boolean;
             /** @description Кто держал бота до него */
             previous?: components["schemas"]["BotHolderAddon"];

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+
 	"mikan/internal/panel/addons/bot/rules"
 	"mikan/internal/tgapi"
 )
@@ -79,6 +81,27 @@ func TestFilesOfSubscribers(t *testing.T) {
 	}
 	w.pass(time.Hour)
 	missing("after an hour", 404, "subs", http.MethodGet, small)
+	// The one it got and the one that broke off.
+	w.wantRead(2)
+}
+
+// wantRead fails the test unless the holder's reads of people through the bot are so many by now (§6.9).
+func (w *world) wantRead(people int) {
+	w.t.Helper()
+	w.reads.Flush()
+	if n := w.count(`SELECT COALESCE(sum(objects), 0) FROM addon_activity WHERE iid = 'subs' AND kind = 'read' AND what = 'bot:holder' AND detail = 'bot_contacts'`); n != people {
+		w.t.Errorf("%d people are counted as read, want %d", n, people)
+	}
+}
+
+// getChat gives the names of the subscriber, and is a read when Telegram gave them.
+func TestGetChatIsCountedAsARead(t *testing.T) {
+	w := newWorld(t)
+	w.incoming("hi")
+	w.done("getChat", `{"chat_id":%d}`, account)
+	w.denied("a stranger", addonauth.CodeChatDenied, "getChat", `{"chat_id":%d}`, stranger)
+	w.done("sendMessage", sendText, account)
+	w.wantRead(1)
 }
 
 type zeros struct{}

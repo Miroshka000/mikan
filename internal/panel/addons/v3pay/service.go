@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
@@ -21,8 +22,10 @@ type Deps struct {
 	Tx      func(ctx context.Context, fn func(q *db.Queries) error) error // store.Store.Tx
 	Secrets *v3secrets.Service
 	Inbox   *inbox.Dispatcher
-	Log     *slog.Logger
-	Now     func() time.Time
+	// Reads counts the items with personal data the adapters get (§6.9); nil counts nothing.
+	Reads *activity.Recorder
+	Log   *slog.Logger
+	Now   func() time.Time
 }
 
 // Service is the payment methods of protocol v3.

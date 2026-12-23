@@ -239,7 +239,7 @@ WHERE tg_id = $1 AND provider = 'balance' AND kind = $2 AND created_at > $3
   AND (kind IN ('new', 'trial') OR user_id IS NOT DISTINCT FROM $4::BIGINT)
   AND tariff_id IS NOT DISTINCT FROM $5::BIGINT AND package_id IS NOT DISTINCT FROM $6::BIGINT
   AND term_days IS NOT DISTINCT FROM $7::BIGINT
-  AND (status IN ('paid', 'applied') OR status = 'pending' AND amount = $8)
+  AND (status IN ('paid', 'applied') AND id > $8::BIGINT OR status = 'pending' AND amount = $9)
 ORDER BY (status = 'pending'), id DESC LIMIT 1
 `
 
@@ -251,12 +251,14 @@ type FindBalancePaymentParams struct {
 	TariffID  sql.NullInt64
 	PackageID sql.NullInt64
 	TermDays  sql.NullInt64
+	After     int64
 	Amount    int64
 }
 
 // The payment from the balance for this very purchase made just now: a paid one, else one that waits for
 // its charge, which an invoice makes in a transaction of its own. The payment for a new subscription
-// has the one it made once it is applied.
+// has the one it made once it is applied. after: a paid one counts only when it is newer, as the buyer
+// was told of the price with those up to it made.
 func (q *Queries) FindBalancePayment(ctx context.Context, arg FindBalancePaymentParams) (Payment, error) {
 	row := q.db.QueryRowContext(ctx, findBalancePayment,
 		arg.TgID,
@@ -266,6 +268,7 @@ func (q *Queries) FindBalancePayment(ctx context.Context, arg FindBalancePayment
 		arg.TariffID,
 		arg.PackageID,
 		arg.TermDays,
+		arg.After,
 		arg.Amount,
 	)
 	var i Payment
@@ -373,6 +376,18 @@ func (q *Queries) IsTopupPhotoUsed(ctx context.Context, arg IsTopupPhotoUsedPara
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const lastPaymentOf = `-- name: LastPaymentOf :one
+SELECT CAST(COALESCE(max(id), 0) AS BIGINT) AS id FROM payments WHERE tg_id = $1
+`
+
+// The newest payment of the account, 0 for none.
+func (q *Queries) LastPaymentOf(ctx context.Context, tgID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, lastPaymentOf, tgID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const listBalanceOps = `-- name: ListBalanceOps :many

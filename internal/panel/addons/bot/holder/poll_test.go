@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"math"
 	"net/http"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/store/storetest"
@@ -47,6 +49,53 @@ func TestPollParameters(t *testing.T) {
 			t.Errorf("%s: %d updates left, want %d", c.name, left, c.left)
 		}
 	}
+}
+
+// The holder reads the people behind the updates it gets, each time it gets them (§6.9).
+func TestPollIsCountedAsARead(t *testing.T) {
+	w := newWorld(t)
+	reads := activity.NewRecorder(w.st.Q, slog.New(slog.DiscardHandler), w.clock)
+	w.h.d.Reads = reads
+	w.polled("subs", PollQuery{})
+	w.comes(said(1, "hi"))
+	w.comes(press(2, 40, "m"))
+	w.polled("subs", PollQuery{})
+	w.polled("subs", PollQuery{Offset: 2})
+	reads.Flush()
+	if n := w.count(`SELECT count(*) FROM addon_activity WHERE iid = 'subs' AND kind = 'read' AND what = 'bot:holder' AND detail = 'bot_contacts' AND calls = 2 AND objects = 3`); n != 1 {
+		t.Error("the updates are not counted as two reads of three people")
+	}
+}
+
+// The numbers begin anew below the holder's offset with another bot, or after a week without updates:
+// what it has not got is given all the same, and is confirmed as any other.
+func TestNumbersThatBeginAnew(t *testing.T) {
+	w := newWorld(t)
+	step := func(what string, q PollQuery, want []int64, left int64) {
+		t.Helper()
+		if got := idsOf(w.polled("subs", q)); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", what, got, want)
+		}
+		if n := w.count(`SELECT count(*) FROM addon_updates`); n != left {
+			t.Errorf("%s: %d updates left, want %d", what, n, left)
+		}
+	}
+	w.comes(said(900, "hi"))
+	step("the first", PollQuery{}, []int64{900}, 1)
+	step("it is confirmed", PollQuery{Offset: 901}, []int64{}, 0)
+	w.comes(said(100, "from a lower number"))
+	w.comes(press(101, 40, "m"))
+	step("lower numbers", PollQuery{Offset: 901, AllowedUpdates: []string{"message", "callback_query"}}, []int64{100, 101}, 2)
+	step("they are confirmed", PollQuery{Offset: 102}, []int64{}, 0)
+	// Of a type the holder does not ask for nothing is kept below its offset.
+	w.comes(said(50, "nobody asked"))
+	step("another type", PollQuery{Offset: 102, AllowedUpdates: []string{"callback_query"}}, []int64{}, 0)
+	// What was never given goes with drop_pending_updates.
+	w.comes(said(51, "dropped"))
+	if err := w.h.Drop(w.ctx, principal("subs")); err != nil {
+		t.Fatal(err)
+	}
+	step("after a drop", PollQuery{}, []int64{}, 0)
 }
 
 type polled struct {

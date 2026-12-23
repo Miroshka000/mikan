@@ -31,7 +31,10 @@ const (
 	answerTime = 30 * time.Second
 )
 
-const methodUpdates = "getUpdates"
+const (
+	methodUpdates = "getUpdates"
+	methodGetChat = "getChat"
+)
 
 // Callers tells whose bot token a request came with: api.AddonGate.
 type Callers interface {
@@ -184,10 +187,21 @@ func (h *Handler) serve(ctx context.Context, conn *http.ResponseController, r *h
 		return answer{}, err
 	}
 	a, err := h.send(ctx, p, pass, call.method.Call, face, out)
-	if err == nil && a.status == http.StatusOK && call.Method == methodGetFile {
-		h.files.keep(p.IID, pathOf(a.body), h.d.Now())
+	if err == nil && a.status == http.StatusOK {
+		h.remember(p.IID, call.Method, a)
 	}
 	return a, err
+}
+
+// remember keeps of a call that did what it asked what the panel needs later: the path of a file, and that
+// the holder read of a subscriber.
+func (h *Handler) remember(iid, method string, a answer) {
+	switch method {
+	case methodGetFile:
+		h.files.keep(iid, pathOf(a.body), h.d.Now())
+	case methodGetChat:
+		h.d.Holder.CountRead(iid, 1)
+	}
 }
 
 // misread is the answer to a call that was not read for err. One that breaks the rules of the Bot API

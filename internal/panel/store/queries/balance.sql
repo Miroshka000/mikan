@@ -17,14 +17,19 @@ SELECT amount FROM balances WHERE tg_id = $1 FOR UPDATE;
 -- name: FindBalancePayment :one
 -- The payment from the balance for this very purchase made just now: a paid one, else one that waits for
 -- its charge, which an invoice makes in a transaction of its own. The payment for a new subscription
--- has the one it made once it is applied.
+-- has the one it made once it is applied. after: a paid one counts only when it is newer, as the buyer
+-- was told of the price with those up to it made.
 SELECT * FROM payments
 WHERE tg_id = sqlc.arg(tg_id) AND provider = 'balance' AND kind = sqlc.arg(kind) AND created_at > sqlc.arg(since)
   AND (kind IN ('new', 'trial') OR user_id IS NOT DISTINCT FROM sqlc.narg(user_id)::BIGINT)
   AND tariff_id IS NOT DISTINCT FROM sqlc.narg(tariff_id)::BIGINT AND package_id IS NOT DISTINCT FROM sqlc.narg(package_id)::BIGINT
   AND term_days IS NOT DISTINCT FROM sqlc.narg(term_days)::BIGINT
-  AND (status IN ('paid', 'applied') OR status = 'pending' AND amount = sqlc.arg(amount))
+  AND (status IN ('paid', 'applied') AND id > sqlc.arg(after)::BIGINT OR status = 'pending' AND amount = sqlc.arg(amount))
 ORDER BY (status = 'pending'), id DESC LIMIT 1;
+
+-- name: LastPaymentOf :one
+-- The newest payment of the account, 0 for none.
+SELECT CAST(COALESCE(max(id), 0) AS BIGINT) AS id FROM payments WHERE tg_id = $1;
 
 -- name: AddBalanceOp :exec
 INSERT INTO balance_ops (tg_id, amount, kind, payment_id, topup_id, admin_id, note, created_at)

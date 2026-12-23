@@ -18,6 +18,9 @@ import (
 // The lane of the payment adapters and its kinds (inbox.yaml).
 const (
 	lane = "payments"
+	// point is what an adapter gets the items by: it is no permission, and what it reads of personal data
+	// is counted under it.
+	point = "payment.provider"
 
 	kindCheck   = "payment.check"
 	kindInvoice = "payment.invoice"
@@ -37,6 +40,8 @@ const (
 type item struct {
 	id, kind string
 	body     any
+	// personal: body has a value in a field of class pii (points.yaml).
+	personal bool
 }
 
 // itemID names an item of a payment, 0 for one of none: no other item ever has the name.
@@ -128,7 +133,7 @@ func (s *Service) Invoice(ctx context.Context, iid string, r InvoiceRequest) (In
 	if a.can(capTelegramBuyer) {
 		body.TgID = r.TgID
 	}
-	return ask(ctx, s, iid, item{id: itemID(kindInvoice, r.PaymentID), kind: kindInvoice, body: body},
+	return ask(ctx, s, iid, item{id: itemID(kindInvoice, r.PaymentID), kind: kindInvoice, body: body, personal: body.ReceiptEmail != "" || body.TgID != 0},
 		func(result json.RawMessage) (Invoice, error) { return invoiceOf(result, a.build.hosts) })
 }
 
@@ -181,7 +186,7 @@ func (s *Service) Refund(ctx context.Context, iid string, r RefundRequest) error
 // failed it, or did not answer, is an *Error, which the method's card then shows; an error of ctx is
 // the caller's that stopped waiting.
 func ask[T any](ctx context.Context, s *Service, iid string, x item, read func(result json.RawMessage) (T, error)) (T, error) {
-	out, err := call(ctx, s.d.Inbox, iid, x, read)
+	out, err := call(ctx, s, iid, x, read)
 	var failed *Error
 	if errors.As(err, &failed) {
 		s.note(iid, failed)
@@ -189,7 +194,7 @@ func ask[T any](ctx context.Context, s *Service, iid string, x item, read func(r
 	return out, err
 }
 
-func call[T any](ctx context.Context, d *inbox.Dispatcher, iid string, x item, read func(result json.RawMessage) (T, error)) (T, error) {
+func call[T any](ctx context.Context, s *Service, iid string, x item, read func(result json.RawMessage) (T, error)) (T, error) {
 	var none T
 	body, err := json.Marshal(x.body)
 	if err != nil {
@@ -197,7 +202,11 @@ func call[T any](ctx context.Context, d *inbox.Dispatcher, iid string, x item, r
 	}
 	// The dispatcher's own check of the answer is left alone: an answer it refuses would hold the buyer
 	// until the deadline.
-	a, err := d.Call(ctx, iid, inbox.Request{ID: x.id, Lane: lane, Kind: x.kind, Deadline: deadlineOf(ctx), Body: body})
+	r := inbox.Request{ID: x.id, Lane: lane, Kind: x.kind, Deadline: deadlineOf(ctx), Body: body}
+	if x.personal {
+		r.Delivered = func() { s.d.Reads.Read(iid, point, "", 1) }
+	}
+	a, err := s.d.Inbox.Call(ctx, iid, r)
 	switch {
 	case errors.Is(err, inbox.ErrUnavailable):
 		return none, &Error{Code: CodeUnavailable, Retry: true, cause: err}

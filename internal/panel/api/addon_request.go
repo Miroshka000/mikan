@@ -37,6 +37,7 @@ func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 	defer h.countRefusal(answer)
 	ctx = answer
 	if takesBootstrap(ctx) {
+		answer.operation = addonSessionOp
 		h.addonHandshake(ctx, next, addr)
 		return
 	}
@@ -55,6 +56,7 @@ func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 	if !ok {
 		return
 	}
+	answer.operation = ctx.Operation().OperationID
 	if !addonWaitingOps[ctx.Operation().OperationID] {
 		release := h.d.AddonGate.calls.take(ctx.Context(), p.IID)
 		if release == nil {
