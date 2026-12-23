@@ -90,6 +90,7 @@ func (s Store) Batch(ctx context.Context, ops ...Op) ([]Result, error) {
 		key := wire[i].Key
 		if r.Code == string(addonauth.CodeKVAnswerFull) && !changed(wire[i+1:], key) {
 			results[i].Entry, results[i].Err = s.Get(ctx, key)
+			results[i].Key = key
 			continue
 		}
 		results[i] = Result{Entry: Entry{Key: key, Value: r.bytes(), Version: r.Version}, Err: r.err()}

@@ -1,0 +1,8 @@
+{"cases": [
+  {"name": "what the grant does not open is not asked for", "manifest": {},
+   "session": {"grant": {"rev": 7, "state": "active", "scopes": [{"scope": "users:read", "objects": "subject"}, {"scope": "users:grant", "objects": "all"}, {"scope": "bot:send", "objects": "contacts"}, {"scope": "alerts:send"}], "contacts": {"window_days": 180}, "denied_optional": ["billing.payments:read"], "inactive": [{"scope": "bot:send", "reason": "phase"}]}},
+   "handlers": {"check": [{"do": [{"can": {"users:read": true, "users:read subject": true, "users:read contacts": false, "users:grant contacts": true, "alerts:send": true, "alerts:send all": true, "bot:send": false, "billing.payments:read": false, "users:write": false}}], "calls": [{"op": {"id": "list-payments", "method": "GET", "path": "/api/v1/payments", "scope": "billing.payments:read"}, "error": "scope"}, {"op": {"id": "send-bot", "method": "POST", "path": "/api/v1/bot/messages", "scope": "bot:send", "idempotency": true}, "error": "scope"}, {"op": {"id": "of-3-9", "method": "GET", "path": "/api/v1/new", "since": "3.9"}, "error": "unsupported"}]}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_1", "lease": "l_1", "kind": "check", "deadline_ms": 30000, "body": {}, "lane": "control"}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true, "result": {"status": "ok"}}}, "reply": {"status": 204}}]}
+]}

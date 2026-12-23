@@ -12,7 +12,7 @@ A file is `{"cases": [...]}`. The fields of a case are documented in `sdktest/sc
   method, the path, the `headers` named (null: absent, `x*`: a prefix) and the fields of `body` named.
 - A request that matches no step gets the answer of a panel with nothing to say: a handshake its
   session (with `session` of the case over it), a poll `{"items": []}` once its `wait_ms` is over, the
-  status `ok` a 204. Any other request fails the case.
+  status `ok` a 204, the settings those of an admin who saved nothing. Any other request fails the case.
 - A poll waits for a step with `after` or `at_ms` ahead. Any other request that comes too early fails.
 - Tokens are `mat_test_<n>` by the number of the handshake, bootstraps `mab_test_<n>`; `rotate` puts the
   next one into the file.
@@ -20,3 +20,14 @@ A file is `{"cases": [...]}`. The fields of a case are documented in `sdktest/sc
   by itself, unless `want.exit` names the refusal it gives up with.
 - Times are of a clock the test drives: `at_ms`, `end_ms` and `stop_at_ms` count from the start.
 - The journal must have no token, no address of the panel and no `sekret`, which is in the bodies.
+
+A case with `manifest` is of the whole SDK and not of its runtime alone: `configure`, `settings`,
+`secrets`, `kv`, `uirpc`, `uirpc-http`, `holder`, `migrate`, `status`, `grant` and `handle`. Go plays
+them in `sdk/addon-go/scenario_test.go`.
+
+- The addon has the manifest `manifests/valid/referrals.json` with the fields of `manifest` over it, and
+  no pages unless the case has a handler of `ui.rpc`.
+- A handler is given by the SDK's own means for its kind (the check of the settings, the pages' HTTP
+  handler), and `do` says what it does with the store, the secrets, the settings and the grant.
+- `updates` go through the holder's means one after the other, to the handler `update`.
+- The JSON of a value or a body may be spaced otherwise than here.
