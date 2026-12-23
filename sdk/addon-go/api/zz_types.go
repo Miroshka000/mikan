@@ -139,6 +139,74 @@ type AddonBalanceHistoryOutputBody struct {
 	NextCursor *string        `json:"next_cursor"`
 }
 
+type AddonBotButton struct {
+	Action string  `json:"action"`
+	Icon   *string `json:"icon,omitzero"`
+	ID     string  `json:"id"`
+	On     bool    `json:"on"`
+	Page   *string `json:"page,omitzero"`
+	Row    bool    `json:"row"`
+	Text   string  `json:"text"`
+	URL    *string `json:"url,omitzero"`
+}
+
+type AddonBotChannel struct {
+	ID       *int64 `json:"id"`
+	Required bool   `json:"required"`
+	URL      string `json:"url"`
+}
+
+type AddonBotChat struct {
+	GrantedAt time.Time `json:"granted_at"`
+	ID        int64     `json:"id"`
+	ThreadID  *int64    `json:"thread_id,omitzero"`
+	Title     string    `json:"title"`
+	// Known values: group, supergroup, channel.
+	Type string `json:"type"`
+}
+
+type AddonBotChatsOutputBody struct {
+	Items []AddonBotChat `json:"items"`
+}
+
+type AddonBotConfig struct {
+	Channel     AddonBotChannel  `json:"channel"`
+	CleanChat   bool             `json:"clean_chat"`
+	Lang        string           `json:"lang"`
+	Menu        []AddonBotButton `json:"menu"`
+	MiniApp     bool             `json:"mini_app"`
+	Notify      AddonBotNotify   `json:"notify"`
+	PromoButton bool             `json:"promo_button"`
+	QuietNight  AddonBotNight    `json:"quiet_night"`
+	Texts       AddonBotTexts    `json:"texts"`
+}
+
+type AddonBotNight struct {
+	From int64  `json:"from"`
+	To   int64  `json:"to"`
+	Tz   string `json:"tz"`
+}
+
+type AddonBotNotify struct {
+	Expire1d   bool `json:"expire_1d"`
+	Expire3d   bool `json:"expire_3d"`
+	Expired    bool `json:"expired"`
+	Traffic100 bool `json:"traffic_100"`
+	Traffic90  bool `json:"traffic_90"`
+}
+
+type AddonBotTexts struct {
+	Channel    string `json:"channel"`
+	Expired    string `json:"expired"`
+	Expiring   string `json:"expiring"`
+	FreeButton string `json:"free_button"`
+	Main       string `json:"main"`
+	Renew      string `json:"renew"`
+	Traffic90  string `json:"traffic_90"`
+	TrafficEnd string `json:"traffic_end"`
+	Welcome    string `json:"welcome"`
+}
+
 type AddonCampaignInputBody struct {
 	Campaign string `json:"campaign"`
 }
@@ -169,6 +237,10 @@ type AddonOffersOutputBody struct {
 
 type AddonPromocodesOutputBody struct {
 	Accepts bool `json:"accepts"`
+}
+
+type AddonSubscriptionLinkInputBody struct {
+	User int64 `json:"user"`
 }
 
 type AddonTopupAmountInputBody struct {

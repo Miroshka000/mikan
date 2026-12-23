@@ -95,8 +95,11 @@ type addonSubscriptionLinkInput struct {
 	}
 }
 
+// botTag groups the operations of the bot's holder, a method each in the clients of the SDKs.
+const botTag = "bot"
+
 func (h *handlers) registerAddonBot() {
-	tags, security := []string{"addon"}, []map[string][]string{{}}
+	tags, security := []string{botTag}, []map[string][]string{{}}
 	huma.Register(h.api, huma.Operation{OperationID: "get-bot-config", Method: http.MethodGet, Path: "/api/v1/bot/config", Summary: "Настройки бота сервиса",
 		Description: "Только на слушателе аддонов. Настройки страницы «Telegram» без токенов, адреса Mini App и чата админа.", Tags: tags, Security: security}, h.addonBotConfig)
 	huma.Register(h.api, huma.Operation{OperationID: "send-subscription-link", Method: http.MethodPost, Path: "/api/v1/bot/subscription-link",
