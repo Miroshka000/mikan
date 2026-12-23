@@ -18,6 +18,8 @@ import (
 type redactor struct {
 	texts *needles
 	mark  string // stands for what was cut out
+	// beyondASCII: one of the values has a letter that is not ASCII.
+	beyondASCII bool
 }
 
 // newRedactor looks for values, each with the blanks around it and without: a server takes them
@@ -40,7 +42,10 @@ func newRedactor(values []string) *redactor {
 	for _, v := range values {
 		texts = append(texts, letterByLetter(v), inHex(v), inBase64(v, 0), inBase64(v, 1), inBase64(v, 2))
 	}
-	return &redactor{texts: newNeedles(texts), mark: markFor(values)}
+	beyond := slices.ContainsFunc(values, func(v string) bool {
+		return strings.ContainsFunc(v, func(r rune) bool { return r >= utf8.RuneSelf })
+	})
+	return &redactor{texts: newNeedles(texts), mark: markFor(values), beyondASCII: beyond}
 }
 
 // uuid is a UUID, with its dashes or without.
@@ -72,6 +77,9 @@ func markFor(values []string) string {
 // clean cuts the values out of an answer, a body in UTF-16 or UTF-32 written in UTF-8 first. When
 // that is too much work, there is no answer: what cannot be searched is not passed on.
 func (r *redactor) clean(h http.Header, body []byte) (http.Header, []byte, error) {
+	if r.beyondASCII && inOldCharset(h) {
+		return nil, nil, errEncoding
+	}
 	read, err := inUTF8(h, body)
 	if err != nil {
 		return nil, nil, err

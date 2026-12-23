@@ -290,7 +290,7 @@ func objectAt(dec *json.Decoder, path []string) (int, error) {
 	if err != nil {
 		return -1, err
 	}
-	at := -1
+	at, met := -1, false
 	if open == json.Delim('{') && len(path) == 1 {
 		at = int(dec.InputOffset())
 	} else if open != json.Delim('{') && open != json.Delim('[') {
@@ -304,9 +304,10 @@ func objectAt(dec *json.Decoder, path []string) (int, error) {
 		switch {
 		case key != path[0]:
 			err = dec.Decode(new(json.RawMessage)) // not on the way
-		case at >= 0 || len(path) == 1:
+		case met || len(path) == 1:
 			err = errMember
 		default:
+			met = true
 			at, err = objectAt(dec, path[1:])
 		}
 		if err != nil {

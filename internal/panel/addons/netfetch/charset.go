@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -16,10 +17,14 @@ import (
 // client may read it all the same.
 var charsetLabel = regexp.MustCompile(`(?i)(charset\s*=\s*)("[^"]*"|[^\s;,"]+)`)
 
-// asciiCharsets start the names of the charsets whose ASCII is ASCII: a value is found in a text of
-// theirs as it is. In any other, EBCDIC or UTF-7, it is not, so what is not here is refused.
-var asciiCharsets = []string{"utf8", "usascii", "ascii", "ansix34", "iso8859", "latin", "windows125", "cp125", "windows874", "koi8", "cp866", "ibm866",
-	"gb2312", "gbk", "gb18030", "big5", "shiftjis", "sjis", "windows31j", "eucjp", "euckr", "euctw", "iso2022jp", "tis620", "mac", "binary"}
+// The starts of the names of the charsets whose ASCII is ASCII: a value of ASCII is found in a text
+// of theirs as it is. In any other, EBCDIC or UTF-7, it is not, so what is not here is refused. The
+// old ones have bytes of their own for the letters beyond it (inOldCharset).
+var (
+	plainCharsets = []string{"utf8", "usascii", "ascii", "ansix34", "binary"}
+	oldCharsets   = []string{"iso8859", "latin", "windows125", "cp125", "windows874", "koi8", "cp866", "ibm866", "gb2312", "gbk", "gb18030",
+		"big5", "shiftjis", "sjis", "windows31j", "eucjp", "euckr", "euctw", "iso2022jp", "tis620", "mac"}
+)
 
 // wideText is how a text in UTF-16 or UTF-32 is written.
 type wideText struct {
@@ -137,10 +142,9 @@ func (w wideText) swapped(body []byte) []byte {
 }
 
 // charsetOf reads the name of a charset: a wide one, without an order when the name has none, or the
-// zero wideText for one of asciiCharsets. ok is false for any other.
+// zero wideText for a plain or an old one. ok is false for any other.
 func charsetOf(label string) (wideText, bool) {
-	name := strings.NewReplacer("-", "", "_", "", ".", "", ":", "").Replace(strings.ToLower(strings.Trim(label, "\" \t")))
-	bare := strings.TrimSuffix(strings.TrimPrefix(name, "x"), "bom")
+	bare := bareCharset(label)
 	switch bare {
 	case "":
 		return wideText{}, true
@@ -157,12 +161,30 @@ func charsetOf(label string) (wideText, bool) {
 	case "utf32be":
 		return wideText{4, binary.BigEndian}, true
 	}
-	for _, start := range asciiCharsets {
-		if strings.HasPrefix(bare, start) {
-			return wideText{}, true
+	return wideText{}, startsWithOne(bare, plainCharsets) || startsWithOne(bare, oldCharsets)
+}
+
+// bareCharset is the name of a charset without what its spellings differ in.
+func bareCharset(label string) string {
+	name := strings.NewReplacer("-", "", "_", "", ".", "", ":", "").Replace(strings.ToLower(strings.Trim(label, "\" \t")))
+	return strings.TrimSuffix(strings.TrimPrefix(name, "x"), "bom")
+}
+
+func startsWithOne(name string, starts []string) bool {
+	return slices.ContainsFunc(starts, func(start string) bool { return strings.HasPrefix(name, start) })
+}
+
+// inOldCharset says whether the headers name a charset that writes what is not ASCII in bytes of its
+// own: a value with such a letter is not found by its bytes in UTF-8.
+func inOldCharset(h http.Header) bool {
+	for _, contentType := range h.Values(headerContentType) {
+		for _, found := range charsetLabel.FindAllStringSubmatch(contentType, -1) {
+			if startsWithOne(bareCharset(found[2]), oldCharsets) {
+				return true
+			}
 		}
 	}
-	return wideText{}, false
+	return false
 }
 
 // likelyOrder is the order of bytes of a wide text that does not say it: the zeros of its ASCII

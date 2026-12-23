@@ -54,6 +54,9 @@ func (c *Client) Do(ctx context.Context, iid string, call *Call) (*Answer, Traff
 	if ctx.Err() != nil { // while the answer was searched, which nothing breaks off
 		return nil, t.traffic(), context.Cause(ctx)
 	}
+	if err := limited.Err(); err != nil { // nor does the end of the call's own time
+		return nil, t.traffic(), t.failure(ctx, limited, call, err)
+	}
 	return answer, t.traffic(), nil
 }
 
