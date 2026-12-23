@@ -39,8 +39,8 @@ func (q *Queries) AckAddonUpdates(ctx context.Context, below int64) error {
 }
 
 const addAddonEvent = `-- name: AddAddonEvent :exec
-INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at, subject_state)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at, subject_state, iid)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (dedupe_key) DO NOTHING
 `
 
@@ -52,8 +52,10 @@ type AddAddonEventParams struct {
 	DedupeKey    sql.NullString
 	CreatedAt    int64
 	SubjectState sql.NullString
+	Iid          sql.NullString
 }
 
+// iid is the one installation the event is for, NULL for every reader.
 func (q *Queries) AddAddonEvent(ctx context.Context, arg AddAddonEventParams) error {
 	_, err := q.db.ExecContext(ctx, addAddonEvent,
 		arg.Type,
@@ -63,6 +65,7 @@ func (q *Queries) AddAddonEvent(ctx context.Context, arg AddAddonEventParams) er
 		arg.DedupeKey,
 		arg.CreatedAt,
 		arg.SubjectState,
+		arg.Iid,
 	)
 	return err
 }
@@ -425,8 +428,8 @@ func (q *Queries) ListAddonCommunity(ctx context.Context) ([]AddonCommunity, err
 }
 
 const listAddonEvents = `-- name: ListAddonEvents :many
-SELECT id, type, user_id, tg_id, data, dedupe_key, created_at, subject_state FROM addon_events
-WHERE id > $1::BIGINT
+SELECT id, type, user_id, tg_id, data, dedupe_key, created_at, subject_state, iid FROM addon_events
+WHERE id > $1::BIGINT AND iid IS NULL
   AND (COALESCE(cardinality($2::TEXT[]), 0) = 0 OR type = ANY($2::TEXT[]))
 ORDER BY id LIMIT $3::INT
 `
@@ -437,6 +440,8 @@ type ListAddonEventsParams struct {
 	Lim   int32
 }
 
+// The feed as the addons of protocol 2 and the webhooks read it: without what is for one
+// installation of protocol 3 alone.
 func (q *Queries) ListAddonEvents(ctx context.Context, arg ListAddonEventsParams) ([]AddonEvent, error) {
 	rows, err := q.db.QueryContext(ctx, listAddonEvents, arg.After, pq.Array(arg.Types), arg.Lim)
 	if err != nil {
@@ -455,6 +460,7 @@ func (q *Queries) ListAddonEvents(ctx context.Context, arg ListAddonEventsParams
 			&i.DedupeKey,
 			&i.CreatedAt,
 			&i.SubjectState,
+			&i.Iid,
 		); err != nil {
 			return nil, err
 		}

@@ -42,7 +42,8 @@ type Grantees interface {
 // lease ends, as delivery is at least once.
 type LaneSource interface {
 	// Take leases up to room items of the lane to g and returns them without waiting; none is
-	// no error. ErrLookAgain is none of them in the part of the lane it looked through, with more
+	// no error. What goes together, an event and the notice of it, may be one more than room.
+	// ErrLookAgain is none of them in the part of the lane it looked through, with more
 	// of it to look through.
 	Take(ctx context.Context, g Grantee, room int) ([]Item, error)
 	// Extend moves the end of a lease of the lane g holds to by from now, within the lane's
@@ -292,7 +293,7 @@ func (d *Dispatcher) collect(ctx context.Context, w *waiter, g Grantee, room int
 	}()
 	for _, lane := range w.lanes {
 		left := room - len(calls) - len(sourced)
-		if left == 0 {
+		if left <= 0 {
 			break
 		}
 		if inMemory(lane) {
@@ -349,7 +350,7 @@ func (d *Dispatcher) takeFrom(ctx context.Context, w *waiter, g Grantee, lane st
 	if err != nil {
 		return nil, fmt.Errorf("inbox: take from the %s lane: %w", lane, err)
 	}
-	return items[:min(len(items), room)], nil
+	return items, nil
 }
 
 // keepNews leaves the lane its news after a look of w that did not get to its end: w looks again

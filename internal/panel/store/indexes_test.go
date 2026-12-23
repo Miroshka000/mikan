@@ -144,6 +144,7 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		// The feed of events: the round that prunes it (feed.Prune), the deliveries each event takes
 		// along by its foreign key, and where the looks of the events lane find its end.
 		{prunedEvents, "addon_events", "addon_events_created"},
+		{"DELETE FROM addon_events WHERE iid = 'a'", "addon_events", "addon_events_iid"},
 		{"DELETE FROM addon_event_deliveries WHERE event_id = 1", "addon_event_deliveries", "addon_event_deliveries_event"},
 		{"SELECT max(id) FROM addon_events", "addon_events", "addon_events_pkey"},
 		// Whom an event is about, read with every event written (feed.SubjectOf).

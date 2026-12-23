@@ -444,7 +444,7 @@ func (p *planWatch) check(own int64) {
 	}{
 		{"LookAtAddonEvents", []any{feedIID}, "Index Only Scan Backward using addon_events_pkey"},
 		{"LockAddonEventCursor", []any{feedIID}, "Index Only Scan Backward using addon_events_pkey"},
-		{"ScanAddonEvents", []any{own - lookWindow - 1, own - 1, []string{}, []string{paid}, feedIID, 1, []string{}, "[]", 100},
+		{"ScanAddonEvents", []any{[]string{}, []string{paid}, feedIID, 1, []string{}, "[]", []string{paid}, own - lookWindow - 1, own - 1, 100},
 			"Index Cond: ((id > '" + itoa(own-lookWindow-1) + "'::bigint) AND (id <= '" + itoa(own-1) + "'::bigint))"},
 	} {
 		query, ran := p.queries[c.name]

@@ -287,7 +287,7 @@ func (q *Queries) ListEventSubjects(ctx context.Context, arg ListEventSubjectsPa
 }
 
 const lockAddonEventCursor = `-- name: LockAddonEventCursor :one
-SELECT c.acked_id, c.lease_expires_at, i.handle_key,
+SELECT c.acked_id, c.delivered_id, c.lease_expires_at, i.handle_key,
   COALESCE((SELECT max(e.id) FROM addon_events e), 0)::BIGINT AS end_id,
   COALESCE((SELECT f.pruned_upto FROM addon_feed_state f), 0)::BIGINT AS pruned_upto
 FROM addon_installs i
@@ -299,6 +299,7 @@ FOR UPDATE OF c
 
 type LockAddonEventCursorRow struct {
 	AckedID        int64
+	DeliveredID    int64
 	LeaseExpiresAt sql.NullInt64
 	HandleKey      []byte
 	EndID          int64
@@ -313,6 +314,7 @@ func (q *Queries) LockAddonEventCursor(ctx context.Context, iid string) (LockAdd
 	var i LockAddonEventCursorRow
 	err := row.Scan(
 		&i.AckedID,
+		&i.DeliveredID,
 		&i.LeaseExpiresAt,
 		&i.HandleKey,
 		&i.EndID,
@@ -415,49 +417,53 @@ func (q *Queries) MoveAddonEventCursor(ctx context.Context, arg MoveAddonEventCu
 }
 
 const scanAddonEvents = `-- name: ScanAddonEvents :many
-SELECT e.id, e.type, e.user_id, e.tg_id, e.data, e.created_at, e.subject_state
+SELECT e.id, e.type, e.user_id, e.tg_id, e.data, e.created_at, e.subject_state, v.given, v.noticed
 FROM addon_events e
-WHERE e.id > $1::BIGINT AND e.id <= $2::BIGINT
-  AND (e.type = ANY($3::TEXT[])
-    OR (e.type = ANY($4::TEXT[]) AND EXISTS (
-      SELECT 1 FROM addon_contacts c
-      WHERE c.iid = $5::TEXT AND c.tg_id = COALESCE(e.tg_id, (e.subject_state->>'tg_id')::BIGINT)
-        AND c.last_at >= $6::BIGINT))
-    OR (e.type = ANY($7::TEXT[]) AND EXISTS (
-      SELECT 1 FROM addon_object_access o
-      WHERE o.iid = $5::TEXT AND o.source = 'own'
-        AND o.kind = CASE
-          WHEN e.type = 'balance.topup' OR (starts_with(e.type, 'payment.') AND e.data::JSONB->>'kind' = 'topup') THEN 'topup'
-          WHEN starts_with(e.type, 'payment.') THEN 'payment'
-          WHEN starts_with(e.type, 'promo.') THEN 'promocode'
-          ELSE 'user' END
-        AND o.object_id = CASE
-          WHEN e.type = 'balance.topup' THEN e.data::JSONB->>'topup_id'
-          WHEN starts_with(e.type, 'payment.') THEN e.data::JSONB->>'payment_id'
-          WHEN starts_with(e.type, 'promo.') THEN e.data::JSONB->>'promo_id'
-          ELSE e.user_id::TEXT END))
-    OR EXISTS (
-      SELECT 1 FROM jsonb_array_elements($8::TEXT::JSONB) g
-      CROSS JOIN jsonb_array_elements(e.subject_state->'subscriptions') s
-      WHERE g->'types' ? e.type
-        AND (g->'tariffs' = '[]' OR g->'tariffs' @> (s->'tariff'))
-        AND (g->'groups' = '[]' OR g->'groups' @> (s->'group'))
-        AND (g->'folders' = '[]' OR g->'folders' @> (s->'folder'))
-        AND (g->'tags' = '[]' OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(g->'tags') t WHERE s->'tags' ? t))
-        AND (g->'states' = '[]' OR g->'states' @> (s->'state'))))
+CROSS JOIN LATERAL (SELECT
+  COALESCE(e.iid IS NULL AND (e.type = ANY($1::TEXT[])
+      OR (e.type = ANY($2::TEXT[]) AND EXISTS (
+        SELECT 1 FROM addon_contacts c
+        WHERE c.iid = $3::TEXT AND c.tg_id = COALESCE(e.tg_id, (e.subject_state->>'tg_id')::BIGINT)
+          AND c.last_at >= $4::BIGINT))
+      OR (e.type = ANY($5::TEXT[]) AND EXISTS (
+        SELECT 1 FROM addon_object_access o
+        WHERE o.iid = $3::TEXT AND o.source = 'own'
+          AND o.kind = CASE
+            WHEN e.type = 'balance.topup' OR (starts_with(e.type, 'payment.') AND e.data::JSONB->>'kind' = 'topup') THEN 'topup'
+            WHEN starts_with(e.type, 'payment.') THEN 'payment'
+            WHEN starts_with(e.type, 'promo.') THEN 'promocode'
+            ELSE 'user' END
+          AND o.object_id = CASE
+            WHEN e.type = 'balance.topup' THEN e.data::JSONB->>'topup_id'
+            WHEN starts_with(e.type, 'payment.') THEN e.data::JSONB->>'payment_id'
+            WHEN starts_with(e.type, 'promo.') THEN e.data::JSONB->>'promo_id'
+            ELSE e.user_id::TEXT END))
+      OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements($6::TEXT::JSONB) g
+        CROSS JOIN jsonb_array_elements(e.subject_state->'subscriptions') s
+        WHERE g->'types' ? e.type
+          AND (g->'tariffs' = '[]' OR g->'tariffs' @> (s->'tariff'))
+          AND (g->'groups' = '[]' OR g->'groups' @> (s->'group'))
+          AND (g->'folders' = '[]' OR g->'folders' @> (s->'folder'))
+          AND (g->'tags' = '[]' OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(g->'tags') t WHERE s->'tags' ? t))
+          AND (g->'states' = '[]' OR g->'states' @> (s->'state')))), false)::BOOLEAN AS given,
+  COALESCE(e.type = ANY($7::TEXT[]) AND (e.iid IS NULL OR e.iid = $3::TEXT)
+    AND EXISTS (SELECT 1 FROM tg_chats h WHERE h.tg_id = e.tg_id AND h.blocked = 0), false)::BOOLEAN AS noticed) v
+WHERE e.id > $8::BIGINT AND e.id <= $9::BIGINT AND (v.given OR v.noticed)
 ORDER BY e.id
-LIMIT $9::INT
+LIMIT $10::INT
 `
 
 type ScanAddonEventsParams struct {
-	After         int64
-	Upto          int64
 	AllTypes      []string
 	ContactTypes  []string
 	Iid           string
 	ContactsSince int64
 	OwnTypes      []string
 	Segments      string
+	NoticeTypes   []string
+	After         int64
+	Upto          int64
 	Lim           int32
 }
 
@@ -469,6 +475,8 @@ type ScanAddonEventsRow struct {
 	Data         string
 	CreatedAt    int64
 	SubjectState sql.NullString
+	Given        bool
+	Noticed      bool
 }
 
 // One look of an installation at the feed (§7.3): the events of (after, upto], a part of the
@@ -480,17 +488,20 @@ type ScanAddonEventsRow struct {
 // subscription of its subject was in the predicate as it was written: every list that is not
 // empty must hold, as in AddonObjectInSegment (keep the two alike), and an event that kept no
 // state of its subject is in none. The account of an event of a subscription alone (device.*)
-// is the one its state keeps.
+// is the one its state keeps. given is what passes so; noticed, what the holder of the bot may
+// write to somebody about (§7.5): notice_types, of every reader or of this installation alone, to
+// an account that wrote to the bot and did not block it.
 func (q *Queries) ScanAddonEvents(ctx context.Context, arg ScanAddonEventsParams) ([]ScanAddonEventsRow, error) {
 	rows, err := q.db.QueryContext(ctx, scanAddonEvents,
-		arg.After,
-		arg.Upto,
 		pq.Array(arg.AllTypes),
 		pq.Array(arg.ContactTypes),
 		arg.Iid,
 		arg.ContactsSince,
 		pq.Array(arg.OwnTypes),
 		arg.Segments,
+		pq.Array(arg.NoticeTypes),
+		arg.After,
+		arg.Upto,
 		arg.Lim,
 	)
 	if err != nil {
@@ -508,6 +519,8 @@ func (q *Queries) ScanAddonEvents(ctx context.Context, arg ScanAddonEventsParams
 			&i.Data,
 			&i.CreatedAt,
 			&i.SubjectState,
+			&i.Given,
+			&i.Noticed,
 		); err != nil {
 			return nil, err
 		}

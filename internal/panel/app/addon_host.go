@@ -9,11 +9,13 @@ import (
 
 	"mikan/internal/pace"
 	"mikan/internal/panel/addons/bot/holder"
+	"mikan/internal/panel/addons/bot/notice"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
 	"mikan/internal/panel/addons/v3install"
 	"mikan/internal/panel/api"
+	"mikan/internal/panel/billing"
 	"mikan/internal/panel/store/db"
 )
 
@@ -86,6 +88,16 @@ func (w *wiring) botHolder() {
 	}
 	w.p.BotHolder = holder.New(holder.Deps{Store: w.st, Settings: w.set, Log: w.o.Log, Now: w.o.Now,
 		LinkCode: func(word string) bool { return w.p.Gateway.SignedLinkCode(word) }})
+}
+
+// botNotices has the holder of the bot told of what a subscriber should hear, from the events of feed
+// (§7.5). The till is wired later and before the first poll.
+func (w *wiring) botNotices(feed *v3store.Feed) {
+	if w.p.BotHolder == nil {
+		return
+	}
+	feed.SetNotices(notice.New(notice.Deps{Settings: w.set, Interactions: w.p.BotHolder, Log: w.o.Log, Now: w.o.Now,
+		Available: func(ctx context.Context) billing.Available { return w.p.Billing.Available(ctx) }}))
 }
 
 // addonInstalls is what the admin's API of the installations asks outside the database, of the parts of

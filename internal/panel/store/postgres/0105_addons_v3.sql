@@ -232,6 +232,12 @@ CREATE TABLE addon_account_refs (
 ALTER TABLE addon_events ADD COLUMN subject_state JSONB
   CHECK (subject_state IS NULL OR COALESCE(jsonb_typeof(subject_state->'subscriptions'), '') = 'array');
 
+-- Whom an event is for: one installation alone (the outcome of a transfer it asked for, §8.5), or
+-- NULL for every reader of the feed. Only the events lane of that installation reads such an event:
+-- the feed of protocol 2 and the admin's webhooks pass it over.
+ALTER TABLE addon_events ADD COLUMN iid TEXT REFERENCES addon_installs(iid) ON DELETE CASCADE;
+CREATE INDEX addon_events_iid ON addon_events (iid) WHERE iid IS NOT NULL;
+
 -- How far the feed is pruned: pruned_upto is the id of the newest event the housekeeping
 -- deleted. An installation whose cursor stands below it may have lost events it had not read,
 -- and its lane tells it so (gap); the feed alone cannot, as an emit that repeats a dedupe_key
@@ -719,10 +725,12 @@ DROP TABLE IF EXISTS addon_idempotency;
 DROP TABLE IF EXISTS addon_event_deliveries;
 DROP TABLE IF EXISTS addon_event_cursors;
 DROP TABLE IF EXISTS addon_feed_state;
+-- Without the column an event for one installation would reach every reader.
+DELETE FROM addon_events WHERE type IN ('account.transfer.confirmed', 'account.transfer.declined');
+ALTER TABLE addon_events DROP COLUMN IF EXISTS iid, DROP COLUMN IF EXISTS subject_state;
 UPDATE users SET source = 'admin' WHERE source = 'addon';
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_source_check;
 ALTER TABLE users ADD CONSTRAINT users_source_check CHECK (source IN ('admin', 'bot', 'trial', 'import', 'free', 'web'));
-ALTER TABLE addon_events DROP COLUMN IF EXISTS subject_state;
 DROP TABLE IF EXISTS addon_account_refs;
 DROP TABLE IF EXISTS addon_contacts;
 DROP TABLE IF EXISTS addon_object_access;

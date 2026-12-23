@@ -126,6 +126,36 @@ func TestEventLaneTake(t *testing.T) {
 	}
 }
 
+// The notice of an event goes under the id and the lease of the event, right after it, or without it
+// when the grant gives the notice alone; a poll with room for one gets the two of one event.
+func TestEventLaneNotices(t *testing.T) {
+	feed, clock := &fakeFeed{}, newFakeClock()
+	both, alone := paidEvent(5), paidEvent(6)
+	both.Notice, alone.Notice, alone.NoticeOnly = json.RawMessage(`{"type":"payment.paid"}`), json.RawMessage(`{"n":6}`), true
+	feed.give(v3auth.EventBatch{Events: []v3auth.FeedEvent{both, alone}})
+	g := subscriber()
+	g.Principal.Events = nil
+	g.Principal.Grant["bot:holder"], g.Principal.Grant["bot:notices"] = addonauth.Permission{}, addonauth.Permission{}
+	if !GivesEvents(g.Principal) {
+		t.Error("the holder of the bot has no events lane")
+	}
+	items, err := newLane(feed, clock).Take(t.Context(), g, 1)
+	if err != nil || len(items) != 3 {
+		t.Fatalf("%d items, %v", len(items), err)
+	}
+	for i, want := range []string{"5 event", "5 bot.notice", "6 bot.notice"} {
+		if it := items[i]; it.ID.String()+" "+it.Kind != want || it.Lease != items[0].Lease {
+			t.Errorf("item %d is %+v, want %s", i, it, want)
+		}
+	}
+	if string(items[2].Body) != `{"n":6}` {
+		t.Errorf("the notice says %s", items[2].Body)
+	}
+	if look := feed.looks[0]; !look.Notices || look.Digest != g.Principal.Digest {
+		t.Errorf("the look is %+v", look)
+	}
+}
+
 func TestEventLaneAsksWhatTheGrantGives(t *testing.T) {
 	feed, clock := &fakeFeed{}, newFakeClock()
 	lane := newLane(feed, clock)

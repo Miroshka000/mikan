@@ -385,7 +385,7 @@ const skipWebhookHistory = `-- name: SkipWebhookHistory :exec
 UPDATE webhook_endpoints SET last_id = GREATEST(last_id, (SELECT COALESCE(max(id), 0) FROM addon_events))
 WHERE webhook_endpoints.id = $1 AND NOT EXISTS (
   SELECT 1 FROM addon_events e
-  WHERE e.id > webhook_endpoints.last_id AND (cardinality(webhook_endpoints.events) = 0 OR e.type = ANY(webhook_endpoints.events))
+  WHERE e.id > webhook_endpoints.last_id AND e.iid IS NULL AND (cardinality(webhook_endpoints.events) = 0 OR e.type = ANY(webhook_endpoints.events))
 )
 `
 
@@ -443,7 +443,7 @@ func (q *Queries) UpdateWebhook(ctx context.Context, arg UpdateWebhookParams) (W
 const webhookBacklog = `-- name: WebhookBacklog :many
 SELECT w.id AS endpoint_id, count(e.id)::BIGINT AS waiting
 FROM webhook_endpoints w
-LEFT JOIN addon_events e ON e.id > w.last_id AND (cardinality(w.events) = 0 OR e.type = ANY(w.events))
+LEFT JOIN addon_events e ON e.id > w.last_id AND e.iid IS NULL AND (cardinality(w.events) = 0 OR e.type = ANY(w.events))
 GROUP BY w.id
 `
 

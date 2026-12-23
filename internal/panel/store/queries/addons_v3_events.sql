@@ -48,7 +48,7 @@ WHERE i.iid = $1 AND i.state <> 'removed';
 -- The same under a lock of the cursor until the look ends, so two polls never lease one batch.
 -- The installation's row is held first, as a change of its grant holds it before it touches the
 -- cursor: neither waits for the other in a circle.
-SELECT c.acked_id, c.lease_expires_at, i.handle_key,
+SELECT c.acked_id, c.delivered_id, c.lease_expires_at, i.handle_key,
   COALESCE((SELECT max(e.id) FROM addon_events e), 0)::BIGINT AS end_id,
   COALESCE((SELECT f.pruned_upto FROM addon_feed_state f), 0)::BIGINT AS pruned_upto
 FROM addon_installs i
@@ -67,37 +67,42 @@ FOR UPDATE OF c;
 -- subscription of its subject was in the predicate as it was written: every list that is not
 -- empty must hold, as in AddonObjectInSegment (keep the two alike), and an event that kept no
 -- state of its subject is in none. The account of an event of a subscription alone (device.*)
--- is the one its state keeps.
-SELECT e.id, e.type, e.user_id, e.tg_id, e.data, e.created_at, e.subject_state
+-- is the one its state keeps. given is what passes so; noticed, what the holder of the bot may
+-- write to somebody about (§7.5): notice_types, of every reader or of this installation alone, to
+-- an account that wrote to the bot and did not block it.
+SELECT e.id, e.type, e.user_id, e.tg_id, e.data, e.created_at, e.subject_state, v.given, v.noticed
 FROM addon_events e
-WHERE e.id > sqlc.arg(after)::BIGINT AND e.id <= sqlc.arg(upto)::BIGINT
-  AND (e.type = ANY(sqlc.arg(all_types)::TEXT[])
-    OR (e.type = ANY(sqlc.arg(contact_types)::TEXT[]) AND EXISTS (
-      SELECT 1 FROM addon_contacts c
-      WHERE c.iid = sqlc.arg(iid)::TEXT AND c.tg_id = COALESCE(e.tg_id, (e.subject_state->>'tg_id')::BIGINT)
-        AND c.last_at >= sqlc.arg(contacts_since)::BIGINT))
-    OR (e.type = ANY(sqlc.arg(own_types)::TEXT[]) AND EXISTS (
-      SELECT 1 FROM addon_object_access o
-      WHERE o.iid = sqlc.arg(iid)::TEXT AND o.source = 'own'
-        AND o.kind = CASE
-          WHEN e.type = 'balance.topup' OR (starts_with(e.type, 'payment.') AND e.data::JSONB->>'kind' = 'topup') THEN 'topup'
-          WHEN starts_with(e.type, 'payment.') THEN 'payment'
-          WHEN starts_with(e.type, 'promo.') THEN 'promocode'
-          ELSE 'user' END
-        AND o.object_id = CASE
-          WHEN e.type = 'balance.topup' THEN e.data::JSONB->>'topup_id'
-          WHEN starts_with(e.type, 'payment.') THEN e.data::JSONB->>'payment_id'
-          WHEN starts_with(e.type, 'promo.') THEN e.data::JSONB->>'promo_id'
-          ELSE e.user_id::TEXT END))
-    OR EXISTS (
-      SELECT 1 FROM jsonb_array_elements(sqlc.arg(segments)::TEXT::JSONB) g
-      CROSS JOIN jsonb_array_elements(e.subject_state->'subscriptions') s
-      WHERE g->'types' ? e.type
-        AND (g->'tariffs' = '[]' OR g->'tariffs' @> (s->'tariff'))
-        AND (g->'groups' = '[]' OR g->'groups' @> (s->'group'))
-        AND (g->'folders' = '[]' OR g->'folders' @> (s->'folder'))
-        AND (g->'tags' = '[]' OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(g->'tags') t WHERE s->'tags' ? t))
-        AND (g->'states' = '[]' OR g->'states' @> (s->'state'))))
+CROSS JOIN LATERAL (SELECT
+  COALESCE(e.iid IS NULL AND (e.type = ANY(sqlc.arg(all_types)::TEXT[])
+      OR (e.type = ANY(sqlc.arg(contact_types)::TEXT[]) AND EXISTS (
+        SELECT 1 FROM addon_contacts c
+        WHERE c.iid = sqlc.arg(iid)::TEXT AND c.tg_id = COALESCE(e.tg_id, (e.subject_state->>'tg_id')::BIGINT)
+          AND c.last_at >= sqlc.arg(contacts_since)::BIGINT))
+      OR (e.type = ANY(sqlc.arg(own_types)::TEXT[]) AND EXISTS (
+        SELECT 1 FROM addon_object_access o
+        WHERE o.iid = sqlc.arg(iid)::TEXT AND o.source = 'own'
+          AND o.kind = CASE
+            WHEN e.type = 'balance.topup' OR (starts_with(e.type, 'payment.') AND e.data::JSONB->>'kind' = 'topup') THEN 'topup'
+            WHEN starts_with(e.type, 'payment.') THEN 'payment'
+            WHEN starts_with(e.type, 'promo.') THEN 'promocode'
+            ELSE 'user' END
+          AND o.object_id = CASE
+            WHEN e.type = 'balance.topup' THEN e.data::JSONB->>'topup_id'
+            WHEN starts_with(e.type, 'payment.') THEN e.data::JSONB->>'payment_id'
+            WHEN starts_with(e.type, 'promo.') THEN e.data::JSONB->>'promo_id'
+            ELSE e.user_id::TEXT END))
+      OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements(sqlc.arg(segments)::TEXT::JSONB) g
+        CROSS JOIN jsonb_array_elements(e.subject_state->'subscriptions') s
+        WHERE g->'types' ? e.type
+          AND (g->'tariffs' = '[]' OR g->'tariffs' @> (s->'tariff'))
+          AND (g->'groups' = '[]' OR g->'groups' @> (s->'group'))
+          AND (g->'folders' = '[]' OR g->'folders' @> (s->'folder'))
+          AND (g->'tags' = '[]' OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(g->'tags') t WHERE s->'tags' ? t))
+          AND (g->'states' = '[]' OR g->'states' @> (s->'state')))), false)::BOOLEAN AS given,
+  COALESCE(e.type = ANY(sqlc.arg(notice_types)::TEXT[]) AND (e.iid IS NULL OR e.iid = sqlc.arg(iid)::TEXT)
+    AND EXISTS (SELECT 1 FROM tg_chats h WHERE h.tg_id = e.tg_id AND h.blocked = 0), false)::BOOLEAN AS noticed) v
+WHERE e.id > sqlc.arg(after)::BIGINT AND e.id <= sqlc.arg(upto)::BIGINT AND (v.given OR v.noticed)
 ORDER BY e.id
 LIMIT sqlc.arg(lim)::INT;
 
