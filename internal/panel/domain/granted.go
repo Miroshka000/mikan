@@ -26,6 +26,10 @@ var (
 	ErrNoTermEnd = errors.New("no_term_end")
 )
 
+// ErrPeriodTraffic: an addon does not reset the traffic of a subscription that holds some until the end
+// of the period, as a reset ends it.
+var ErrPeriodTraffic = errors.New("period_traffic")
+
 // UnboundedError is a grant without an amount its budget could be spent by: no end, no limit.
 type UnboundedError struct {
 	Field  string // of the request's body
@@ -124,9 +128,11 @@ func boostGranted(ctx context.Context, in BoostGrantInput) (int64, error) {
 	return *in.VolumeBytes, nil
 }
 
-// resetGranted spends the traffic a reset of u by an addon gives back: what the main traffic and
-// every server group have counted.
-func resetGranted(ctx context.Context, q *db.Queries, u db.User) (int64, error) {
+// resetGranted is the reset of u by an addon: it gives back, and spends, what the main traffic and
+// every server group have counted, and changes nothing when that is nothing. It is no new period to
+// all it means otherwise (StartPeriod): the boost the tariff gives on one is no budget's, and traffic
+// held until the end of the period is not the addon's to end, so there is no reset then.
+func resetGranted(ctx context.Context, q *db.Queries, u db.User, now time.Time) (int64, error) {
 	pools, err := q.ListUserPools(ctx, u.ID)
 	if err != nil {
 		return 0, err
@@ -136,7 +142,17 @@ func resetGranted(ctx context.Context, q *db.Queries, u db.User) (int64, error) 
 		used += p.UsedUp + p.UsedDown
 	}
 	action.Spend(ctx, action.Bytes, used)
-	return used, nil
+	if used == 0 {
+		return 0, nil
+	}
+	held, err := q.HasPeriodGrants(ctx, db.HasPeriodGrantsParams{UserID: u.ID, Now: now.Unix()})
+	if err != nil {
+		return 0, err
+	}
+	if held {
+		return 0, ErrPeriodTraffic
+	}
+	return used, dropCounters(ctx, q, u.ID, now.Unix(), now)
 }
 
 // poolsGranted spends what the limits of sets add to those userID has (UserPool rows), read under

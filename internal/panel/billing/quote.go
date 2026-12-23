@@ -55,6 +55,9 @@ type Quoted struct {
 	Summary  string // the term and the limits in a line, in the bot's language
 	Amount   int64
 	Currency string
+	// After is the newest payment of the account when it was told the price: the yes to it is to a
+	// purchase that none of those up to it is.
+	After int64
 	// tariffID and termDays are as the payment keeps them: a device has the tariff alone, a package
 	// neither.
 	tariffID, termDays sql.NullInt64
@@ -70,15 +73,26 @@ func (s *Service) Quote(ctx context.Context, q *db.Queries, tgID int64, o Order)
 	if err != nil {
 		return Quoted{}, err
 	}
+	// Before the price is read: a payment made meanwhile is of the same purchase.
+	after, err := q.LastPaymentOf(ctx, tgID)
+	if err != nil {
+		return Quoted{}, err
+	}
+	cost, err := alone.quoteOrder(ctx, tgID, o, lang)
+	cost.After = after
+	return cost, err
+}
+
+func (s *Service) quoteOrder(ctx context.Context, tgID int64, o Order, lang string) (Quoted, error) {
 	switch o.Kind {
 	case KindNew, KindRenew:
-		return alone.quoteTariff(ctx, tgID, o, lang)
+		return s.quoteTariff(ctx, tgID, o, lang)
 	case KindPackage:
-		return alone.quotePackage(ctx, tgID, o, lang)
+		return s.quotePackage(ctx, tgID, o, lang)
 	case KindDevice:
-		return alone.quoteDevice(ctx, tgID, o, lang)
+		return s.quoteDevice(ctx, tgID, o, lang)
 	case KindTrial:
-		return alone.quoteTrial(ctx, tgID, lang)
+		return s.quoteTrial(ctx, tgID, lang)
 	}
 	return Quoted{}, ErrNotForSale
 }
@@ -169,8 +183,8 @@ func (s *Service) owns(ctx context.Context, tgID, userID int64) error {
 // PayFromBalance takes agreed, the price of o its buyer agreed to, off the balance of the account
 // tgID, in the caller's READ COMMITTED transaction q: the payment it gives is paid. The caller has it
 // applied once q is committed (Apply); the reconcile pass does it after a panel that did not get to. A
-// payment from the balance for the very same made just now is given instead of a second one, as an
-// invoice does.
+// payment from the balance for the very same made just now, after the buyer was told the price
+// (Quoted.After), is given instead of a second one, as an invoice does.
 //
 // A refusal of the purchase (Refusal) and ErrPriceChanged change nothing, so q may commit after them;
 // after any other error it must not.
@@ -193,7 +207,7 @@ func (s *Service) PayFromBalance(ctx context.Context, q *db.Queries, tgID int64,
 	}
 	now := s.d.Now()
 	p, err := q.FindBalancePayment(ctx, db.FindBalancePaymentParams{TgID: tgID, Kind: o.Kind, Since: now.Add(-balanceRepeat).Unix(),
-		UserID: idOf(o.UserID), TariffID: cost.tariffID, PackageID: idOf(o.PackageID), TermDays: cost.termDays, Amount: cost.Amount})
+		UserID: idOf(o.UserID), TariffID: cost.tariffID, PackageID: idOf(o.PackageID), TermDays: cost.termDays, Amount: cost.Amount, After: agreed.After})
 	fresh := errors.Is(err, sql.ErrNoRows)
 	switch {
 	case err != nil && !fresh:

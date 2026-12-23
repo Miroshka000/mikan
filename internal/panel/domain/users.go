@@ -389,7 +389,8 @@ func (s *Users) Get(ctx context.Context, id int64) (db.User, error) {
 	return u, err
 }
 
-// ResetTraffic starts a new traffic period now (see StartPeriod).
+// ResetTraffic starts a new traffic period now (see StartPeriod), or gives back an addon's traffic
+// alone (resetGranted).
 func (s *Users) ResetTraffic(ctx context.Context, id int64) (db.User, error) {
 	err := s.st.Tx(ctx, func(q *db.Queries) error { return s.resetOn(ctx, q, id) })
 	if err != nil {
@@ -406,17 +407,15 @@ func (s *Users) resetOn(ctx context.Context, q *db.Queries, id int64) error {
 	} else if err != nil {
 		return err
 	}
-	var given events.Granted
-	if byAddon(ctx) {
-		if given.Bytes, err = resetGranted(ctx, q, u); err != nil {
-			return err
-		}
-	}
 	now := s.now()
-	if err := StartPeriod(ctx, q, id, now.Unix(), now); err != nil {
+	if !byAddon(ctx) {
+		return StartPeriod(ctx, q, id, now.Unix(), now)
+	}
+	given, err := resetGranted(ctx, q, u, now)
+	if err != nil {
 		return err
 	}
-	return toldGranted(ctx, q, now, id, given)
+	return toldGranted(ctx, q, now, id, events.Granted{Bytes: given})
 }
 
 // Reissue gives the user a new slot and subscription token. The old credentials stop

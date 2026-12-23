@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"maps"
 	"slices"
 	"testing"
@@ -146,6 +147,69 @@ func TestAddonGrantsSpendWhatTheyGive(t *testing.T) {
 			}
 			if got := dataAs[events.Granted](t, told[0]); got != c.told {
 				t.Errorf("told %+v, want %+v", got, c.told)
+			}
+		})
+	}
+}
+
+// A reset by an addon gives back the traffic it spent the budget for and nothing else: the boost of the
+// tariff is not given anew, and the traffic somebody paid for until the end of the period is not ended.
+func TestAddonResetGivesBackTrafficAlone(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, users, _ := setup(t, &now)
+	background := context.Background()
+	raw, err := EncodeTariffBoost(&TariffBoostConfig{SpeedMbps: 200, VolumeBytes: GiB, Triggers: BoostTriggers{OnReset: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tariffs, _ := st.Q.ListTariffs(background)
+	mustExec(t, st, `UPDATE tariffs SET boost = $1`, raw)
+	const (
+		used    = `UPDATE users SET used_down = 1000 WHERE id = $1`
+		period  = `INSERT INTO traffic_grants (user_id, bytes, remaining, lifetime, source, created_at) VALUES ($1, 500, 500, 'period', 'purchase', 1)`
+		over    = `UPDATE traffic_grants SET expires_at = 2 WHERE user_id = $1`
+		spent   = `UPDATE traffic_grants SET remaining = 0 WHERE user_id = $1`
+		forever = `UPDATE traffic_grants SET lifetime = 'used' WHERE user_id = $1`
+	)
+	for _, c := range []struct {
+		name  string
+		given []string
+		spent int64
+		err   error
+	}{
+		{name: "nothing used", given: []string{period}},
+		{name: "traffic of the period", given: []string{used, period}, err: ErrPeriodTraffic},
+		{name: "traffic of a period that ended", given: []string{used, period, over}, spent: 1000},
+		{name: "traffic of the period used up", given: []string{used, period, spent}, spent: 1000},
+		{name: "traffic without an end", given: []string{used, period, forever}, spent: 1000},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			u, err := users.Create(background, CreateInput{Name: "u", TariffID: tariffs[0].ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			mustExec(t, st, `UPDATE users SET speed_limit = 50 WHERE id = $1`, u.ID)
+			for _, query := range c.given {
+				mustExec(t, st, query, u.ID)
+			}
+			held, _ := st.Q.ListUserGrants(background, u.ID)
+			before, _ := st.Q.GetUser(background, u.ID)
+			ledger := new(action.Ledger)
+			_, err = users.ResetTraffic(action.With(background, action.Call{Actor: action.Addon, AddonRef: grantRef, Ledger: ledger}), u.ID)
+			if !errors.Is(err, c.err) {
+				t.Fatalf("err %v, want %v", err, c.err)
+			}
+			if got := ledger.Spent()[action.Bytes]; c.err == nil && (!ledger.Reckoned() || got != c.spent) {
+				t.Errorf("spent %d (reckoned %t), want %d", got, ledger.Reckoned(), c.spent)
+			}
+			if after, _ := st.Q.GetUser(background, u.ID); c.spent == 0 && after != before || c.spent != 0 && after.UsedDown != 0 {
+				t.Errorf("the subscription is %+v, was %+v", after, before)
+			}
+			if after, _ := st.Q.ListUserGrants(background, u.ID); !slices.Equal(after, held) {
+				t.Errorf("the traffic held is %+v, was %+v", after, held)
+			}
+			if b, err := st.Q.GetUserBoost(background, u.ID); !errors.Is(err, sql.ErrNoRows) {
+				t.Errorf("it gave the boost %+v (%v)", b, err)
 			}
 		})
 	}
