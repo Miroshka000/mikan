@@ -44,31 +44,51 @@ func minorOf(version string) (int, error) {
 	return strconv.Atoi(minor)
 }
 
+// needed is the highest version of the addon API something has asked for, and what has.
+type needed struct {
+	version, part string
+	minor         int
+}
+
+// by has part, which is there since a version, ask for it.
+func (n *needed) by(part, since string) error {
+	minor, err := minorOf(since)
+	if err != nil {
+		return fmt.Errorf("%s: since %q: %w", part, since, err)
+	}
+	if minor > n.minor {
+		*n = needed{version: since, part: part, minor: minor}
+	}
+	return nil
+}
+
 // oldestAPI is the lowest version of the addon API that has all m declares, and the part of m that
 // needs it. A contribution marked optional asks for none: an older panel leaves it out (§3.4). A
 // scope always counts, as a panel refuses one it does not know.
 func (c catalog) oldestAPI(m *manifest.Manifest) (version, part string, err error) {
-	version = contract.AddonAPIVersions[0]
-	oldest := 0
-	need := func(what, since string) error {
-		minor, err := minorOf(since)
-		if err != nil {
-			return fmt.Errorf("%s: since %q: %w", what, since, err)
-		}
-		if minor > oldest {
-			oldest, version, part = minor, since, what
-		}
-		return nil
-	}
-	for _, p := range m.Permissions {
-		scope, ok := c.scopes[p.Scope]
-		if !ok {
-			return "", "", fmt.Errorf("the addon API has no scope %q, as far as this mikan-addon knows it", p.Scope)
-		}
-		if err := need("scope "+p.Scope, scope.Since); err != nil {
+	n := needed{version: contract.AddonAPIVersions[0]}
+	for _, ask := range []func(*manifest.Manifest, *needed) error{c.scopesNeed, c.pointsNeed, c.eventsNeed} {
+		if err := ask(m, &n); err != nil {
 			return "", "", err
 		}
 	}
+	return n.version, n.part, nil
+}
+
+func (c catalog) scopesNeed(m *manifest.Manifest, n *needed) error {
+	for _, p := range m.Permissions {
+		scope, ok := c.scopes[p.Scope]
+		if !ok {
+			return fmt.Errorf("the addon API has no scope %q, as far as this mikan-addon knows it", p.Scope)
+		}
+		if err := n.by("scope "+p.Scope, scope.Since); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c catalog) pointsNeed(m *manifest.Manifest, n *needed) error {
 	optional := optionalKeys(&m.Contributes)
 	for _, path := range m.Contributes.Paths {
 		if key, _, _ := strings.Cut(path, "."); optional[key] {
@@ -80,24 +100,30 @@ func (c catalog) oldestAPI(m *manifest.Manifest) (version, part string, err erro
 		}
 		since, ok := c.points[point]
 		if !ok {
-			return "", "", fmt.Errorf("the contract has no point for contributes.%s", path)
+			return fmt.Errorf("the contract has no point for contributes.%s", path)
 		}
-		if err := need("contributes."+path, since); err != nil {
-			return "", "", err
-		}
-	}
-	if events := m.Contributes.Events; events != nil && !events.Optional {
-		for _, event := range events.Subscribe {
-			since, ok := c.events[event]
-			if !ok {
-				continue // an event of another addon, or a mask
-			}
-			if err := need("event "+event, since); err != nil {
-				return "", "", err
-			}
+		if err := n.by("contributes."+path, since); err != nil {
+			return err
 		}
 	}
-	return version, part, nil
+	return nil
+}
+
+func (c catalog) eventsNeed(m *manifest.Manifest, n *needed) error {
+	events := m.Contributes.Events
+	if events == nil || events.Optional {
+		return nil
+	}
+	for _, event := range events.Subscribe {
+		since, ok := c.events[event]
+		if !ok {
+			continue // an event of another addon, or a mask
+		}
+		if err := n.by("event "+event, since); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // optionalKeys are the keys of contributes the addon does without; of a list, when it does without

@@ -158,7 +158,7 @@ func (a *author) RoundTrip(req *http.Request) (*http.Response, error) {
 	rec.WriteHeader(do.HTTP.Status)
 	switch {
 	case isText:
-		_, _ = io.WriteString(rec, text)
+		_, _ = rec.WriteString(text)
 	case do.HTTP.Body != nil:
 		_ = json.NewEncoder(rec).Encode(do.HTTP.Body)
 	}

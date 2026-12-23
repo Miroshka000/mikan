@@ -61,7 +61,7 @@ func Outside() *Call {
 func (c *Call) Tag() string { return c.family + ":" + c.id }
 
 // itemIDs are the ids a tag may have, short enough for a key.
-var itemIDs = regexp.MustCompile(`^[!-~]{1,200}$`)
+var itemIDs = regexp.MustCompile(`^[\x21-\x7e]{1,200}$`)
 
 // Tagged is the item of a tag the application gives back, false for what is none. An update has no
 // tag: nobody but the application knows that it takes one again and has to repeat its keys.

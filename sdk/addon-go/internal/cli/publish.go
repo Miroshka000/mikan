@@ -94,7 +94,10 @@ func openPublication(a *App, dir string) (*publication, error) {
 	if p.manifest.Source != nil {
 		b.repo = p.manifest.Source.Repo
 	}
-	return b, b.openRotation()
+	if err := b.openRotation(); err != nil {
+		return nil, err
+	}
+	return b, nil
 }
 
 // openRotation reads the document of the last change of the key. Every release has it: the
