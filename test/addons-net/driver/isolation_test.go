@@ -470,7 +470,10 @@ func TestDockerRestart(t *testing.T) {
 			t.Errorf("%s has the address %s, and the state says %s", iid, now, addr)
 		}
 	}
-	open(t, addonAt(alpha), "tcp", here.listener())
+	// The panel is a container too, and may be up after the addons.
+	if _, ok := until(here.slack*gatewayMax, func() bool { return serves(t, alpha) }); !ok {
+		t.Fatal("the panel's listener does not come back")
+	}
 	closedToAddon(t, addonAt(alpha), "tcp", net.JoinHostPort(here.bridge.Gateway, "5432"), net.JoinHostPort(here.internet.String(), "443"),
 		net.JoinHostPort(addrs[beta], strconv.Itoa(listenPort)))
 }

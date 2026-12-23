@@ -248,7 +248,10 @@ func TestAuditActor(t *testing.T) {
 	}
 
 	// A code an addon made is nobody's: the admin id 0 of its session is no admin's row.
-	out, err := h.createPromocode(addonCtx(false, "promo:write"), &struct{ Body PromoBody }{Body: PromoBody{Code: "ADDON10", Type: "percent", Value: 10, PerUserLimit: 1}})
+	addon := addonCtx(false, "promo:write")
+	p, _ := v3auth.PrincipalOf(addon)
+	p.Grant["promo:write"] = addonauth.Permission{Limits: map[string]int64{"discount_pct_max": 10, "uses_per_code_max": 5}}
+	out, err := h.createPromocode(addon, &struct{ Body PromoBody }{Body: PromoBody{Code: "ADDON10", Type: "percent", Value: 10, PerUserLimit: 1, MaxUses: new(int64(5))}})
 	if err != nil {
 		t.Fatalf("createPromocode for an addon: %v", err)
 	}

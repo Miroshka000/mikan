@@ -248,14 +248,18 @@ func TestPanelBeforeItsGateway(t *testing.T) {
 	}
 	wantServed(t, "a process without the bridge", process.bearing(t, process.token(t, omega)))
 	back()
-	took, ok := until(here.slack*gatewayMax, func() bool {
-		return look(t, addonAt(alpha), "tcp", "-timeout", "500ms", here.listener()).Reach[0].Outcome == report.Passed
-	})
+	took, ok := until(here.slack*gatewayMax, func() bool { return serves(t, alpha) })
 	if !ok {
 		t.Fatal("the panel does not serve the gateway")
 	}
 	t.Logf("the gateway is served after %s", took)
 	wantServed(t, "an addon", inside(alpha).bearing(t, inside(alpha).token(t, alpha)))
+}
+
+// serves says whether the panel's listener takes a connection of iid's now.
+func serves(t *testing.T, iid string) bool {
+	t.Helper()
+	return look(t, addonAt(iid), "tcp", "-timeout", "500ms", here.listener()).Reach[0].Outcome == report.Passed
 }
 
 // The connections of the server's own programs are counted by the panel alone: the firewall lets
@@ -355,6 +359,11 @@ func TestPanelHearsOfAStopOnTheConsole(t *testing.T) {
 		"-body", `{"method":"GET","url":"https://`+inZone("allowed")+":"+strconv.Itoa(hangPort)+`/","timeout_ms":30000}`,
 		"http://"+process.listener+"/api/v1/addon/net/fetch")
 	defer fetch.stop()
+	defer func() {
+		if last, there := fetch.next(t); t.Failed() && there {
+			t.Logf("the request was answered with %+v", last.HTTP)
+		}
+	}()
 	taken()
 
 	for _, iid := range []string{omega, gamma} {

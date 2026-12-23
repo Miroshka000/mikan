@@ -9,11 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3trust"
 	"mikan/internal/panel/addons/v3trust/v3trusttest"
+	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
 )
@@ -31,8 +33,10 @@ func TestWriteRefusesAHigherLevelThanConfirmed(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := func() time.Time { return time.Unix(1_800_000_000, 0) }
-	s := New(Deps{Store: st, Grants: v3store.NewGrants(v3auth.Hooks{}, v3store.NewHostTable(), now),
-		HostFeatures: func() []string { return slices.Collect(maps.Keys(spec.HostFeatures)) }, Log: slog.New(slog.DiscardHandler), Now: now})
+	log := slog.New(slog.DiscardHandler)
+	bot := holder.New(holder.Deps{Store: st, Settings: settings.New(st.Q), LinkCode: func(string) bool { return false }, Log: log, Now: now})
+	s := New(Deps{Store: st, Grants: v3store.NewGrants(v3auth.Hooks{}, v3store.NewHostTable(), now), Bot: bot,
+		HostFeatures: func() []string { return slices.Collect(maps.Keys(spec.HostFeatures)) }, Log: log, Now: now})
 	doc := v3trusttest.Manifest("local/mine", "1.0.0", v3trusttest.Key("me"))
 	delete(doc, "publisher")
 	doc["runtime"] = v3trusttest.Doc{"type": "external"}
