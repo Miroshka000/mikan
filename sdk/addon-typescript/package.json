@@ -1,0 +1,55 @@
+{
+  "name": "@getmikan/addon-sdk",
+  "version": "0.0.0",
+  "description": "The SDK for addons of the mikan panel: the session, the queue, the panel's API, the store, the settings and the secrets",
+  "license": "GPL-3.0-only",
+  "homepage": "https://miroshka000.github.io/mikan/addons-v3/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Miroshka000/mikan.git",
+    "directory": "sdk/addon-typescript"
+  },
+  "bugs": "https://github.com/Miroshka000/mikan/issues",
+  "keywords": [
+    "mikan",
+    "vpn",
+    "panel",
+    "addon",
+    "sdk",
+    "telegram"
+  ],
+  "type": "module",
+  "packageManager": "pnpm@11.20.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "NOTICE.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "tsc -p tsconfig.test.json && node --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "undici": "^7.30.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^5.9.3"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}
