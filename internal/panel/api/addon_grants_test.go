@@ -39,7 +39,7 @@ func TestAddonGrantsAnswerByTheirBudgets(t *testing.T) {
 	w := newV3World(t)
 	tariffs := map[int64]int64{}
 	for _, days := range []int64{0, 5, 25, 31} {
-		tariffs[days] = w.insertID(`INSERT INTO tariffs (name, duration_days, created_at) VALUES ($1, $2, 1) RETURNING id`, fmt.Sprintf("t%d", days), days)
+		tariffs[days] = w.insertID(`INSERT INTO tariffs (name, duration_days, sort, created_at) VALUES ($1, $2, 99, 1) RETURNING id`, fmt.Sprintf("t%d", days), days)
 	}
 	pool := w.insertID(`INSERT INTO traffic_pools (name, created_at) VALUES ('g', 1) RETURNING id`)
 	next := func(days int64) string { return fmt.Sprintf(`{"tariff_id": %d}`, tariffs[days]) }
