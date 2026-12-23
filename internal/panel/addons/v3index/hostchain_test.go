@@ -3,6 +3,7 @@ package v3index
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -45,6 +46,40 @@ func TestHostChainsPastASilentSource(t *testing.T) {
 			}
 		}
 		<-ctx.Done()
+	}
+}
+
+// The registry has its say on an addon of a source whose server says nothing: its docs, which revoke versions,
+// come from the disk after the time is up, when the panel has just started and holds none of them.
+func TestHostChainOfASilentSourceHasTheRegistry(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.publishAll()
+	of := []Listing{{inSource, v3trusttest.Referrals}}
+	if _, err := w.open().hostChainsRead(t, of); err != nil {
+		t.Fatal(err)
+	}
+	next := v3trusttest.Source(w.now)
+	next.Seq++
+	i := slices.IndexFunc(next.Addons, func(a v3trusttest.Addon) bool { return a.Ref == v3trusttest.Referrals })
+	next.Addons[i].Versions = append(next.Addons[i].Versions, v3trusttest.Version{Version: "9.0.0"})
+	w.publish(sourceAt, next)
+	x := w.open()
+	x.round(t.Context())
+	x.net = heldNet{w, sourceAt + "addon.acme.referrals.json", make(chan struct{}, 1), nil}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	chains, err := x.HostChains(ctx, of)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, d := range chains[0].Documents {
+		names = append(names, d.Name)
+	}
+	want := []string{"source_index", "catalog_index", "catalog_timestamp", "community_index", "addon_doc", "publisher_doc"}
+	if !errors.Is(chains[0].Err, context.DeadlineExceeded) || !slices.Equal(names, want) {
+		t.Errorf("the host is given %v, want %v: %v", names, want, chains[0].Err)
 	}
 }
 
