@@ -58,10 +58,14 @@ func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 		return
 	}
 	answer.operation = ctx.Operation().OperationID
-	if !addonWaitingOps[ctx.Operation().OperationID] {
-		release := h.d.AddonGate.calls.take(ctx.Context(), p.IID)
+	if !addonWaitingOps[answer.operation] {
+		slots, limit := &h.d.AddonGate.calls, addonCallsLimit
+		if answer.operation == addonInvoiceOp {
+			slots, limit = &h.d.AddonGate.invoices, addonInvoicesLimit
+		}
+		release := slots.take(ctx.Context(), p.IID)
 		if release == nil {
-			h.addonRefuse(ctx, v3auth.RateLimitedProblem(addonCallsLimit, addonLang(ctx)), addonCallRetry)
+			h.addonRefuse(ctx, v3auth.RateLimitedProblem(limit, addonLang(ctx)), addonCallRetry)
 			return
 		}
 		defer release()

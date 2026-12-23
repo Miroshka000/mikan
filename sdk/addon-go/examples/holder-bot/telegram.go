@@ -19,6 +19,7 @@ const (
 	answerMax     = 16 << 20
 	shortWaitMax  = 10 * time.Second // a longer wait after a 429 is left to the caller
 	callbackBytes = 64               // the most Telegram takes in callback_data
+	connections   = 32               // the panel closes those past 128 of one address, the calls of the API among them
 )
 
 // telegram calls the Bot API through the panel, which checks every call. A framework for Telegram
@@ -31,7 +32,7 @@ type telegram struct {
 // newTelegram takes what App.BotAPI gives: both are "" when the addon does not hold the bot.
 func newTelegram(base, token string) *telegram {
 	// The panel is reached directly: the proxy of the environment leads outside.
-	t := &telegram{http: &http.Client{Timeout: callTimeout, Transport: &http.Transport{}}}
+	t := &telegram{http: &http.Client{Timeout: callTimeout, Transport: &http.Transport{MaxConnsPerHost: connections, MaxIdleConnsPerHost: connections}}}
 	if token != "" {
 		t.base = base + "/bot" + token + "/"
 	}

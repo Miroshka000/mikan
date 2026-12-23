@@ -119,6 +119,19 @@ func TestAccountMoneyRefusals(t *testing.T) {
 	}
 }
 
+// Invoices that wait for a payment adapter that hangs leave the rest of the addon its calls.
+func TestHungInvoicesHoldNoOtherCall(t *testing.T) {
+	w := newPayWorld(t)
+	for range addonCallsAtOnce {
+		defer w.gate.invoices.take(t.Context(), v3IID)()
+	}
+	expect(t, "another call", w.addon(http.MethodGet, "/api/v1/addon/kv", ""), http.StatusOK, "")
+	got := w.invoice("renew", w.offer, w.mine, "stars")
+	if expect(t, "one more invoice", got, http.StatusTooManyRequests, "rate_limited"); got.value != addonInvoicesLimit {
+		t.Errorf("the limit is %q", got.value)
+	}
+}
+
 // An offer that is none, of another kind or for another's subscription is one 404, and what the shop
 // refuses tells why. Neither leaves a payment.
 func TestAccountInvoiceRefusals(t *testing.T) {

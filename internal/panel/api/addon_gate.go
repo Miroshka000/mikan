@@ -79,6 +79,8 @@ type AddonGate struct {
 	held heldBot
 	// calls are the requests at work now (addonCallsAtOnce).
 	calls callSlots
+	// invoices are those of addonInvoiceOp, which are not among calls.
+	invoices callSlots
 	// bodies are the turns of the large bodies huma decodes (addonBody).
 	bodies bodySlots
 

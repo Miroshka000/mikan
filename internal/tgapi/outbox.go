@@ -115,6 +115,7 @@ type Outbox struct {
 	paused   time.Time           // a 429 on a notice or a broadcast stops everything until then
 	chatOff  map[int64]time.Time // a 429 on a reply, or of a group, stops only that chat
 	wake     chan struct{}
+	ended    bool          // Run has given up what was left: a job added since is given up at once
 	stopped  chan struct{} // closed when Run ends
 	stopped1 sync.Once
 }
@@ -143,6 +144,13 @@ func (o *Outbox) add(j *job) {
 		j.cost = 1
 	}
 	o.mu.Lock()
+	if o.ended {
+		o.mu.Unlock()
+		if j.done != nil {
+			j.done(context.Canceled)
+		}
+		return
+	}
 	if j.key != "" {
 		if old, ok := o.byKey[j.key]; ok {
 			// Keep the older one's place: the chat waited for it already.
@@ -298,7 +306,7 @@ func (o *Outbox) Run(ctx context.Context) {
 		}
 		o.queues[p].Init()
 	}
-	o.byKey = map[string]*job{}
+	o.byKey, o.ended = map[string]*job{}, true
 	o.mu.Unlock()
 	o.stopped1.Do(func() { close(o.stopped) })
 	for _, j := range left {

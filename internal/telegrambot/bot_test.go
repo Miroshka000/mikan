@@ -176,6 +176,15 @@ func TestRefusedWordsTakenOut(t *testing.T) {
 	}
 }
 
+// An answer to a press the proxy refuses for its pace goes again: the button would spin on.
+func TestAnswerAfterABurst(t *testing.T) {
+	s := newStage(t)
+	menu, from := s.menu(), s.tg.Count()
+	s.tg.Refuse("answerCallbackQuery", refusal(http.StatusTooManyRequests, "Too Many Requests: retry after 0"), 1)
+	s.press(menu, "m")
+	s.done(from, "answerCallbackQuery", 1)
+}
+
 // The proxy does not reach Telegram for a moment: the same screen goes again, in its place.
 func TestScreenAfterNoAnswer(t *testing.T) {
 	s := newStage(t)

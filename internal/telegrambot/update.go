@@ -2,10 +2,14 @@ package telegrambot
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/bot"
 
+	"mikan/internal/pace"
 	"mikan/internal/tgapi"
 )
 
@@ -35,13 +39,32 @@ func (b *Bot) Update(ctx context.Context, up tgapi.Update, acc string, link *bot
 // onPress puts the screen of the button in the place of the message it is under. The spinner on
 // the button stops at once.
 func (b *Bot) onPress(ctx context.Context, acc string, q *tgapi.CallbackQuery) {
-	b.d.Go(func() { _ = b.d.Client.Answer(ctx, q.ID, "") })
+	b.d.Go(func() { b.answer(ctx, q.ID) })
 	o := order{asker: asker{acc: acc, chat: q.Message.Chat.ID}, message: q.Message.MessageID, data: q.Data}
 	// What a tap changes happens now, only its screen may wait.
 	if r, arg := b.routeOf(q.Data); r.act != nil {
 		o.data, o.notice, o.from = b.act(ctx, o.asker, r, arg)
 	}
 	b.show(ctx, o)
+}
+
+// answerTries and answerWaitMax bound the answer to a press: one that comes later stops no spinner.
+const (
+	answerTries   = 3
+	answerWaitMax = 5 * time.Second
+)
+
+// answer stops the spinner of a press. In a burst of them the proxy refuses some for a moment.
+func (b *Bot) answer(ctx context.Context, press string) {
+	for range answerTries {
+		var refused *tgapi.APIError
+		if err := b.d.Client.Answer(ctx, press, ""); !errors.As(err, &refused) || refused.Code != http.StatusTooManyRequests || refused.RetryAfter > answerWaitMax {
+			return
+		}
+		if !pace.Sleep(ctx, refused.RetryAfter) {
+			return
+		}
+	}
 }
 
 // act does what a tap changes and tells which screen comes after it.

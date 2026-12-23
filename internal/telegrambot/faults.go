@@ -88,6 +88,8 @@ func mentions(words, host string) bool {
 
 // fault shows on the addon's card, once, that the panel refuses the admin's words name.
 func (b *Bot) fault(name string) {
+	b.telling.Lock()
+	defer b.telling.Unlock()
 	b.mu.Lock()
 	known := b.faulty[name]
 	b.faulty[name] = true
@@ -109,6 +111,8 @@ func (b *Bot) fault(name string) {
 // mended takes off the card the words over says there is no more to complain of: they went through after
 // all, or the admin has none such now.
 func (b *Bot) mended(over func(name string) bool) {
+	b.telling.Lock()
+	defer b.telling.Unlock()
 	b.mu.Lock()
 	var names []string
 	for name := range b.faulty {

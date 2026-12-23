@@ -217,6 +217,20 @@ func TestOutboxWaitsOutFloodControl(t *testing.T) {
 	}
 }
 
+// A job that comes once Run has ended is given up at once, as those that waited are: whoever waits for it
+// is told.
+func TestOutboxAfterItsEnd(t *testing.T) {
+	o := NewOutbox(NewClient("http://127.0.0.1:0", "1:test", nil), DefaultLimits, time.Now, nil, nil)
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	o.Run(ctx)
+	var ended error
+	o.Notice(1, func(context.Context, *Client) error { t.Error("it is sent"); return nil }, func(err error) { ended = err })
+	if !errors.Is(ended, context.Canceled) || !o.Idle() {
+		t.Errorf("it is told %v, idle %t", ended, o.Idle())
+	}
+}
+
 // A user who blocked the bot is dropped at once, not retried.
 func TestOutboxBlocked(t *testing.T) {
 	s, c := newSink(t)

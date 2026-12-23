@@ -23,6 +23,7 @@ type Bot struct {
 	setting bool
 	retryAt time.Time
 	faulty  map[string]bool // the admin's words the panel refused, as the card tells
+	telling sync.Mutex      // held over a change of faulty and what the card is told of it, before mu
 
 	told  toldNotices
 	kassa chan struct{} // the places of the invoices that wait for a payment addon
