@@ -21,7 +21,7 @@ const toolTimeout = 2 * time.Minute
 func runTool(stdin, name string, args ...string) (stdout, stderr string, code int, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), toolTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: the tool is named in its store_*.go.
 	cmd.Env = Environ()
 	cmd.Stdin = strings.NewReader(stdin)
 	var out, errs bytes.Buffer
