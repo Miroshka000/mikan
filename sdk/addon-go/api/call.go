@@ -85,7 +85,7 @@ func keyOf(ctx context.Context, op *Operation) (string, error) {
 		return "", errors.New("the name of WithKey is a letter or _ and up to 63 of A-Z a-z 0-9 _ . -")
 	}
 	current := item.From(ctx)
-	key := ""
+	var key string
 	switch {
 	case named && current == nil:
 		key = item.NamedOutside(name)
