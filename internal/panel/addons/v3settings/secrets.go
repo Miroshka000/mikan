@@ -55,9 +55,10 @@ func manifestsOf(builds []build) []*manifest.Manifest {
 	return manifests
 }
 
-// takesPayments: one of builds is a payment adapter (contributes.payment).
+// takesPayments: one of builds is a payment adapter by its grant, whatever its manifest says of it
+// (v3auth.ProvidesPayments).
 func takesPayments(builds []build) bool {
-	return slices.ContainsFunc(builds, func(b build) bool { return b.manifest.Contributes.Payment != nil })
+	return slices.ContainsFunc(builds, func(b build) bool { return b.install.Grant.PaymentProvider })
 }
 
 // offer asks the addon what it makes of c. It hears which of its secrets would have a value, and
