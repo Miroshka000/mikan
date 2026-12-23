@@ -9,7 +9,9 @@ import (
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/promo"
 	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/store/storetest"
 )
 
 // balanceEnv: the balance on in dollars at 95 ₽ for 1 $, top-ups from 1 $ to 100 $.
@@ -76,6 +78,46 @@ func TestTopup(t *testing.T) {
 	}
 	if topups != 2 {
 		t.Fatalf("the account is told of each decision: %d", topups)
+	}
+}
+
+// What an addon does to a draft is one transaction the companion of its call goes with
+// (store.Companion): a companion that refuses leaves the draft as it was, and a call that finds
+// no draft is refused with nothing for the companion to keep.
+func TestTopupDraftChangesWithItsCompanion(t *testing.T) {
+	e := balanceEnv(t)
+	for i, c := range []struct {
+		name   string
+		change func(ctx context.Context, tgID int64) error
+		left   bool // the draft is there after it
+	}{
+		{"its amount", func(ctx context.Context, tgID int64) error { return firstErr(e.s.SetTopupAmount(ctx, tgID, 2500)) }, true},
+		{"cancelled", e.s.CancelTopup, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx, tgID := context.Background(), int64(700+i)
+			none := &storetest.Companion{}
+			if err := c.change(store.WithCompanion(ctx, none), tgID); !errors.Is(err, ErrTopupNone) || none.Commits != 0 {
+				t.Errorf("without a draft: %v, the companion was told of %d commits", err, none.Commits)
+			}
+			before, err := e.s.StartTopup(ctx, tgID, 0)
+			must(t, err)
+			refused := errors.New("refused")
+			refusing := &storetest.Companion{OnCommit: func(context.Context, *db.Queries) error { return refused }}
+			if err := c.change(store.WithCompanion(ctx, refusing), tgID); !errors.Is(err, refused) {
+				t.Errorf("refused by the companion: %v", err)
+			}
+			if after, ok := e.s.TopupDraft(ctx, tgID); !ok || after != before {
+				t.Errorf("refused by the companion, the draft is %+v, was %+v", after, before)
+			}
+			done := &storetest.Companion{}
+			if err := c.change(store.WithCompanion(ctx, done), tgID); err != nil || done.Commits != 1 {
+				t.Errorf("%v, the companion was told of %d commits, want 1", err, done.Commits)
+			}
+			if _, ok := e.s.TopupDraft(ctx, tgID); ok != c.left {
+				t.Errorf("a draft after it: %v, want %v", ok, c.left)
+			}
+		})
 	}
 }
 

@@ -554,7 +554,7 @@ func (h *handlers) unlinkTelegram(ctx context.Context, in *userIDInput) (*struct
 	if _, err := h.d.Users.Get(ctx, in.ID); err != nil {
 		return nil, mapDomainErr(err)
 	}
-	if err := h.d.Store.Q.UnlinkTg(ctx, in.ID); err != nil {
+	if _, err := h.d.Store.Q.UnlinkTg(ctx, in.ID); err != nil {
 		return nil, err
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "user.unlink_telegram", "user", strconv.FormatInt(in.ID, 10), nil)

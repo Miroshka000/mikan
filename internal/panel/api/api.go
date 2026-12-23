@@ -410,7 +410,11 @@ func logInternal(log *slog.Logger, status int, err error) {
 	log.Error("api internal error", "status", status, "err", err)
 }
 
-func New(d Deps) (http.Handler, huma.API, error) {
+func New(d Deps) (http.Handler, huma.API, error) { return newAPI(d, (*handlers).middleware) }
+
+// newAPI is New with the gate every request passes before its handler; a test lets one in past
+// the credentials.
+func newAPI(d Deps, gate func(h *handlers, ctx huma.Context, next func(huma.Context))) (http.Handler, huma.API, error) {
 	hideInternal(d.Log)
 	mux := http.NewServeMux()
 	api := newMarkedAPI(mux, Config(d.Version))
@@ -421,7 +425,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h := &handlers{d: d, api: api, dummyHash: dummy, hashSem: make(chan struct{}, 4), pending: map[int64]pendingTOTP{},
 		passkeyAdd: map[int64]passkeyCeremony{}, passkeyLogins: map[string]passkeyCeremony{},
 		githubStates: map[string]githubState{}, identityTickets: map[string]identityTicket{}, telegramLinks: map[int64]time.Time{}, telegramUsed: map[string]time.Time{}}
-	api.UseMiddleware(h.middleware)
+	api.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) { gate(h, ctx, next) })
 	h.registerAuth()
 	h.registerPasskeys()
 	h.registerIdentities()

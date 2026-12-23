@@ -17,17 +17,19 @@ import (
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
 )
 
-// actionCall is a call of testdata/action_calls.json, made by the admin's session: an
-// operation some scope opens to an addon and that changes something. A string of path or body
-// that starts with $ stands for a fixture (actionFixtures).
+// actionCall is a call of testdata/action_calls.json, made by the admin's session or by an
+// addon: an operation some scope opens to an addon and that changes something. A string of path
+// or body that starts with $ stands for a fixture (actionFixtures).
 type actionCall struct {
 	Op     string            `json:"op"`
-	Case   string            `json:"case"` // tells the calls of one operation apart
+	Case   string            `json:"case"`  // tells the calls of one operation apart
+	Addon  bool              `json:"addon"` // an addon makes it: the one way to an operation of addon_api.yaml
 	Path   map[string]string `json:"path"`
 	Body   any               `json:"body"`
 	Status int               `json:"status"` // 4xx: a call refused by what the panel holds
@@ -73,6 +75,10 @@ func loadActionCalls(t *testing.T) []actionCall {
 // its change in one transaction, or nothing holds the two together.
 var actionsWithoutTransaction = []string{"check-node", "check-node-geo", "check-node-regions", "check-node-russia", "reset-user-connections"}
 
+// needsActionCall: the operation changes something under a scope of an addon. Those of
+// addon_api.yaml, which addons alone call, are among them: invoices, top-ups and the balance.
+func needsActionCall(mark addonauth.Mark) bool { return mark.Idempotency && mark.Scope != "" }
+
 // Every operation that a scope opens to addons and that changes something has a call in the
 // table, so that TestActionIsOneTransaction runs it: a new one fails here until it has.
 func TestActionCallsCoverTheContract(t *testing.T) {
@@ -85,6 +91,9 @@ func TestActionCallsCoverTheContract(t *testing.T) {
 		if (c.Transactions == nil) != (c.Why == "") {
 			t.Errorf("%s: transactions and why go together", c.name())
 		}
+		if mustMark(t, c.Op).AddonOnly && !c.Addon {
+			t.Errorf("%s: only an addon calls it, the call needs addon: true", c.name())
+		}
 		if c.refused() {
 			continue
 		}
@@ -95,14 +104,18 @@ func TestActionCallsCoverTheContract(t *testing.T) {
 	}
 	for id := range registeredOps(t) {
 		mark, _ := addonauth.MarkOf(id)
-		changes := mark.Idempotency && mark.Scope != "" && !mark.AddonOnly
-		if changes != inTable[id] {
+		if changes := needsActionCall(mark); changes != inTable[id] {
 			t.Errorf("%s: changes something under a scope of an addon: %v, has a call in testdata/action_calls.json: %v", id, changes, inTable[id])
 		}
 		delete(inTable, id)
 	}
 	for id := range inTable {
 		t.Errorf("%s of testdata/action_calls.json is no operation of the panel", id)
+	}
+	for _, id := range []string{"credit-account-balance", "update-account-topup", "unlink-user"} {
+		if !needsActionCall(mustMark(t, id)) {
+			t.Errorf("%s would be registered without a call in testdata/action_calls.json", id)
+		}
 	}
 	if got := slices.Sorted(maps.Keys(without)); !slices.Equal(got, actionsWithoutTransaction) {
 		t.Errorf("without a transaction: %v, the closed list is %v", got, actionsWithoutTransaction)
@@ -176,6 +189,9 @@ func (w *actionWorld) prepare(t *testing.T, c actionCall) preparedCall {
 	mark := mustMark(t, c.Op)
 	a := preparedCall{w: w, c: c, method: mark.Method, path: f.path(mark.Path, c.Path), body: f.fill(c.Body)}
 	for param := range c.Path {
+		if param == accountParam {
+			continue // the middleware holds it to the interaction (addonInteraction)
+		}
 		others := maps.Clone(c.Path)
 		others[param] = "999999999"
 		a.missing = append(a.missing, f.path(mark.Path, others))
@@ -189,7 +205,11 @@ func (a preparedCall) run(t *testing.T, path string, companion store.Companion) 
 	t.Helper()
 	a.w.clock.Add(int64(speedTestCooldown / time.Second)) // the speed test of a node waits that long after another
 	a.w.trace.Take()
-	got := a.w.send(store.WithCompanion(context.Background(), companion), t, a.method, path, a.body)
+	ctx := store.WithCompanion(context.Background(), companion)
+	if a.c.Addon {
+		ctx = v3auth.WithAddonListener(ctx)
+	}
+	got := a.w.send(ctx, t, a.method, path, a.body)
 	committed, outside := a.w.trace.Take()
 	for _, s := range outside {
 		if s.Writes {
