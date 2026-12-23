@@ -171,6 +171,13 @@ func TestAddonFieldsOutsideScope(t *testing.T) {
 	_, err = h.updateInbound(addonCtx(false, "inbounds:write"), &inbound)
 	wantNever(t, err, "body.outbound")
 
+	var template createUserTemplateInput
+	template.Body.Name, template.Body.TariffID, template.Body.Note = "Office", 1, "n"
+	_, err = h.createUserTemplate(addonCtx(false, "org:write"), &template)
+	wantNever(t, err, "body.note")
+	_, err = h.updateUserTemplate(addonCtx(false, "org:write"), &putUserTemplateInput{ID: 1, Body: template.Body})
+	wantNever(t, err, "body.note")
+
 	user = patchUserInput{}
 	user.Body.Name, user.Body.Tags = &name, &[]string{"vip"}
 	if err := addonFieldsOnly(addonCtx(false, "users:write"), user.Body, addonUserWriteFields); err != nil {

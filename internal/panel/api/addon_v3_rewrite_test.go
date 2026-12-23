@@ -26,17 +26,18 @@ type rewrite struct {
 	back                  func(read any) jsonObject
 }
 
-// neverSent are the fields of the writes no read shows: a secret left out is kept.
-var neverSent = []string{"update-routing-outbound.secret", "update-routing-outbound.clear_secret"}
+// neverSent are the fields of the writes no body needs: a secret or the admin's note, which no read
+// shows, is kept when left out, and the fingerprint of a host is deprecated and not used.
+var neverSent = []string{"update-routing-outbound.secret", "update-routing-outbound.clear_secret", "update-user-template.note", "update-inbound-host.fingerprint"}
 
 // An addon that writes back what it read changes nothing (step 7, part A8): each object of
-// traffic-control:write and pages:write is replaced whole, so a field a class cuts out of the
-// read would be erased by the write. Every field of the writes is set somewhere in this world,
-// or its loss would go unseen.
+// traffic-control:write and pages:write and a template of clients (org:write) is replaced whole,
+// so a field a class cuts out of the read would be erased by the write. Every field of the writes
+// is set somewhere in this world, or its loss would go unseen.
 func TestAddonV3WritingBackWhatItReadChangesNothing(t *testing.T) {
 	w := newAnswersWorld(t)
 	sent := map[string]bool{}
-	for _, r := range slices.Concat(w.trafficRewrites(), w.routingRewrites(), w.pageRewrites()) {
+	for _, r := range slices.Concat(w.trafficRewrites(), w.routingRewrites(), w.pageRewrites(), w.templateRewrites()) {
 		t.Run(r.name, func(t *testing.T) {
 			before := w.seenByAdmin(t, r.read)
 			got := w.addon(http.MethodGet, r.read, "")
@@ -398,6 +399,17 @@ func (w *answersWorld) pageRewrites() []rewrite {
 			back: ofItem(doc, pick("title", "emoji", "body", "i18n", "platform", "published"))},
 		{name: "instruction order", op: "order-sub-docs", read: docs, write: docs + "/order", back: column("ids", "id")},
 	}
+}
+
+// templateRewrites are a template of clients with every field it has, the admin's note among them.
+func (w *answersWorld) templateRewrites() []rewrite {
+	w.t.Helper()
+	const templates = "/api/v1/user-templates"
+	id := w.create(templates, jsonObject{"name": "Reseller", "name_pattern": "reseller-{n}", "tariff_id": w.tariff, "traffic_limit": 1 << 30, "device_limit": 2, "ip_limit": 3,
+		"speed_limit": 50, "term_days": 30, "starts_on_connect": true, "folder_id": w.folder, "group_id": w.group, "tags": []string{"eu"}, "note": "paid by the office"})
+	return []rewrite{{name: "template of clients", op: "update-user-template", read: templates, write: fmt.Sprintf("%s/%d", templates, id),
+		back: ofItem(id, pick("name", "name_pattern", "tariff_id", "traffic_limit", "device_limit", "ip_limit", "speed_limit", "term_days", "starts_on_connect", "folder_id",
+			"group_id", "tags", "note"))}}
 }
 
 // wholePage is a page's document with every setting it has.

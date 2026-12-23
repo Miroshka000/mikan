@@ -26,11 +26,13 @@ const openAPIClassPrefix = "openapi."
 // neverOpenClasses close a field to every addon, so what lies under it is never projected.
 var neverOpenClasses = []spec.FieldClass{spec.FieldAdmin, spec.FieldSecret}
 
-// sensitiveName is the name of a field that may hold an address, a port, a credential or a text
-// with one. ip is a word of the name (description and skipped hold no address); the last names
-// are whole ones (auto_port and listeners say neither a port nor where the server listens).
+// sensitiveName is the name of a field that may hold an address, a port, a credential, who a
+// person is or a text with any of them. ip is a word of the name (skipped holds no address); the
+// last names are whole ones (auto_port and listeners say neither a port nor where the server
+// listens).
 var sensitiveName = regexp.MustCompile(`address|host|key|token|secret|password|uuid|url|config|body|(^|_)ip(s|v4|v6)?(_|$)|` +
-	`^(ports?|servers?|server_names?|dest|domains?|networks|snis?|listen|link|error|username|note)$`)
+	`^(ports?|servers?|server_names?|dest|domains?|networks|snis?|listen|link|error|username|note|` +
+	`tg_id|tg_username|user_name|device_name|label|photo|description|text|agent)$`)
 
 // Every schema an addon's answers reach through fields it may see is in fields.yaml with each
 // of its fields (§4.5: x-mikan-class on every field an addon sees), and every such answer names
@@ -156,20 +158,20 @@ func TestAddonClassesAreOfRealFields(t *testing.T) {
 	}
 }
 
-// A public field is seen by every addon of the answer's scope, so one named as an address or a
-// secret says in openSensitiveFile why it is neither or why the scope is meant to see it: the
-// other tests catch a wrong class only by the values their worlds have. An exception for one scope
-// of the official and verified addons ends where another scope reaches the schema.
+// A public field is seen by every addon of the answer's scope, so one named as an address, a
+// secret or a person's data says in openSensitiveFile why it is none or why the scope is meant to
+// see it: the other tests catch a wrong class only by the values their worlds have. An exception
+// for one scope of the official and verified addons ends where another scope reaches the schema.
 func TestAddonOpenSensitiveFieldsHaveReasons(t *testing.T) {
 	reasons, open, walks := readOpenSensitive(t), openSensitiveFields(), walkAnswers(t)
 	for _, field := range open {
 		if reasons[field].why == "" {
-			t.Errorf("%s is public in fields.yaml while its name says an address or a secret: give it a stricter class, or its reason in %s", field, openSensitiveFile)
+			t.Errorf("%s is public in fields.yaml while its name says an address, a secret or a person's data: give it a stricter class, or its reason in %s", field, openSensitiveFile)
 		}
 	}
 	for _, field := range slices.Sorted(maps.Keys(reasons)) {
 		if !slices.Contains(open, field) {
-			t.Errorf("%s: %s is no public field named as an address or a secret, drop the line", openSensitiveFile, field)
+			t.Errorf("%s: %s is no public field with such a name, drop the line", openSensitiveFile, field)
 		}
 		only := reasons[field].scope
 		if only == "" {

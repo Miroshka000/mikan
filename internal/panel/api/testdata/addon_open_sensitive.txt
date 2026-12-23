@@ -1,7 +1,8 @@
 # Public fields of the answers to addons (spec/addons/fields.yaml) whose names say an address,
-# a port, a credential or a text that may hold one: "Schema.field: why any addon of the answer's
-# scope may see it". "Schema.field @scope: why" is an exception of that scope alone, one of the
-# official and verified addons: no answer under another scope may reach the schema.
+# a port, a credential, who a person is or a text that may hold any of them: "Schema.field: why
+# any addon of the answer's scope may see it". "Schema.field @scope: why" is an exception of that
+# scope alone, one of the official and verified addons: no answer under another scope may reach
+# the schema.
 # TestAddonOpenSensitiveFieldsHaveReasons holds the list to the classes. A review reads it line by
 # line: the other tests catch a field public by mistake only by the values their worlds have.
 
@@ -16,6 +17,7 @@ CascadeExit.auto_ipv6: a flag, which family is tried first
 CascadeExit.ipv6_ready: a flag, both nodes have IPv6
 CascadeExit.transport_ip_version: the family of the link, not an address
 CustomFieldView.key: the name of the admin's own field in custom_fields
+CustomFieldView.label: the name of the admin's own field, no value of it
 EgressOutbound.has_secret: a flag, the secret itself is in no answer
 EgressOutbound.ip_version: the family the node reaches the proxy by
 GeoAnswer.error: one of timeout, limited, failed
@@ -35,6 +37,7 @@ SubOrderItem.host_id: the id of an inbound's host
 SubPreview.body_cut: a flag, the body itself is of class admin
 SubPreviewLeft.host_id: the id of an inbound's host
 SubPreviewLeft.host_name: the server's name in the apps, not where it is
+SubRuleLimits.text: a number, how long the text of a rule may be
 TariffView.ip_limit: how many addresses at once
 TariffView.servers: ids of nodes and inbounds
 UserTemplateView.ip_limit: how many addresses at once
@@ -49,9 +52,12 @@ InboundView.dest: the site REALITY borrows, or the server's own one on its loopb
 InboundView.port: inbounds:write changes the port
 InboundView.server_names: inbounds:write changes the SNI; with the server's own site it is the server's domain, which the subscribers' apps send in the clear
 PaymentView.error: a code of the panel or up to 120 letters of the provider's refusal, without secrets (billing.errCode)
+PromoCodeView.description: what the code is for, which promo:write writes
+TariffView.description: the text of the tariff its buyers read
 
 # traffic-control:write (ov): the scope replaces the object whole, so what it could not read it
 # would erase on writing back what it read.
+Action.text @traffic-control:write: put-sub-rules replaces the rules whole; the text a rejected app shows
 EgressFilter.domains @traffic-control:write: update-filters replaces the filter whole
 EgressFilter.networks @traffic-control:write: update-filters replaces the filter whole; where clients may not go, not where the panel's servers are
 EgressFilter.ports @traffic-control:write: update-filters replaces the filter whole
@@ -72,23 +78,33 @@ HostView.port @traffic-control:write: update-inbound-host replaces the host whol
 HostView.sni @traffic-control:write: update-inbound-host replaces the host whole
 HostView.snis @traffic-control:write: update-inbound-host replaces the host whole
 IngressFilter.networks @traffic-control:write: update-filters replaces the filter whole; whom the nodes let in or keep out
+RoutingProfile.description @traffic-control:write: update-routing-profile replaces the profile whole
 RoutingRule.note @traffic-control:write: update-routing-rule replaces the rule whole
 RuleMatch.domain_keywords @traffic-control:write: update-routing-rule replaces the rule whole
 RuleMatch.domains @traffic-control:write: update-routing-rule replaces the rule whole
 RuleMatch.ip_cidrs @traffic-control:write: update-routing-rule replaces the rule whole; where the traffic goes, not where a server is
 SiteFilterOverride.domain @traffic-control:write: the admin's rule for a subscription, which set-site-filter sets; not a site it went to
+SubAppsView.text @traffic-control:write: put-sub-apps replaces the setting whole; the text a blocked app shows
 SubOrderItem.address @traffic-control:write: the address the same scope reads and writes as HostView.address
 SubOrderItem.port @traffic-control:write: the port the same scope reads and writes as HostView.port
+SubRuleTest.text @traffic-control:write: the text of the rule that matched, Action.text
+SubSnippetView.description @traffic-control:write: the caption of a snippet, which the scope writes
 
 # pages:write (ov): the page anyone sees at the panel's address, replaced whole.
+AppDownload.label @pages:write: a download button of the subscription page
 AppDownload.url @pages:write: a download button of the subscription page
+BlockText.text @pages:write: the text of a block of the page
 CatalogApp.link @pages:write: the pattern of an app's link with {url} in it, no subscriber's link
 CatalogApp.note @pages:write: the caption under an app of the page
 DocText.body @pages:write: the text of an instruction of the subscription page
 GroupPageView.config @pages:write: the document of a group's page
+LabelText.label @pages:write: the caption of a button of the page
 NoteText.note @pages:write: the caption under an app of the page
 OwnApp.link @pages:write: the pattern of an app's link with {url} in it, no subscriber's link
 OwnPlatform.note @pages:write: the caption under an app of the page
+PageBlock.text @pages:write: the text of a block of the page
+PageLink.label @pages:write: the caption of a button of the page
 PageLink.url @pages:write: a button of the subscription page
+PageOG.description @pages:write: the text a messenger shows under a link to the page
 SubDocView.body @pages:write: the text of an instruction of the subscription page
 SubPageView.config @pages:write: the document of the subscription page
