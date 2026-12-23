@@ -3,6 +3,7 @@
 package driver
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,6 +22,9 @@ const (
 	endMax  = 15 * time.Second
 )
 
+// lockWait is how long a command of mikan's that has the lock may take to be done.
+const lockWait = 30 * time.Second
+
 // holdLock holds the lock every command of mikan's waits for, as an update does for as long as two
 // hours.
 func holdLock(t *testing.T) (release func()) {
@@ -29,11 +33,15 @@ func holdLock(t *testing.T) (release func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		t.Fatal(err)
-	}
 	release = func() { _ = file.Close() } // a second time, at the end of the test, is no news
 	t.Cleanup(release)
+	// With the panel itself here, a run it has woken the host for may have the lock still.
+	if _, ok := until(here.slack*lockWait, func() bool {
+		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		return !errors.Is(err, syscall.EWOULDBLOCK)
+	}); !ok || err != nil {
+		t.Fatalf("the lock of mikan's commands is not to be had: %v", err)
+	}
 	return release
 }
 
@@ -203,43 +211,49 @@ func TestStopTimer(t *testing.T) {
 // the one before: a run takes what is asked for while it lasts.
 func TestStopsInARow(t *testing.T) {
 	needs(t, systemd)
+	ready(t)
+	oftenerThanAllowed(t, "mikan-addon-stop", here.panelFile(filepath.Join(v3host.StopDir, delta)), func(string) error { return ours.stop(delta) })
+	if !isDropped(addrOf(t, delta)) {
+		t.Error("the installation is not cut off")
+	}
+}
+
+// oftenerThanAllowed has the path unit called name start its service more often than systemd lets a unit
+// start by itself. ask puts the request there, and each waits for the run of the one before.
+func oftenerThanAllowed(t *testing.T, name, request string, ask func(request string) error) {
+	t.Helper()
 	const (
-		service = "mikan-addon-stop.service"
 		// DefaultStartLimitBurst and DefaultStartLimitIntervalSec of systemd.
 		allowed = 5
 		within  = 10 * time.Second
 	)
-	ready(t)
-	request := here.panelFile(filepath.Join(v3host.StopDir, delta))
-	stop := func() {
+	service, path := name+".service", name+".path"
+	wake := func() {
 		t.Helper()
-		if err := ours.stop(delta); err != nil {
+		if err := ask(request); err != nil {
 			t.Fatal(err)
 		}
 		if _, ok := until(30*time.Second, func() bool {
 			_, err := os.Lstat(request)
 			return os.IsNotExist(err) && run(t, "systemctl", "show", "-p", "ActiveState", "--value", service) == "inactive"
 		}); !ok {
-			t.Fatalf("the stop is not carried out: %s", run(t, "systemctl", "show", "-p", "ActiveState,Result", service, "mikan-addon-stop.path"))
+			t.Fatalf("the request is not carried out: %s", run(t, "systemctl", "show", "-p", "ActiveState,Result", service, path))
 		}
 	}
-	stop()
+	wake()
 	run(t, "systemctl", "reset-failed", service) // it counts the starts from nothing
 	began := time.Now()
 	for range allowed + 1 {
-		stop()
+		wake()
 	}
 	if took := time.Since(began); took > within {
-		t.Fatalf("%d stops took %s: systemd allows that without a word of the unit's", allowed+1, took)
+		t.Fatalf("%d runs took %s: systemd allows that without a word of the unit's", allowed+1, took)
 	}
 	for range 2 {
-		stop()
+		wake()
 	}
-	run(t, "systemctl", "is-active", "mikan-addon-stop.path")
+	run(t, "systemctl", "is-active", path)
 	if result := run(t, "systemctl", "show", "-p", "Result", "--value", service); result != "success" {
 		t.Errorf("the last run of %s ends as %s", service, result)
-	}
-	if !isDropped(addrOf(t, delta)) {
-		t.Error("the installation is not cut off")
 	}
 }

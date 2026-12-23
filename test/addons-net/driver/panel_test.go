@@ -40,7 +40,7 @@ type addon struct {
 type panel interface {
 	// install has these installations running, and no others.
 	install(addons ...addon) error
-	// want asks for them and waits for no more than the host's answer to it (mikan addon apply).
+	// want asks for them and waits until the host has applied it, and for no more than that.
 	want(addons ...addon) error
 	// stop asks for an emergency stop and does not wait for it.
 	stop(iid string) error
