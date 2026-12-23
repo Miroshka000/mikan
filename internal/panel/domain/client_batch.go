@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/store/db"
 )
 
@@ -135,29 +136,44 @@ func (s *Users) CreateClient(ctx context.Context, name, contact string, spec Cli
 // CreateMany makes a client of spec for each of names (BatchNames), in one transaction: all
 // of them or none. None is made under a name another client has (NamesTakenError): a client
 // the admin names alone may share one, a batch would only hide its own among the others.
-// The slots are taken for all of them at once.
+// The slots are taken for all of them at once. An addon is not told whether a name is taken, by a
+// refusal or by the wait for one who holds the name: that would tell it who is a subscriber, and
+// its clients share the name.
 func (s *Users) CreateMany(ctx context.Context, names []string, spec ClientSpec) ([]db.User, error) {
 	if err := s.RefillFor(ctx, len(names)); err != nil {
 		return nil, err
 	}
 	var out []db.User
-	err := s.makeUsers(ctx, func(q *db.Queries) error {
-		// Two batches at once (or a batch and an import) cannot both find a name free.
-		if err := q.LockUserNames(ctx, names); err != nil {
-			return err
-		}
-		taken, err := q.TakenUserNames(ctx, names)
-		if err != nil {
-			return err
-		}
-		if len(taken) > 0 {
-			return &NamesTakenError{Names: firstTaken(names, taken)}
+	err := s.makeUsers(ctx, func(q *db.Queries) (err error) {
+		if action.By(ctx) != action.Addon {
+			if err := holdFreeNames(ctx, q, names); err != nil {
+				return err
+			}
 		}
 		out, err = s.createClients(ctx, q, names, "", spec)
 		return err
 	})
 	return out, err
 }
+
+// holdFreeNames keeps names for q's transaction and refuses those other clients have: two batches
+// at once (or a batch and an import) cannot both find a name free.
+func holdFreeNames(ctx context.Context, q *db.Queries, names []string) error {
+	if err := q.LockUserNames(ctx, names); err != nil {
+		return err
+	}
+	taken, err := q.TakenUserNames(ctx, names)
+	if err != nil {
+		return err
+	}
+	if len(taken) > 0 {
+		return &NamesTakenError{Names: firstTaken(names, taken)}
+	}
+	return nil
+}
+
+// objectUser is the kind of a subscription an action made (package action).
+const objectUser = "user"
 
 // createClients makes a client of spec for each of names on q's transaction. The tariff, its
 // word on the wait, the folder and the group are read once for all of them; the limits over
@@ -180,6 +196,7 @@ func (s *Users) createClients(ctx context.Context, q *db.Queries, names []string
 	if err != nil {
 		return nil, err
 	}
+	action.Spend(ctx, action.Subscriptions, int64(len(names)))
 	own := spec.overTariff(t)
 	out := make([]db.User, 0, len(names))
 	for _, name := range names {
@@ -188,6 +205,7 @@ func (s *Users) createClients(ctx context.Context, q *db.Queries, names []string
 		if err != nil {
 			return nil, err
 		}
+		action.Created(ctx, objectUser, u.ID)
 		out = append(out, u)
 	}
 	if err := s.place(ctx, q, out, spec); err != nil {
@@ -220,6 +238,9 @@ func lockPlace(ctx context.Context, q *db.Queries, spec ClientSpec) error {
 // tariff's word on the wait is read here, once for the whole batch.
 func clientInput(ctx context.Context, q *db.Queries, t db.Tariff, contact string, spec ClientSpec) (CreateInput, error) {
 	in := CreateInput{Contact: contact, Note: spec.Note, Tags: spec.Tags, TariffID: t.ID, StartsOnConnect: spec.StartsOnConnect}
+	if action.By(ctx) == action.Addon {
+		in.Source = UserFromAddon
+	}
 	if spec.TermDays != nil {
 		in.TermDays = sql.NullInt64{Int64: *spec.TermDays, Valid: true}
 	}

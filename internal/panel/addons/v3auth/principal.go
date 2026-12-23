@@ -41,6 +41,9 @@ type Principal struct {
 	// Allowlists are the ids an allowlist budget of a scope lets through, by scope and budget
 	// (users:create: tariffs). A list the admin left empty, or none, lets nothing through.
 	Allowlists map[string]map[string][]int64
+	// Ranges are the bounds of the range budgets by scope and budget (catalog:write:
+	// price_per_30d_bounds). A currency without bounds takes no price.
+	Ranges map[string]map[string]PriceRanges
 	// Segments are the predicates of the permissions with objects segment, by scope.
 	Segments map[string]Segment
 	// ContactsWindow is how far back a contact opens the account (§4.1, contacts.window_days).
