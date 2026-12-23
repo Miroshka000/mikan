@@ -389,6 +389,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/addon-installs/{iid}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Что делал аддон
+         * @description Изменения, чтения персональных данных, отказы, сообщения бота и хосты за период, расход бюджетов сейчас. Тел запросов и значений секретов здесь нет. Имена хостов и подробности изменений приходят от аддона: показывайте их простым текстом, без ссылок. Удалённая установка — 404.
+         */
+        get: operations["get-addon-activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon-installs/{iid}/alerts": {
         parameters: {
             query?: never;
@@ -519,6 +539,26 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/egress-limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Предел трафика аддона наружу
+         * @description Действует со следующего соединения, и для прокси, и для `net/fetch`. Снизить можно всегда. Выше предела уровня — 422 `egress_above_tier`. Поднять сниженный предел или вернуть предел уровня у аддона с правами `crit` — с паролем и кодом 2FA. Предел тем временем изменили — 409 `permissions_changed`.
+         */
+        patch: operations["set-addon-egress-limit"];
         trace?: never;
     };
     "/api/v1/addon-installs/{iid}/grant": {
@@ -6419,6 +6459,29 @@ export interface components {
             /** @description host_not_stopped — сервер не подтвердил, что остановил аддон: права у него уже отобраны, но процесс может ещё работать; bot_holder — аддон держал бота, и бот молчит, пока он не работает; payment_adapter — аддон принимал оплату, и его способ оплаты пока недоступен */
             warnings: ("host_not_stopped" | "bot_holder" | "payment_adapter")[];
         };
+        AddonActivityView: {
+            /** @description Бюджеты прав с окном от часа и их расход сейчас */
+            budgets: components["schemas"]["AddonBudgetView"][];
+            changes: components["schemas"]["AddonChangesView"];
+            egress: components["schemas"]["AddonEgressLimitView"];
+            /** @description До 200 хостов: сначала с большим объёмом, потом с большим числом отказов */
+            hosts: components["schemas"]["AddonHostView"][];
+            /**
+             * Format: int64
+             * @description Сколько хостов всего
+             */
+            hosts_all: number;
+            /** @description Часы, в которые аддон что-то делал, по порядку */
+            hours: components["schemas"]["AddonHourView"][];
+            /** @description Что аддон делал от имени бота */
+            messages: components["schemas"]["AddonBotUseView"][];
+            /** @description Чтения персональных данных; отстают до минуты */
+            reads: components["schemas"]["AddonReadView"][];
+            /** @description В чём панель аддону отказала */
+            refusals: components["schemas"]["AddonRefusedCallView"][];
+            /** Format: date-time */
+            since: string;
+        };
         AddonAgainst: {
             /** @enum {string} */
             by: "catalog" | "registry" | "source";
@@ -6616,6 +6679,26 @@ export interface components {
             traffic_end: string;
             welcome: string;
         };
+        AddonBotUseView: {
+            /** @description sent, edited, deleted или refused:<код или статус Telegram> */
+            kind: string;
+            /** Format: int64 */
+            n: number;
+        };
+        AddonBudgetView: {
+            /**
+             * Format: date-time
+             * @description Когда бюджет снова полон
+             */
+            ends: string;
+            /** Format: int64 */
+            limit: number;
+            name: string;
+            scope: string;
+            unit: string;
+            /** Format: int64 */
+            used: number;
+        };
         AddonBuildsOutputBody: {
             /** @description Сначала новые, не больше 32 */
             builds: components["schemas"]["AddonLocalBuild"][];
@@ -6675,6 +6758,15 @@ export interface components {
             now: string;
             /** @description Каталог, реестр, затем источники */
             places: components["schemas"]["AddonPlaceView"][];
+        };
+        AddonChangesView: {
+            /** @description От новых к старым */
+            items: components["schemas"]["AuditEntry"][];
+            /**
+             * Format: int64
+             * @description Передайте как before за следующей страницей; 0 — это всё
+             */
+            next: number;
         };
         AddonChatCard: {
             /** Format: int64 */
@@ -6861,6 +6953,41 @@ export interface components {
              * @description Когда режим выключится сам: через 7 дней после включения или последнего продления
              */
             until: string;
+        };
+        AddonEgressLimitInputBody: {
+            /**
+             * Format: int32
+             * @description МиБ в сутки, не больше предела уровня; 0 закрывает выход, null возвращает предел уровня
+             */
+            mib_per_day: number | null;
+            /** @description Пароль админа, если предел поднимается, а уровень прав аддона — crit */
+            password?: string;
+            /** @description Код из приложения вместе с паролем, если включена 2FA */
+            totp?: string;
+        };
+        AddonEgressLimitView: {
+            /**
+             * Format: int32
+             * @description Предел, который поставил админ; нет — действует предел уровня
+             */
+            lowered_to?: number;
+            /**
+             * Format: int64
+             * @description Сколько МиБ в сутки действует; 0 — наружу нельзя
+             */
+            mib_per_day: number;
+            /** @description Поднять предел — с паролем и кодом 2FA, если она включена */
+            requires_reauth: boolean;
+            /**
+             * Format: int64
+             * @description Предел уровня: больше не дать. 0 — у аддона нет хостов
+             */
+            tier_mib_per_day: number;
+            /**
+             * Format: int64
+             * @description Израсходовано за сутки UTC
+             */
+            used_bytes: number;
         };
         AddonExtendInputBody: {
             /**
@@ -7134,6 +7261,57 @@ export interface components {
             danger: "low" | "sens" | "crit";
             /** @description Сохранение с новым хостом идёт с паролем и кодом 2FA, если она включена */
             requires_reauth: boolean;
+        };
+        AddonHostView: {
+            /**
+             * Format: int64
+             * @description Состоявшихся соединений и запросов
+             */
+            conns: number;
+            /** Format: int64 */
+            down: number;
+            /**
+             * Format: int64
+             * @description Отказов и сбоев
+             */
+            failed: number;
+            /** @description Их коды из справочника egress */
+            failures: string[];
+            /** @description Имя от аддона или маска из манифеста; other — имена сверх предела часа */
+            host: string;
+            /**
+             * Format: int32
+             * @description 0 — разные порты
+             */
+            port: number;
+            /** Format: int64 */
+            up: number;
+            /**
+             * Format: int64
+             * @description Запросов с секретом аддона
+             */
+            with_secret: number;
+        };
+        AddonHourView: {
+            /**
+             * Format: int64
+             * @description Трафик наружу в обе стороны
+             */
+            bytes: number;
+            /** Format: date-time */
+            hour: string;
+            /**
+             * Format: int64
+             * @description Отправлено сообщений
+             */
+            messages: number;
+            /**
+             * Format: int64
+             * @description Прочитано объектов с персональными данными
+             */
+            objects: number;
+            /** Format: int64 */
+            refused: number;
         };
         AddonInactiveView: {
             point?: string;
@@ -7679,11 +7857,34 @@ export interface components {
             };
             name: string;
         };
+        AddonReadView: {
+            /**
+             * Format: int64
+             * @description Ответов и пачек событий
+             */
+            calls: number;
+            /**
+             * Format: int64
+             * @description Объектов с персональными данными в них
+             */
+            objects: number;
+            scope: string;
+            /** @description Селектор, который открыл объекты; нет — у области селекторов нет */
+            selector?: string;
+        };
         AddonRefusalView: {
             /** Format: date-time */
             at: string;
             code: string;
             text: components["schemas"]["AddonWords"];
+        };
+        AddonRefusedCallView: {
+            /** Format: int64 */
+            calls: number;
+            /** @description Код отказа или статус, например 422 */
+            code: string;
+            /** @description operationId; other — не из контракта */
+            operation: string;
         };
         AddonReportView: {
             /** Format: date-time */
@@ -17451,6 +17652,42 @@ export interface operations {
             };
         };
     };
+    "get-addon-activity": {
+        parameters: {
+            query?: {
+                /** @description За сколько суток, считая до этого часа */
+                days?: 1 | 7 | 30;
+                /** @description Изменения до этого номера (changes.next). Тогда в ответе только они, остальное пусто; 0 — всё, с самых новых изменений */
+                before?: number;
+            };
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonActivityView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-addon-install-alerts": {
         parameters: {
             query?: never;
@@ -17699,6 +17936,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonCheckOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-addon-egress-limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonEgressLimitInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonEgressLimitView"];
                 };
             };
             /** @description Error */

@@ -324,16 +324,20 @@ func TestLimit(t *testing.T) {
 		name  string
 		grant spec.Grant
 		tier  spec.Tier
+		left  sql.NullInt32
 		want  int64
 	}{
-		{"community", spec.Grant{Egress: host}, spec.TierCommunity, 256 * mib},
-		{"local", spec.Grant{Egress: host}, spec.TierLocal, 256 * mib},
-		{"official", spec.Grant{Egress: host}, spec.TierOfficial, 1024 * mib},
-		{"verified", spec.Grant{SettingsExtensions: []string{spec.ExtensionEgress}}, spec.TierVerified, 1024 * mib},
-		{"a payment adapter", spec.Grant{Payment: spec.PaymentAdapter{API: []string{"api.acme.dev"}}}, spec.TierCommunity, 10240 * mib},
-		{"no host", spec.Grant{}, spec.TierOfficial, 0},
+		{"community", spec.Grant{Egress: host}, spec.TierCommunity, sql.NullInt32{}, 256 * mib},
+		{"local", spec.Grant{Egress: host}, spec.TierLocal, sql.NullInt32{}, 256 * mib},
+		{"official", spec.Grant{Egress: host}, spec.TierOfficial, sql.NullInt32{}, 1024 * mib},
+		{"verified", spec.Grant{SettingsExtensions: []string{spec.ExtensionEgress}}, spec.TierVerified, sql.NullInt32{}, 1024 * mib},
+		{"a payment adapter", spec.Grant{Payment: spec.PaymentAdapter{API: []string{"api.acme.dev"}}}, spec.TierCommunity, sql.NullInt32{}, 10240 * mib},
+		{"no host", spec.Grant{}, spec.TierOfficial, sql.NullInt32{}, 0},
+		{"lowered by the admin", spec.Grant{Egress: host}, spec.TierCommunity, sql.NullInt32{Int32: 10, Valid: true}, 10 * mib},
+		{"closed by the admin", spec.Grant{Egress: host}, spec.TierCommunity, sql.NullInt32{Valid: true}, 0},
+		{"left more than the tier gives", spec.Grant{Egress: host}, spec.TierCommunity, sql.NullInt32{Int32: 512, Valid: true}, 256 * mib},
 	} {
-		if got := Limit(c.grant, c.tier); got != c.want {
+		if got := Limit(c.grant, c.tier, c.left); got != c.want {
 			t.Errorf("%s: %d, want %d", c.name, got, c.want)
 		}
 	}

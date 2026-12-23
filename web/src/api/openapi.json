@@ -637,6 +637,81 @@
         ],
         "type": "object"
       },
+      "AddonActivityView": {
+        "additionalProperties": false,
+        "properties": {
+          "budgets": {
+            "description": "Бюджеты прав с окном от часа и их расход сейчас",
+            "items": {
+              "$ref": "#/components/schemas/AddonBudgetView"
+            },
+            "type": "array"
+          },
+          "changes": {
+            "$ref": "#/components/schemas/AddonChangesView"
+          },
+          "egress": {
+            "$ref": "#/components/schemas/AddonEgressLimitView"
+          },
+          "hosts": {
+            "description": "До 200 хостов: сначала с большим объёмом, потом с большим числом отказов",
+            "items": {
+              "$ref": "#/components/schemas/AddonHostView"
+            },
+            "type": "array"
+          },
+          "hosts_all": {
+            "description": "Сколько хостов всего",
+            "format": "int64",
+            "type": "integer"
+          },
+          "hours": {
+            "description": "Часы, в которые аддон что-то делал, по порядку",
+            "items": {
+              "$ref": "#/components/schemas/AddonHourView"
+            },
+            "type": "array"
+          },
+          "messages": {
+            "description": "Что аддон делал от имени бота",
+            "items": {
+              "$ref": "#/components/schemas/AddonBotUseView"
+            },
+            "type": "array"
+          },
+          "reads": {
+            "description": "Чтения персональных данных; отстают до минуты",
+            "items": {
+              "$ref": "#/components/schemas/AddonReadView"
+            },
+            "type": "array"
+          },
+          "refusals": {
+            "description": "В чём панель аддону отказала",
+            "items": {
+              "$ref": "#/components/schemas/AddonRefusedCallView"
+            },
+            "type": "array"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "changes",
+          "hours",
+          "reads",
+          "refusals",
+          "messages",
+          "hosts",
+          "hosts_all",
+          "budgets",
+          "egress"
+        ],
+        "type": "object"
+      },
       "AddonAgainst": {
         "additionalProperties": false,
         "properties": {
@@ -1178,6 +1253,60 @@
         ],
         "type": "object"
       },
+      "AddonBotUseView": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "sent, edited, deleted или refused:\u003cкод или статус Telegram\u003e",
+            "type": "string"
+          },
+          "n": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "n"
+        ],
+        "type": "object"
+      },
+      "AddonBudgetView": {
+        "additionalProperties": false,
+        "properties": {
+          "ends": {
+            "description": "Когда бюджет снова полон",
+            "format": "date-time",
+            "type": "string"
+          },
+          "limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "used": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope",
+          "name",
+          "used",
+          "limit",
+          "unit",
+          "ends"
+        ],
+        "type": "object"
+      },
       "AddonBuildsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -1357,6 +1486,28 @@
           "now",
           "places",
           "addons"
+        ],
+        "type": "object"
+      },
+      "AddonChangesView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "От новых к старым",
+            "items": {
+              "$ref": "#/components/schemas/AuditEntry"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "Передайте как before за следующей страницей; 0 — это всё",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next"
         ],
         "type": "object"
       },
@@ -1786,6 +1937,70 @@
         },
         "required": [
           "until"
+        ],
+        "type": "object"
+      },
+      "AddonEgressLimitInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "mib_per_day": {
+            "description": "МиБ в сутки, не больше предела уровня; 0 закрывает выход, null возвращает предел уровня",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "password": {
+            "description": "Пароль админа, если предел поднимается, а уровень прав аддона — crit",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "totp": {
+            "description": "Код из приложения вместе с паролем, если включена 2FA",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "mib_per_day"
+        ],
+        "type": "object"
+      },
+      "AddonEgressLimitView": {
+        "additionalProperties": false,
+        "properties": {
+          "lowered_to": {
+            "description": "Предел, который поставил админ; нет — действует предел уровня",
+            "format": "int32",
+            "type": "integer"
+          },
+          "mib_per_day": {
+            "description": "Сколько МиБ в сутки действует; 0 — наружу нельзя",
+            "format": "int64",
+            "type": "integer"
+          },
+          "requires_reauth": {
+            "description": "Поднять предел — с паролем и кодом 2FA, если она включена",
+            "type": "boolean"
+          },
+          "tier_mib_per_day": {
+            "description": "Предел уровня: больше не дать. 0 — у аддона нет хостов",
+            "format": "int64",
+            "type": "integer"
+          },
+          "used_bytes": {
+            "description": "Израсходовано за сутки UTC",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mib_per_day",
+          "tier_mib_per_day",
+          "used_bytes",
+          "requires_reauth"
         ],
         "type": "object"
       },
@@ -2457,6 +2672,97 @@
         "required": [
           "danger",
           "requires_reauth"
+        ],
+        "type": "object"
+      },
+      "AddonHostView": {
+        "additionalProperties": false,
+        "properties": {
+          "conns": {
+            "description": "Состоявшихся соединений и запросов",
+            "format": "int64",
+            "type": "integer"
+          },
+          "down": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Отказов и сбоев",
+            "format": "int64",
+            "type": "integer"
+          },
+          "failures": {
+            "description": "Их коды из справочника egress",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "host": {
+            "description": "Имя от аддона или маска из манифеста; other — имена сверх предела часа",
+            "type": "string"
+          },
+          "port": {
+            "description": "0 — разные порты",
+            "format": "int32",
+            "type": "integer"
+          },
+          "up": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "with_secret": {
+            "description": "Запросов с секретом аддона",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "host",
+          "port",
+          "conns",
+          "failed",
+          "failures",
+          "up",
+          "down",
+          "with_secret"
+        ],
+        "type": "object"
+      },
+      "AddonHourView": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "description": "Трафик наружу в обе стороны",
+            "format": "int64",
+            "type": "integer"
+          },
+          "hour": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "messages": {
+            "description": "Отправлено сообщений",
+            "format": "int64",
+            "type": "integer"
+          },
+          "objects": {
+            "description": "Прочитано объектов с персональными данными",
+            "format": "int64",
+            "type": "integer"
+          },
+          "refused": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hour",
+          "objects",
+          "refused",
+          "messages",
+          "bytes"
         ],
         "type": "object"
       },
@@ -3845,6 +4151,34 @@
         ],
         "type": "object"
       },
+      "AddonReadView": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "Ответов и пачек событий",
+            "format": "int64",
+            "type": "integer"
+          },
+          "objects": {
+            "description": "Объектов с персональными данными в них",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "selector": {
+            "description": "Селектор, который открыл объекты; нет — у области селекторов нет",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "calls",
+          "objects"
+        ],
+        "type": "object"
+      },
       "AddonRefusalView": {
         "additionalProperties": false,
         "properties": {
@@ -3863,6 +4197,29 @@
           "code",
           "text",
           "at"
+        ],
+        "type": "object"
+      },
+      "AddonRefusedCallView": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "code": {
+            "description": "Код отказа или статус, например 422",
+            "type": "string"
+          },
+          "operation": {
+            "description": "operationId; other — не из контракта",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "operation",
+          "calls"
         ],
         "type": "object"
       },
@@ -28858,6 +29215,81 @@
         "x-session-only": true
       }
     },
+    "/api/v1/addon-installs/{iid}/activity": {
+      "get": {
+        "description": "Изменения, чтения персональных данных, отказы, сообщения бота и хосты за период, расход бюджетов сейчас. Тел запросов и значений секретов здесь нет. Имена хостов и подробности изменений приходят от аддона: показывайте их простым текстом, без ссылок. Удалённая установка — 404.",
+        "operationId": "get-addon-activity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "За сколько суток, считая до этого часа",
+            "explode": false,
+            "in": "query",
+            "name": "days",
+            "schema": {
+              "default": 7,
+              "description": "За сколько суток, считая до этого часа",
+              "enum": [
+                1,
+                7,
+                30
+              ],
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Изменения до этого номера (changes.next). Тогда в ответе только они, остальное пусто; 0 — всё, с самых новых изменений",
+            "explode": false,
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "default": 0,
+              "description": "Изменения до этого номера (changes.next). Тогда в ответе только они, остальное пусто; 0 — всё, с самых новых изменений",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonActivityView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Что делал аддон",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
     "/api/v1/addon-installs/{iid}/alerts": {
       "get": {
         "operationId": "list-addon-install-alerts",
@@ -29240,6 +29672,61 @@
           }
         },
         "summary": "Проверить аддон с его настройками",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/egress-limit": {
+      "patch": {
+        "description": "Действует со следующего соединения, и для прокси, и для `net/fetch`. Снизить можно всегда. Выше предела уровня — 422 `egress_above_tier`. Поднять сниженный предел или вернуть предел уровня у аддона с правами `crit` — с паролем и кодом 2FA. Предел тем временем изменили — 409 `permissions_changed`.",
+        "operationId": "set-addon-egress-limit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonEgressLimitInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonEgressLimitView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Предел трафика аддона наружу",
         "tags": [
           "addons-v3"
         ],

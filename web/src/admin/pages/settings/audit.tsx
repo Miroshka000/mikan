@@ -118,7 +118,7 @@ export function AuditCard() {
   );
 }
 
-function AuditRow({ e }: { e: Entry }) {
+export function AuditRow({ e }: { e: Entry }) {
   const about = target(e);
   const parts: ReactNode[] = [actorText(e), about, e.ip ? <span className="mono">{e.ip}</span> : null].filter((x) => x != null && x !== "");
   return (

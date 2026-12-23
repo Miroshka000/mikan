@@ -584,6 +584,7 @@ func newAPI(d Deps, gate func(h *handlers, ctx huma.Context, next func(huma.Cont
 	h.registerAddonMarketV3()
 	h.registerAddonLocal()
 	h.registerAddonAlerts()
+	h.registerAddonActivity()
 	h.registerAddonChats()
 	h.registerAddonHolder()
 	h.registerWarp()

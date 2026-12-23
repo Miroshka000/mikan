@@ -69,7 +69,7 @@ var (
 		"preview-local-addon", "install-local-addon", "list-addon-builds",
 		"mark-addon-install-alerts-seen", "set-addon-install-alerts-out",
 		"check-addon-install-chat", "grant-addon-install-chat", "revoke-addon-install-chat",
-		"take-bot-holder"}
+		"get-addon-activity", "set-addon-egress-limit", "take-bot-holder"}
 	supportSessionOps = []string{
 		"restart-server", "restart-node",
 		"update-node", "update-node-cascade", "register-node-warp", "order-nodes", "delete-node",

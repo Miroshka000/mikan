@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"time"
@@ -238,6 +239,39 @@ func setPermissions(g *v3auth.GrantRecord, doc string) error {
 		}
 	}
 	return nil
+}
+
+// EgressLimit is the MiB a day the admin left iid of egress_mib_per_day, NULL while it has all its tier
+// gives; v3auth.ErrNotFound for an installation that is not there or is removed.
+func EgressLimit(ctx context.Context, q *db.Queries, iid string) (sql.NullInt32, error) {
+	left, err := q.GetAddonEgressLimit(ctx, iid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sql.NullInt32{}, v3auth.ErrNotFound
+	}
+	if err != nil {
+		return sql.NullInt32{}, fmt.Errorf("v3store: the egress limit of %q: %w", iid, err)
+	}
+	return left, nil
+}
+
+// SetEgressLimit changes the EgressLimit of iid from was to left, with a line of the journal; it is one
+// transaction's. v3auth.ErrStale: it is was no more, or the installation is removed.
+func SetEgressLimit(ctx context.Context, q *db.Queries, iid string, was, left sql.NullInt32, by int64, now time.Time) error {
+	n, err := q.SetAddonEgressLimit(ctx, db.SetAddonEgressLimitParams{Iid: iid, Was: was, MibPerDay: left})
+	if err != nil {
+		return fmt.Errorf("v3store: set the egress limit of %q: %w", iid, err)
+	}
+	if n == 0 {
+		return v3auth.ErrStale
+	}
+	return writeAudit(ctx, q, now, by, "addon.egress_limit", iid, map[string]any{"mib_per_day": int32OrNil(left), "was": int32OrNil(was)})
+}
+
+func int32OrNil(v sql.NullInt32) *int32 {
+	if !v.Valid {
+		return nil
+	}
+	return &v.Int32
 }
 
 // timeOf is a column of unix seconds; zero for NULL.
