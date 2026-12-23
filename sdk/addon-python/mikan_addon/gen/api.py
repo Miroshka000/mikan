@@ -10780,6 +10780,15 @@ OPERATIONS: Mapping[str, Operation] = {
         since="3.0",
         idempotency=True,
     ),
+    "credit-account-balance": Operation(
+        id="credit-account-balance",
+        method="POST",
+        path="/api/v1/balances/{account}/credits",
+        scope="balance:credit",
+        since="3.0",
+        idempotency=True,
+        event=True,
+    ),
     "delete-addon-kv": Operation(
         id="delete-addon-kv",
         method="DELETE",

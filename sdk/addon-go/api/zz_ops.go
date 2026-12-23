@@ -37,6 +37,7 @@ var operations = map[string]*Operation{
 	"create-user":                {ID: "create-user", Method: "POST", Path: "/api/v1/users", Scope: "users:create", BodyScopes: map[string]string{"custom_fields": "users.fields:write"}, Since: "3.0", Idempotency: true},
 	"create-user-template":       {ID: "create-user-template", Method: "POST", Path: "/api/v1/user-templates", Scope: "org:write", Since: "3.0", Idempotency: true},
 	"create-users-batch":         {ID: "create-users-batch", Method: "POST", Path: "/api/v1/users/batch", Scope: "users:create", Since: "3.0", Idempotency: true},
+	"credit-account-balance":     {ID: "credit-account-balance", Method: "POST", Path: "/api/v1/balances/{account}/credits", Scope: "balance:credit", Since: "3.0", Idempotency: true, Event: true},
 	"delete-addon-kv":            {ID: "delete-addon-kv", Method: "DELETE", Path: "/api/v1/addon/kv/{key}", Since: "3.0"},
 	"delete-campaign":            {ID: "delete-campaign", Method: "DELETE", Path: "/api/v1/campaigns/{id}", Scope: "campaigns:write", Since: "3.0", Idempotency: true},
 	"delete-folder":              {ID: "delete-folder", Method: "DELETE", Path: "/api/v1/folders/{id}", Scope: "org:write", Since: "3.0", Idempotency: true},

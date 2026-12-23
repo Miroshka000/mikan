@@ -2732,6 +2732,7 @@ export const OPERATIONS = {
   "create-user": { id: "create-user", method: "POST", path: "/api/v1/users", scope: "users:create", bodyScopes: { custom_fields: "users.fields:write" }, since: "3.0", idempotency: true },
   "create-user-template": { id: "create-user-template", method: "POST", path: "/api/v1/user-templates", scope: "org:write", since: "3.0", idempotency: true },
   "create-users-batch": { id: "create-users-batch", method: "POST", path: "/api/v1/users/batch", scope: "users:create", since: "3.0", idempotency: true },
+  "credit-account-balance": { id: "credit-account-balance", method: "POST", path: "/api/v1/balances/{account}/credits", scope: "balance:credit", since: "3.0", idempotency: true, event: true },
   "delete-addon-kv": { id: "delete-addon-kv", method: "DELETE", path: "/api/v1/addon/kv/{key}", since: "3.0" },
   "delete-campaign": { id: "delete-campaign", method: "DELETE", path: "/api/v1/campaigns/{id}", scope: "campaigns:write", since: "3.0", idempotency: true },
   "delete-folder": { id: "delete-folder", method: "DELETE", path: "/api/v1/folders/{id}", scope: "org:write", since: "3.0", idempotency: true },

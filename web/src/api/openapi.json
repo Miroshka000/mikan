@@ -8801,6 +8801,54 @@
         ],
         "type": "object"
       },
+      "CreditAmount": {
+        "additionalProperties": true,
+        "properties": {
+          "currency": {
+            "description": "Валюта баланса",
+            "maxLength": 8,
+            "minLength": 1,
+            "type": "string"
+          },
+          "exp": {
+            "description": "Сколько знаков после запятой у валюты: у валют баланса 2",
+            "format": "int64",
+            "type": "integer"
+          },
+          "minor": {
+            "description": "В наименьших единицах валюты",
+            "format": "int64",
+            "maximum": 1000000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "minor",
+          "currency",
+          "exp"
+        ],
+        "type": "object"
+      },
+      "CreditBalanceInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/CreditAmount"
+          },
+          "reason": {
+            "description": "За что: видит только админ в журнале",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "reason"
+        ],
+        "type": "object"
+      },
       "CustomFieldView": {
         "additionalProperties": false,
         "properties": {
@@ -30343,6 +30391,67 @@
         ],
         "x-mikan-idempotency": "required",
         "x-mikan-scope": "traffic-control:write"
+      }
+    },
+    "/api/v1/balances/{account}/credits": {
+      "post": {
+        "description": "Только на слушателе аддонов. Сумма тратит бюджет `credit_minor_per_day`. Нового остатка в ответе нет. Подписчик видит в истории баланса имя аддона, причину — только админ в журнале.",
+        "operationId": "credit-account-balance",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditBalanceInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Начислить на баланс",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-budget": [
+          "amount"
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "account",
+          "resource": "account"
+        },
+        "x-mikan-scope": "balance:credit"
       }
     },
     "/api/v1/balances/{tg_id}": {
