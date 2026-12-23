@@ -435,19 +435,15 @@ func contractRedelivery(t *testing.T, w *v3World) {
 	}
 }
 
-// The accruals by an event wait for the budgets of a body (step5-plan.md, section 7), so the action is
-// the one of users:grant without one: to take the next tariff away.
+// Every action of users:grant gives something a budget counts, and the panel keeps them from addons
+// until it counts them (step 7, part A2). So the event opens its own subscription alone, and what
+// is asked of that one is refused for the budget and not done.
 func contractActionByEvent(t *testing.T, w *v3World) {
 	payer, other := w.addUser("anna"), w.addUser("boris")
 	next := fmt.Sprintf(`{"tariff_id": %d}`, w.firstTariff())
-	set := func() {
-		t.Helper()
-		for _, id := range []int64{payer, other} {
-			expect(t, "the admin sets the next tariff", w.admin(http.MethodPut, userPath(id)+"/next-tariff", next), http.StatusOK, "")
-		}
+	for _, id := range []int64{payer, other} {
+		expect(t, "the admin sets the next tariff", w.admin(http.MethodPut, userPath(id)+"/next-tariff", next), http.StatusOK, "")
 	}
-	left := func(id int64) int64 { return w.count(`SELECT count(*) FROM user_next_tariffs WHERE user_id = $1`, id) }
-	set()
 	w.paid(payer)
 	items := w.polledEvents()
 	if len(items) != 1 {
@@ -459,20 +455,11 @@ func contractActionByEvent(t *testing.T, w *v3World) {
 	key := v3auth.EventKeyPrefix + string(items[0].ID) + ":0"
 	expect(t, "without an event", unset(payer, "job:1"), http.StatusNotFound, "object_denied")
 	expect(t, "of a subscription the event is not of", unset(other, key), http.StatusNotFound, "object_denied")
-	expect(t, "by the event", unset(payer, key), http.StatusNoContent, "")
-	if left(payer) != 0 || left(other) != 1 {
-		t.Fatalf("the payer has %d next tariffs, the other %d", left(payer), left(other))
-	}
-	set()
-	w.leaseOver()
-	if again := w.polledEvents(); len(again) != 1 || string(again[0].ID) != string(items[0].ID) {
-		t.Fatalf("delivered again: %+v", again)
-	}
-	expect(t, "for the event delivered again", unset(payer, key), http.StatusNoContent, "")
-	if left(payer) != 1 {
-		t.Error("the action was done again")
-	}
 	expect(t, "by an event nobody delivered", unset(payer, v3auth.EventKeyPrefix+"9000000:0"), http.StatusNotFound, "object_denied")
+	expect(t, "by the event", unset(payer, key), http.StatusForbidden, "scope_denied")
+	if left := w.count(`SELECT count(*) FROM user_next_tariffs`); left != 2 {
+		t.Errorf("%d next tariffs are left, want both", left)
+	}
 }
 
 func contractGap(t *testing.T, w *v3World) {

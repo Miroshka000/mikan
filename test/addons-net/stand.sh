@@ -247,8 +247,9 @@ stand_remove() {
 stand_down() {
   if [ "${STAND_UFW:-0}" = 1 ]; then ufw --force disable >/dev/null; fi
   iptables -t nat -D POSTROUTING -o "$STAND_WIRE" -j MASQUERADE 2>/dev/null || true # a check has flushed it
-  for addr in $STAND_CLOSED; do ip route del "$addr/32" 2>/dev/null || true; done
-  # The wire goes with the namespace, and that with its last process.
+  # The wire with its routes. The kernel would take it with the namespace, but in its own time, and
+  # the next run may be here before.
+  ip link del "$STAND_WIRE" 2>/dev/null || true
   for name in target quic dnsauth internet; do
     if [ -s "$STAND_RUN/$name.pid" ]; then kill "$(cat "$STAND_RUN/$name.pid")" 2>/dev/null || true; fi
   done

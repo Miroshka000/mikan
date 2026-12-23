@@ -117,7 +117,7 @@ func noteSent(sent map[string]bool, schemas huma.Registry, s *huma.Schema, v any
 	default:
 		object, _ := v.(jsonObject)
 		for name, property := range s.Properties {
-			if name == "$schema" {
+			if name == "$schema" || property.Deprecated { // what is not used any more is not lost
 				continue
 			}
 			at := where + "." + name
@@ -271,10 +271,10 @@ func (w *answersWorld) hostRewrites() []rewrite {
 		w.t.Fatal(err)
 	}
 	hosts := fmt.Sprintf("/api/v1/inbounds/%d/hosts", inbound.ID)
-	fields := []string{"address", "addresses", "port", "sni", "snis", "host", "name", "fingerprint", "alpn", "ip_version", "mux", "cdn", "fragment", "states", "trial",
+	fields := []string{"address", "addresses", "port", "sni", "snis", "host", "name", "alpn", "ip_version", "mux", "cdn", "fragment", "states", "trial",
 		"group_mode", "groups", "section_id"}
 	host := w.create(hosts, jsonObject{"address": "a.example.com", "addresses": []string{"b.example.com"}, "port": 8443, "sni": "s.example.com", "snis": []string{"n.example.com"},
-		"host": "h.example.com", "name": "NL {left}", "fingerprint": "ios", "alpn": []string{"http/1.1"}, "ip_version": "ipv4", "cdn": true, "fragment": "record",
+		"host": "h.example.com", "name": "NL {left}", "alpn": []string{"http/1.1"}, "ip_version": "ipv4", "cdn": true, "fragment": "record",
 		"mux": jsonObject{"enabled": true, "protocol": "smux", "padding": true}, "states": []string{"active"}, "trial": "never", "group_mode": "only", "groups": []int64{w.group}, "section_id": section})
 	return []rewrite{
 		{name: "host", op: "update-inbound-host", read: hosts, write: fmt.Sprintf("%s/%d", hosts, host), back: ofItem(host, pick(fields...))},
