@@ -109,6 +109,16 @@ func (h *holderBot) hears(person telegram.Person, text string) heldUpdate {
 	return got
 }
 
+// comes is the update of a message of person as a test writes it, a second after what was before.
+func (h *holderBot) comes(person telegram.Person, message map[string]any) heldUpdate {
+	h.t.Helper()
+	h.w.advance(time.Second)
+	message["chat"], message["from"] = map[string]any{"id": person.ID, "type": "private"}, map[string]any{"id": person.ID, "first_name": person.FirstName}
+	_, err := h.w.tg.Push(map[string]any{"message": message})
+	h.w.must(err)
+	return h.next()
+}
+
 // does is a call of the Bot API that must succeed; it gives the id of the message, 0 without one.
 func (h *holderBot) does(method string, params map[string]any) (message int64, answer botAnswer) {
 	h.t.Helper()
