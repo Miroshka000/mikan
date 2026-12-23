@@ -133,12 +133,23 @@ func (h *Holder) confirm(ctx context.Context, p v3auth.Principal, offset int64) 
 	return nil
 }
 
+// pressOf is the id of the press an update is, "" of any other.
+func pressOf(update json.RawMessage) string {
+	var up struct {
+		Press struct {
+			ID string `json:"id"`
+		} `json:"callback_query"`
+	}
+	_ = json.Unmarshal(update, &up) // the panel has read it before it kept it
+	return up.Press.ID
+}
+
 // handOut gives p the updates found with an interaction each. The number of its statements does not
 // depend on theirs.
 func (h *Holder) handOut(ctx context.Context, p v3auth.Principal, found []v3store.HeldUpdate) ([]json.RawMessage, error) {
 	ids, seeds := make([]int64, len(found)), make([]Seed, len(found))
 	for i, u := range found {
-		ids[i], seeds[i] = u.ID, Seed{ID: strconv.FormatInt(u.ID, 10), TgID: u.TgID, First: u.DeliveredAt}
+		ids[i], seeds[i] = u.ID, Seed{ID: strconv.FormatInt(u.ID, 10), TgID: u.TgID, First: u.DeliveredAt, Press: pressOf(u.Body)}
 	}
 	var issued []Issued
 	err := h.d.Store.TxRC(ctx, func(q *db.Queries) error {

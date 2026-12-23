@@ -37,6 +37,11 @@ func Refuse(code addonauth.Code, hint string) *Refusal {
 	return &Refusal{Status: v3auth.NewProblem(code, spec.LangEn).Status, Code: code, Hint: hint}
 }
 
+// refusalOf is p as a refusal, with wait for how long it holds; 0: for good.
+func refusalOf(p *v3auth.Problem, wait time.Duration) *Refusal {
+	return &Refusal{Status: p.Status, Code: addonauth.Code(p.Detail), Hint: p.FilledHint(), RetryAfter: seconds(wait)}
+}
+
 // Error is the description of the answer.
 func (r *Refusal) Error() string {
 	if r.Code == "" {

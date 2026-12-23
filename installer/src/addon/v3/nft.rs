@@ -316,7 +316,7 @@ table inet mikan_addons {
 		ct state invalid drop
 		ip saddr 172.30.0.0/24 ip daddr 172.30.0.1 tcp dport { 41990, 41991 } ct state established accept
 		ip saddr 172.30.0.0/24 ip daddr 172.30.0.1 tcp dport { 41990, 41991 } ct state new add @rates { ip saddr . tcp dport limit rate over 50/second burst 100 packets } reject with tcp reset
-		ip saddr 172.30.0.0/24 ip daddr 172.30.0.1 tcp dport { 41990, 41991 } ct state new add @conns { ip saddr . tcp dport ct count over 64 } reject with tcp reset
+		ip saddr 172.30.0.0/24 ip daddr 172.30.0.1 tcp dport { 41990, 41991 } ct state new add @conns { ip saddr . tcp dport ct count over 128 } reject with tcp reset
 		ip saddr 172.30.0.0/24 ip daddr 172.30.0.1 tcp dport { 41990, 41991 } ct state new accept
 		meta l4proto tcp reject with tcp reset
 		reject

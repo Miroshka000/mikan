@@ -8,13 +8,15 @@
 //	Callers.BotCaller          // whose token it is, counted before the database is asked
 //	Holder.Track, Admit        // it holds the bot; a suspension from now on ends the call
 //	Parser.Parse               // the method, the parameters, their rules; the files on the disk
+//	Usage.Count                // a call an update or a notice gave, or one of the rate
 //	allowed                    // the chat, its topic, the messages and the files, by the database
 //	Call.Check                 // placeholders, addresses, lengths: the body for Telegram
-//	Usage.Take                 // the rate and the budget (part 7.5г)
+//	Usage.Spend                // messages_per_day, for the messages of the addon's own idea
 //	send                       // to Telegram in the turn of the chat, once
 //	answered                   // the ledger, the blocked chats; the answer without what is not the addon's to see
 //
-// A call the panel answers itself (rules.CallLocal) ends after Parse. Parser and Call ask neither
+// A call the panel answers itself (rules.CallLocal) ends after Usage.Count. The files subscribers sent the
+// bot go by a way of their own (serveFile). Parser and Call ask neither
 // Telegram nor the database, but for what Checks brings.
 //
 // The errors are *Refusal, the answer to give, a *v3auth.Problem, which becomes one, or anything else

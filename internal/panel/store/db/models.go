@@ -35,6 +35,13 @@ type AddonBotMessage struct {
 	At           int64
 }
 
+type AddonBotUse struct {
+	Iid  string
+	Hour int64
+	Kind string
+	N    int64
+}
+
 type AddonBudgetUse struct {
 	Iid         string
 	Scope       string

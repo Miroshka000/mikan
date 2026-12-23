@@ -62,6 +62,9 @@ func (w *wiring) addonsV3() {
 		Inbox: w.p.AddonInbox, Runtimes: runtimes, NetFetch: w.p.addonFetches,
 		Secrets: v3secrets.NewUses(w.p.AddonSecrets, w.deps.AddonSettings, w.p.AddonInbox, now, w.p.tellAdminOfFailedChecks),
 	}
+	if w.p.BotHolder != nil {
+		w.deps.AddonGate.Given = w.p.BotHolder.Credits()
+	}
 	w.addonEgressLog()
 	if w.o.DataDir != "" {
 		w.p.addonUI = v3store.NewUIBundles(st, filepath.Join(w.o.DataDir, addonUIDir), now)

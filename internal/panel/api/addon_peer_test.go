@@ -300,3 +300,40 @@ func TestBotCallerIsCountedBeforeTheDatabase(t *testing.T) {
 		})
 	}
 }
+
+// givenCalls are the calls of one interaction of iid.
+type givenCalls struct {
+	iid, itx string
+	left     int
+}
+
+func (g *givenCalls) TakeByInteraction(iid, itx string) string {
+	if itx != g.itx || iid != "" && iid != g.iid || g.left == 0 {
+		return ""
+	}
+	g.left--
+	return g.iid
+}
+
+// A call an update gave the bot's holder goes past the rate, by the interaction it names, and no other
+// call does: not one past what was given, nor another installation's (§8.2).
+func TestGivenCallsGoPastTheRate(t *testing.T) {
+	for iid, peer := range map[string]string{"runs": peerRuns, "local": peerLocal} {
+		w := newPeerWorld(t)
+		w.gate.Given = &givenCalls{iid: iid, itx: "itx_given", left: 2}
+		token := w.session(t, iid, peer)
+		get := func(itx string) addonAnswer {
+			return call(w.from(peer), http.MethodGet, "/api/v1/users/7", "", "Authorization", bearerAccess+token, v3auth.InteractionHeader, itx)
+		}
+		for range v3auth.CallRates().RPS {
+			expect(t, iid+": within the rate", get(""), http.StatusOK, "")
+		}
+		expect(t, iid+": another interaction", get("itx_other"), http.StatusTooManyRequests, "rate_limited")
+		for range 2 {
+			expect(t, iid+": a given call", get("itx_given"), http.StatusOK, "")
+		}
+		expect(t, iid+": past what was given", get("itx_given"), http.StatusTooManyRequests, "rate_limited")
+		w.gate.Given = &givenCalls{iid: "stopped", itx: "itx_given", left: 2}
+		expect(t, iid+": another installation's", get("itx_given"), http.StatusTooManyRequests, "rate_limited")
+	}
+}

@@ -95,8 +95,8 @@ DELETE FROM addon_runtime r WHERE r.iid = $1
 // objects opened, the requests for scopes, the settings, the alerts, the event cursor with the
 // events delivered and those for it alone, the updates of the bot it held with the messages it knew,
 // and the runtime. The KV, the key of the handles and their refs stay with the row 30
-// days, and so does the journal of what the addon sent out (addon_egress_log), until its rows'
-// time is up.
+// days, and so does the journal of what the addon sent out (addon_egress_log) and of what it did as the
+// bot (addon_bot_use), until their rows' time is up.
 func (q *Queries) DeleteAddonInstallData(ctx context.Context, iid string) error {
 	_, err := q.db.ExecContext(ctx, deleteAddonInstallData, iid)
 	return err

@@ -47,7 +47,7 @@ func addonSpends(p v3auth.Principal, scope string, now time.Time) []v3auth.Budge
 	var out []v3auth.BudgetSpend
 	for _, limit := range spec.Scopes[scope].Limits {
 		if b := spec.Budgets[limit.Name]; countedInWindow(b) && bindsTier(limit, p.Tier) && slices.Contains(callUnits, b.Unit) {
-			out = append(out, spendOf(p, scope, limit.Name, 1, now))
+			out = append(out, v3auth.SpendOf(p, scope, limit.Name, 1, now))
 		}
 	}
 	return out
@@ -62,13 +62,6 @@ func countedInWindow(b spec.Budget) bool {
 
 func bindsTier(limit spec.ScopeLimit, tier addonauth.Tier) bool {
 	return len(limit.Tiers) == 0 || slices.Contains(limit.Tiers, spec.Tier(tier))
-}
-
-// spendOf is amount of a windowed budget of scope in its window at now.
-func spendOf(p v3auth.Principal, scope, budget string, amount int64, now time.Time) v3auth.BudgetSpend {
-	window := v3auth.BudgetWindows[spec.Budgets[budget].Window]
-	return v3auth.BudgetSpend{IID: p.IID, Scope: scope, Budget: budget, WindowStart: now.UTC().Truncate(window),
-		Amount: amount, Limit: p.Grant[scope].Limits[budget]}
 }
 
 // reckon is what the action spends of the budgets of its scope by what it told in its
@@ -92,7 +85,7 @@ func reckon(p v3auth.Principal, mark addonauth.Mark, ledger *action.Ledger, prep
 			continue
 		}
 		counted[unit] = true
-		s := spendOf(p, mark.Scope, limit.Name, told[unit], now)
+		s := v3auth.SpendOf(p, mark.Scope, limit.Name, told[unit], now)
 		if s.Amount == 0 || !bindsTier(limit, p.Tier) {
 			continue
 		}
