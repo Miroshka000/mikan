@@ -28,21 +28,25 @@ const (
 	LevelBulk   Level = "bulk"   // the addon's own idea
 )
 
-// Usage holds the calls of the bot's holder to its limits and counts them (part 7.5г).
+// Usage holds the calls of the bot's holder to its limits and counts them: *Meter. The refusals are a
+// *Refusal.
 type Usage interface {
-	// Take counts a call that is about to go: against the calls an update or a notice gives t.Chat,
-	// the rate past them, and messages_per_day by t.Makes. A *Refusal as the error: it does not go.
-	Take(ctx context.Context, p v3auth.Principal, t Target) (Pass, error)
+	// Count counts a call that keeps the rules of its method, before the database is asked about it:
+	// against the calls an update or a notice gave, or else against the rate.
+	Count(p v3auth.Principal, t Target) (Pass, error)
+	// Spend takes what the messages of a call that is about to go cost of messages_per_day. giveBack
+	// returns it when nothing was sent; nil: nothing was taken.
+	Spend(ctx context.Context, p v3auth.Principal, t Target, pass Pass) (giveBack func(ctx context.Context) error, err error)
 	// Done is told of every call once it is over: status is that of its answer, and code the panel's
 	// reason when the panel refused it.
 	Done(iid string, t Target, status int, code addonauth.Code)
 }
 
-// Pass is a call Usage let go.
+// Pass is a call Usage let in.
 type Pass struct {
 	Level Level
-	// GiveBack returns what the call took of messages_per_day, as nothing was sent; nil: it took nothing.
-	GiveBack func(ctx context.Context) error
+	// Given: an update or a notice gave the call, so its messages are not the addon's own idea.
+	Given bool
 }
 
 // errNoAnswer: a call went to Telegram and no answer came, so whether it was done is not known.
@@ -56,21 +60,17 @@ type reply struct {
 
 // send gives a call that passed every check to Telegram, and its answer to the addon. A call goes once:
 // one without an answer may have been done, and the addon is told so rather than have it done twice.
-func (h *Handler) send(ctx context.Context, p v3auth.Principal, way rules.Call, out *Outgoing) (answer, error) {
+func (h *Handler) send(ctx context.Context, p v3auth.Principal, pass Pass, way rules.Call, out *Outgoing) (answer, error) {
 	client, outbox := h.d.Telegram.Client(), h.d.Telegram.Outbox()
 	if client == nil || outbox == nil {
 		return answer{}, botOff()
 	}
-	pass := Pass{Level: LevelReply}
-	if h.d.Usage != nil {
-		var err error
-		if pass, err = h.d.Usage.Take(ctx, p, out.Target); err != nil {
-			return answer{}, err
-		}
+	giveBack, err := h.d.Usage.Spend(ctx, p, out.Target, pass)
+	if err != nil {
+		return answer{}, err
 	}
 	var (
 		got     reply
-		err     error
 		limited *tgapi.APIError
 	)
 	if way == rules.CallQueued {
@@ -84,8 +84,8 @@ func (h *Handler) send(ctx context.Context, p v3auth.Principal, way rules.Call, 
 	// What came of the call is noted whether or not the addon is still there.
 	noting, cancel := context.WithTimeout(context.WithoutCancel(ctx), noteTime)
 	defer cancel()
-	if pass.GiveBack != nil && (err != nil && !errors.Is(err, errNoAnswer) || got.status >= http.StatusBadRequest) {
-		if err := pass.GiveBack(noting); err != nil {
+	if giveBack != nil && (err != nil && !errors.Is(err, errNoAnswer) || got.status >= http.StatusBadRequest) {
+		if err := giveBack(noting); err != nil {
 			h.d.Log.Warn("addons v3: what a call to the bot did not send is not given back", "addon", p.IID, "err", err)
 		}
 	}

@@ -112,19 +112,21 @@ type usage struct {
 	done   []string
 }
 
-func (u *usage) Take(_ context.Context, _ v3auth.Principal, t Target) (Pass, error) {
+func (u *usage) Count(v3auth.Principal, Target) (Pass, error) { return Pass{Level: u.level}, nil }
+
+func (u *usage) Spend(_ context.Context, _ v3auth.Principal, t Target, _ Pass) (func(context.Context) error, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.refuse != nil {
-		return Pass{}, u.refuse
+		return nil, u.refuse
 	}
 	u.taken += t.Makes
-	return Pass{Level: u.level, GiveBack: func(context.Context) error {
+	return func(context.Context) error {
 		u.mu.Lock()
 		defer u.mu.Unlock()
 		u.back += t.Makes
 		return nil
-	}}, nil
+	}, nil
 }
 
 func (u *usage) Done(iid string, t Target, status int, code addonauth.Code) {

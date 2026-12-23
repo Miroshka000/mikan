@@ -1209,7 +1209,7 @@ export interface paths {
         };
         /**
          * Отчёт о проблеме с логами приложения
-         * @description Отмечает отчёт прочитанным.
+         * @description Отмечает отчёт прочитанным, если его читает не аддон.
          */
         get: operations["get-app-report"];
         put?: never;
@@ -7502,7 +7502,12 @@ export interface components {
             mutations: number;
             /**
              * Format: int64
-             * @description Запросов в секунду
+             * @description Только у держателя бота: сколько вызовов API и прокси даёт один апдейт или уведомление. Они не тратят обычную частоту, остальные идут по ней
+             */
+            per_interaction?: number;
+            /**
+             * Format: int64
+             * @description Запросов в секунду. У держателя бота — потолок вместе с прокси Bot API
              */
             rps: number;
         };
@@ -8363,7 +8368,7 @@ export interface components {
             app: string;
             /** Format: date-time */
             created_at: string;
-            /** @description ID устройства от приложения; пусто — общее место приложений без ID */
+            /** @description ID устройства от приложения; пусто — общее место приложений без ID. Аддонам — ручка hwid_…, своя у каждой установки: у одного устройства она всегда одна */
             hwid: string;
             /** Format: int64 */
             id: number;
@@ -9552,7 +9557,7 @@ export interface components {
             banned_at: string;
             /** @description Подписчик отвязал устройство, а вернуть его может только админ (until не показывается) */
             forever?: boolean;
-            /** @description ID устройства, которому закрыта привязка */
+            /** @description ID устройства, которому закрыта привязка. Аддонам — ручка hwid_…, своя у каждой установки: у одного устройства она всегда одна */
             hwid: string;
             /** Format: int64 */
             id: number;
@@ -12732,6 +12737,8 @@ export interface components {
             total: number;
         };
         PaymentView: {
+            /** @description Только аддонам: ручка acc_… Telegram-аккаунта, своя у каждой установки */
+            account?: string;
             /**
              * Format: int64
              * @description Stars или копейки (сотые) валюты
@@ -13296,6 +13303,8 @@ export interface components {
             open?: boolean;
         };
         ReissueResult: {
+            /** @description Только аддонам: ручка acc_… Telegram-аккаунта, к которому привязана подписка, своя у каждой установки; нет поля — подписка не привязана */
+            account?: string;
             /**
              * Format: int64
              * @description День месяца, в который заканчивается срок (1–31); null — продление днями
@@ -15272,6 +15281,8 @@ export interface components {
             name: string;
         };
         TopupView: {
+            /** @description Только аддонам: ручка acc_… Telegram-аккаунта, своя у каждой установки */
+            account?: string;
             /**
              * Format: int64
              * @description В копейках (сотых) валюты
@@ -15733,6 +15744,8 @@ export interface components {
             updated_at: string;
         };
         UserView: {
+            /** @description Только аддонам: ручка acc_… Telegram-аккаунта, к которому привязана подписка, своя у каждой установки; нет поля — подписка не привязана */
+            account?: string;
             /**
              * Format: int64
              * @description День месяца, в который заканчивается срок (1–31); null — продление днями

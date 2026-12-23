@@ -809,7 +809,7 @@ pub const SERVICE_KEYS: &[&str] = &[
 
 /// Connections one address may have at once to the panel's listener, and as many to the egress
 /// proxy (§10.2).
-pub const GATEWAY_CONNS_PER_ADDRESS: u32 = 64;
+pub const GATEWAY_CONNS_PER_ADDRESS: u32 = 128;
 
 /// New connections a second one address may make to the panel's listener.
 pub const LISTENER_NEW_PER_SEC: u32 = 50;

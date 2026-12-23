@@ -102,6 +102,12 @@ type RateLimiter interface {
 	Allow(iid string, epoch int64, mutating bool, now time.Time) (refused string, wait time.Duration)
 	// AllowLocal counts a call from 127.0.0.1 before its token is looked up, when nobody knows yet
 	// which of the externals processes of the admin's makes it: all of them share one allowance.
-	AllowLocal(externals int, now time.Time) (refused string, wait time.Duration)
+	// holder: it is of the bot's holder, as AllowHolder has it, and counts apart.
+	AllowLocal(externals int, holder bool, now time.Time) (refused string, wait time.Duration)
+	// AllowHolder counts a call of the bot's holder against HolderRPS alone: one an update or a notice
+	// gave it (§8.2), or one of the Bot API, which is not known to be such before it is read.
+	AllowHolder(iid string, epoch int64, now time.Time) (refused string, wait time.Duration)
+	// AllowUngiven counts a call AllowHolder let in against rps as well: no update and no notice gave it.
+	AllowUngiven(iid string, epoch int64, now time.Time) (refused string, wait time.Duration)
 	AllowSession(iid string, now time.Time) (refused string, wait time.Duration)
 }

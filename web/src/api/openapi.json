@@ -4230,8 +4230,13 @@
             "format": "int64",
             "type": "integer"
           },
+          "per_interaction": {
+            "description": "Только у держателя бота: сколько вызовов API и прокси даёт один апдейт или уведомление. Они не тратят обычную частоту, остальные идут по ней",
+            "format": "int64",
+            "type": "integer"
+          },
           "rps": {
-            "description": "Запросов в секунду",
+            "description": "Запросов в секунду. У держателя бота — потолок вместе с прокси Bot API",
             "format": "int64",
             "type": "integer"
           }
@@ -6393,7 +6398,7 @@
             "type": "string"
           },
           "hwid": {
-            "description": "ID устройства от приложения; пусто — общее место приложений без ID",
+            "description": "ID устройства от приложения; пусто — общее место приложений без ID. Аддонам — ручка hwid_…, своя у каждой установки: у одного устройства она всегда одна",
             "type": "string"
           },
           "id": {
@@ -9600,7 +9605,7 @@
             "type": "boolean"
           },
           "hwid": {
-            "description": "ID устройства, которому закрыта привязка",
+            "description": "ID устройства, которому закрыта привязка. Аддонам — ручка hwid_…, своя у каждой установки: у одного устройства она всегда одна",
             "type": "string"
           },
           "id": {
@@ -18105,6 +18110,10 @@
       "PaymentView": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "description": "Только аддонам: ручка acc_… Telegram-аккаунта, своя у каждой установки",
+            "type": "string"
+          },
           "amount": {
             "description": "Stars или копейки (сотые) валюты",
             "format": "int64",
@@ -19739,6 +19748,10 @@
       "ReissueResult": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "description": "Только аддонам: ручка acc_… Telegram-аккаунта, к которому привязана подписка, своя у каждой установки; нет поля — подписка не привязана",
+            "type": "string"
+          },
           "billing_day": {
             "description": "День месяца, в который заканчивается срок (1–31); null — продление днями",
             "format": "int64",
@@ -24916,6 +24929,10 @@
       "TopupView": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "description": "Только аддонам: ручка acc_… Telegram-аккаунта, своя у каждой установки",
+            "type": "string"
+          },
           "amount": {
             "description": "В копейках (сотых) валюты",
             "format": "int64",
@@ -26028,6 +26045,10 @@
       "UserView": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "description": "Только аддонам: ручка acc_… Telegram-аккаунта, к которому привязана подписка, своя у каждой установки; нет поля — подписка не привязана",
+            "type": "string"
+          },
           "billing_day": {
             "description": "День месяца, в который заканчивается срок (1–31); null — продление днями",
             "format": "int64",
@@ -30525,7 +30546,7 @@
         "x-mikan-never": "support"
       },
       "get": {
-        "description": "Отмечает отчёт прочитанным.",
+        "description": "Отмечает отчёт прочитанным, если его читает не аддон.",
         "operationId": "get-app-report",
         "parameters": [
           {

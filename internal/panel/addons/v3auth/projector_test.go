@@ -144,6 +144,21 @@ func TestProjectByFieldClass(t *testing.T) {
 	}
 }
 
+// A device goes out by the installation's handle alone: a HWID a handler left in its place does not.
+func TestProjectDeviceHandles(t *testing.T) {
+	handle := DeviceHandle(NewHandleKey(), "phone-0123456789")
+	for value, passes := range map[string]bool{`"` + handle + `"`: true, `""`: true, `"phone-0123456789"`: false, `"hwid_phone"`: false, `7`: false} {
+		want := `{"id":1}`
+		if passes {
+			want = `{"id":1,"hwid":` + value + `}`
+		}
+		got := projectJSON(t, projPrincipal(grantWith("devices:read")), "devices:read", schemaRef("BoundDeviceView"), `{"id":1,"hwid":`+value+`}`)
+		if !reflect.DeepEqual(got, decodeJSON(t, want)) {
+			t.Errorf("%s: got %v, want %s", value, got, want)
+		}
+	}
+}
+
 func TestProjectNeverSecret(t *testing.T) {
 	body := `{"id":1,"hwid":"abc","name":"phone","last_ip":"10.0.0.1"}`
 	got := projectJSON(t, projPrincipal(grantWith("devices:read", addonauth.ClassPII, addonauth.ClassSecret)), "devices:read", schemaRef("BoundDeviceView"), body)

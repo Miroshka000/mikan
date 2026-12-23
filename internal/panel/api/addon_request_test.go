@@ -92,7 +92,15 @@ func (f *fakeLimits) Allow(string, int64, bool, time.Time) (string, time.Duratio
 	return "", 0
 }
 
-func (f *fakeLimits) AllowLocal(int, time.Time) (string, time.Duration) {
+func (f *fakeLimits) AllowHolder(string, int64, time.Time) (string, time.Duration) {
+	return f.Allow("", 0, false, time.Time{})
+}
+
+func (f *fakeLimits) AllowUngiven(string, int64, time.Time) (string, time.Duration) {
+	return f.Allow("", 0, false, time.Time{})
+}
+
+func (f *fakeLimits) AllowLocal(int, bool, time.Time) (string, time.Duration) {
 	return f.Allow("", 0, false, time.Time{})
 }
 

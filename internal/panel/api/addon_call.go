@@ -242,11 +242,16 @@ func keepableKey(key string) bool {
 	return true
 }
 
+// addonInteractionToken is the itx_ the request came with, "" without one.
+func addonInteractionToken(ctx huma.Context) string {
+	return strings.TrimSpace(ctx.Header(v3auth.InteractionHeader))
+}
+
 // addonInteraction is the live interaction of Mikan-Interaction, nil without the header
 // (Decide then answers interaction_required). The account of the path must be its subject:
 // another account answers 404 like one that does not exist.
 func (h *handlers) addonInteraction(ctx huma.Context, p v3auth.Principal) (*v3auth.Interaction, error) {
-	token := strings.TrimSpace(ctx.Header(v3auth.InteractionHeader))
+	token := addonInteractionToken(ctx)
 	if token == "" {
 		return nil, nil
 	}

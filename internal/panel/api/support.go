@@ -154,7 +154,8 @@ func hidesLinks(ctx context.Context) bool {
 	return ok && !g.ShowPeople
 }
 
-// hidesPeople: a support operator the admin did not let see the subscribers. What would
+// hidesPeople: a support operator the admin did not let see the subscribers, or an addon under a
+// scope that does not show them (addonHidesPeople). What would
 // answer a question about a person by its count or its order (a search) is closed to it.
 func hidesPeople(ctx context.Context) bool {
 	if p, ok := v3auth.PrincipalOf(ctx); ok {

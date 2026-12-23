@@ -11,10 +11,12 @@ import (
 )
 
 // AccountPrefix starts an installation's handle of a Telegram account (§4.7), and AdminPrefix that of
-// who opened one of its pages in the admin panel (§8.6).
+// who opened one of its pages in the admin panel (§8.6). DevicePrefix starts its handle of a device,
+// what stands for the HWID in the answers to an addon (§9.4).
 const (
 	AccountPrefix = "acc_"
 	AdminPrefix   = "adm_"
+	DevicePrefix  = "hwid_"
 )
 
 // HandleKeyBytes is the length of an installation's key of handles (addon_installs.handle_key).
@@ -29,6 +31,7 @@ const (
 	accountDomain  = "account:"
 	adminDomain    = "admin:"
 	operatorDomain = "support:"
+	deviceDomain   = "hwid:"
 )
 
 // handleBase32 is the alphabet of a handle, A-Z and 2-7 without padding.
@@ -46,22 +49,34 @@ func NewHandleKey() []byte {
 // start of an HMAC of its id. It stays the same for the installation, and without the key two
 // installations cannot tell that their handles are of one account, nor anyone the account.
 func AccountHandle(key []byte, tgID int64) string {
-	return handle(key, AccountPrefix, accountDomain, tgID)
+	return handle(key, AccountPrefix, accountDomain, strconv.FormatInt(tgID, 10))
 }
 
 // AdminHandle is the handle of the admin of id in the installation of key, as AccountHandle is of an
 // account: the addon knows him again and learns nothing of who he is.
-func AdminHandle(key []byte, id int64) string { return handle(key, AdminPrefix, adminDomain, id) }
+func AdminHandle(key []byte, id int64) string {
+	return handle(key, AdminPrefix, adminDomain, strconv.FormatInt(id, 10))
+}
 
 // OperatorHandle is the handle of a support operator in the installation of key, by the access the
 // admin gave him. It is of the form of AdminHandle and never the admin's own.
 func OperatorHandle(key []byte, access int64) string {
-	return handle(key, AdminPrefix, operatorDomain, access)
+	return handle(key, AdminPrefix, operatorDomain, strconv.FormatInt(access, 10))
 }
 
-func handle(key []byte, prefix, domain string, id int64) string {
+// DeviceHandle is the handle of the device of hwid in the installation of key: the same for the
+// device wherever the addon meets it, and another one in every other installation. "" stays "": the
+// place the apps without an id share is no device.
+func DeviceHandle(key []byte, hwid string) string {
+	if hwid == "" {
+		return ""
+	}
+	return handle(key, DevicePrefix, deviceDomain, hwid)
+}
+
+func handle(key []byte, prefix, domain, id string) string {
 	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte(domain + strconv.FormatInt(id, 10)))
+	mac.Write([]byte(domain + id))
 	return prefix + handleBase32.EncodeToString(mac.Sum(nil))[:handleChars]
 }
 
@@ -79,8 +94,10 @@ func InteractionToken(key []byte, source InteractionSource, id string, tgID int6
 }
 
 // IsAccountHandle: s has the form of an account's handle, so nothing else is looked up.
-func IsAccountHandle(s string) bool {
-	h, ok := strings.CutPrefix(s, AccountPrefix)
+func IsAccountHandle(s string) bool { return isHandle(s, AccountPrefix) }
+
+func isHandle(s, prefix string) bool {
+	h, ok := strings.CutPrefix(s, prefix)
 	if !ok || len(h) != handleChars {
 		return false
 	}

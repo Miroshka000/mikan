@@ -89,6 +89,7 @@ type PaymentView struct {
 	Kind       string     `json:"kind" enum:"new,renew,package,trial,device" doc:"package — пакет трафика: tariff_name — название пакета; trial — платный пробный период; device — докупленное устройство"`
 	Status     string     `json:"status" enum:"pending,paid,applied,expired,failed,refunded"`
 	TgID       int64      `json:"tg_id"`
+	Account    string     `json:"account,omitempty" doc:"Только аддонам: ручка acc_… Telegram-аккаунта, своя у каждой установки"`
 	TgUsername string     `json:"tg_username,omitempty"`
 	UserID     *int64     `json:"user_id,omitempty"`
 	UserName   string     `json:"user_name,omitempty"`
@@ -397,10 +398,19 @@ func (h *handlers) listPayments(ctx context.Context, in *listPaymentsInput) (*pa
 	}
 	out := &paymentsOutput{}
 	out.Body.Items = make([]PaymentView, 0, len(rows))
+	tgIDs := make([]int64, 0, len(rows))
 	for _, r := range rows {
 		v := paymentView(r.Payment)
 		v.UserName, v.TgUsername = r.UserName, r.TgUsername
 		out.Body.Items = append(out.Body.Items, v)
+		tgIDs = append(tgIDs, v.TgID)
+	}
+	accounts, err := h.accountHandles(ctx, tgIDs)
+	if err != nil {
+		return nil, err
+	}
+	for i, v := range out.Body.Items {
+		out.Body.Items[i].Account = accounts[v.TgID]
 	}
 	totals, err := h.d.Store.Q.PaymentTotals(ctx, sql.NullInt64{Int64: h.d.Now().Add(-30 * 24 * time.Hour).Unix(), Valid: true})
 	if err != nil {

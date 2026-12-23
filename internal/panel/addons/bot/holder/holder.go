@@ -71,6 +71,7 @@ type Holder struct {
 	redact  *echo.Redactor
 	linker  Linker
 	presses Presses
+	credits *Credits
 
 	news  *events.Hub // kicked as an update is stored
 	calls calls
@@ -80,6 +81,8 @@ type Holder struct {
 
 	mu       sync.Mutex
 	toldFull time.Time
+
+	facing sync.Mutex // held while the face is read and written
 }
 
 // New makes a Holder.
@@ -87,8 +90,8 @@ func New(d Deps) *Holder {
 	ledger := NewLedger(v3store.NewBotMessages(d.Store.Q), d.Now)
 	return &Holder{
 		d: d, updates: v3store.NewBotUpdates(d.Store.Q), ledger: ledger,
-		redact: echo.New(echo.Deps{Secrets: d.Store.Q, Ledger: ledger, LinkCode: d.LinkCode}),
-		news:   events.NewHub(), calls: calls{of: map[string]map[*call]struct{}{}}, taking: make(chan struct{}, 1), failed: map[int64]int{},
+		redact:  echo.New(echo.Deps{Secrets: d.Store.Q, Ledger: ledger, LinkCode: d.LinkCode}),
+		credits: newCredits(d.Now), news: events.NewHub(), calls: calls{of: map[string]map[*call]struct{}{}}, taking: make(chan struct{}, 1), failed: map[int64]int{},
 	}
 }
 
@@ -99,6 +102,9 @@ func (h *Holder) SetLinker(l Linker) { h.linker = l }
 // SetPresses plugs in what takes the presses of the panel's own buttons, before the first update;
 // without it they are dropped.
 func (h *Holder) SetPresses(p Presses) { h.presses = p }
+
+// Credits are the calls the updates and the notices give the holder.
+func (h *Holder) Credits() *Credits { return h.credits }
 
 // Ledger is what the holder may name in its calls.
 func (h *Holder) Ledger() *Ledger { return h.ledger }

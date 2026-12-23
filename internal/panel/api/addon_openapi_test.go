@@ -170,6 +170,9 @@ func fullAnswer(t *testing.T, registry huma.Registry, schema *huma.Schema, text 
 			fields := map[string]any{}
 			for name, field := range s.Properties {
 				fields[name] = value(field, within)
+				if name == "hwid" { // the handlers put the device's handle there, and nothing else passes
+					fields[name] = v3auth.DeviceHandle(make([]byte, v3auth.HandleKeyBytes), "phone")
+				}
 			}
 			return fields
 		case s.Type == huma.TypeString:

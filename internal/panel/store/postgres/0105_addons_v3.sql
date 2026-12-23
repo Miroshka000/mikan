@@ -543,6 +543,19 @@ CREATE TABLE tg_link_uses (
 );
 CREATE INDEX tg_link_uses_until ON tg_link_uses (until);
 
+-- What installations did as the bot (§6.9), a row an hour for each kind: messages sent, edited and
+-- deleted, and the calls refused, by the code (refused:<code>) or by the status of a refusal in
+-- Telegram's words (refused:<status>). The panel counts in memory and writes once a minute
+-- (holder.Uses). A row lives 180 days, as the journal, or as long as the installation's own.
+CREATE TABLE addon_bot_use (
+  iid  TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  hour BIGINT NOT NULL CHECK (hour % 3600 = 0),
+  kind TEXT   NOT NULL CHECK (kind IN ('sent', 'edited', 'deleted') OR kind LIKE 'refused:_%'),
+  n    BIGINT NOT NULL CHECK (n > 0),
+  PRIMARY KEY (iid, hour, kind)
+);
+CREATE INDEX addon_bot_use_hour ON addon_bot_use (hour);
+
 -- What addons sent out, and what of it was refused (§6.9, §10.4): a row an hour for each host,
 -- port and result (ok, or why it did not go through) of an installation, by its way out: the
 -- egress proxy or net/fetch (kind). conns counts the connections, up and down their bytes from
@@ -755,6 +768,7 @@ DROP TABLE IF EXISTS addon_alerts;
 DROP INDEX IF EXISTS audit_log_addon;
 ALTER TABLE audit_log DROP COLUMN IF EXISTS addon_iid;
 DROP TABLE IF EXISTS tg_link_uses;
+DROP TABLE IF EXISTS addon_bot_use;
 DROP TABLE IF EXISTS addon_bot_messages;
 ALTER TABLE addon_updates DROP COLUMN IF EXISTS holder_iid, DROP COLUMN IF EXISTS tg_id, DROP COLUMN IF EXISTS kind,
   DROP COLUMN IF EXISTS link, DROP COLUMN IF EXISTS delivered_at;

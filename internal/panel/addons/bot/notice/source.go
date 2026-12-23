@@ -20,6 +20,8 @@ import (
 // Interactions gives an installation the interactions of what it is told (holder.Holder).
 type Interactions interface {
 	Issue(ctx context.Context, q *db.Queries, iid string, src v3auth.InteractionSource, seeds []holder.Seed, ttl time.Duration) ([]holder.Issued, error)
+	// Notify gives it the calls of the notices without one.
+	Notify(iid string, seeds []holder.Seed, ttl time.Duration)
 }
 
 // Deps are what a Source asks. All are required.

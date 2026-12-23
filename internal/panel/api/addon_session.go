@@ -13,6 +13,7 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/bot/rules"
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
@@ -94,8 +95,9 @@ type addonSessionGrant struct {
 }
 
 type addonSessionLimits struct {
-	RPS       int `json:"rps" doc:"Запросов в секунду"`
-	Mutations int `json:"mutations" doc:"Из них изменяющих"`
+	RPS            int `json:"rps" doc:"Запросов в секунду. У держателя бота — потолок вместе с прокси Bot API"`
+	Mutations      int `json:"mutations" doc:"Из них изменяющих"`
+	PerInteraction int `json:"per_interaction,omitempty" doc:"Только у держателя бота: сколько вызовов API и прокси даёт один апдейт или уведомление. Они не тратят обычную частоту, остальные идут по ней"`
 }
 
 type addonSessionInbox struct {
@@ -166,11 +168,22 @@ func (h *handlers) createAddonSession(ctx context.Context, in *addonSessionInput
 	out.Body.Addon = addonSessionAddon{IID: p.IID, Ref: p.Ref, Version: p.Version, Epoch: p.Epoch}
 	out.Body.Features = agreed
 	out.Body.Grant = sessionGrant(s.Grant)
-	out.Body.Limits = addonSessionLimits(v3auth.CallRates())
+	out.Body.Limits = sessionLimits(p)
 	out.Body.Inbox = addonSessionInbox{Lanes: lanes, MaxWaitMS: spec.InboxPollWaitMaxMS}
 	out.Body.UIBundle = h.sessionBundle(ctx, p)
 	out.Body.Deprecations = []addonSessionDeprecation{} // nothing of the API goes yet
 	return out, nil
+}
+
+// sessionLimits is the rate the SDK of p paces itself by. That of an installation that may hold the bot
+// is the holder's, whether it holds the bot now or not: the admin may hand it over without a handshake.
+func sessionLimits(p v3auth.Principal) addonSessionLimits {
+	rates := v3auth.CallRates()
+	limits := addonSessionLimits{RPS: rates.RPS, Mutations: rates.Mutations}
+	if _, holds := p.Grant[scopeBotHolder]; holds {
+		limits.RPS, limits.PerInteraction = v3auth.HolderRPS(), rules.Limits.CallsPerInteraction
+	}
+	return limits
 }
 
 // exchangeBootstrap is the session for the bootstrap of in, and the newest version of the API both

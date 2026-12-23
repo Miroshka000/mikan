@@ -19,8 +19,8 @@ import (
 	"mikan/internal/panel/support"
 )
 
-// addonCtx is a request of an addon whose grant holds scopes; users:read opens pii when
-// withPII.
+// addonCtx is a request of an addon whose grant holds scopes, under the first of them; users:read
+// opens pii when withPII, and is the scope of the request without another.
 func addonCtx(withPII bool, scopes ...string) context.Context {
 	g := addonauth.Grant{}
 	for _, s := range scopes {
@@ -29,7 +29,10 @@ func addonCtx(withPII bool, scopes ...string) context.Context {
 	if withPII {
 		g[scopeUsersRead] = addonauth.Permission{Fields: []addonauth.FieldClass{addonauth.ClassPublic, addonauth.ClassPII}}
 	}
-	p := v3auth.Principal{IID: "i-1", Ref: "acme/shop", Version: "1.2.0", Grant: g}
+	p := v3auth.Principal{IID: "i-1", Ref: "acme/shop", Version: "1.2.0", Grant: g, Scope: scopeUsersRead}
+	if len(scopes) > 0 {
+		p.Scope = scopes[0]
+	}
 	return v3auth.WithPrincipal(context.Background(), p)
 }
 
@@ -90,8 +93,8 @@ func TestRequireSessionForAddon(t *testing.T) {
 	}
 }
 
-// An addon sees no secrets, the links only under users.link:read and the people only when
-// users:read opens pii.
+// An addon sees no secrets, the links only under users.link:read and the people only when the scope of
+// its call opens them (TestAddonHidesPeopleByTheScopeOfTheCall).
 func TestAddonHides(t *testing.T) {
 	plain := addonCtx(false, scopeUsersRead)
 	linked := addonCtx(true, scopeUsersLink)

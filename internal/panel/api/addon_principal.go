@@ -125,16 +125,22 @@ func setFieldOutside(v reflect.Value, open []string) string {
 	return ""
 }
 
-// addonHidesPeople: an addon whose users:read does not open the pii class searches no one by
-// name and sees no one's, as an operator who may not see the subscribers (hidesPeople).
+// peopleClasses are the classes that show who a subscriber is: pii, and the credential of
+// users.link:read, as the subscription under the link has their name, traffic and term.
+var peopleClasses = []spec.FieldClass{spec.FieldPii, spec.FieldCredential}
+
+// addonHidesPeople: an addon that calls under a scope whose permission opens none of peopleClasses
+// searches no one by name and sees no one's, as an operator who may not see the subscribers
+// (hidesPeople). What another scope of its grant opens is for the operations of that scope.
 func addonHidesPeople(p v3auth.Principal) bool {
-	return !slices.Contains(p.Grant[scopeUsersRead].Fields, addonauth.ClassPII)
+	open, err := v3auth.OpenClasses(p, p.Scope)
+	return err != nil || !slices.ContainsFunc(open, func(c spec.FieldClass) bool { return slices.Contains(peopleClasses, c) })
 }
 
 // peopleDenied is the refusal of what hidesPeople closes, in the caller's terms.
 func peopleDenied(ctx context.Context) error {
-	if _, ok := v3auth.PrincipalOf(ctx); ok {
-		return addonProblem(addonauth.CodeScopeDenied, &huma.ErrorDetail{Location: "fields", Message: string(addonauth.CodeScopeDenied), Value: scopeUsersRead})
+	if p, ok := v3auth.PrincipalOf(ctx); ok {
+		return addonProblem(addonauth.CodeScopeDenied, &huma.ErrorDetail{Location: "fields", Message: string(addonauth.CodeScopeDenied), Value: p.Scope})
 	}
 	return huma.Error403Forbidden("support_denied")
 }

@@ -403,6 +403,14 @@ type BudgetSpend struct {
 	Limit       int64
 }
 
+// SpendOf is amount of a windowed budget of scope in its window at now, by the grant of p: a budget the
+// grant leaves at zero is closed.
+func SpendOf(p Principal, scope, budget string, amount int64, now time.Time) BudgetSpend {
+	window := BudgetWindows[spec.Budgets[budget].Window]
+	return BudgetSpend{IID: p.IID, Scope: scope, Budget: budget, WindowStart: now.UTC().Truncate(window),
+		Amount: amount, Limit: p.Grant[scope].Limits[budget]}
+}
+
 // WindowEnd is when the window of s ends and the budget is whole again.
 func (s BudgetSpend) WindowEnd() time.Time {
 	return s.WindowStart.Add(BudgetWindows[spec.Budgets[s.Budget].Window])

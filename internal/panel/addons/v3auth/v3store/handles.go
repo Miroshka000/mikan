@@ -11,9 +11,9 @@ import (
 	"mikan/internal/panel/store/db"
 )
 
-// Handles are the installations' handles of accounts acc_… (§4.7) and of those who open their pages
-// adm_… (§8.6): each installation's are made with a key of its own, made with the first of them.
-// Whose an account's one is the panel keeps, to turn it back; no addon sends back the other.
+// Handles are the installations' handles of accounts acc_… (§4.7), of those who open their pages
+// adm_… (§8.6) and of devices hwid_… (§9.4): each installation's are made with a key of its own, made with the first of them.
+// Whose an account's one is the panel keeps, to turn it back; no addon sends back the others.
 type Handles struct {
 	q *db.Queries
 }
@@ -65,6 +65,20 @@ func (h *Handles) Operator(ctx context.Context, iid string, access int64) (strin
 		return "", err
 	}
 	return v3auth.OperatorHandle(key, access), nil
+}
+
+// Devices gives the handle each of hwids has in iid, by the HWID. Nothing of them is kept: no addon
+// names a device by it.
+func (h *Handles) Devices(ctx context.Context, iid string, hwids []string) (map[string]string, error) {
+	key, err := handleKey(ctx, h.q, iid)
+	if err != nil {
+		return nil, err
+	}
+	handles := make(map[string]string, len(hwids))
+	for _, hwid := range hwids {
+		handles[hwid] = v3auth.DeviceHandle(key, hwid)
+	}
+	return handles, nil
 }
 
 // handleKey is the key of iid's handles, made now when it has none: of two that make it at once

@@ -55,6 +55,7 @@ model.User:
 openapi.UserView:
   id: public
   name: pii
+  account: public           # ручка acc_ этой установки (§4.7)
   contact: admin
   note: admin
   tags: public
@@ -100,6 +101,7 @@ openapi.UserView:
 openapi.ReissueResult:
   id: public
   name: pii
+  account: public           # ручка acc_ этой установки (§4.7)
   contact: admin
   note: admin
   tags: public
@@ -511,7 +513,7 @@ openapi.AppReportItem:
   os: public
   os_version: public
   ip: pii
-  text: pii                 # слова подписчика
+  text: pii                 # слова подписчика, для аддона без ссылок и ключей
   logs_cut: public
   logs_size: public
   seen: admin
@@ -527,8 +529,8 @@ openapi.AppReportView:
   os: public
   os_version: public
   ip: pii
-  text: pii                 # слова подписчика
-  logs: credential          # логи приложения: вычищены, но ссылка подписки и адреса серверов в них бывают
+  text: pii                 # слова подписчика, для аддона без ссылок и ключей
+  logs: credential          # логи приложения: вычищены, но ссылка подписки и адреса серверов в них бывают; открывает users.link:read (parts)
   logs_cut: public
   logs_size: public
   seen: admin
@@ -551,7 +553,7 @@ model.BoundDevice:
 
 openapi.BoundDeviceView:
   id: public
-  hwid: secret              # наружу только HMAC на установку
+  hwid: public              # ручка hwid_, HMAC на установку; сам HWID проекция не пропустит (deviceFields)
   name: pii
   app: public
   model: public
@@ -572,7 +574,7 @@ openapi.DeviceView:
 
 openapi.DeviceBanView:
   id: public
-  hwid: secret
+  hwid: public              # ручка hwid_, как у BoundDeviceView
   label: pii
   banned_at: public
   until: public
@@ -807,6 +809,7 @@ openapi.PaymentView:
   term_days: public
   user_id: public
   user_name: pii
+  account: public           # ручка acc_ этой установки (§4.7)
   tg_id: pii
   tg_username: pii
   created_at: public
@@ -837,6 +840,7 @@ openapi.TopupsOutputBody:
 
 openapi.TopupView:
   id: public
+  account: public           # ручка acc_ этой установки (§4.7)
   tg_id: pii
   tg_username: pii
   amount: public
@@ -2205,6 +2209,7 @@ openapi.AddonSessionContacts:
 openapi.AddonSessionLimits:
   rps: public
   mutations: public
+  per_interaction: public
 
 openapi.AddonSessionDeprecation:
   what: public
@@ -2356,7 +2361,9 @@ openapi.AddonKVResult:
 
 # Схема внутри ответа чужой области: схема → область, чьи классы открывают её поля сверх классов
 # самого ответа. Открывает только грант, который накрывает аккаунт собеседника (охват subject или
-# all). Такая схема бывает только в ответах операций с взаимодействием.
+# all). Такая схема бывает только в ответах операций с взаимодействием. Кроме AppReportView: там операция
+# сама сверяет, что users.link:read накрывает подписку отчёта, иначе logs пуст.
 parts:
   openapi.AccountSubscription: users:read
   openapi.AccountDevice: devices:read
+  openapi.AppReportView: users.link:read
