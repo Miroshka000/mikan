@@ -12,9 +12,12 @@ import (
 type watchedAnswer struct {
 	humaContext
 	// iid is the installation that asks, "" while nobody knows which.
-	iid     string
-	status  int
-	refusal bytes.Buffer
+	iid string
+	// operation is the one it asks for, "" while its token has not told who it is: whoever has none may
+	// name any operation there is.
+	operation string
+	status    int
+	refusal   bytes.Buffer
 }
 
 func (a *watchedAnswer) SetStatus(code int) {
@@ -34,7 +37,7 @@ func (h *handlers) countRefusal(a *watchedAnswer) {
 	if a.status < http.StatusBadRequest || a.iid == "" {
 		return
 	}
-	h.d.AddonGate.Activity.Refused(a.iid, a.Operation().OperationID, a.status, refusalCode(a.refusal.Bytes()))
+	h.d.AddonGate.Activity.Refused(a.iid, a.operation, a.status, refusalCode(a.refusal.Bytes()))
 }
 
 // refusalCode is the detail of a refusal, "" for a body that is no problem.

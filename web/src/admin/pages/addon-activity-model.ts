@@ -1,11 +1,14 @@
 // What an addon did, as the panel counted it, without its screen: the hours put together into the
 // reader's days, the hosts in their order, and the limit of the traffic outside he types.
 import { ApiError, codeText, type Schemas } from "../../api/client";
+import { ADDON_SCOPES } from "../../gen/addons";
 import { t, tMaybe } from "../../i18n";
 import { inputDate, num } from "../../lib/format";
+import { localized } from "../../lib/localized";
 
 export type Activity = Schemas["AddonActivityView"];
 export type EgressLimit = Schemas["AddonEgressLimitView"];
+type Words = { ru: string; en: string };
 type Hour = Schemas["AddonHourView"];
 type Host = Schemas["AddonHostView"];
 
@@ -37,6 +40,17 @@ export function daysOf(hours: readonly Hour[]): Day[] {
   return [...days.values()].sort((a, b) => (a.date < b.date ? 1 : -1));
 }
 
+/** Nothing at all was counted: what only one card shows, a change or a refused host, counts as well. */
+export const isIdle = (a: Pick<Activity, "hours" | "changes" | "reads" | "refusals" | "messages" | "hosts">): boolean =>
+  daysOf(a.hours).length + a.changes.items.length + a.reads.length + a.refusals.length + a.messages.length + a.hosts.length === 0;
+
+/** What is read of payments goes under the point of the adapter, which is no permission. */
+const PAYMENTS = "payment.provider";
+
+/** What the addon read under: the contract's words for a permission, the name itself for one a later panel brings. */
+export const readTitle = (scope: string): string =>
+  scope === PAYMENTS ? t("addonActivity.people.payments") : localized((ADDON_SCOPES as Record<string, { title: Words } | undefined>)[scope]?.title, scope);
+
 const traffic = (h: Host) => h.up + h.down;
 
 /** The hosts with the most traffic first, then those the addon was refused the most, then by name. */
@@ -51,6 +65,9 @@ export function hostText({ host, port }: Pick<Host, "host" | "port">): string {
 
 /** Why a connection did not go through; the code itself for one a later panel brings. */
 export const failureText = (code: string): string => tMaybe(`addonActivity.failure.${code}`) ?? code;
+
+/** The operation of a refusal as its row names it. */
+export const operationText = (operation: string): string => (operation === "other" ? t("addonActivity.refusals.other") : operation);
 
 const REFUSED = "refused:";
 

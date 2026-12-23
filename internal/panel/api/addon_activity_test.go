@@ -67,7 +67,7 @@ func TestAddonActivity(t *testing.T) {
 	if want := []string{"api.acme.dev:443 5/2 [dns] 110/220 1", "small.dev:443 1/0 [] 1/2 0", "evil.dev:443 0/9 [host] 0/0 0"}; !slices.Equal(hosts, want) || got.HostsAll != 3 {
 		t.Errorf("hosts %q of %d", hosts, got.HostsAll)
 	}
-	if want := []AddonHourView{{Hour: hour.Add(-2 * day), Objects: 5, Bytes: 30}, {Hour: hour, Objects: 200, Refused: 3, Messages: 7, Bytes: 303}}; !slices.Equal(got.Hours, want) {
+	if want := []AddonHourView{{Hour: hour.Add(-3 * day), Refused: 1}, {Hour: hour.Add(-2 * day), Objects: 5, Bytes: 30}, {Hour: hour, Objects: 200, Refused: 14, Messages: 7, Bytes: 303}}; !slices.Equal(got.Hours, want) {
 		t.Errorf("hours %+v", got.Hours)
 	}
 	if len(got.Budgets) != 1 || got.Budgets[0].Scope != "users:moderate" || got.Budgets[0].Used != 4 || got.Budgets[0].Limit != 10 {
@@ -84,6 +84,23 @@ func TestAddonActivity(t *testing.T) {
 	}
 	expect(t, "another period", w.admin(http.MethodGet, v3ActivityPath+"?days=365", ""), http.StatusUnprocessableEntity, "validation failed")
 	expect(t, "an installation nobody has", w.admin(http.MethodGet, addonInstallsPath+"/gone/activity", ""), http.StatusNotFound, "not_found")
+}
+
+// An hour in which the addon only edited and deleted, or was refused by the bot and by the proxy, has what
+// it did; the refusals are the most frequent ones, with the number of all.
+func TestAddonActivityOfWhatIsNotRead(t *testing.T) {
+	w := newActivityWorld(t)
+	hour := w.now().UTC().Truncate(time.Hour)
+	w.exec(`INSERT INTO addon_bot_use (iid, hour, kind, n) VALUES ($1, $2, 'edited', 70), ($1, $2, 'deleted', 7), ($1, $2, 'refused:429', 9)`, v3IID, hour.Unix())
+	w.exec(`INSERT INTO addon_egress_log (iid, hour, host, port, kind, result, conns, up, down, with_secret) VALUES ($1, $2, 'evil.dev', 443, 'proxy', 'host', 900, 0, 0, 0)`, v3IID, hour.Unix())
+	w.exec(`INSERT INTO addon_activity (iid, hour, kind, what, detail, calls, objects) SELECT $1, $2, 'refused', 'scope_denied', 'op-' || n, n, 0 FROM generate_series(1, 250) n`, v3IID, hour.Unix())
+	got := w.activity("")
+	if want := []AddonHourView{{Hour: hour, Refused: 250*251/2 + 909, Messages: 77}}; !slices.Equal(got.Hours, want) {
+		t.Errorf("hours %+v, want %+v", got.Hours, want)
+	}
+	if len(got.Refusals) != activityRefusals || got.RefusalsAll != 250 || got.Refusals[0].Operation != "op-250" {
+		t.Errorf("%d refusals of %d, the first %+v", len(got.Refusals), got.RefusalsAll, got.Refusals[0])
+	}
 }
 
 // The changes are those of this addon alone, a page at a time, back to the start of the period.

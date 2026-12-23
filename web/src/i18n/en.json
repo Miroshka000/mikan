@@ -6790,10 +6790,11 @@
       "title": "By day",
       "sub": "By your device's clock",
       "date": "Day",
+      "none": "No reads, messages, refusals or traffic in this time.",
       "objects": "Records with personal data read",
-      "messages": "Messages",
+      "messages": "Bot messages",
       "traffic": "Traffic outside",
-      "refused": "Refusals"
+      "refused": "Refusals and failures"
     },
     "changes": {
       "title": "Changes",
@@ -6803,12 +6804,13 @@
     },
     "people": {
       "title": "Personal data and messages",
-      "sub": "Reads of names, Telegram and other personal data",
+      "sub": "Reads of names, Telegram and other personal data, messages and files that came to the bot",
       "scope": "Permission",
       "selector": "Whose",
       "calls": "Times",
       "objects": "Records",
-      "noReads": "The addon read no personal data."
+      "noReads": "The addon read no personal data.",
+      "payments": "Payments: invoices and the provider's notifications"
     },
     "messages": {
       "title": "Bot",
@@ -6823,7 +6825,9 @@
       "sub": "What the addon asked and the panel did not give",
       "none": "There were no refusals.",
       "why": "Why",
-      "operation": "Operation"
+      "operation": "Operation",
+      "other": "various",
+      "more": "{n} more kinds of refusals. The most frequent are shown."
     },
     "hosts": {
       "title": "Where it connected",

@@ -40,7 +40,8 @@ func (w *v3World) counted() string {
 
 // What an addon reads of personal data is a row of the scope and the selector with the number of the
 // subscriptions, and a refusal one of its code and operation, whoever refuses: the listener, the grant,
-// the check of the body or the handler (§6.9).
+// the check of the body or the handler (§6.9). One that comes before the token has told who asks names no
+// operation: there are as many as the contract has.
 func TestAddonActivityIsCounted(t *testing.T) {
 	w := newOpenWorld(t)
 	w.gate.Activity = activity.NewRecorder(w.st.Q, slog.New(slog.DiscardHandler), w.now)
@@ -71,7 +72,7 @@ func TestAddonActivityIsCounted(t *testing.T) {
 		{name: "by the check of the body", scope: "users:read", selector: all, method: http.MethodPost, path: "/api/v1/users/batch-get", body: `{"ids": "x"}`,
 			status: http.StatusUnprocessableEntity, want: "refused 422 batch-get-users 1 0"},
 		{name: "before the token", scope: "users:read", selector: all, method: http.MethodGet, path: list,
-			headers: []string{"Authorization", "Bearer mk_x"}, status: http.StatusForbidden, want: "refused admin_credential_refused list-users 1 0"},
+			headers: []string{"Authorization", "Bearer mk_x"}, status: http.StatusForbidden, want: "refused admin_credential_refused other 1 0"},
 	} {
 		w.give(c.scope, v3auth.Segment{}, c.fields, c.selector)
 		got := w.addon(c.method, c.path, c.body, c.headers...)

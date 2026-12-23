@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../../api/client";
 import { t } from "../../i18n";
-import { daysOf, failureText, hostsInOrder, hostText, limitAsksPassword, limitRefusalOf, messageText, readLimit, type EgressLimit } from "./addon-activity-model";
+import { daysOf, failureText, hostsInOrder, hostText, isIdle, limitAsksPassword, limitRefusalOf, messageText, operationText, readLimit, readTitle, type EgressLimit } from "./addon-activity-model";
 
 /** An hour of the reader's own clock, as the panel sends it. */
 const at = (day: number, hour: number) => new Date(2026, 11, day, hour).toISOString();
@@ -23,6 +23,21 @@ describe("the days", () => {
   });
 });
 
+it("an addon did nothing only when no card has anything of it", () => {
+  const nothing = { hours: [hour(20, 3)], changes: { items: [], next: 0 }, reads: [], refusals: [], messages: [], hosts: [] };
+  expect(isIdle(nothing)).toBe(true);
+  for (const something of [
+    { hours: [hour(20, 3, { bytes: 1 })] },
+    { changes: { items: [{ id: 1, at: at(20, 3), admin_id: null, action: "user.extend", target_type: "user", target_id: "1", ip: "", details: null }], next: 0 } },
+    { reads: [{ scope: "users:read", calls: 1, objects: 1 }] },
+    { refusals: [{ code: "scope_denied", operation: "list-nodes", calls: 1 }] },
+    { messages: [{ kind: "edited", n: 1 }] },
+    { hosts: [host("evil.dev", { failed: 900 })] },
+  ]) {
+    expect(isIdle({ ...nothing, ...something })).toBe(false);
+  }
+});
+
 describe("the hosts", () => {
   it("go by traffic, then by refusals, then by name", () => {
     const hosts = [host("b.dev"), host("evil.dev", { failed: 9 }), host("small.dev", { up: 1 }), host("a.dev"), host("api.dev", { up: 5, down: 50 })];
@@ -35,7 +50,13 @@ describe("the hosts", () => {
   });
 });
 
+it("what is no permission and no one operation has words of its own", () => {
+  expect([readTitle("payment.provider"), operationText("other")]).toEqual([t("addonActivity.people.payments"), t("addonActivity.refusals.other")]);
+  expect(operationText("list-nodes")).toBe("list-nodes");
+});
+
 it("a code of a later panel stands as it is", () => {
+  expect(readTitle("moon:read")).toBe("moon:read");
   expect([failureText("quantum"), messageText("pinned")]).toEqual(["quantum", "pinned"]);
   expect(messageText("refused:403")).toBe(t("addonActivity.messages.refused", { code: "403" }));
 });

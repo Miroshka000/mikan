@@ -92,7 +92,7 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"DELETE FROM addon_bot_use WHERE hour < 1 AND (iid, hour, kind) IN (SELECT b.iid, b.hour, b.kind FROM addon_bot_use b WHERE b.hour < 1 LIMIT 1000)", "addon_bot_use", "addon_bot_use_hour"},
 		{"DELETE FROM addon_activity WHERE hour < 1 AND (iid, hour, kind, what, detail) IN (SELECT a.iid, a.hour, a.kind, a.what, a.detail FROM addon_activity a WHERE a.hour < 1 LIMIT 1000)", "addon_activity", "addon_activity_hour"},
 		// What an installation did in up to thirty days, for its admin: a range of its own rows.
-		{"SELECT kind, what, detail, sum(calls), sum(objects) FROM addon_activity WHERE iid = 'a' AND hour >= 1 GROUP BY kind, what, detail", "addon_activity", "addon_activity_pkey"},
+		{"SELECT what, detail, sum(calls), count(*) OVER () FROM addon_activity WHERE iid = 'a' AND hour >= 1 AND kind = 'refused' GROUP BY what, detail ORDER BY 3 DESC LIMIT 200", "addon_activity", "addon_activity_pkey"},
 		{"SELECT kind, sum(n) FROM addon_bot_use WHERE iid = 'a' AND hour >= 1 GROUP BY kind", "addon_bot_use", "addon_bot_use_pkey"},
 		{"SELECT host, port, sum(up), count(*) OVER () FROM addon_egress_log WHERE iid = 'a' AND hour >= 1 GROUP BY host, port ORDER BY sum(up) DESC LIMIT 200", "addon_egress_log", "addon_egress_log_pkey"},
 		{"SELECT scope, budget, window_start, used FROM addon_budget_use WHERE iid = 'a' AND window_start = ANY(ARRAY[0, 3600])", "addon_budget_use", "addon_budget_use_pkey"},
