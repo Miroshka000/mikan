@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"mikan/internal/pace"
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/events"
@@ -34,6 +35,7 @@ type EventLane struct {
 	filters ListFilters
 	clock   Clock
 	log     *slog.Logger
+	reads   *activity.Recorder
 }
 
 var _ AckSource = (*EventLane)(nil)
@@ -42,6 +44,10 @@ var _ AckSource = (*EventLane)(nil)
 func NewEventLane(feed v3auth.EventCursors, filters ListFilters, clock Clock, log *slog.Logger) *EventLane {
 	return &EventLane{feed: feed, filters: filters, clock: clock, log: log}
 }
+
+// CountReads has what the lane gives out of personal data counted by reads, from before the first poll
+// on; without it nobody counts.
+func (l *EventLane) CountReads(reads *activity.Recorder) { l.reads = reads }
 
 // Take implements LaneSource.
 func (l *EventLane) Take(ctx context.Context, g Grantee, room int) ([]Item, error) {
@@ -88,6 +94,7 @@ func (l *EventLane) items(p v3auth.Principal, batch v3auth.EventBatch, lease str
 			return nil, err
 		}
 	}
+	personal := map[string]int{} // by the scope that gave it
 	for _, e := range batch.Events {
 		if !e.NoticeOnly {
 			body, err := envelopeOf(p, e)
@@ -98,13 +105,20 @@ func (l *EventLane) items(p v3auth.Principal, batch v3auth.EventBatch, lease str
 			if err := add(e.ID, eventKind, body); err != nil {
 				return nil, err
 			}
+			if body.personal {
+				personal[spec.EventTypes[e.Type].Scope]++
+			}
 		}
 		if e.Notice != nil {
 			// One id with the event itself: one ack is of both.
 			if err := add(e.ID, noticeKind, e.Notice); err != nil {
 				return nil, err
 			}
+			personal[v3auth.ScopeBotNotices]++ // each names its account by tg_id
 		}
+	}
+	for scope, n := range personal {
+		l.reads.Read(p.IID, scope, activity.SelectorOf(p.Grant[scope].Objects, nil), n)
 	}
 	return items, nil
 }

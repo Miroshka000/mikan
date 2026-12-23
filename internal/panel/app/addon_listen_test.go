@@ -61,7 +61,7 @@ func TestAddonListenerGuards(t *testing.T) {
 // testServer is the listener at two addresses whose sockets listen gives, and its log.
 func testServer(listen func(context.Context, netip.AddrPort) (net.Listener, error)) (*addonServer, *strings.Builder) {
 	var log strings.Builder
-	return &addonServer{addrs: gatewayAndLocal, externals: func() int { return 0 }, closePolls: func() {}, listen: listen, again: time.Millisecond,
+	return &addonServer{addrs: gatewayAndLocal, externals: func() int { return 0 }, closePolls: func() {}, over: func() {}, listen: listen, again: time.Millisecond,
 		api: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), log: slog.New(slog.NewTextHandler(&log, nil))}, &log
 }
 

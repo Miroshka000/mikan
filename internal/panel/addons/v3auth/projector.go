@@ -106,26 +106,34 @@ func ResponseSchema(op *huma.Operation, status int) *huma.Schema {
 // Project is body with only the fields p may see under scope, the scope the operation's mark
 // names; schema is the answer's (ResponseSchema). An empty body stays empty. An answer whose
 // schema names no schema of the document is ErrUnclassedAnswer: it has no field with a class.
-func (pr *Projector) Project(p Principal, scope string, schema *huma.Schema, body []byte) ([]byte, error) {
+// personal is how many objects of it have personal data (IsPersonal) among what is left: a
+// subscription with the names of its devices is one.
+func (pr *Projector) Project(p Principal, scope string, schema *huma.Schema, body []byte) (out []byte, personal int, err error) {
 	if len(bytes.TrimSpace(body)) == 0 {
-		return body, nil
+		return body, 0, nil
 	}
 	if !NamesSchema(schema) {
-		return nil, ErrUnclassedAnswer
+		return nil, 0, ErrUnclassedAnswer
 	}
 	open, err := OpenClasses(p, scope)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	parts, err := PartClasses(p)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	out, err := projection{registry: pr.registry, open: open, parts: parts, cutIPs: scope != wholeIPScope}.value(body, schema)
+	out, err = projection{registry: pr.registry, open: open, parts: parts, cutIPs: scope != wholeIPScope, personal: &personal}.value(body, schema)
 	if err != nil {
-		return nil, fmt.Errorf("v3auth: projection of the answer under %s: %w", scope, err)
+		return nil, 0, fmt.Errorf("v3auth: projection of the answer under %s: %w", scope, err)
 	}
-	return out, nil
+	return out, personal, nil
+}
+
+// IsPersonal: a field of the class tells of a person or opens a subscription, so an addon that gets
+// it has read personal data (§6.9).
+func IsPersonal(class spec.FieldClass) bool {
+	return class == spec.FieldPii || class == spec.FieldCredential
 }
 
 // NamesSchema: an answer's schema leads to a named schema of the document, directly, as the
@@ -215,6 +223,8 @@ type projection struct {
 	open     []spec.FieldClass
 	parts    map[string][]spec.FieldClass
 	cutIPs   bool
+	// personal counts the objects with personal data among what is kept.
+	personal *int
 }
 
 // value projects raw by schema s: a named schema by its classes, a list or a map element by
@@ -249,20 +259,36 @@ func (pj projection) object(raw json.RawMessage, ref string) (json.RawMessage, e
 	classes := spec.FieldClasses[schemaKey]
 	schema := pj.registry.SchemaFromRef(ref)
 	kept := make(map[string]json.RawMessage, len(fields))
+	before, own := *pj.personal, false
 	for name, v := range fields {
 		class, ok := classes[name]
 		if !ok || !slices.Contains(pj.open, class) && !slices.Contains(pj.parts[schemaKey], class) {
 			continue
 		}
-		projected, err := pj.field(schemaKey, name, v, fieldSchema(schema, name))
+		s := fieldSchema(schema, name)
+		projected, err := pj.field(schemaKey, name, v, s)
 		if err != nil {
 			return nil, fmt.Errorf("%s.%s: %w", schemaName(ref), name, err)
 		}
 		if projected != nil {
 			kept[name] = projected
+			// The objects under a field of a named schema tell for themselves.
+			own = own || IsPersonal(class) && !NamesSchema(s) && !saysNothing(projected)
 		}
 	}
+	if own {
+		*pj.personal = before + 1
+	}
 	return marshal(kept)
+}
+
+// saysNothing: the value is null, an empty text, list or object, or 0, which stands for no account.
+func saysNothing(raw json.RawMessage) bool {
+	switch string(bytes.TrimSpace(raw)) {
+	case "", "null", `""`, "[]", "{}", "0":
+		return true
+	}
+	return false
 }
 
 // field projects v, the value of the open field name, by the field's schema s; schemaKey names

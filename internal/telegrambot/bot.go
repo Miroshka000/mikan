@@ -22,6 +22,8 @@ type Bot struct {
 	setting bool
 	retryAt time.Time
 	faulty  map[string]bool // the admin's words the panel refused, as the card tells
+
+	told toldNotices
 }
 
 func New(d Deps) *Bot { return &Bot{d: d, routes: table(), faulty: map[string]bool{}} }

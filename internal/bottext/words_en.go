@@ -124,6 +124,8 @@ var en = WordTable{
 	NewLinkWait:    "🔄 New link: available again in %s",
 	NewLinkLater:   "🔄 A new link cannot be issued yet: the limit is reached. Please try again later.",
 	TryAgain:       "⚠️ That did not work. Please try again a little later.",
+	CopyLink:       "📋 Copy the link",
+	RemoveAsked:    "We asked you in a separate message whether to remove subscription “%s”. Waiting for your answer.",
 	OnlineLimit:    "up to %s at once",
 	OnlineNote:     "The limit counts only the devices connected at once: you can add as many as you like.",
 }

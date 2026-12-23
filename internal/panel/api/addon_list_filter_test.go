@@ -429,7 +429,7 @@ func TestAddonCustomFields(t *testing.T) {
 // grant of all closes nothing it could show.
 func TestAddonListFilterForgotten(t *testing.T) {
 	api := registeredAPI(t)
-	h := &handlers{api: api, d: Deps{Log: slog.New(slog.NewTextHandler(io.Discard, nil))}}
+	h := &handlers{api: api, d: Deps{AddonGate: &AddonGate{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}}
 	op := operationsOf(api)["list-users"]
 	p := v3auth.Principal{IID: v3IID, Scope: scopeUsersRead, Grant: addonauth.Grant{scopeUsersRead: {}}}
 	for _, c := range []struct {

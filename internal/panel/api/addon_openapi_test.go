@@ -134,7 +134,7 @@ func TestAddonOpenAPIIsWhatTheProjectionLeaves(t *testing.T) {
 				// An address the panel cannot read is dropped from the answer: the fields are
 				// compared with one it can, the required ones hold with either.
 				for ip, exact := range map[string]bool{"198.51.100.7": true, "": false} {
-					out, err := v3auth.NewProjector(registry).Project(p, mark.Scope, schema, fullAnswer(t, registry, schema, ip))
+					out, _, err := v3auth.NewProjector(registry).Project(p, mark.Scope, schema, fullAnswer(t, registry, schema, ip))
 					if err != nil {
 						t.Fatalf("%s: %s: %v", name, id, err)
 					}
