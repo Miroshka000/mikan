@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,10 +17,12 @@ import (
 
 type fixedSession struct{ limits Limits }
 
-func (fixedSession) Token(context.Context) (redact.Secret, error) { return "mat_test", nil }
-func (fixedSession) Renew(context.Context, redact.Secret) error   { return nil }
-func (fixedSession) Refused(*Problem)                             {}
-func (s fixedSession) Limits() Limits                             { return s.limits }
+func (fixedSession) Token(context.Context) (redact.Secret, error) {
+	return redact.NewSecret("mat_test"), nil
+}
+func (fixedSession) Renew(context.Context, redact.Secret) error { return nil }
+func (fixedSession) Refused(*Problem)                           {}
+func (s fixedSession) Limits() Limits                           { return s.limits }
 
 // The panel is reached straight, whatever proxy the environment names, and no failure tells its
 // address or follows it elsewhere with the token.
@@ -45,12 +48,25 @@ func TestPanelIsReachedStraight(t *testing.T) {
 			_, _ = w.Write(make([]byte, answerMax+1))
 		}
 	}))
-	h, err := NewHTTP(panel.Listener.Addr().String(), nil)
+	// No proxy is ever asked for a loopback address, so the panel goes by a name of its own.
+	const name = "panel.test:9443"
+	h, err := NewHTTP(name, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	network, ok := h.client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("the network is %T", h.client.Transport)
+	}
+	dial := network.DialContext
+	network.DialContext = func(ctx context.Context, kind, address string) (net.Conn, error) {
+		if address == name {
+			address = panel.Listener.Addr().String()
+		}
+		return dial(ctx, kind, address)
+	}
 	send := func(path string) error {
-		_, err := h.Send(t.Context(), &Call{Method: http.MethodGet, Path: path}, schemeBearer, "mat_test")
+		_, err := h.Send(t.Context(), &Call{Method: http.MethodGet, Path: path}, schemeBearer, redact.NewSecret("mat_test"))
 		return err
 	}
 	if err := send("/"); err != nil {
@@ -69,7 +85,7 @@ func TestPanelIsReachedStraight(t *testing.T) {
 	}
 	panel.Close()
 	err = send("/")
-	if !errors.As(err, &b) || !b.Unsent || strings.Contains(err.Error(), "127.0.0.1") {
+	if !errors.As(err, &b) || !b.Unsent || strings.Contains(err.Error(), "127.0.0.1") || strings.Contains(err.Error(), "panel.test") {
 		t.Errorf("no panel: %v", err)
 	}
 	if proxied.Load()+elsewhere.Load() != 0 {

@@ -110,7 +110,7 @@ func (s *Session) untilRenewal(ctx context.Context) error {
 			return nil
 		case <-s.wake:
 			s.mu.Lock()
-			asked := s.stale == s.token
+			asked := s.stale.Is(s.token)
 			s.mu.Unlock()
 			if asked {
 				return nil
@@ -182,7 +182,7 @@ func (s *Session) accept(a *handshakeAnswer) {
 	state := a.state()
 	renewIn := a.life() * 2 / 3
 	s.mu.Lock()
-	s.state, s.token, s.last = state, redact.Secret(a.Token), time.Now()
+	s.state, s.token, s.last = state, redact.NewSecret(a.Token), time.Now()
 	s.renewAt, s.gap = s.last.Add(renewIn), min(handshakeGap, renewIn)
 	close(s.changed)
 	s.changed = make(chan struct{})
@@ -317,12 +317,12 @@ func (s *Session) Token(ctx context.Context) (redact.Secret, error) {
 		s.mu.Unlock()
 		switch {
 		case fatal != nil:
-			return "", fatal
-		case token != "":
+			return redact.Secret{}, fatal
+		case token.Reveal() != "":
 			return token, nil
 		}
 		if err := s.await(ctx, changed); err != nil {
-			return "", err
+			return redact.Secret{}, err
 		}
 	}
 }
@@ -332,7 +332,7 @@ func (s *Session) Token(ctx context.Context) (redact.Secret, error) {
 func (s *Session) Renew(ctx context.Context, used redact.Secret) error {
 	s.mu.Lock()
 	changed := s.changed
-	if s.fatal == nil && used != s.token {
+	if s.fatal == nil && !used.Is(s.token) {
 		s.mu.Unlock()
 		return nil
 	}

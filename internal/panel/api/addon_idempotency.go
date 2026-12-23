@@ -29,7 +29,8 @@ const addonBodyMax = 1 << 20
 // runs the action again.
 const keptAnswerMax = 1 << 20
 
-// budgetExhausted aborts the transaction of the spending: the budget and when its window ends.
+// budgetExhausted aborts the transaction of the spending: the budget and when its window ends,
+// the zero time for one the admin gave none of.
 type budgetExhausted struct {
 	budget string
 	end    time.Time
@@ -148,6 +149,9 @@ func (h *handlers) addonBeforeAction(ctx huma.Context, p v3auth.Principal, scope
 	})
 	var exhausted *budgetExhausted
 	switch {
+	case errors.As(err, &exhausted) && exhausted.end.IsZero():
+		d := addonauth.Decision{Code: addonauth.CodeBudgetExhausted, Status: http.StatusForbidden, Value: exhausted.budget}
+		h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), 0)
 	case errors.As(err, &exhausted):
 		d := addonauth.Decision{Code: addonauth.CodeBudgetExhausted, Status: http.StatusTooManyRequests, Value: exhausted.budget}
 		h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), exhausted.end.Sub(now))
@@ -165,6 +169,9 @@ func (h *handlers) addonBeforeAction(ctx huma.Context, p v3auth.Principal, scope
 
 func spendBudgets(ctx context.Context, budgets v3auth.BudgetStore, q *db.Queries, spends []v3auth.BudgetSpend) error {
 	for _, s := range spends {
+		if s.Limit <= 0 { // no window opens it, so there is nothing to wait for (addonauth.Decide)
+			return &budgetExhausted{budget: s.Budget}
+		}
 		ok, err := budgets.Spend(ctx, q, s)
 		if err != nil {
 			return fmt.Errorf("spend %s of %s: %w", s.Budget, s.Scope, err)

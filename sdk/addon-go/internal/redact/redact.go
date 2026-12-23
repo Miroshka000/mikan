@@ -10,9 +10,24 @@ import (
 
 const mask = "[redacted]"
 
-// Secret is a credential. Every way Go prints a value gives the mask; string(s) is the value,
-// for the one header it goes into.
-type Secret string
+// Secret is a credential. Every way Go prints a value gives the mask. In an unexported field, where
+// fmt calls no method of a value, it prints the address of the function that holds the credential,
+// which nothing that walks values by reflection can look into. The zero Secret is none.
+type Secret struct{ reveal func() string }
+
+// NewSecret keeps value.
+func NewSecret(value string) Secret { return Secret{reveal: func() string { return value }} }
+
+// Reveal is the credential itself, for the one header it goes into; "" for none.
+func (s Secret) Reveal() string {
+	if s.reveal == nil {
+		return ""
+	}
+	return s.reveal()
+}
+
+// Is tells whether both are the same credential.
+func (s Secret) Is(other Secret) bool { return s.Reveal() == other.Reveal() }
 
 // Format implements fmt.Formatter for every verb, %#v and %x included.
 func (Secret) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, mask) }

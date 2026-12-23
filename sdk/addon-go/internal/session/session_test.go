@@ -23,8 +23,8 @@ func TestBootstrapFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := readBootstrap(file)
-		if string(got) != want || (err != nil) != (want == "") {
-			t.Errorf("%q: %q, %v", content, string(got), err)
+		if got.Reveal() != want || (err != nil) != (want == "") {
+			t.Errorf("%q: %q, %v", content, got.Reveal(), err)
 		}
 		if err != nil && content != "" && strings.Contains(err.Error(), content) {
 			t.Errorf("the error quotes the file: %v", err)

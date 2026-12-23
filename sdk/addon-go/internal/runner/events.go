@@ -115,11 +115,15 @@ func (r *Runner) takeEvent(ctx context.Context, f *feed, it *Item) verdict {
 	}
 	reason := redact.Text(err.Error())
 	var refused *api.Error
+	overBudget := errors.As(err, &refused) && refused.Code == string(addonauth.CodeBudgetExhausted)
 	switch {
 	case !comesAgain(err):
 		r.log.Error("the event is refused for good and passed over", "kind", it.Kind, "item", it.ID, "reason", reason)
+		if overBudget { // the admin alone changes it
+			r.status.Report(statusSkipped, skippedMessage)
+		}
 		return verdict{done: true}
-	case errors.As(err, &refused) && refused.Status == http.StatusTooManyRequests && refused.Code == string(addonauth.CodeBudgetExhausted):
+	case overBudget && refused.Status == http.StatusTooManyRequests && refused.RetryAfter > 0:
 		r.log.Warn("the event waits for a spent budget", "kind", it.Kind, "item", it.ID, "reason", reason)
 		r.status.Report(statusBudget, budgetMessage)
 		return verdict{pause: min(refused.RetryAfter, budgetPauseMax)}
@@ -152,7 +156,7 @@ func comesAgain(err error) bool {
 	if errors.As(err, &refused) {
 		return refused.Temporary()
 	}
-	return !errors.Is(err, api.ErrScope) && !errors.Is(err, api.ErrUnsupported)
+	return !errors.Is(err, api.ErrScope) && !errors.Is(err, api.ErrUnsupported) && !errors.Is(err, api.ErrKey)
 }
 
 // What the admin reads on the card of the addon.

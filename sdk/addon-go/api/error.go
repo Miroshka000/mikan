@@ -11,10 +11,12 @@ import (
 
 // ErrScope: the grant has no scope of the operation, or the panel has not turned it on.
 // ErrUnsupported: the operation came with a later minor of the addon API than the panel speaks.
-// Neither call reaches the panel.
+// ErrKey: WithKey names the key of a call whose scope is granted with the selector event, and the
+// panel would not open the event's object to it. No such call reaches the panel.
 var (
 	ErrScope       = errors.New("the grant does not have the scope")
 	ErrUnsupported = errors.New("the panel is older than the operation")
+	ErrKey         = errors.New("the scope is granted by the event, and its call takes no WithKey")
 )
 
 // Error is a refusal of the panel, a problem of RFC 9457.

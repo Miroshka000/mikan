@@ -16,5 +16,5 @@
 //
 // The key of a call made while an item is handled comes from the item and the number of the call
 // in the handler, so a redelivered event does nothing twice. Where the calls of a handler go in
-// no fixed order, name each with WithKey.
+// no fixed order, name each with WithKey, except those of a scope granted with the selector event.
 package api
