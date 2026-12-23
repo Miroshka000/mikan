@@ -138,7 +138,7 @@ func (s *Questions) Ask(ctx context.Context, asked v3store.Question) (v3store.Qu
 		}
 		return open, nil
 	}
-	s.send(out, open, words, nonce)
+	s.send(ctx, out, open, words, nonce)
 	return open, nil
 }
 
@@ -208,23 +208,24 @@ func (s *Questions) over(found, asked v3store.Question) bool {
 }
 
 // send has Telegram take a question.
-func (s *Questions) send(out *tgapi.Outbox, asked v3store.Question, words Words, nonce string) {
+func (s *Questions) send(ctx context.Context, out *tgapi.Outbox, asked v3store.Question, words Words, nonce string) {
 	kb := &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{
 		{Text: words.Yes, CallbackData: pressOf(true, nonce)}, {Text: words.No, CallbackData: pressOf(false, nonce)},
 	}}}
 	var message int64
-	out.Notice(asked.Chat, func(ctx context.Context, c *tgapi.Client) error {
-		sent, err := c.Send(ctx, asked.Chat, words.Text, kb, false)
+	out.Notice(asked.Chat, func(run context.Context, c *tgapi.Client) error {
+		sent, err := c.Send(run, asked.Chat, words.Text, kb, false)
 		message = sent.MessageID
 		return err
-	}, func(err error) { s.sent(asked, message, err) })
+	}, func(err error) { s.sent(ctx, asked, message, err) })
 }
 
 // sent notes the message Telegram took a question as. A question it refused, or that the bot stopped
-// before, is over: the outbox marks the chat of a subscriber who blocked the bot itself.
-func (s *Questions) sent(asked v3store.Question, message int64, refused error) {
+// before, is over: the outbox marks the chat of a subscriber who blocked the bot itself. Whoever asked
+// may be gone by then, and ctx with him.
+func (s *Questions) sent(ctx context.Context, asked v3store.Question, message int64, refused error) {
 	defer s.setSending(asked.NonceSHA256, false)
-	ctx, cancel := context.WithTimeout(context.Background(), noteTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), noteTimeout)
 	defer cancel()
 	var err error
 	if refused != nil {
