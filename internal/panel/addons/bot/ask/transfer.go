@@ -16,8 +16,8 @@ import (
 	"mikan/internal/panel/tglink"
 )
 
-// scopeLink is what an installation asks for a transfer and an unlink by.
-const scopeLink = "accounts:link"
+// ScopeLink is what an installation asks for a transfer and an unlink by.
+const ScopeLink = "accounts:link"
 
 // refusedFor is how long after a no the same account does not ask for the subscription again.
 const refusedFor = 24 * time.Hour
@@ -67,7 +67,7 @@ func (o Owners) Ask(ctx context.Context, userID, owner, to int64) (holder.LinkRe
 // transfer is the Handler of QuestionTransfer.
 type transfer struct{ s *Questions }
 
-func (transfer) Scope() string { return scopeLink }
+func (transfer) Scope() string { return ScopeLink }
 
 func (transfer) Words(ctx context.Context, q *db.Queries, asked v3store.Question, w *bottext.WordTable) (Words, error) {
 	name, err := nameOf(ctx, q, asked.User)

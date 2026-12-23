@@ -197,6 +197,10 @@ func TestNoticesTellNothingOfAnothersSubscription(t *testing.T) {
 	if n := w.one(); n.State != nil || n.TariffID != nil || n.ExpiresAt != nil || !vars(n, "name") {
 		t.Errorf("a transfer the owner refused: %+v", n)
 	}
+	w.emitTo(iid, events.TransferDeclined, phone, buyer, events.Settled{Unlink: true})
+	if n := w.one(); n.State == nil || n.TariffID == nil {
+		t.Errorf("a subscription the account kept: %+v", n)
+	}
 	w.exec(`DELETE FROM tg_links WHERE user_id = $1`, phone)
 	w.emitTo(iid, events.TransferConfirmed, phone, buyer, events.Settled{Unlink: true})
 	if n := w.one(); n.User == nil || n.State != nil || n.TariffID != nil || !vars(n, "name") {

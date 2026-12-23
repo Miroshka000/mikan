@@ -1292,6 +1292,33 @@
         ],
         "type": "object"
       },
+      "AddonConfirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_at": {
+            "description": "До какого времени ждёт ответа",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "confirmation_pending"
+            ],
+            "type": "string"
+          },
+          "user": {
+            "description": "id подписки",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "user",
+          "expires_at"
+        ],
+        "type": "object"
+      },
       "AddonConsentPreviewInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -4530,6 +4557,21 @@
             "description": "Незаконченное пополнение переводом; null — его нет"
           }
         },
+        "type": "object"
+      },
+      "AddonTransferInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "to": {
+            "description": "Ручка аккаунта из взаимодействия: другому аккаунту подписку не передать",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "to"
+        ],
         "type": "object"
       },
       "AddonUnreadAlerts": {
@@ -45870,6 +45912,69 @@
         "x-mikan-scope": "traffic:read"
       }
     },
+    "/api/v1/users/{id}/transfer": {
+      "post": {
+        "description": "Только на слушателе аддонов. Владельца спрашивает панель, без его «Да» подписка остаётся на месте; вопрос ждёт час. Подписки нет, она без владельца, уже у собеседника или бот не может написать владельцу — один и тот же 404 `object_denied`. Владельца уже спрашивают о другом аккаунте, он отказал этому меньше суток назад или у аккаунта предел подписок — 409 `account_refused`. Бюджет `transfers_per_day` тратит и отказ. Бот выключен — 409 `bot_off`.",
+        "operationId": "transfer-user",
+        "parameters": [
+          {
+            "description": "id подписки",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id подписки",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonTransferInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonConfirmation"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Попросить перенос подписки на аккаунт собеседника",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:link"
+      }
+    },
     "/api/v1/users/{id}/unbind-state": {
       "get": {
         "description": "Правила админа и сколько от них осталось.",
@@ -45924,6 +46029,59 @@
           "resource": "user"
         },
         "x-mikan-scope": "users:read"
+      }
+    },
+    "/api/v1/users/{id}/unlink": {
+      "post": {
+        "description": "Только на слушателе аддонов. Собеседника спрашивает панель, без его «Да» подписка остаётся на месте; вопрос ждёт час. Чужая подписка — 404 `object_denied`. Бюджет `transfers_per_day` тратит и отказ. Бот выключен — 409 `bot_off`.",
+        "operationId": "unlink-user",
+        "parameters": [
+          {
+            "description": "id подписки",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id подписки",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonConfirmation"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Попросить отвязку подписки от аккаунта собеседника",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:link"
       }
     },
     "/api/v1/webhooks": {

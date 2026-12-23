@@ -29,6 +29,10 @@ const (
 	noteTimeout = 15 * time.Second
 )
 
+// ErrMayNot: the installation that asks may not, as its grant was suspended or changed, or it was
+// stopped, while its call was under way.
+var ErrMayNot = errors.New("ask: the installation may not ask now")
+
 // Bot is the panel's side of Telegram (tgate.Gateway).
 type Bot interface {
 	// Outbox and Client are nil while the bot is off.
@@ -95,9 +99,9 @@ func (s *Questions) Handle(kind v3store.QuestionKind, h Handler) { s.handlers[ki
 // waits for its answer. One about the same is not asked again: the one that waits is given. It does not
 // wait for Telegram: a question Telegram refuses is over.
 //
-// tgate.ErrOff: the bot is off. model.ErrNotFound: the bot cannot write to the account.
-// model.ErrOwnerBusy: it is being asked about another account, model.ErrOwnerDeclined: it refused this
-// one not long ago.
+// tgate.ErrOff: the bot is off. ErrMayNot: the installation may not ask. model.ErrNotFound: the bot
+// cannot write to the account. model.ErrOwnerBusy: it is being asked about another account,
+// model.ErrOwnerDeclined: it refused this one not long ago.
 func (s *Questions) Ask(ctx context.Context, asked v3store.Question) (v3store.Question, error) {
 	out, h := s.d.Bot.Outbox(), s.handlers[asked.Kind]
 	if h == nil {
@@ -108,7 +112,7 @@ func (s *Questions) Ask(ctx context.Context, asked v3store.Question) (v3store.Qu
 	}
 	nonce := secure.Token(nonceChars)
 	asked.NonceSHA256 = secure.SHA256Hex(nonce)
-	asked.CreatedAt = s.d.Now()
+	asked.CreatedAt = time.Unix(s.d.Now().Unix(), 0) // as it is read again
 	asked.ExpiresAt = asked.CreatedAt.Add(answerTTL)
 	table := bottext.Words(s.d.Bot.Lang(ctx))
 
@@ -117,13 +121,10 @@ func (s *Questions) Ask(ctx context.Context, asked v3store.Question) (v3store.Qu
 	// From before anybody can read the question: one that is not being sent is taken for lost.
 	s.setSending(asked.NonceSHA256, true)
 	err := s.d.Store.TxRC(ctx, func(q *db.Queries) error {
-		can, err := tglink.Reachable(ctx, q, asked.Chat)
-		if err != nil {
-			return fmt.Errorf("ask: the chat of the account: %w", err)
+		if err := mayAsk(ctx, q, asked, h.Scope()); err != nil {
+			return err
 		}
-		if !can {
-			return model.ErrNotFound
-		}
+		var err error
 		if open, err = s.open(ctx, q, asked); err != nil || open.NonceSHA256 != asked.NonceSHA256 {
 			return err
 		}
@@ -139,6 +140,29 @@ func (s *Questions) Ask(ctx context.Context, asked v3store.Question) (v3store.Qu
 	}
 	s.send(out, open, words, nonce)
 	return open, nil
+}
+
+// mayAsk: the installation that asks may do so now, which it is held to until the transaction of q ends
+// (a suspension that is under way ends no question it does not see), and the bot can write to the
+// account asked.
+func mayAsk(ctx context.Context, q *db.Queries, asked v3store.Question, scope string) error {
+	if asked.IID != "" {
+		may, err := v3store.LockAsker(ctx, q, asked.IID, scope)
+		if err != nil {
+			return err
+		}
+		if !may {
+			return ErrMayNot
+		}
+	}
+	can, err := tglink.Reachable(ctx, q, asked.Chat)
+	if err != nil {
+		return fmt.Errorf("ask: the chat of the account: %w", err)
+	}
+	if !can {
+		return model.ErrNotFound
+	}
+	return nil
 }
 
 // open is asked once it is kept, or the question about the same that waits for its answer.

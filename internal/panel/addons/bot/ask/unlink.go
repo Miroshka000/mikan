@@ -31,7 +31,7 @@ func (s *Questions) Unlink(ctx context.Context, iid string, user, owner int64) (
 // subscription.
 type unlink struct{ s *Questions }
 
-func (unlink) Scope() string { return scopeLink }
+func (unlink) Scope() string { return ScopeLink }
 
 func (unlink) Words(ctx context.Context, q *db.Queries, asked v3store.Question, w *bottext.WordTable) (Words, error) {
 	name, err := nameOf(ctx, q, asked.User)

@@ -100,20 +100,19 @@ func (r *round) topup(c candidate) (Body, bool) {
 
 // confirmed tells the account of c that the subscription is its own now, or, after an unlink, that it
 // is not any more.
-func (r *round) confirmed(c candidate) (Body, bool) {
-	if c.settled.Unlink {
-		return r.named(c)
+func (r *round) confirmed(c candidate) (Body, bool) { return r.settled(c, !c.settled.Unlink) }
+
+// declined tells the account of c that the owner kept the subscription, or, of an unlink, that it did
+// itself.
+func (r *round) declined(c candidate) (Body, bool) { return r.settled(c, c.settled.Unlink) }
+
+// settled is a body about the subscription of c: as it is now when the answer left it with the account
+// of c (its), else with nothing of it but the name.
+func (r *round) settled(c candidate, its bool) (Body, bool) {
+	if its {
+		b, _, ok := r.about(c)
+		return b, ok
 	}
-	b, _, ok := r.about(c)
-	return b, ok
-}
-
-// declined tells the account of c that the owner kept the subscription.
-func (r *round) declined(c candidate) (Body, bool) { return r.named(c) }
-
-// named is a body about a subscription that is not the account's of c, or need not be: nothing is told
-// of it but the name.
-func (r *round) named(c candidate) (Body, bool) {
 	s, there := r.subscriptions[c.UserID]
 	return Body{User: c.UserID, Vars: map[string]any{"name": s.told.Name}}, there
 }

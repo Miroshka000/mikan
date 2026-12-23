@@ -1446,6 +1446,11 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"traffic_end": FieldPublic,
 		"welcome":     FieldPublic,
 	},
+	"openapi.AddonConfirmation": {
+		"expires_at": FieldPublic,
+		"status":     FieldPublic,
+		"user":       FieldPublic,
+	},
 	"openapi.AddonExtendOutputBody": {
 		"deadline_ms": FieldPublic,
 	},

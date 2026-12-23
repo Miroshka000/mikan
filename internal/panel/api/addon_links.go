@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/panel/addons/account"
+	"mikan/internal/panel/addons/bot/ask"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/model"
@@ -95,8 +96,11 @@ func confirmationOf(asked v3store.Question) *addonConfirmationOutput {
 // questionRefusal is err of a question (package ask) as an addon's call is answered. A refusal that tells of
 // the subscription keeps what the call spent: given back, it would let the addon try id after id.
 func questionRefusal(ctx context.Context, err error, lang spec.Lang) error {
-	if errors.Is(err, tgate.ErrOff) {
+	switch {
+	case errors.Is(err, tgate.ErrOff):
 		return huma.Error409Conflict("bot_off")
+	case errors.Is(err, ask.ErrMayNot):
+		return decisionProblem(addonauth.Decision{Code: addonauth.CodeScopeDenied, Status: http.StatusForbidden, Value: ask.ScopeLink}, lang)
 	}
 	if !errors.Is(err, model.ErrLinkLimit) {
 		markOutsideWork(ctx)

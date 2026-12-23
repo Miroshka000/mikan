@@ -5723,6 +5723,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Попросить перенос подписки на аккаунт собеседника
+         * @description Только на слушателе аддонов. Владельца спрашивает панель, без его «Да» подписка остаётся на месте; вопрос ждёт час. Подписки нет, она без владельца, уже у собеседника или бот не может написать владельцу — один и тот же 404 `object_denied`. Владельца уже спрашивают о другом аккаунте, он отказал этому меньше суток назад или у аккаунта предел подписок — 409 `account_refused`. Бюджет `transfers_per_day` тратит и отказ. Бот выключен — 409 `bot_off`.
+         */
+        post: operations["transfer-user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{id}/unbind-state": {
         parameters: {
             query?: never;
@@ -5737,6 +5757,26 @@ export interface paths {
         get: operations["get-user-unbind-state"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/unlink": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Попросить отвязку подписки от аккаунта собеседника
+         * @description Только на слушателе аддонов. Собеседника спрашивает панель, без его «Да» подписка остаётся на месте; вопрос ждёт час. Чужая подписка — 404 `object_denied`. Бюджет `transfers_per_day` тратит и отказ. Бот выключен — 409 `bot_off`.
+         */
+        post: operations["unlink-user"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6326,6 +6366,20 @@ export interface components {
             problems: components["schemas"]["AddonProblemView"][];
             /** @enum {string} */
             status: "ok" | "warn" | "fail";
+        };
+        AddonConfirmation: {
+            /**
+             * Format: date-time
+             * @description До какого времени ждёт ответа
+             */
+            expires_at: string;
+            /** @enum {string} */
+            status: "confirmation_pending";
+            /**
+             * Format: int64
+             * @description id подписки
+             */
+            user: number;
         };
         AddonConsentPreviewInputBody: {
             /** @description Что выбрал админ */
@@ -7607,6 +7661,12 @@ export interface components {
         AddonTopupDraftOutputBody: {
             /** @description Незаконченное пополнение переводом; null — его нет */
             draft?: components["schemas"]["AccountTopup"];
+        };
+        AddonTransferInputBody: {
+            /** @description Ручка аккаунта из взаимодействия: другому аккаунту подписку не передать */
+            to: string;
+        } & {
+            [key: string]: unknown;
         };
         AddonUnreadAlerts: {
             iid: string;
@@ -29265,6 +29325,42 @@ export interface operations {
             };
         };
     };
+    "transfer-user": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id подписки */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonTransferInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonConfirmation"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-user-unbind-state": {
         parameters: {
             query?: never;
@@ -29284,6 +29380,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UnbindState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "unlink-user": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id подписки */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonConfirmation"];
                 };
             };
             /** @description Error */
