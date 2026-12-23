@@ -39,7 +39,7 @@ func snapshot(t *testing.T, file, step string) (text, keyboard string) {
 	}
 	for _, s := range scenario.Steps {
 		for _, c := range s.Calls {
-			if s.Name != step || c.Method != "sendMessage" {
+			if s.Name != step || c.Text == "" {
 				continue
 			}
 			shown := buttons(t, telegram.Call{Body: map[string]any{"reply_markup": tgapi.Keyboard{InlineKeyboard: c.Keyboard}}})

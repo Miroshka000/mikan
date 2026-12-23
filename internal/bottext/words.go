@@ -42,6 +42,9 @@ type WordTable struct {
 	PickTerm, PriceFrom                                                                                                                                                                                                                                                                                                                 string
 	PoolOut                                                                                                                                                                                                                                                                                                                             string // a traffic pool used up
 
+	// TopupPhotoUsed: the screenshot of a transfer is of a top-up submitted before.
+	TopupPhotoUsed string
+
 	// The channel a subscriber must join, and the free plan.
 	ChannelJoin, ChannelCheck, ChannelNotYet             string
 	FreeDone, FreeActive, FreeOff, FreeFail, FreeChannel string
