@@ -115,6 +115,7 @@ type AddonSecretChanges map[string]*string
 type AddonSettingsView struct {
 	Form json.RawMessage `json:"form" doc:"settings манифеста работающей версии: поля в порядке автора, подписи очищены. null — формы нет, есть только секреты. Значения enum и default даны как есть: показывайте их изолированно"`
 	AddonSavedSettings
+	Builds       string                      `json:"builds" doc:"Сборки, чья это форма: работающая и одобренное обновление. Верните строку как есть при сохранении"`
 	Values       AddonFormValues             `json:"values" doc:"Сохранённые значения. Значения, которое не подходит под форму работающей версии, здесь нет: поле заполняют заново"`
 	Secrets      map[string]AddonSecretField `json:"secrets" doc:"Поля секретов по имени: работающей версии и одобренного обновления. Значения нет, только его состояние и время"`
 	HostApproval *AddonHostApproval          `json:"host_approval,omitempty" doc:"Есть, если в форме есть поля, хост которых открывается аддону (x-mikan-egress) или ссылкам бота (x-mikan-links)"`
@@ -128,6 +129,7 @@ type addonSettingsSaveInput struct {
 		Values       AddonFormValues    `json:"values" doc:"Все поля формы. Поле, которое админ оставил пустым, не передаётся"`
 		Secrets      AddonSecretChanges `json:"secrets,omitempty" doc:"Только тронутые секреты по имени: текст — новое значение (пробелы по краям срезаются), null — стереть. Остальные остаются как есть. До 8192 байт, у секрета по ссылке с хостами — от 8 знаков"`
 		Rev          int64              `json:"rev" minimum:"0" doc:"rev из ответа GET: сохранили с тех пор ещё раз — 409 settings_changed"`
+		Builds       string             `json:"builds,omitempty" maxLength:"200" doc:"builds из ответа GET: у аддона с тех пор другая сборка — 409 settings_changed, ведь её секреты могут уходить на другие хосты. Нет поля — сборка не сверяется"`
 		ApproveHosts []string           `json:"approve_hosts,omitempty" doc:"Новые хосты, которые админ одобряет: имена из ответа host_not_approved"`
 		Force        bool               `json:"force,omitempty" doc:"Сохранить поверх проблем аддона. Проверки панели это не отменяет"`
 		Password     string             `json:"password,omitempty" maxLength:"256" doc:"Новый хост при host_approval.requires_reauth: пароль админа"`
@@ -170,7 +172,7 @@ func (h *handlers) getAddonInstallSettings(ctx context.Context, in *addonInstall
 	if err != nil {
 		return nil, settingsRefusal(err)
 	}
-	view := AddonSettingsView{Form: read.Form, AddonSavedSettings: savedView(read.Saved), Values: read.Saved.Values, Secrets: secretFields(read.Secrets)}
+	view := AddonSettingsView{Form: read.Form, AddonSavedSettings: savedView(read.Saved), Builds: read.Builds, Values: read.Saved.Values, Secrets: secretFields(read.Secrets)}
 	if read.HostDanger > 0 {
 		view.HostApproval = &AddonHostApproval{Danger: read.HostDanger.String(), RequiresReauth: read.HostDanger >= spec.DangerCrit}
 	}
@@ -188,7 +190,7 @@ func (h *handlers) saveAddonInstallSettings(ctx context.Context, in *addonSettin
 	if err := h.addonsV3Here(); err != nil {
 		return nil, err
 	}
-	change, err := h.d.AddonSettings.Propose(ctx, v3settings.Proposal{IID: in.IID, Rev: in.Body.Rev, Values: in.Body.Values,
+	change, err := h.d.AddonSettings.Propose(ctx, v3settings.Proposal{IID: in.IID, Rev: in.Body.Rev, Builds: in.Body.Builds, Values: in.Body.Values,
 		Secrets: v3secrets.ChangesOf(in.Body.Secrets), ApprovedHosts: in.Body.ApproveHosts})
 	if err != nil {
 		return nil, settingsRefusal(err)

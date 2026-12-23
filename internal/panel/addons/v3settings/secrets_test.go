@@ -177,3 +177,30 @@ func TestSecretOfAnUpdate(t *testing.T) {
 		t.Errorf("the update reads %+v, %v", got.Secrets, err)
 	}
 }
+
+// A secret goes to the host the admin read of as he entered it. The build that took over meanwhile,
+// or an update approved meanwhile, may send it to another, and no save has raised the rev: the form
+// of the build before is refused, and nothing is saved.
+func TestSecretEnteredForAnotherBuild(t *testing.T) {
+	for name, meanwhile := range map[string]func(w *world, sum string){
+		"took over": func(w *world, sum string) { w.exec(`UPDATE addon_grants_v3 SET manifest_sha256 = $1`, sum) },
+		"approved":  func(w *world, sum string) { w.slot(v3auth.SlotNext, "1.5.0", sum, 8) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, daysField)
+			w.withSecrets(daysField)
+			p := Proposal{IID: iid, Builds: w.read().Builds, Values: object(t, `{}`), Secrets: v3secrets.ChangesOf(map[string]*string{"token": ptr(enteredToken)})}
+			if _, err := w.settings.Propose(t.Context(), p); err != nil {
+				t.Fatalf("to the build he read of: %v", err)
+			}
+			meanwhile(w, w.manifest("1.5.0", formOf(daysField)+strings.ReplaceAll(tokenSecret, "api.acme.dev", "other.example")))
+			if _, err := w.settings.Propose(t.Context(), p); !errors.Is(err, v3auth.ErrSettingsChanged) {
+				t.Errorf("to another build: %v", err)
+			}
+			p.Builds = w.read().Builds
+			if _, err := w.settings.Propose(t.Context(), p); err != nil {
+				t.Errorf("once he read the form anew: %v", err)
+			}
+		})
+	}
+}

@@ -97,7 +97,9 @@ type Handlers = { [T in TakenType]: Handler<T> };
 /**
  * The bridge of one frame element. The first document that loads in it, the one the panel opened,
  * gets the port, once. A sandbox lets a frame go elsewhere by itself, and any other document in it
- * is not the addon's signed page: the bridge ends with the first.
+ * is not the addon's signed page: the bridge ends with the first. That no other loads before it is not
+ * seen from here: the policy of the admin panel (addon-frame-policy.ts) and the panel, which gives a
+ * page to no frame that goes there by itself (uiserve), see to it.
  */
 export function openBridge(shell: BridgeShell): Bridge {
   const life = new AbortController();
@@ -206,6 +208,8 @@ function handlersOf(shell: BridgeShell, signal: AbortSignal): Handlers {
       async does({ page, screen }, gesture) {
         const target: Target = page === undefined ? { screen: screen! } : { page };
         if ("page" in target && !shell.pages.includes(target.page)) return refusal("target_denied");
+        // It is open already: there is nothing to ask the admin of, nor a screen to put up.
+        if ("page" in target && target.page === shell.page) return { ok: true, accepted: true };
         if (gesture !== "frame") {
           const asked = await dialogs.ask({ kind: "go", target });
           if (!asked.ok || !asked.accepted) return asked;

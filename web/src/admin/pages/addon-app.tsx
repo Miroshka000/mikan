@@ -15,6 +15,7 @@ import { Button, EmptyState, ErrorState, PageHeader, Skeleton } from "../../comp
 import { getLocale, t } from "../../i18n";
 import { localized } from "../../lib/localized";
 import type { AddonAppSearch } from "../search";
+import { useClickPause } from "./addon-click-pause";
 import { AddonFrameV3, FRAME_HEIGHT } from "./addon-frame-v3";
 import { BackToAddons } from "./addon-row";
 import { ADDON_ID_RE } from "./market-common";
@@ -186,6 +187,7 @@ function AddonFrame({ id, page, title, reloading, onReload }: { id: string; page
   const [loaded, setLoaded] = useState(false);
   const [expired, setExpired] = useState(false);
   useBridge(frame, loads, id);
+  useClickPause();
   useEffect(() => {
     // The server's clock decides; a client clock far off still gets a sane wait.
     const left = Math.min(Math.max(page.expires_at * 1000 - serverNow(), 60_000), ADDRESS_TTL);

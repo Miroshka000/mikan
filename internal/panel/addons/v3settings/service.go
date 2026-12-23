@@ -8,6 +8,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
@@ -104,8 +105,19 @@ func buildsOf(state v3store.FormState) ([]build, error) {
 	return append(builds, build{install: update, manifest: next}), nil
 }
 
+// namesOf names builds by their manifests: whoever fills in a form of theirs shows by it which he read.
+func namesOf(builds []build) string {
+	names := make([]string, len(builds))
+	for i, b := range builds {
+		names[i] = b.install.Grant.ManifestSHA256
+	}
+	return strings.Join(names, "+")
+}
+
 // View is the form of an installation as its admin fills it in.
 type View struct {
+	// Builds names the builds the form is of (Proposal.Builds).
+	Builds string
 	// Form is settings of the manifest of the build in force as its author wrote it, the words made
 	// safe to show (spec.FormOf); nil for an addon with secrets alone.
 	Form json.RawMessage
@@ -132,7 +144,7 @@ func (s *Service) Read(ctx context.Context, iid string) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	view := View{Saved: state.Saved}
+	view := View{Builds: namesOf(builds), Saved: state.Saved}
 	view.Saved.Values = builds[0].manifest.Settings.Fitting(state.Saved.Values)
 	if view.Form, err = spec.FormOf(builds[0].manifest.Settings); err != nil {
 		return View{}, fmt.Errorf("v3settings: the form of %q: %w", iid, err)
@@ -231,6 +243,9 @@ type Proposal struct {
 	IID string
 	// Rev is the rev of the settings he changed, 0 when nothing was saved.
 	Rev int64
+	// Builds are View.Builds of the form he filled in, "" when he does not say. Those of another build
+	// may send a secret to another host than the one he read of as he entered it.
+	Builds string
 	// Values are all of the form, by field, as encoding/json reads them with UseNumber: a field he
 	// left empty is not there.
 	Values map[string]any
@@ -274,7 +289,7 @@ func (s *Service) Propose(ctx context.Context, p Proposal) (*Change, error) {
 	if err != nil {
 		return nil, err
 	}
-	if p.Rev != state.Saved.Rev {
+	if p.Rev != state.Saved.Rev || p.Builds != "" && p.Builds != namesOf(builds) {
 		return nil, v3auth.ErrSettingsChanged
 	}
 	values := wholeNumbers(p.Values)

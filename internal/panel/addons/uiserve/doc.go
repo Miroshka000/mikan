@@ -23,8 +23,8 @@
 // grant (v3auth.Install.Live): a suspension, a stop, a revocation or an update takes them away
 // with the next request. Each comes under the policy of §8.6: a sandbox that gives the page an
 // origin of its own, so that nothing of the panel's opens to it, and no way out but the
-// bridge. On the panel's origin a page goes to a frame alone and any other file to what an
-// addon's page loads, by Sec-Fetch-Dest and Sec-Fetch-Site: never to a tab, nor to a page of the
-// panel's as a script of its own. Whatever is not served meets the answer of an unknown path
+// bridge. On the panel's origin a page goes to a frame of the panel's alone and any other file to
+// what an addon's page loads, by Sec-Fetch-Dest and Sec-Fetch-Site: never to a tab, nor to a page
+// of the panel's as a script of its own, nor a page to another that goes there by itself. Whatever is not served meets the answer of an unknown path
 // there. Nothing here redirects.
 package uiserve
