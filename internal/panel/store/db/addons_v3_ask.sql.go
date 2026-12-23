@@ -207,7 +207,7 @@ func (q *Queries) PruneAddonQuestions(ctx context.Context, arg PruneAddonQuestio
 }
 
 const pruneAddonRefusals = `-- name: PruneAddonRefusals :execrows
-DELETE FROM addon_refusals WHERE (user_id, tg_id) IN (
+DELETE FROM addon_refusals WHERE until <= $1::BIGINT AND (user_id, tg_id) IN (
   SELECT r.user_id, r.tg_id FROM addon_refusals r WHERE r.until <= $1::BIGINT LIMIT $2::INT)
 `
 
@@ -216,6 +216,7 @@ type PruneAddonRefusalsParams struct {
 	Batch int32
 }
 
+// The term is asked of the row that is deleted too: a refusal given anew meanwhile stays.
 func (q *Queries) PruneAddonRefusals(ctx context.Context, arg PruneAddonRefusalsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, pruneAddonRefusals, arg.Now, arg.Batch)
 	if err != nil {

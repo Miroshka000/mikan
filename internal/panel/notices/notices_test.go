@@ -159,7 +159,8 @@ func TestWhatIsNotTold(t *testing.T) {
 }
 
 // What changed between the reading of a page and the telling is not told by the page: a term
-// extended, one disabled, a traffic period begun anew, a package given.
+// extended, one disabled, one that waits for its first connection now, a traffic period begun anew,
+// a package given.
 func TestChangeMidRoundIsNotToldOf(t *testing.T) {
 	e := setup(t)
 	for id := int64(1); id <= 3; id++ {
@@ -168,6 +169,7 @@ func TestChangeMidRoundIsNotToldOf(t *testing.T) {
 	for id := int64(4); id <= 6; id++ {
 		e.user(id, 0, 95*gib)
 	}
+	e.user(7, -time.Hour, 0)
 	terms, err := e.s.dueTerms(e.ctx, e.now, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -178,12 +180,13 @@ func TestChangeMidRoundIsNotToldOf(t *testing.T) {
 	}
 	e.exec("UPDATE users SET expires_at = expires_at + 30 * 86400 WHERE id = 1")
 	e.exec("UPDATE users SET status = 'disabled' WHERE id = 2")
+	e.exec("INSERT INTO user_starts (user_id, frozen_at) VALUES (7, 86400)")
 	e.exec("UPDATE users SET used_down = 0, period_start = 78 WHERE id = 4")
 	e.exec("INSERT INTO traffic_grants (user_id, bytes, remaining, lifetime, source, created_at) VALUES (5, 10, 10, 'used', 'admin', 1)")
+	if len(terms) != 4 || len(traffic) != 3 {
+		t.Fatalf("due: %+v, %+v", terms, traffic)
+	}
 	for _, batch := range [][]notice{terms, traffic} {
-		if len(batch) != 3 {
-			t.Fatalf("due: %+v", batch)
-		}
 		if told, err := e.s.tell(e.ctx, e.now, batch); err != nil || told != 1 {
 			t.Fatalf("told %d, %v", told, err)
 		}

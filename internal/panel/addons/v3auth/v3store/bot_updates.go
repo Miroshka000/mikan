@@ -150,7 +150,7 @@ func (b *BotUpdates) List(ctx context.Context, iid string, from int64, kinds []s
 	}
 	out := make([]HeldUpdate, len(rows))
 	for i, row := range rows {
-		out[i] = HeldUpdate{ID: row.UpdateID, Body: []byte(row.Body), TgID: row.TgID}
+		out[i] = HeldUpdate{ID: row.UpdateID, Body: []byte(row.Body), TgID: row.TgID, Kind: row.Kind}
 		if row.Link != "" {
 			out[i].Link = json.RawMessage(row.Link)
 		}

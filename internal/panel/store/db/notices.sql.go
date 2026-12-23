@@ -16,7 +16,7 @@ WITH held AS (
   SELECT u.id, t.kind, t.period
   FROM (SELECT unnest($1::BIGINT[]) AS user_id, unnest($2::TEXT[]) AS kind, unnest($3::BIGINT[]) AS period) t
   JOIN users u ON u.id = t.user_id
-  WHERE u.status <> 'disabled' AND CASE
+  WHERE u.status <> 'disabled' AND NOT EXISTS (SELECT 1 FROM user_starts s WHERE s.user_id = u.id) AND CASE
     WHEN t.kind NOT IN ('traffic_90', 'traffic_100') THEN u.expires_at = t.period
     ELSE u.period_start = t.period
       AND u.used_up + u.used_down >= u.traffic_limit - CASE t.kind WHEN 'traffic_90' THEN u.traffic_limit / 10 ELSE 0 END
@@ -48,7 +48,7 @@ type ClaimNoticesRow struct {
 
 // Records as told those of the notices (arrays of one length) that are still due, and gives them
 // with the account of the subscription (0: none): one extended, disabled, reset or given traffic
-// since the page was read is not. The subscriptions are held till the commit, so nothing of that
+// since the page was read, or waiting for its first connection since, is not. The subscriptions are held till the commit, so nothing of that
 // comes between the check and the event; one that is being changed right now is skipped, not
 // waited for, and the next round looks at it again.
 func (q *Queries) ClaimNotices(ctx context.Context, arg ClaimNoticesParams) ([]ClaimNoticesRow, error) {

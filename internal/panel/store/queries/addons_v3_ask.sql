@@ -51,5 +51,6 @@ DELETE FROM addon_questions WHERE id IN (
   SELECT q.id FROM addon_questions q WHERE q.expires_at <= sqlc.arg(before)::BIGINT LIMIT sqlc.arg(batch)::INT);
 
 -- name: PruneAddonRefusals :execrows
-DELETE FROM addon_refusals WHERE (user_id, tg_id) IN (
+-- The term is asked of the row that is deleted too: a refusal given anew meanwhile stays.
+DELETE FROM addon_refusals WHERE until <= sqlc.arg(now)::BIGINT AND (user_id, tg_id) IN (
   SELECT r.user_id, r.tg_id FROM addon_refusals r WHERE r.until <= sqlc.arg(now)::BIGINT LIMIT sqlc.arg(batch)::INT);

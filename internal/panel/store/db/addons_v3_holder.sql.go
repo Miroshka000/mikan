@@ -340,7 +340,7 @@ func (q *Queries) ListAddonBotMessages(ctx context.Context, arg ListAddonBotMess
 }
 
 const listHeldUpdates = `-- name: ListHeldUpdates :many
-SELECT update_id, body, tg_id::BIGINT AS tg_id, COALESCE(link::TEXT, '')::TEXT AS link, COALESCE(delivered_at, 0)::BIGINT AS delivered_at
+SELECT update_id, body, tg_id::BIGINT AS tg_id, COALESCE(kind, '')::TEXT AS kind, COALESCE(link::TEXT, '')::TEXT AS link, COALESCE(delivered_at, 0)::BIGINT AS delivered_at
 FROM addon_updates
 WHERE holder_iid = $1::TEXT AND (update_id >= $2::BIGINT OR delivered_at IS NULL)
   AND (cardinality($3::TEXT[]) = 0 OR kind = ANY($3::TEXT[]))
@@ -358,6 +358,7 @@ type ListHeldUpdatesRow struct {
 	UpdateID    int64
 	Body        string
 	TgID        int64
+	Kind        string
 	Link        string
 	DeliveredAt int64
 }
@@ -381,6 +382,7 @@ func (q *Queries) ListHeldUpdates(ctx context.Context, arg ListHeldUpdatesParams
 			&i.UpdateID,
 			&i.Body,
 			&i.TgID,
+			&i.Kind,
 			&i.Link,
 			&i.DeliveredAt,
 		); err != nil {

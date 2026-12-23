@@ -62,7 +62,7 @@ DELETE FROM addon_updates WHERE holder_iid = sqlc.arg(iid)::TEXT AND update_id <
 
 -- name: ListHeldUpdates :many
 -- Those from from_id on, and those below it that iid has not got yet. No kinds are all of them.
-SELECT update_id, body, tg_id::BIGINT AS tg_id, COALESCE(link::TEXT, '')::TEXT AS link, COALESCE(delivered_at, 0)::BIGINT AS delivered_at
+SELECT update_id, body, tg_id::BIGINT AS tg_id, COALESCE(kind, '')::TEXT AS kind, COALESCE(link::TEXT, '')::TEXT AS link, COALESCE(delivered_at, 0)::BIGINT AS delivered_at
 FROM addon_updates
 WHERE holder_iid = sqlc.arg(iid)::TEXT AND (update_id >= sqlc.arg(from_id)::BIGINT OR delivered_at IS NULL)
   AND (cardinality(sqlc.arg(kinds)::TEXT[]) = 0 OR kind = ANY(sqlc.arg(kinds)::TEXT[]))
