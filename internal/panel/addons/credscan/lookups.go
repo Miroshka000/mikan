@@ -1,8 +1,9 @@
 package credscan
 
 import (
-	"iter"
-	"strings"
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
 
 	"mikan/internal/nodetls"
 )
@@ -13,6 +14,9 @@ const (
 	// 46 and an API key 43.
 	minWord = 16
 	maxWord = 128
+	// subTokenLen is the length of the tokens the panel makes for its subscriptions
+	// (domain.Users), letters and digits.
+	subTokenLen = 24
 	// maxBlob is the longest run of base64's characters taken apart into words. A longer one is a
 	// blob, an image say: a token is pasted into a field or a sentence, not into one, and its
 	// pieces would ask the database about thousands of words.
@@ -38,42 +42,67 @@ const (
 // so that Scan stops where LoadSecrets stopped reading), and the bodies of the join keys decoded.
 type lookups struct {
 	keys     map[string]struct{} // words, and pins after a colon: MaxLookups of them
-	nodeKeys map[string]struct{} // bodies of join keys: maxNodeKeys of them
+	nodeKeys map[string]string   // bodies of join keys, maxNodeKeys of them, and their pins
+	// blobs: of a blob the words as long as a subscription's token are looked at as well. Redact
+	// does, for a long list of tokens; Scan takes a blob for an image.
+	blobs bool
 }
 
-func newLookups() lookups {
-	return lookups{keys: map[string]struct{}{}, nodeKeys: map[string]struct{}{}}
+func newLookups(blobs bool) lookups {
+	return lookups{keys: map[string]struct{}{}, nodeKeys: map[string]string{}, blobs: blobs}
 }
 
-// each calls f with every word and every node key's pin of str in turn, the one empty when the
-// other is given, until f says what one is; past MaxLookups or maxNodeKeys of the value it is
-// KindTooLarge.
-func (l lookups) each(str string, f func(word, pin string) Kind) Kind {
-	for word := range words(str) {
-		if !l.take(word) {
-			return KindTooLarge
+// hits are the words and the node keys in r that f knows, asked about every word and every node
+// key's pin in turn, the one empty when the other is given. Past MaxLookups or maxNodeKeys of
+// the value each is KindTooLarge.
+func (l lookups) hits(r *reading, f func(word, pin string) Kind) []hit {
+	var hits []hit
+	look := func(at span) {
+		kind, word := KindTooLarge, r.text[at.from:at.to]
+		if l.take(word) {
+			kind = f(word, "")
 		}
-		if kind := f(word, ""); kind != "" {
-			return kind
+		if kind != "" {
+			hits = append(hits, hit{kind, at})
 		}
 	}
-	for body := range nodeKeyBodies(str) {
-		pin, kind := l.decode(body)
-		if kind != "" {
-			return kind
+	l.eachWord(r, look)
+	for _, sh := range []shape{apiKeyShape, webhookSecretShape} {
+		for at := range sh.in(r.text, r.binary) {
+			look(at)
 		}
-		if pin == "" {
+	}
+	for prefix := range occurrences(r.text, nodeKeyPrefix) {
+		body := nodeKeyBody(r.text[prefix.to:])
+		if body == "" {
 			continue
 		}
-		// A colon, which no word has, keeps a pin apart from a word of the same letters.
-		if !l.take(":" + pin) {
-			return KindTooLarge
-		}
-		if kind := f("", pin); kind != "" {
-			return kind
+		if kind := l.nodeKeyKind(body, f); kind != "" {
+			hits = append(hits, hit{kind, span{prefix.from, prefix.to + len(body)}})
 		}
 	}
-	return ""
+	return hits
+}
+
+// nodeKeyKind is what f says of the pin in the join key of body: "" when body is no key, as when
+// f does not know it.
+func (l lookups) nodeKeyKind(body string, f func(word, pin string) Kind) Kind {
+	pin, decoded := l.nodeKeys[body]
+	switch {
+	case !decoded && len(l.nodeKeys) >= maxNodeKeys:
+		return KindTooLarge
+	case !decoded:
+		pin = nodeKeyPin(body)
+		l.nodeKeys[body] = pin
+	}
+	// A colon, which no word has, keeps a pin apart from a word of the same letters.
+	switch {
+	case pin == "":
+		return ""
+	case !l.take(":" + pin):
+		return KindTooLarge
+	}
+	return f("", pin)
 }
 
 // take counts key once; false when it is one past MaxLookups.
@@ -88,79 +117,84 @@ func (l lookups) take(key string) bool {
 	return true
 }
 
-// decode is the pin of the certificate in the join key of body, "" when body is no key or was
-// decoded before (its pin was taken then); KindTooLarge for a body past maxNodeKeys.
-func (l lookups) decode(body string) (pin string, kind Kind) {
-	if _, ok := l.nodeKeys[body]; ok {
-		return "", ""
+// eachWord calls look with where r holds what a secret of the tables could be: whole runs of
+// [A-Za-z0-9_-] outside the blobs (maxBlob), and their parts. A word the lines of a text are
+// joined in is none: each two lines would make one.
+func (l lookups) eachWord(r *reading, look func(at span)) {
+	if r.joined {
+		return
 	}
-	if len(l.nodeKeys) >= maxNodeKeys {
-		return "", KindTooLarge
-	}
-	l.nodeKeys[body] = struct{}{}
-	return nodeKeyPin(body), ""
-}
-
-// words yields the words of str a secret of the tables could be: whole runs of [A-Za-z0-9_-] of
-// minWord to maxWord characters, outside the blobs (maxBlob).
-func words(str string) iter.Seq[string] {
-	return func(yield func(string) bool) {
-		for chunk := range strings.FieldsFuncSeq(str, notBase64) {
-			if len(chunk) > maxBlob {
-				continue
-			}
-			for word := range strings.FieldsFuncSeq(chunk, notWord) {
-				if len(word) >= minWord && len(word) <= maxWord && !yield(word) {
-					return
-				}
-			}
+	for chunk := range base64Padded.runs(r.text, minWord) {
+		within := r.text[chunk.from:chunk.to]
+		if len(within) > maxBlob {
+			l.eachBlobWord(within, func(at span) { look(at.past(chunk.from)) })
+			continue
+		}
+		for word := range base64url.runs(within, minWord) {
+			eachPart(within, word, r.binary, func(at span) { look(at.past(chunk.from)) })
 		}
 	}
 }
 
-// notWord: r is no character of the tokens the tables keep, [A-Za-z0-9_-].
-func notWord(r rune) bool {
-	return !('a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || r == '_' || r == '-')
-}
-
-// notBase64: r is no character of base64 in either alphabet, nor its padding.
-func notBase64(r rune) bool {
-	return notWord(r) && r != '+' && r != '/' && r != '='
-}
-
-// nodeKeyBodies yields what follows each nodeKeyPrefix of str that may be a join key's body: its
-// run of base64url, minNodeKeyBody to maxNodeKeyBody characters long.
-func nodeKeyBodies(str string) iter.Seq[string] {
-	return func(yield func(string) bool) {
-		for rest := str; ; {
-			i := strings.Index(rest, nodeKeyPrefix)
-			if i < 0 {
-				return
-			}
-			rest = rest[i+len(nodeKeyPrefix):]
-			body := keyRun(rest)
-			if len(body) >= minNodeKeyBody && len(body) <= maxNodeKeyBody && !yield(body) {
-				return
-			}
-			rest = rest[len(body):]
+// eachBlobWord calls look with the runs of letters and digits in a blob that are as long as a
+// subscription's token to the letter: of an image, one in some two thousand characters.
+func (l lookups) eachBlobWord(blob string, look func(at span)) {
+	if !l.blobs {
+		return
+	}
+	for run := range base62.runs(blob, subTokenLen) {
+		if run.to-run.from == subTokenLen {
+			look(run)
 		}
 	}
 }
 
-// keyRun is the run of base64url rest begins with. The letters of the prefix are base64url, so a
-// run can hold the start of the next key: "mikan1.mikan1.<key>", or two keys with nothing
-// between. The next prefix can only begin where the run's last letters are those of a prefix and
-// its dot follows the run: there the run ends.
-func keyRun(rest string) string {
-	n := strings.IndexFunc(rest, notWord)
-	if n < 0 {
-		n = len(rest)
+// eachPart calls look with what of word, a run of [A-Za-z0-9_-] in text, could be a token: the
+// whole of it, and each of its runs of letters and digits, as "_" and "-" join a token to words
+// where nothing else may stand, in the payload of a bot's start link say ("sub_<token>"). In the
+// bytes of a format (binary) a letter of the format's may stand right beside a token: those of
+// the panel's are looked for at both ends of a longer run.
+func eachPart(text string, word span, binary bool, look func(at span)) {
+	if word.to-word.from <= maxWord {
+		look(word)
 	}
-	letters := strings.TrimSuffix(nodeKeyPrefix, ".")
-	if strings.HasPrefix(rest[n:], ".") && strings.HasSuffix(rest[:n], letters) {
-		return rest[:n-len(letters)]
+	for part := range base62.runs(text[word.from:word.to], minWord) {
+		part = part.past(word.from)
+		n := part.to - part.from
+		if n <= maxWord && part != word {
+			look(part)
+		}
+		if binary && n > subTokenLen {
+			look(span{part.from, part.from + subTokenLen})
+			look(span{part.to - subTokenLen, part.to})
+		}
 	}
-	return rest[:n]
+}
+
+// nodeKeyBody is the body of the join key text goes on with after a nodeKeyPrefix, "" when it is
+// none: the base64 of one object of JSON. The key ends where the object does, whatever comes
+// next: another key, the next line, a letter of a format's.
+func nodeKeyBody(text string) string {
+	run := text[:base64url.lead(text, maxNodeKeyBody)]
+	if len(run) < minNodeKeyBody {
+		return ""
+	}
+	if len(run)%4 == 1 {
+		run = run[:len(run)-1] // six bits are no byte
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(run)
+	if err != nil {
+		return ""
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	var object json.RawMessage
+	if err := d.Decode(&object); err != nil {
+		return ""
+	}
+	if end := base64.RawURLEncoding.EncodedLen(int(d.InputOffset())); end >= minNodeKeyBody {
+		return run[:end]
+	}
+	return ""
 }
 
 // nodeKeyPin is the pin of the certificate in a join key, body being the key past its prefix.
