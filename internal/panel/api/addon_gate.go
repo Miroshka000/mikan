@@ -47,6 +47,9 @@ type AddonGate struct {
 	// reads are the secrets the addons have read, for the journal (get-addon-secret).
 	reads secretReads
 
+	// links are the subscriptions whose link the panel sent last (send-subscription-link).
+	links linkSends
+
 	// uploads are the bundles read now (put-addon-ui-bundle).
 	uploads uploadSlots
 

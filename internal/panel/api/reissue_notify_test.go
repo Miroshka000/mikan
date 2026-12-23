@@ -49,6 +49,19 @@ func (b *newLinkBot) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]any{"message_id": 1, "chat": map[string]any{"id": body["chat_id"]}}})
 }
 
+// outbox sends to b while t runs.
+func (b *newLinkBot) outbox(t *testing.T) *tgapi.Outbox {
+	t.Helper()
+	srv := httptest.NewServer(b)
+	t.Cleanup(srv.Close)
+	out := tgapi.NewOutbox(tgapi.NewClient(srv.URL, "1:x", nil), tgapi.Limits{Total: 1000, Bulk: 1000, PerChat: 1000, Burst: 1000, Workers: 1, MaxTries: 1},
+		time.Now, nil, nil)
+	running, stop := context.WithCancel(context.Background())
+	go out.Run(running)
+	t.Cleanup(func() { stop(); <-out.Stopped() })
+	return out
+}
+
 func (b *newLinkBot) refuse(code int) {
 	b.mu.Lock()
 	b.refused = code
@@ -107,13 +120,7 @@ func newReissueAPI(t *testing.T, withBot bool) *reissueAPI {
 	subBase := func(context.Context) string { return reissueSubBase }
 	var bot *botpanel.Panel
 	if withBot {
-		srv := httptest.NewServer(a.tg)
-		t.Cleanup(srv.Close)
-		out := tgapi.NewOutbox(tgapi.NewClient(srv.URL, "1:x", nil), tgapi.Limits{Total: 1000, Bulk: 1000, PerChat: 1000, Burst: 1000, Workers: 1, MaxTries: 1},
-			time.Now, nil, nil)
-		running, stop := context.WithCancel(context.Background())
-		go out.Run(running)
-		t.Cleanup(func() { stop(); <-out.Stopped() })
+		out := a.tg.outbox(t)
 		bot = botpanel.New(botpanel.Deps{
 			Backend: &botpanel.Local{Store: st, Settings: set, SubBase: subBase, MiniApp: func() bool { return true }, Now: clock},
 			Outbox: func() *tgapi.Outbox {

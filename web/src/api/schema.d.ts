@@ -1518,6 +1518,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bot/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Настройки бота сервиса
+         * @description Только на слушателе аддонов. Настройки страницы «Telegram» без токенов, адреса Mini App и чата админа.
+         */
+        get: operations["get-bot-config"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bot/subscription-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отправить владельцу ссылку подписки
+         * @description Только на слушателе аддонов. Сообщение отправляет панель, аддон ссылку не видит. Не чаще раза в минуту на подписку, иначе 429 `rate_limited` со значением `subscription_link`. Подписки нет, она без владельца или бот не может ему написать — один и тот же 404 `object_denied`. Бот выключен — 409 `bot_off`, Telegram не принял сообщение — 502 `tg_send_failed`.
+         */
+        post: operations["send-subscription-link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/campaigns": {
         parameters: {
             query?: never;
@@ -3551,6 +3591,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/service": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Сервис
+         * @description Только на слушателе аддонов.
+         */
+        get: operations["get-service"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings": {
         parameters: {
             query?: never;
@@ -5535,6 +5595,86 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        AddonBotButton: {
+            /** @description sub, devices, connect, renew, support, app, url или page */
+            action: string;
+            /** @description id премиум-эмодзи перед надписью */
+            icon?: string;
+            /** @description Постоянный id кнопки */
+            id: string;
+            on: boolean;
+            /** @description Текст кнопки page: HTML Telegram с {переменными} */
+            page?: string;
+            /** @description В одном ряду с предыдущей */
+            row: boolean;
+            /** @description Надпись, простой текст */
+            text: string;
+            /** @description Адрес кнопки url */
+            url?: string;
+        };
+        AddonBotChannel: {
+            /**
+             * Format: int64
+             * @description null — канал задан именем, а не числом
+             */
+            id: number | null;
+            /** @description Без подписки на канал бот вместо меню показывает экран канала */
+            required: boolean;
+            /** @description Ссылка, по которой вступают */
+            url: string;
+        };
+        AddonBotConfig: {
+            /** @description Канал сервиса; null — не задан */
+            channel: components["schemas"]["AddonBotChannel"];
+            /** @description Удалять сообщения подписчика, чтобы в чате было одно меню */
+            clean_chat: boolean;
+            /** @description Язык бота: ru или en */
+            lang: string;
+            /** @description Кнопки главного меню по порядку */
+            menu: components["schemas"]["AddonBotButton"][];
+            /** @description Mini App работает сейчас: включена и Telegram её откроет */
+            mini_app: boolean;
+            notify: components["schemas"]["AddonBotNotify"];
+            /** @description Кнопка «Промокоды» работает сейчас */
+            promo_button: boolean;
+            /** @description Часы без звука; null — выключены */
+            quiet_night: components["schemas"]["AddonBotNight"];
+            /** @description HTML Telegram с {переменными} */
+            texts: components["schemas"]["AddonBotTexts"];
+        };
+        AddonBotNight: {
+            /**
+             * Format: int64
+             * @description С какого часа
+             */
+            from: number;
+            /**
+             * Format: int64
+             * @description До какого часа
+             */
+            to: number;
+            /** @description Часовой пояс */
+            tz: string;
+        };
+        AddonBotNotify: {
+            expire_1d: boolean;
+            expire_3d: boolean;
+            expired: boolean;
+            traffic_100: boolean;
+            traffic_90: boolean;
+        };
+        AddonBotTexts: {
+            channel: string;
+            expired: string;
+            expiring: string;
+            /** @description Надпись кнопки, простой текст */
+            free_button: string;
+            main: string;
+            renew: string;
+            traffic_90: string;
+            traffic_end: string;
+            welcome: string;
+        };
         AddonCatalogEntry: {
             description: {
                 [key: string]: string;
@@ -6596,6 +6736,21 @@ export interface components {
         AddonSecretVerifyOutputBody: {
             valid: boolean;
         };
+        AddonServiceView: {
+            /** @description Название сервиса */
+            brand: string;
+            /** @description Панель привязывает устройства подписчиков */
+            device_binding: boolean;
+            /** @description Языки панели */
+            langs: string[];
+            /**
+             * Format: int64
+             * @description Сколько подписок может быть у одного аккаунта
+             */
+            subscriptions_max: number;
+            /** @description Адрес поддержки; null — не задан */
+            support_url: string | null;
+        };
         AddonSessionAddon: {
             /** Format: int64 */
             epoch: number;
@@ -6822,6 +6977,15 @@ export interface components {
             limit_mib: number;
             /** @description Без лимита: аддон может занять весь диск сервера */
             unlimited: boolean;
+        };
+        AddonSubscriptionLinkInputBody: {
+            /**
+             * Format: int64
+             * @description id подписки
+             */
+            user: number;
+        } & {
+            [key: string]: unknown;
         };
         AddonSuspendInputBody: {
             /**
@@ -17948,6 +18112,66 @@ export interface operations {
             };
         };
     };
+    "get-bot-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonBotConfig"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "send-subscription-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonSubscriptionLinkInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-campaigns": {
         parameters: {
             query?: {
@@ -23187,6 +23411,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PosturePlanOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-service": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonServiceView"];
                 };
             };
             /** @description Error */

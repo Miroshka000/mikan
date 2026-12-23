@@ -65,6 +65,12 @@ func (p *Panel) MiniAppURL(ctx context.Context) string {
 	return tgbot.MiniAppURL(ctx, p.d.Backend, p.Config(ctx))
 }
 
+// Brand is the service's name as the bot says it, and SupportURL the panel's support link when
+// Telegram can open it, else "".
+func (p *Panel) Brand(ctx context.Context) string { return tgbot.BrandOf(ctx, p.d.Backend) }
+
+func (p *Panel) SupportURL(ctx context.Context) string { return tgbot.SupportURLOf(ctx, p.d.Backend) }
+
 // A notice goes once per subscription term or traffic period (tg_notices).
 type notice struct {
 	kind   string

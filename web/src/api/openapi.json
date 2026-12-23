@@ -357,6 +357,230 @@
         },
         "type": "object"
       },
+      "AddonBotButton": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "sub, devices, connect, renew, support, app, url или page",
+            "type": "string"
+          },
+          "icon": {
+            "description": "id премиум-эмодзи перед надписью",
+            "type": "string"
+          },
+          "id": {
+            "description": "Постоянный id кнопки",
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "page": {
+            "description": "Текст кнопки page: HTML Telegram с {переменными}",
+            "type": "string"
+          },
+          "row": {
+            "description": "В одном ряду с предыдущей",
+            "type": "boolean"
+          },
+          "text": {
+            "description": "Надпись, простой текст",
+            "type": "string"
+          },
+          "url": {
+            "description": "Адрес кнопки url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "text",
+          "on",
+          "row"
+        ],
+        "type": "object"
+      },
+      "AddonBotChannel": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "null — канал задан именем, а не числом",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "required": {
+            "description": "Без подписки на канал бот вместо меню показывает экран канала",
+            "type": "boolean"
+          },
+          "url": {
+            "description": "Ссылка, по которой вступают",
+            "type": "string"
+          }
+        },
+        "required": [
+          "required",
+          "id",
+          "url"
+        ],
+        "type": "object"
+      },
+      "AddonBotConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/AddonBotChannel",
+            "description": "Канал сервиса; null — не задан"
+          },
+          "clean_chat": {
+            "description": "Удалять сообщения подписчика, чтобы в чате было одно меню",
+            "type": "boolean"
+          },
+          "lang": {
+            "description": "Язык бота: ru или en",
+            "type": "string"
+          },
+          "menu": {
+            "description": "Кнопки главного меню по порядку",
+            "items": {
+              "$ref": "#/components/schemas/AddonBotButton"
+            },
+            "type": "array"
+          },
+          "mini_app": {
+            "description": "Mini App работает сейчас: включена и Telegram её откроет",
+            "type": "boolean"
+          },
+          "notify": {
+            "$ref": "#/components/schemas/AddonBotNotify"
+          },
+          "promo_button": {
+            "description": "Кнопка «Промокоды» работает сейчас",
+            "type": "boolean"
+          },
+          "quiet_night": {
+            "$ref": "#/components/schemas/AddonBotNight",
+            "description": "Часы без звука; null — выключены"
+          },
+          "texts": {
+            "$ref": "#/components/schemas/AddonBotTexts",
+            "description": "HTML Telegram с {переменными}"
+          }
+        },
+        "required": [
+          "lang",
+          "menu",
+          "texts",
+          "notify",
+          "mini_app",
+          "promo_button",
+          "clean_chat",
+          "quiet_night",
+          "channel"
+        ],
+        "type": "object"
+      },
+      "AddonBotNight": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "С какого часа",
+            "format": "int64",
+            "type": "integer"
+          },
+          "to": {
+            "description": "До какого часа",
+            "format": "int64",
+            "type": "integer"
+          },
+          "tz": {
+            "description": "Часовой пояс",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "tz"
+        ],
+        "type": "object"
+      },
+      "AddonBotNotify": {
+        "additionalProperties": false,
+        "properties": {
+          "expire_1d": {
+            "type": "boolean"
+          },
+          "expire_3d": {
+            "type": "boolean"
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "traffic_100": {
+            "type": "boolean"
+          },
+          "traffic_90": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expire_3d",
+          "expire_1d",
+          "expired",
+          "traffic_90",
+          "traffic_100"
+        ],
+        "type": "object"
+      },
+      "AddonBotTexts": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "expired": {
+            "type": "string"
+          },
+          "expiring": {
+            "type": "string"
+          },
+          "free_button": {
+            "description": "Надпись кнопки, простой текст",
+            "type": "string"
+          },
+          "main": {
+            "type": "string"
+          },
+          "renew": {
+            "type": "string"
+          },
+          "traffic_90": {
+            "type": "string"
+          },
+          "traffic_end": {
+            "type": "string"
+          },
+          "welcome": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "welcome",
+          "main",
+          "renew",
+          "expiring",
+          "expired",
+          "traffic_90",
+          "traffic_end",
+          "channel",
+          "free_button"
+        ],
+        "type": "object"
+      },
       "AddonCatalogEntry": {
         "additionalProperties": false,
         "properties": {
@@ -3086,6 +3310,46 @@
         ],
         "type": "object"
       },
+      "AddonServiceView": {
+        "additionalProperties": false,
+        "properties": {
+          "brand": {
+            "description": "Название сервиса",
+            "type": "string"
+          },
+          "device_binding": {
+            "description": "Панель привязывает устройства подписчиков",
+            "type": "boolean"
+          },
+          "langs": {
+            "description": "Языки панели",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "subscriptions_max": {
+            "description": "Сколько подписок может быть у одного аккаунта",
+            "format": "int64",
+            "type": "integer"
+          },
+          "support_url": {
+            "description": "Адрес поддержки; null — не задан",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "brand",
+          "support_url",
+          "device_binding",
+          "langs",
+          "subscriptions_max"
+        ],
+        "type": "object"
+      },
       "AddonSessionAddon": {
         "additionalProperties": false,
         "properties": {
@@ -3635,6 +3899,21 @@
           "unlimited",
           "limit_mib",
           "default_mib"
+        ],
+        "type": "object"
+      },
+      "AddonSubscriptionLinkInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "user": {
+            "description": "id подписки",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user"
         ],
         "type": "object"
       },
@@ -29351,6 +29630,86 @@
         "x-session-only": true
       }
     },
+    "/api/v1/bot/config": {
+      "get": {
+        "description": "Только на слушателе аддонов. Настройки страницы «Telegram» без токенов, адреса Mini App и чата админа.",
+        "operationId": "get-bot-config",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonBotConfig"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Настройки бота сервиса",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-lists": "none",
+        "x-mikan-scope": "bot:holder"
+      }
+    },
+    "/api/v1/bot/subscription-link": {
+      "post": {
+        "description": "Только на слушателе аддонов. Сообщение отправляет панель, аддон ссылку не видит. Не чаще раза в минуту на подписку, иначе 429 `rate_limited` со значением `subscription_link`. Подписки нет, она без владельца или бот не может ему написать — один и тот же 404 `object_denied`. Бот выключен — 409 `bot_off`, Telegram не принял сообщение — 502 `tg_send_failed`.",
+        "operationId": "send-subscription-link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonSubscriptionLinkInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Отправить владельцу ссылку подписки",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-lists": "none",
+        "x-mikan-scope": "bot:holder"
+      }
+    },
     "/api/v1/campaigns": {
       "get": {
         "operationId": "list-campaigns",
@@ -37002,6 +37361,43 @@
           "settings"
         ],
         "x-mikan-never": "server"
+      }
+    },
+    "/api/v1/service": {
+      "get": {
+        "description": "Только на слушателе аддонов.",
+        "operationId": "get-service",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonServiceView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Сервис",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-scope": "service:read"
       }
     },
     "/api/v1/settings": {

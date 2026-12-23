@@ -2080,6 +2080,64 @@ openapi.AddonFetchAnswer:
   body: public
   body_base64: public
 
+# Бот сервиса для держателя: настройки админа без токенов, адреса Mini App и чата админа (§8.2).
+openapi.AddonBotConfig:
+  lang: public
+  menu: public              # openapi.AddonBotButton
+  texts: public             # openapi.AddonBotTexts
+  notify: public            # openapi.AddonBotNotify
+  mini_app: public
+  promo_button: public
+  clean_chat: public
+  quiet_night: public       # openapi.AddonBotNight
+  channel: public           # openapi.AddonBotChannel
+
+openapi.AddonBotButton:
+  id: public
+  action: public
+  text: public
+  on: public
+  row: public
+  icon: public
+  url: public
+  page: public
+
+openapi.AddonBotTexts:
+  welcome: public
+  main: public
+  renew: public
+  expiring: public
+  expired: public
+  traffic_90: public
+  traffic_end: public
+  channel: public
+  free_button: public
+
+openapi.AddonBotNotify:
+  expire_3d: public
+  expire_1d: public
+  expired: public
+  traffic_90: public
+  traffic_100: public
+
+openapi.AddonBotNight:
+  from: public
+  to: public
+  tz: public
+
+openapi.AddonBotChannel:
+  required: public
+  id: public
+  url: public
+
+# Сервис: то, что подписчик и так видит на странице и в боте.
+openapi.AddonServiceView:
+  brand: public
+  support_url: public
+  device_binding: public
+  langs: public
+  subscriptions_max: public
+
 # Секреты самой установки: значение и подпись отдаёт только секрет с delivery: value (§9.3).
 openapi.AddonSecretOutputBody:
   value: public
