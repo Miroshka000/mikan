@@ -738,3 +738,44 @@ fn a_newer_snapshot_is_something_to_do() {
     file(&stand.root, crate::config::FILE, r#"{"MIKAN_ADDONS_V3":"off"}"#);
     assert!(!newer(), "a server without addons v3 has nothing to do");
 }
+
+// Switched off, the state has no key of v3 (addon::save_in). The admin gave the tokens to a user of the
+// server, and he gets new ones when the addons are on again; not so for an installation that was removed.
+#[test]
+fn off_and_on_an_external_process_keeps_its_user() {
+    let stand = Stand::new("external-off");
+    let settings = fs::read_to_string(stand.root.join(crate::config::FILE)).unwrap();
+    let off = || {
+        file(&stand.root, crate::config::FILE, r#"{"MIKAN_ADDONS_V3":"off"}"#);
+        crate::addon::tell_version(&stand.root).unwrap();
+        assert!(stand.state().get("installs").is_none());
+        file(&stand.root, crate::config::FILE, &settings);
+    };
+    let own = with(&stand.wanted_external("a", 3), "holder", json!(true));
+    stand.want(&[("own-bot", &own)]);
+    stand.applied();
+    let mut state = stand.state();
+    state["installs"]["own-bot"]["owner"] = json!("1001");
+    for path in ["addons/state.json", "data/panel/addons/state.json"] {
+        file(&stand.root, path, &state.to_string());
+    }
+    for _ in 0..2 {
+        off();
+        let before = stand.credentials().join("own-bot/bootstrap");
+        let before = fs::read(before).ok();
+        stand.said();
+        stand.applied();
+        let entry = stand.entry("own-bot").unwrap();
+        assert_eq!((entry.owner.as_str(), entry.status), ("1001", Status::Running));
+        assert!(!entry.bot_token_sha256.is_empty(), "it holds the bot");
+        let now = fs::read(stand.credentials().join("own-bot/bootstrap")).unwrap();
+        assert_ne!(before, Some(now));
+        assert!(stand.said().iter().any(|line| line.contains("own-bot has new tokens for 1001")));
+    }
+    off();
+    stand.want_with(&[], &["own-bot"]);
+    stand.applied();
+    stand.want(&[("own-bot", &own)]);
+    stand.applied();
+    assert_eq!(stand.entry("own-bot").unwrap().owner, "", "another installation of that name");
+}
