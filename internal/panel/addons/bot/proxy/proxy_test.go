@@ -502,8 +502,11 @@ func TestLargeCallsWaitTheirTurn(t *testing.T) {
 		}
 		suspended := errors.New("suspended")
 		ctx, stop := context.WithTimeoutCause(context.Background(), 50*time.Millisecond, suspended)
-		if _, err := p.Parse(iid, "sendMessage", request().WithContext(ctx)); !errors.Is(err, suspended) {
+		if beside, err := p.Parse(iid, "sendMessage", request().WithContext(ctx)); !errors.Is(err, suspended) {
 			t.Errorf("%s: a second one beside it: %v", name, err)
+			if beside != nil {
+				_ = beside.Close()
+			}
 		}
 		stop()
 		short, err := p.Parse(iid, "sendMessage", post(jsonBody, `{"chat_id":500,"text":"hi"}`))
