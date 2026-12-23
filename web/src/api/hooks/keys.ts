@@ -45,6 +45,12 @@ export const qk = {
   botSlot: ["bot-slot"] as const,
   addonStorage: ["addon-storage"] as const,
   addonPage: (id: string) => ["addon-page", id] as const,
+  // The catalog of addons v3, and each of its addons opened, under it.
+  addonCatalog: ["addon-catalog"] as const,
+  addonCatalogOf: (ref: string | undefined) => (ref === undefined ? (["addon-catalog", "all"] as const) : (["addon-catalog", "one", ref] as const)),
+  addonConsent: (target: object, choices: object, lang: string) => ["addon-consent", target, choices, lang] as const,
+  // The installations of protocol v3, their list and all that is read of each.
+  addonInstalls: ["addon-installs"] as const,
   // An installation of protocol v3; what is read of it lies under it.
   addonInstall: (iid: string) => ["addon-installs", iid] as const,
   addonSettings: (iid: string) => ["addon-installs", iid, "settings"] as const,

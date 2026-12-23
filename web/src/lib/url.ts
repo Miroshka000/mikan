@@ -16,6 +16,9 @@ export function safeHref(url: string | null | undefined, opts: { tg?: boolean } 
   return undefined;
 }
 
+/** The address of a repository a signed document names without its scheme (github.com/acme/referrals). */
+export const repoHref = (repo: string): string | undefined => safeHref(repo.includes("://") ? repo : `https://${repo}`);
+
 /**
  * Where to go after signing in: an absolute path of this panel (`/users?q=a`) and nothing
  * else. `//host` and `/\host` are read by browsers as another site, so the result is

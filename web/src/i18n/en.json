@@ -6294,6 +6294,155 @@
     "botTurnOff": "Turn the bot off",
     "botTurnedOff": "The bot is off"
   },
+  "addonCatalog": {
+    "title": "Addons v3",
+    "older": "Addons of the older protocols",
+    "place": {
+      "catalog": "mikan catalog",
+      "registry": "Community registry",
+      "source": "Source"
+    },
+    "stale": "{place}: out of date since {until}. Nothing can be installed or updated from it; what is installed keeps working. Server clock: {now}.",
+    "reading": "The catalog is still being read",
+    "none": "No addons v3 here yet",
+    "noneText": {
+      "catalog": "None are published in the mikan catalog yet. You can install your own from a manifest file.",
+      "community": "None are published in the community registry yet."
+    },
+    "empty": "No addons v3 here",
+    "installed": "v{version} installed",
+    "versions": "Versions",
+    "choose": "Choose",
+    "revoked": "revoked",
+    "unsafe": "unsafe",
+    "minSafe": "Safe versions start at {version}."
+  },
+  "addonLocal": {
+    "open": "Addon from a file",
+    "title": "Your own addon v3",
+    "next": "Show permissions",
+    "warn": "mikan does not check such addons. Install one only if you trust its author.",
+    "manifest": "Manifest",
+    "manifestHint": "The file mikan.addon.json, up to 64 KiB",
+    "sig": "Signature",
+    "sigHint": "The file mikan.addon.json.sig. Without a signature only an addon named local/… can be installed",
+    "pick": "Choose a file",
+    "clear": "Remove",
+    "wrong": {
+      "empty": "The file is empty",
+      "tooLarge": "The file is too large",
+      "notText": "The file could not be read: it has to be UTF-8 text"
+    }
+  },
+  "addonConsent": {
+    "title": "Addon permissions",
+    "install": "Approve and install",
+    "approve": "Approve",
+    "approved": "{name} {version}: approved, the server is starting the addon",
+    "danger": {
+      "low": "ordinary",
+      "sens": "sensitive",
+      "crit": "critical"
+    },
+    "tierLabel": "Level",
+    "tier": {
+      "official": "official",
+      "verified": "verified publisher",
+      "community": "community",
+      "local": "your own"
+    },
+    "tierHint": {
+      "official": "An addon by mikan",
+      "verified": "mikan has checked who the publisher is",
+      "community": "A third-party author: mikan has not checked the code",
+      "local": "Installed from a file: mikan has not checked it"
+    },
+    "publisher": "Publisher",
+    "noPublisher": "none: the manifest is not signed",
+    "formerKey": "This version is signed with the publisher's former key, which has been replaced since.",
+    "source": "Source code",
+    "runtime": {
+      "container": "Container",
+      "external": "External process",
+      "wasm": "WASM"
+    },
+    "resources": "Resources",
+    "resourcesOf": "{mem} MiB of memory, {cpus} CPU",
+    "storage": "Storage",
+    "storageOf": "up to {n} MiB",
+    "storageNoLimit": "no limit",
+    "changes": "What changes",
+    "noChanges": "The same permissions and access",
+    "baseUnknown": "The panel no longer accepts the manifest of the previous version: all but the permissions is shown as new.",
+    "diff": {
+      "added": "Added",
+      "widened": "Widened",
+      "withheld": "The addon asks for it, you do not give it",
+      "narrowed": "Narrowed",
+      "removed": "Removed"
+    },
+    "unfilled": {
+      "setting": "setting",
+      "secret": "secret"
+    },
+    "scopes": "Permissions",
+    "noScopes": "The addon asks for no permissions",
+    "give": "Give",
+    "giveScope": "Give the permission “{scope}”",
+    "required": "required",
+    "why": "Why:",
+    "countsAs": "In effect it counts as “{objects}”: the addon can change the condition itself.",
+    "reset": "Reset choices",
+    "objects": "Whose data",
+    "fields": "Fields with personal data and credentials",
+    "most": "At most {max}",
+    "noTariffs": "The panel has no plans",
+    "noPrices": "Empty: the addon sets no prices in this currency",
+    "price": {
+      "min": "from",
+      "max": "to"
+    },
+    "segment": {
+      "title": "Which subscriptions",
+      "hint": "A subscription fits when it matches every condition you fill in. At least one is required.",
+      "tariffs": "Plans",
+      "groups": "Groups",
+      "folders": "Folders",
+      "states": "State",
+      "tags": "Tags",
+      "tagsHint": "Separated by commas"
+    },
+    "segmentEmpty": "Set at least one condition: without any, every subscription would be open",
+    "wantNumber": "Enter a number from {min} to {max}",
+    "wantPrices": "Both bounds are needed, the first no higher than the second",
+    "contacts": "Days a person stays a contact",
+    "contactsHint": "Since they last wrote to the bot. At most {max}",
+    "devUntil": "The developer mode permissions last until {until}, then the addon stops.",
+    "pairs": "What it reads and where it can send it",
+    "nowhere": "nowhere",
+    "egress": "Where it connects",
+    "noEgress": "It connects to nothing outside",
+    "links": "Links for subscribers",
+    "secrets": "Secrets",
+    "contributions": "What it adds to the panel",
+    "inactive": "Works later",
+    "changed": "The addon or its permissions changed while the window was open. Review it again.",
+    "unchecked": {
+      "local": "This addon comes from a file: mikan has not checked its code.",
+      "other": "This addon is by a third-party author: mikan has not checked its code."
+    },
+    "ack": "I understand that mikan has not checked the code, and I trust the author",
+    "kept": {
+      "title": "Data of the previous installation",
+      "text": "A removed addon of the same name ({iid}) left its data. Without a signature there is no way to tell that the new addon is by the same author.",
+      "transfer": "Give it to this addon",
+      "discard": "Delete it for good. It cannot be restored, even if the addon does not start"
+    },
+    "reauth": "The addon has critical permissions: confirm with your password.",
+    "notReady": "It cannot be approved yet: one of the permissions has no conditions set.",
+    "readOnly": "A support operator can see the permissions but cannot approve an addon.",
+    "openDevMode": "Turn on developer mode"
+  },
   "addonSettings": {
     "title": "Settings of the addon",
     "none": "Nothing is saved yet",

@@ -1,19 +1,20 @@
 // The settings of an addon of protocol v3 as its admin fills them in: the form its manifest
 // describes, a save the panel and then the addon look at, and the button «Check».
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { ApiError, errorText, knownCodeText, type Schemas } from "../../api/client";
-import { meQuery, qk, useAddonSettings, useCheckAddon, useSaveAddonSettings } from "../../api/hooks";
+import { ApiError, codeText, type Schemas } from "../../api/client";
+import { qk, useAddonSettings, useCheckAddon, useSaveAddonSettings } from "../../api/hooks";
 import { useSupportMode } from "../../api/support";
 import { Card, FormActions } from "../../components/layout";
 import { Drawer, DrawerFooter } from "../../components/overlay";
 import { QueryBoundary } from "../../components/query";
 import { Refusals } from "../../components/refusals";
 import { useToast } from "../../components/toast";
-import { Button, Field, Pill, Skeleton } from "../../components/ui";
+import { Button, Pill, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
 import { same } from "../../lib/draft";
 import { ago } from "../../lib/format";
+import { NO_REAUTH, ReauthFields, type Reauth } from "../reauth-fields";
 import { SecretsFields } from "./addon-secrets-v3";
 import { declaredSecrets, secretsToSend, withSecret, type EnteredSecrets } from "./addon-secrets-v3-model";
 import { SettingsFields } from "./addon-settings-v3-fields";
@@ -116,9 +117,6 @@ function useFocusOnWrong(refusedTimes: number) {
 
 /** What a save goes with besides the values: the hosts the admin approves and his word over the addon's problems. */
 type Attempt = { hosts: WaitingHost[]; force: boolean };
-type Reauth = { password: string; totp: string };
-
-const NO_REAUTH: Reauth = { password: "", totp: "" };
 
 type SettingsFormState = ReturnType<typeof useSettingsForm>;
 
@@ -154,7 +152,7 @@ function useRefusal(iid: string, setErrors: (errors: FormErrors) => void) {
       void qc.invalidateQueries({ queryKey: qk.addonSettings(iid) });
     }
     if (Object.keys(refusal.errors).length === 0) {
-      toast.error(textOf(e)); // the question about the hosts stays for another try
+      toast.error(codeText(e)); // the question about the hosts stays for another try
       return;
     }
     wrong(refusal.errors);
@@ -163,9 +161,6 @@ function useRefusal(iid: string, setErrors: (errors: FormErrors) => void) {
   };
   return { asked, setAsked, refused, setRefused, reauthErrors, refusedTimes, clear, wrong, note };
 }
-
-/** The code's own words first: errorText takes any 503 for a node that is down. */
-const textOf = (e: unknown): string => (e instanceof ApiError ? knownCodeText(e.detail) : undefined) ?? errorText(e);
 
 /** The form with its save. */
 function useSettingsForm(iid: string, view: AddonSettings) {
@@ -272,7 +267,7 @@ function SavedState({ iid, view, dirty, readOnly }: { iid: string; view: AddonSe
   const toast = useToast();
   const check = useCheckAddon(iid);
   const isSaved = view.rev > 0;
-  const run = () => check.mutate(undefined, { onError: (e) => toast.error(textOf(e)) });
+  const run = () => check.mutate(undefined, { onError: (e) => toast.error(codeText(e)) });
   return (
     <div className="mb-4 space-y-3">
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
@@ -371,22 +366,6 @@ function HostList({ hosts, of }: { hosts: WaitingHost[]; of: SettingFields }) {
           );
         })}
       </ul>
-    </>
-  );
-}
-
-function ReauthFields({ id, reauth, errors, disabled, set }: { id: string; reauth: Reauth; errors: Refusal["reauth"]; disabled: boolean; set: (next: Reauth) => void }) {
-  const me = useQuery(meQuery);
-  return (
-    <>
-      <Field label={t("login.password")} htmlFor={`${id}-password`} error={errors.password}>
-        <input id={`${id}-password`} type="password" className="input" value={reauth.password} disabled={disabled} autoComplete="current-password" aria-invalid={!!errors.password} onChange={(e) => set({ ...reauth, password: e.target.value })} />
-      </Field>
-      {me.data?.admin.totp_enabled ? (
-        <Field label={t("settings.totpCode")} htmlFor={`${id}-totp`} error={errors.totp}>
-          <input id={`${id}-totp`} className="input mono max-w-[160px] tracking-[0.2em]" inputMode="numeric" maxLength={6} value={reauth.totp} disabled={disabled} autoComplete="one-time-code" aria-invalid={!!errors.totp} onChange={(e) => set({ ...reauth, totp: e.target.value.trim() })} />
-        </Field>
-      ) : null}
     </>
   );
 }
