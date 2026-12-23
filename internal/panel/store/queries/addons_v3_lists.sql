@@ -33,6 +33,10 @@ WITH open_users AS (
       WHEN u.traffic_limit <= u.used_up + u.used_down AND g.user_id IS NULL THEN 'limited'
       WHEN u.expires_at <= sqlc.arg(now)::BIGINT + sqlc.arg(expiring_within)::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY(sqlc.arg(segment_states)::TEXT[]))
+    AND (cardinality(sqlc.arg(annotations)::TEXT[]) = 0 OR sqlc.arg(annotations)::TEXT[] <@ ARRAY(
+      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+      WHERE a.user_id = u.id AND i.state <> 'removed'))
 ),
 matched AS MATERIALIZED (
   SELECT users.id
@@ -92,6 +96,10 @@ WITH open_users AS (
       WHEN u.traffic_limit <= u.used_up + u.used_down AND g.user_id IS NULL THEN 'limited'
       WHEN u.expires_at <= sqlc.arg(now)::BIGINT + sqlc.arg(expiring_within)::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY(sqlc.arg(segment_states)::TEXT[]))
+    AND (cardinality(sqlc.arg(annotations)::TEXT[]) = 0 OR sqlc.arg(annotations)::TEXT[] <@ ARRAY(
+      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+      WHERE a.user_id = u.id AND i.state <> 'removed'))
 )
 SELECT o.id FROM open_users o WHERE o.id = ANY(sqlc.arg(ids)::BIGINT[]) ORDER BY o.id;
 
@@ -124,6 +132,10 @@ WITH open_users AS (
       WHEN u.traffic_limit <= u.used_up + u.used_down AND g.user_id IS NULL THEN 'limited'
       WHEN u.expires_at <= sqlc.arg(now)::BIGINT + sqlc.arg(expiring_within)::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY(sqlc.arg(segment_states)::TEXT[]))
+    AND (cardinality(sqlc.arg(annotations)::TEXT[]) = 0 OR sqlc.arg(annotations)::TEXT[] <@ ARRAY(
+      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+      WHERE a.user_id = u.id AND i.state <> 'removed'))
 )
 SELECT COALESCE(users.folder_id, 0)::BIGINT AS folder_id, COALESCE(m.group_id, gt.group_id, 0)::BIGINT AS group_id,
   (m.group_id IS NOT NULL)::BOOLEAN AS own_group, count(*) AS n
@@ -162,6 +174,10 @@ WITH open_users AS (
       WHEN u.traffic_limit <= u.used_up + u.used_down AND g.user_id IS NULL THEN 'limited'
       WHEN u.expires_at <= sqlc.arg(now)::BIGINT + sqlc.arg(expiring_within)::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY(sqlc.arg(segment_states)::TEXT[]))
+    AND (cardinality(sqlc.arg(annotations)::TEXT[]) = 0 OR sqlc.arg(annotations)::TEXT[] <@ ARRAY(
+      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+      WHERE a.user_id = u.id AND i.state <> 'removed'))
 ),
 matched AS MATERIALIZED (
   SELECT t.user_id
@@ -208,6 +224,10 @@ WITH open_users AS (
       WHEN u.traffic_limit <= u.used_up + u.used_down AND g.user_id IS NULL THEN 'limited'
       WHEN u.expires_at <= sqlc.arg(now)::BIGINT + sqlc.arg(expiring_within)::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY(sqlc.arg(segment_states)::TEXT[]))
+    AND (cardinality(sqlc.arg(annotations)::TEXT[]) = 0 OR sqlc.arg(annotations)::TEXT[] <@ ARRAY(
+      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+      WHERE a.user_id = u.id AND i.state <> 'removed'))
 )
 SELECT h.id, h.user_id, u.name AS user_name, h.node_id, COALESCE(n.name, '') AS node_name, h.ip, h.inbound,
   h.network, h.kind, h.dest, h.hits, h.at, h.banned_until, h.lifted_at

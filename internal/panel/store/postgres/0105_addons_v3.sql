@@ -231,6 +231,19 @@ CREATE TABLE addon_account_refs (
   UNIQUE (iid, tg_id)
 );
 
+-- What an installation wrote of its own on subscriptions (users:annotate, §4.3), 20 keys on each at
+-- most. In a segment the key is x.<ns>.<key>, ns the publisher's of its ref. The rows of a removed
+-- installation wait its 30 days with the KV (§9.4), and no segment goes by them meanwhile.
+CREATE TABLE addon_annotations (
+  iid        TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  key        TEXT   NOT NULL CHECK (key ~ '^[a-z0-9_]{1,32}$'),
+  value      TEXT   NOT NULL CHECK (octet_length(value) <= 256),
+  updated_at BIGINT NOT NULL,
+  PRIMARY KEY (iid, user_id, key)
+);
+CREATE INDEX addon_annotations_user ON addon_annotations (user_id);
+
 -- The feed of events (migration 0027) as the events lane reads it (§7.3, §12.3). subject_state
 -- is what the subject of an event looked like as the event was written, in one transaction
 -- with it (events.SubjectState): the subscription with its tariff, group, folder, tags and
@@ -891,6 +904,7 @@ ALTER TABLE addon_events DROP COLUMN IF EXISTS iid, DROP COLUMN IF EXISTS subjec
 UPDATE users SET source = 'admin' WHERE source = 'addon';
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_source_check;
 ALTER TABLE users ADD CONSTRAINT users_source_check CHECK (source IN ('admin', 'bot', 'trial', 'import', 'free', 'web'));
+DROP TABLE IF EXISTS addon_annotations;
 DROP TABLE IF EXISTS addon_account_refs;
 DROP TABLE IF EXISTS addon_contacts;
 DROP TABLE IF EXISTS addon_object_access;

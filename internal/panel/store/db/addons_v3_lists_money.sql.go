@@ -167,6 +167,10 @@ WITH open_users AS (
       WHEN u.traffic_limit <= u.used_up + u.used_down AND g.user_id IS NULL THEN 'limited'
       WHEN u.expires_at <= $12::BIGINT + $19::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY($18::TEXT[]))
+    AND (cardinality($20::TEXT[]) = 0 OR $20::TEXT[] <@ ARRAY(
+      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+      WHERE a.user_id = u.id AND i.state <> 'removed'))
 )
 SELECT payments.id, payments.provider, payments.payload, payments.external_id, payments.tg_id, payments.kind, payments.user_id, payments.tariff_id, payments.package_id, payments.tariff_name, payments.amount, payments.currency, payments.status, payments.error, payments.pay_url, payments.created_at, payments.paid_at, payments.applied_at, payments.refunded_at, payments.term_days, payments.revert, CAST(COALESCE(users.name, '') AS TEXT) AS user_name, CAST(COALESCE(tg_chats.username, '') AS TEXT) AS tg_username
 FROM payments
@@ -207,6 +211,7 @@ type ListOpenPaymentsParams struct {
 	Tags           []string
 	SegmentStates  []string
 	ExpiringWithin int64
+	Annotations    []string
 }
 
 type ListOpenPaymentsRow struct {
@@ -241,6 +246,7 @@ func (q *Queries) ListOpenPayments(ctx context.Context, arg ListOpenPaymentsPara
 		pq.Array(arg.Tags),
 		pq.Array(arg.SegmentStates),
 		arg.ExpiringWithin,
+		pq.Array(arg.Annotations),
 	)
 	if err != nil {
 		return nil, err
@@ -469,6 +475,10 @@ WITH open_users AS (
       WHEN u.traffic_limit <= u.used_up + u.used_down AND g.user_id IS NULL THEN 'limited'
       WHEN u.expires_at <= $10::BIGINT + $17::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY($16::TEXT[]))
+    AND (cardinality($18::TEXT[]) = 0 OR $18::TEXT[] <@ ARRAY(
+      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+      WHERE a.user_id = u.id AND i.state <> 'removed'))
 )
 SELECT t.id, t.tg_id, t.amount, t.currency, t.photo, t.status, t.created_at, t.decided_at, t.admin_id, t.reason, CAST(COALESCE(ch.username, '') AS TEXT) AS tg_username, CAST(COALESCE(b.amount, 0) AS BIGINT) AS balance
 FROM topups t
@@ -503,6 +513,7 @@ type ListOpenTopupsParams struct {
 	Tags           []string
 	SegmentStates  []string
 	ExpiringWithin int64
+	Annotations    []string
 }
 
 type ListOpenTopupsRow struct {
@@ -532,6 +543,7 @@ func (q *Queries) ListOpenTopups(ctx context.Context, arg ListOpenTopupsParams) 
 		pq.Array(arg.Tags),
 		pq.Array(arg.SegmentStates),
 		arg.ExpiringWithin,
+		pq.Array(arg.Annotations),
 	)
 	if err != nil {
 		return nil, err

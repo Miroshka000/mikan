@@ -3,12 +3,22 @@
 -- (events.SubjectState): the subscriptions user_ids and all those of the accounts tg_ids, each
 -- with the account it is linked to (0: none), its group, its own or its tariff's (0: none), and
 -- what is left of its main grants, which its state goes by. device_limit is no part of that state:
--- user.updated tells when it changes (domain.UsersBefore).
+-- user.updated tells when it changes (domain.UsersBefore). annotations are those AddonObjectInSegment
+-- compares, x.<ns>.<key>=<value>, by the names some segment asks for alone: an addon may put kilobytes
+-- on a subscription, and each of its events would keep them.
 SELECT u.id, COALESCE(l.tg_id, 0)::BIGINT AS tg_id, u.name, u.status, COALESCE(u.tariff_id, 0)::BIGINT AS tariff_id,
   COALESCE(m.group_id, gt.group_id, 0)::BIGINT AS group_id, COALESCE(u.folder_id, 0)::BIGINT AS folder_id, u.tags,
   u.expires_at, u.traffic_limit, u.device_limit, u.used_up, u.used_down,
   COALESCE((SELECT SUM(g.remaining) FROM traffic_grants g WHERE g.user_id = u.id AND g.pool_id IS NULL AND g.remaining > 0
-    AND (g.expires_at IS NULL OR g.expires_at > sqlc.arg(now)::BIGINT)), 0)::BIGINT AS grants_left
+    AND (g.expires_at IS NULL OR g.expires_at > sqlc.arg(now)::BIGINT)), 0)::BIGINT AS grants_left,
+  ARRAY(
+    SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+    FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+    WHERE a.user_id = u.id AND i.state <> 'removed'
+      AND 'x.' || split_part(i.ref, '/', 1) || '.' || a.key IN (
+        SELECT jsonb_object_keys(s.value->'annotations') FROM addon_grants_v3 w CROSS JOIN jsonb_each(w.segments) s
+        WHERE jsonb_typeof(s.value->'annotations') = 'object')
+    ORDER BY 1)::TEXT[] AS annotations
 FROM users u
 LEFT JOIN tg_links l ON l.user_id = u.id
 LEFT JOIN user_group_members m ON m.user_id = u.id
@@ -75,7 +85,7 @@ FOR UPDATE OF c;
 -- type's permission opens subjects: all_types whatever the subject; contact_types when its
 -- account wrote to the addon since contacts_since; own_types when the installation made what it
 -- is about, a payment or a top-up of payment.* and balance.topup, a code of promo.*, the
--- subscription of the rest; and segments, [{types, tariffs, groups, folders, tags, states}], when a
+-- subscription of the rest; and segments, [{types, tariffs, groups, folders, tags, states, annotations}], when a
 -- subscription of its subject was in the predicate as it was written: every list that is not
 -- empty must hold, as in AddonObjectInSegment (keep the two alike), and an event that kept no
 -- state of its subject is in none. The account of an event of a subscription alone (device.*)
@@ -111,7 +121,8 @@ CROSS JOIN LATERAL (SELECT
           AND (g->'groups' = '[]' OR g->'groups' @> (s->'group'))
           AND (g->'folders' = '[]' OR g->'folders' @> (s->'folder'))
           AND (g->'tags' = '[]' OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(g->'tags') t WHERE s->'tags' ? t))
-          AND (g->'states' = '[]' OR g->'states' @> (s->'state')))), false)::BOOLEAN AS given,
+          AND (g->'states' = '[]' OR g->'states' @> (s->'state'))
+          AND (g->'annotations' = '[]' OR s->'annotations' @> (g->'annotations')))), false)::BOOLEAN AS given,
   COALESCE(e.type = ANY(sqlc.arg(notice_types)::TEXT[]) AND (e.iid IS NULL OR e.iid = sqlc.arg(iid)::TEXT)
     AND EXISTS (SELECT 1 FROM tg_chats h WHERE h.tg_id = e.tg_id AND h.blocked = 0), false)::BOOLEAN AS noticed) v
 WHERE e.id > sqlc.arg(after)::BIGINT AND e.id <= sqlc.arg(upto)::BIGINT AND (v.given OR v.noticed)
