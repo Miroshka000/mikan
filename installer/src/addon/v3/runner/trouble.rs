@@ -23,7 +23,10 @@ impl From<Failure> for Trouble {
 
 impl From<ImageFault> for Trouble {
     fn from(fault: ImageFault) -> Self {
-        Self::Build(fault.into())
+        match fault.code() {
+            Some(code) => Self::Build(Failure::new(code, &fault)),
+            None => Self::Server(anyhow!("{fault}")),
+        }
     }
 }
 

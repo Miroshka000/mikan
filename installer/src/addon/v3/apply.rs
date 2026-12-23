@@ -2,10 +2,11 @@
 //! (last in the state).
 //!
 //! An apply goes by one snapshot. What is removed goes first, and what is not to run stops. Then
-//! everything a start needs is looked at and pulled, while what runs goes on running; and then all
-//! builds are started and waited for together (trial). A build that does not shake hands makes way
-//! for the fallback of want.json, or stays stopped without one, and is not tried again under the same
-//! approval (step).
+//! everything a start needs is looked at, while what runs goes on running; and then all builds whose
+//! images are here are started and waited for together (trial). The other images are pulled after that,
+//! each for a start of its own: a registry is an author's, and holds up nobody but him. A build that
+//! does not shake hands makes way for the fallback of want.json, or stays stopped without one, and is
+//! not tried again under the same approval (step).
 //!
 //! What goes wrong is told in one of two ways. A build that does not come up, or that this host does
 //! not run, is an outcome, and the panel gives the build up. What the server is to blame for is an
@@ -20,12 +21,12 @@ use super::build::{Build, Runtime};
 use super::engine::Container;
 use super::failure::{Failure, IID_TAKEN, RUNTIME_UNSUPPORTED};
 use super::faults::Faults;
-use super::runner::{self, Launch, Runner, Trouble, at_once, holds_bot};
+use super::runner::{self, Launch, Runner, Trouble, at_once};
 use super::sound::{WANT_INVALID, one_line, refusal};
 use super::want::{Invalid, Want};
 use super::{Net, enabled, state};
 use crate::DIR;
-use crate::addon::r#gen::{Last, Outcome, RuntimeType, Status, Tier, WantInstall};
+use crate::addon::r#gen::{Last, Outcome, RuntimeType, Status, Stop, Tier, WantInstall};
 use crate::addon::validate::valid_id;
 use crate::addon::{ROOT_STATE, load_from};
 use crate::config::Config;
@@ -37,7 +38,7 @@ mod trial;
 mod trusted;
 
 use step::{Found, Step, failed_before, step};
-use trial::Trial;
+use trial::{Trial, WayBack};
 use trusted::{Ledger, Named};
 
 pub use step::at_rest;
@@ -64,6 +65,14 @@ struct Rest {
     status: Status,
     /// want.json asks not to run it: a build that did not come up may be tried again after that.
     forget: bool,
+}
+
+/// An installation whose build is to be started.
+struct Start {
+    iid: String,
+    wanted: WantInstall,
+    /// The mark it had when want.json was looked at.
+    seen: Option<Stop>,
 }
 
 /// Applies want.json on this server, whose shared lock the caller holds.
@@ -108,8 +117,13 @@ impl Round<'_, '_> {
             self.runner.save_anyway();
         }
         self.runner.save()?;
-        let trials = self.prepare(starts);
-        self.try_all(trials);
+        let (here, to_pull) = self.prepare(starts);
+        self.try_all(here);
+        for trial in to_pull {
+            if self.fetch(&trial) {
+                self.try_all(vec![trial]);
+            }
+        }
         let undone = self.faults.settle();
         if undone.is_ok() {
             self.runner.host.v3.want_gen = want.r#gen;
@@ -131,7 +145,7 @@ impl Round<'_, '_> {
     }
 
     /// Stops what is not to run and refuses what does not read. Gives the builds to start.
-    fn sort_out(&mut self, want: &Want) -> Vec<(String, WantInstall)> {
+    fn sort_out(&mut self, want: &Want) -> Vec<Start> {
         let (mut rests, mut starts) = (self.unnamed(want), Vec::new());
         for (iid, wanted) in want.installs() {
             if !valid_id(iid) {
@@ -150,7 +164,7 @@ impl Round<'_, '_> {
             match step(&wanted, found) {
                 Step::Keep => self.keep(iid, &wanted),
                 Step::Rest(status) => rests.push(Rest { iid: iid.to_owned(), status, forget: !wanted.run }),
-                Step::Start => starts.push((iid.to_owned(), wanted)),
+                Step::Start => starts.push(Start { iid: iid.to_owned(), wanted, seen: mark }),
             }
         }
         self.rest(rests);
@@ -204,25 +218,56 @@ impl Round<'_, '_> {
         }
     }
 
-    /// Everything a start needs, before anything that runs is touched for one.
-    fn prepare(&mut self, starts: Vec<(String, WantInstall)>) -> Vec<Trial> {
-        let mut trials = Vec::new();
-        for (iid, wanted) in starts {
-            match self.trial(&iid, &wanted) {
-                Ok(trial) => trials.push(trial),
-                Err(Trouble::Build(failure)) => {
-                    (self.say)(&format!("{} is not started: {}", shown(&iid, &wanted), failure.error));
-                    self.note(&iid, failure.last(self.r#gen, &wanted));
-                }
-                Err(Trouble::Server(e)) => {
-                    self.faults.take::<()>(Err(e.context(format!("start {iid}"))));
-                }
+    /// Everything a start needs, before anything that runs is touched for one. Gives the builds that can be
+    /// started, and those whose images are to be pulled first.
+    fn prepare(&mut self, starts: Vec<Start>) -> (Vec<Trial>, Vec<Trial>) {
+        let (mut here, mut to_pull) = (Vec::new(), Vec::new());
+        for start in starts {
+            let looked_at = self.look_at(&start);
+            let Some((build, back, has_image)) = self.passed(&start.iid, &start.wanted, looked_at) else { continue };
+            let trial = Trial::new(start, build, back, self.runner.tools.clock.now());
+            if !has_image {
+                to_pull.push(trial);
+            } else if self.fetch(&trial) {
+                here.push(trial);
             }
         }
-        trials
+        (here, to_pull)
     }
 
-    fn trial(&mut self, iid: &str, wanted: &WantInstall) -> Result<Trial, Trouble> {
+    /// Has here what the build of trial needs, and says whether it can be started.
+    fn fetch(&mut self, trial: &Trial) -> bool {
+        let (iid, wanted, seen) = (trial.iid.as_str(), &trial.wanted, trial.seen.as_ref());
+        let launch = Launch { iid, build: &trial.build, holder: wanted.holder, status: Status::Starting, last: None };
+        let fetched = self.runner.fetch(&launch, seen, self.say);
+        if fetched.is_err() && self.runner.tools.marks.is_stopped_since(iid, seen) {
+            let stopped = self.give_way(iid).map_err(|e| e.context(format!("stop {iid}")));
+            self.faults.take(stopped);
+            return false;
+        }
+        self.passed(iid, wanted, fetched).is_some()
+    }
+
+    /// What a step before the start of iid gave. A build that is refused is noted, and on the disk before
+    /// the next one is looked at: an apply that is killed over a pull does not begin with this one again.
+    fn passed<T>(&mut self, iid: &str, wanted: &WantInstall, step: Result<T, Trouble>) -> Option<T> {
+        match step {
+            Ok(given) => return Some(given),
+            Err(Trouble::Build(failure)) => {
+                (self.say)(&format!("{} is not started: {}", shown(iid, wanted), failure.error));
+                self.note(iid, failure.last(self.r#gen, wanted));
+                self.faults.take(self.runner.save());
+            }
+            Err(Trouble::Server(e)) => {
+                self.faults.take::<()>(Err(e.context(format!("start {iid}"))));
+            }
+        }
+        None
+    }
+
+    /// The build of a start, the one to go back to, and whether the image is here.
+    fn look_at(&mut self, start: &Start) -> Result<(Build, Option<WayBack>, bool), Trouble> {
+        let Start { iid, wanted, .. } = start;
         if self.others.contains(iid) {
             return Err(Failure::new(IID_TAKEN, format_args!("an addon of protocol 1 or 2 has the id {iid} on this server")).into());
         }
@@ -235,13 +280,13 @@ impl Round<'_, '_> {
             );
         }
         let back = self.way_back(iid, wanted)?;
-        self.runner.fetch(&Launch { iid, build: &build, holder: wanted.holder, status: Status::Starting, last: None }, self.say)?;
-        Ok(Trial::new(iid, wanted.clone(), build, back, self.runner.tools.clock.now()))
+        let has_image = self.runner.has_image(&build)?;
+        Ok((build, back, has_image))
     }
 
     /// The build to go back to and whether it holds the bot. want.json says that of the build it asks for
-    /// alone, the state of the one that runs.
-    fn way_back(&mut self, iid: &str, wanted: &WantInstall) -> Result<Option<(Build, bool)>, Trouble> {
+    /// alone, and this host knows it of those that ran here.
+    fn way_back(&mut self, iid: &str, wanted: &WantInstall) -> Result<Option<WayBack>, Trouble> {
         let Some(fallback) = &wanted.fallback else { return Ok(None) };
         let of_it = |failure: Failure| Failure::new(failure.code, format_args!("the build to go back to: {}", failure.error));
         let build = Build::read(self.runner.root, &fallback.digest, &fallback.manifest_sha256).map_err(of_it)?;
@@ -255,9 +300,8 @@ impl Round<'_, '_> {
             }
             Err(server) => return Err(server),
         }
-        let runs =
-            self.runner.entry(iid).filter(|entry| (&entry.digest, &entry.manifest_sha256) == (&build.digest, &build.manifest_sha256));
-        Ok(Some((build, runs.map_or(wanted.holder, holds_bot))))
+        let held_bot = self.runner.ran(iid, &build.digest, &build.manifest_sha256);
+        Ok(Some(WayBack { build, holder: held_bot.unwrap_or(wanted.holder) }))
     }
 
     /// Refuses an entry of want.json that is not in its form. The same entry in the next want.json is no

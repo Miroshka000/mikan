@@ -74,19 +74,27 @@ pub enum ImageFault {
     Size(String),
     /// The image has a VOLUME that cannot be held in memory, or too many of them.
     Volume(String),
-    /// Docker itself did not do what it was asked.
-    Engine(String),
+    /// Nothing of the image's: Docker did not do what it was asked, or this host ended the pull.
+    Server(String),
 }
 
 impl ImageFault {
-    /// last.code of state.json, a name of outcome_codes of host.yaml.
-    pub fn code(&self) -> &'static str {
+    /// last.code of state.json, a name of outcome_codes of host.yaml; None when nothing is to be told of the
+    /// image.
+    pub fn code(&self) -> Option<&'static str> {
         match self {
-            Self::Unavailable(_) => "image_unavailable",
-            Self::Size(_) => "image_size",
-            Self::Volume(_) => "image_volume",
-            Self::Engine(_) => "start_failed",
+            Self::Unavailable(_) => Some("image_unavailable"),
+            Self::Size(_) => Some("image_size"),
+            Self::Volume(_) => Some("image_volume"),
+            Self::Server(_) => None,
         }
+    }
+
+    /// The same fault, with more to say of it.
+    fn and(mut self, more: &str) -> Self {
+        let (Self::Unavailable(why) | Self::Size(why) | Self::Volume(why) | Self::Server(why)) = &mut self;
+        why.push_str(more);
+        self
     }
 }
 
@@ -94,7 +102,7 @@ impl fmt::Display for ImageFault {
     /// One short line, whoever is told of it: docker repeats what a registry answers, and that may be
     /// anything.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (Self::Unavailable(why) | Self::Size(why) | Self::Volume(why) | Self::Engine(why)) = self;
+        let (Self::Unavailable(why) | Self::Size(why) | Self::Volume(why) | Self::Server(why)) = self;
         f.write_str(&one_line(why))
     }
 }
@@ -154,7 +162,7 @@ pub fn disk_needed(bytes: u64) -> u64 {
 
 /// The free disk, which has the room for a pull of so many bytes.
 pub fn room(engine: &dyn Engine, bytes: u64) -> Result<u64, ImageFault> {
-    let free = engine.disk_free().map_err(|e| ImageFault::Engine(format!("{e:#}")))?;
+    let free = engine.disk_free().map_err(of_docker)?;
     let needed = disk_needed(bytes);
     if free < needed {
         let (needed, free) = (needed.div_ceil(MIB), free / MIB);
@@ -165,7 +173,7 @@ pub fn room(engine: &dyn Engine, bytes: u64) -> Result<u64, ImageFault> {
 
 /// The paths of the image's VOLUMEs, for the compose file to put a tmpfs at each.
 pub fn volumes(engine: &dyn Engine, image: &RunRef) -> Result<Vec<VolumePath>, ImageFault> {
-    let declared = engine.image_volumes(image).map_err(|e| ImageFault::Engine(format!("{e:#}")))?;
+    let declared = engine.image_volumes(image).map_err(of_docker)?;
     if declared.len() > CONTAINER_VOLUMES_MAX as usize {
         let count = declared.len();
         return Err(ImageFault::Volume(format!("the image has {count} VOLUME paths, over the limit of {CONTAINER_VOLUMES_MAX}")));
@@ -179,15 +187,24 @@ pub fn volumes(engine: &dyn Engine, image: &RunRef) -> Result<Vec<VolumePath>, I
     Ok(paths.into_iter().collect())
 }
 
+/// Why a pull is not to go on, asked before it and every second of it; None as long as it may.
+pub type Cut<'c> = &'c mut dyn FnMut() -> Option<ImageFault>;
+
 /// Has the image here, pulled if it was not, and gives its VOLUME paths.
-pub fn ready(engine: &dyn Engine, image: &RunRef, say: &mut dyn FnMut(&str)) -> Result<Vec<VolumePath>, ImageFault> {
-    if !engine.image_present(image) {
-        let bytes = size(engine, image)?;
-        let free = room(engine, bytes)?;
-        say(&format!("Pulling {image}"));
-        pull(engine, image, &Budget { free, most: disk_needed(bytes) })?;
+pub fn ready(engine: &dyn Engine, image: &RunRef, cut: Cut, say: &mut dyn FnMut(&str)) -> Result<Vec<VolumePath>, ImageFault> {
+    if !engine.image_present(image).map_err(of_docker)? {
+        let pulled = fetch(engine, image, cut, say);
+        if matches!(pulled, Err(ImageFault::Unavailable(_))) {
+            // A Docker that has gone in the middle of it fails as a registry does.
+            engine.image_present(image).map_err(of_docker)?;
+        }
+        pulled?;
     }
     volumes(engine, image)
+}
+
+fn of_docker(error: anyhow::Error) -> ImageFault {
+    ImageFault::Server(format!("{error:#}"))
 }
 
 /// The disk a pull may take, in bytes: free is what there was before it, most is what an image of the
@@ -199,31 +216,44 @@ struct Budget {
 
 impl Budget {
     /// What is wrong with a disk that has so many bytes free by now, if anything.
-    fn overrun(&self, free: u64) -> Option<String> {
+    fn overrun(&self, free: u64) -> Option<ImageFault> {
         let taken = self.free.saturating_sub(free);
-        if free < DISK_FLOOR_MIB * MIB {
-            return Some(format!("at {} MiB of free disk", free / MIB));
-        }
-        (taken > self.most).then(|| format!("after {} MiB of disk, with {} counted for it", taken / MIB, self.most.div_ceil(MIB)))
+        let when = if free < DISK_FLOOR_MIB * MIB {
+            format!("at {} MiB of free disk", free / MIB)
+        } else if taken > self.most {
+            format!("after {} MiB of disk, with {} counted for it", taken / MIB, self.most.div_ceil(MIB))
+        } else {
+            return None;
+        };
+        Some(ImageFault::Size(format!(
+            "the pull was stopped {when}: the image is larger than its registry says, or something else fills the disk"
+        )))
     }
 }
 
-/// Pulls the image for as long as the disk is as it should be. The sizes in a manifest are what its
-/// author wrote, Docker's older image store takes a layer of any size for them, and nobody has said
-/// what a layer unpacks to: so the disk is watched, and not only asked before.
-fn pull(engine: &dyn Engine, image: &RunRef, budget: &Budget) -> Result<(), ImageFault> {
-    let mut overrun = None;
+fn fetch(engine: &dyn Engine, image: &RunRef, cut: Cut, say: &mut dyn FnMut(&str)) -> Result<(), ImageFault> {
+    if let Some(fault) = cut() {
+        return Err(fault);
+    }
+    let bytes = size(engine, image)?;
+    let free = room(engine, bytes)?;
+    say(&format!("Pulling {image}"));
+    pull(engine, image, &Budget { free, most: disk_needed(bytes) }, cut)
+}
+
+/// Pulls the image for as long as it may and the disk is as it should be. The sizes in a manifest are
+/// what its author wrote, Docker's older image store takes a layer of any size for them, and nobody has
+/// said what a layer unpacks to: so the disk is watched, and not only asked before.
+fn pull(engine: &dyn Engine, image: &RunRef, budget: &Budget, cut: Cut) -> Result<(), ImageFault> {
+    let mut ended = None;
     let pulled = engine.pull(image, &mut || {
-        overrun = engine.disk_free().ok().and_then(|free| budget.overrun(free));
-        overrun.is_none()
+        ended = engine.disk_free().ok().and_then(|free| budget.overrun(free)).or_else(&mut *cut);
+        ended.is_none()
     });
-    match (overrun, pulled) {
-        (Some(when), pulled) => {
-            let more = pulled.err().map(|e| format!(" ({e:#})")).unwrap_or_default();
-            Err(ImageFault::Size(format!(
-                "the pull was stopped {when}: the image is larger than its registry says, or something else fills the disk{more}"
-            )))
-        }
+    match (ended, pulled) {
+        // What Docker says of a pull it was made to end is what it has left on the disk.
+        (Some(fault), Err(e)) => Err(fault.and(&format!(" ({e:#})"))),
+        (Some(fault), Ok(())) => Err(fault),
         (None, pulled) => pulled.map_err(|e| ImageFault::Unavailable(format!("{e:#}"))),
     }
 }
@@ -248,7 +278,7 @@ mod tests {
     fn quiet(_: &str) {}
 
     fn ready_paths(engine: &FakeEngine) -> Result<Vec<String>, ImageFault> {
-        ready(engine, &bot(), &mut quiet).map(|paths| paths.iter().map(|path| path.as_str().to_owned()).collect())
+        ready(engine, &bot(), &mut || None, &mut quiet).map(|paths| paths.iter().map(|path| path.as_str().to_owned()).collect())
     }
 
     #[test]
@@ -279,7 +309,7 @@ mod tests {
     fn a_pull_comes_after_the_checks() {
         let engine = engine(5 * MIB, &["/data"]);
         let mut said = Vec::new();
-        let paths = ready(&engine, &bot(), &mut |line| said.push(line.to_owned())).unwrap();
+        let paths = ready(&engine, &bot(), &mut || None, &mut |line| said.push(line.to_owned())).unwrap();
         assert_eq!(paths, [VolumePath("/data".into())]);
         let image = bot();
         assert_eq!(
@@ -306,7 +336,7 @@ mod tests {
         for bytes in [limit + 1, 50 * GIB, u64::MAX] {
             let engine = engine(bytes, &[]);
             let fault = ready_paths(&engine).unwrap_err();
-            assert_eq!(fault.code(), "image_size");
+            assert_eq!(fault.code(), Some("image_size"));
             assert_eq!(fault.to_string(), format!("the layers of the image are {} MiB, over the limit of 2048", bytes.div_ceil(MIB)));
             assert!(!engine.calls().iter().any(|call| call.starts_with("pull") || call == "disk_free"), "{:?}", engine.calls());
         }
@@ -322,7 +352,7 @@ mod tests {
         let fault = ready_paths(&engine).unwrap_err();
         assert_eq!(
             (fault.code(), fault.to_string().as_str()),
-            ("image_size", "a pull of the image needs 1324 MiB of free disk, and 1323 are free")
+            (Some("image_size"), "a pull of the image needs 1324 MiB of free disk, and 1323 are free")
         );
         assert!(!engine.calls().iter().any(|call| call.starts_with("pull")), "{:?}", engine.calls());
     }
@@ -341,13 +371,13 @@ mod tests {
         ] {
             let engine = engine(MIB, &[]).with_disk(&[free, free, last]);
             let ready = ready_paths(&engine);
-            assert_eq!(engine.image_present(&bot()), when.is_none(), "{free} to {last}");
+            assert_eq!(engine.image_present(&bot()).unwrap(), when.is_none(), "{free} to {last}");
             let Some(when) = when else {
                 assert!(ready.is_ok(), "{free} to {last}: {ready:?}");
                 continue;
             };
             let fault = ready.unwrap_err();
-            assert_eq!(fault.code(), "image_size");
+            assert_eq!(fault.code(), Some("image_size"));
             assert_eq!(
                 fault.to_string(),
                 format!(
@@ -363,23 +393,26 @@ mod tests {
         let fault = ready_paths(&engine).unwrap_err();
         assert_eq!(
             (fault.code(), fault.to_string().as_str()),
-            ("image_unavailable", "the size of the image is not known: manifest unknown")
+            (Some("image_unavailable"), "the size of the image is not known: manifest unknown")
         );
         let engine = self::engine(MIB, &[]).failing("pull", "Error response from daemon: denied:\r\n\u{1b}[2Jpaid only");
         let fault = ready_paths(&engine).unwrap_err();
-        assert_eq!((fault.code(), fault.to_string().as_str()), ("image_unavailable", "Error response from daemon: denied:   [2Jpaid only"));
-        for call in ["disk_free", "image_volumes"] {
+        assert_eq!(
+            (fault.code(), fault.to_string().as_str()),
+            (Some("image_unavailable"), "Error response from daemon: denied:   [2Jpaid only")
+        );
+        for call in ["image_present", "disk_free", "image_volumes"] {
             let engine = self::engine(MIB, &[]).failing(call, "Cannot connect to the Docker daemon");
             let fault = ready_paths(&engine).unwrap_err();
-            assert_eq!((fault.code(), fault.to_string().as_str()), ("start_failed", "Cannot connect to the Docker daemon"), "{call}");
+            assert_eq!((fault.code(), fault.to_string().as_str()), (None, "Cannot connect to the Docker daemon"), "{call}");
         }
     }
 
     #[test]
     fn the_codes_are_of_the_contract() {
         let contract = include_str!("../../../../spec/addons/host.yaml");
-        for fault in [ImageFault::Unavailable, ImageFault::Size, ImageFault::Volume, ImageFault::Engine] {
-            let code = fault(String::new()).code();
+        for fault in [ImageFault::Unavailable, ImageFault::Size, ImageFault::Volume] {
+            let code = fault(String::new()).code().unwrap();
             assert!(contract.lines().any(|line| line == format!("  {code}:")), "{code}");
         }
     }
@@ -455,7 +488,7 @@ mod tests {
             &long,
         ] {
             let fault = paths(&["/data", bad]).unwrap_err();
-            assert_eq!(fault.code(), "image_volume", "{bad:?}");
+            assert_eq!(fault.code(), Some("image_volume"), "{bad:?}");
             assert!(fault.to_string().starts_with("the image has a VOLUME the host cannot hold in memory: \""), "{bad:?}: {fault}");
             assert!(fault.to_string().len() < 300 && !fault.to_string().contains(['\n', '\0']), "{bad:?}: {fault}");
         }
@@ -467,6 +500,9 @@ mod tests {
         let many: Vec<&str> = many.iter().map(String::as_str).collect();
         assert_eq!(paths(&many[..16]).unwrap().len(), 16);
         let fault = paths(&many).unwrap_err();
-        assert_eq!((fault.code(), fault.to_string().as_str()), ("image_volume", "the image has 17 VOLUME paths, over the limit of 16"));
+        assert_eq!(
+            (fault.code(), fault.to_string().as_str()),
+            (Some("image_volume"), "the image has 17 VOLUME paths, over the limit of 16")
+        );
     }
 }

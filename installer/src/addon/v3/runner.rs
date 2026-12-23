@@ -3,7 +3,7 @@
 //!
 //! A start is in this order, and every step leaves behind what the next one of any command goes by:
 //!
-//!   the image is here, the bridge and its tables are in place    nothing that runs is touched before
+//!   the bridge and its tables are in place, the image is here    nothing that runs is touched before
 //!   the container before has ended      its process would find the new tokens in its directory
 //!   the state has the new epoch         the panel knows the tokens by the first handshake
 //!   the files of the tokens are there   Docker starts no container without them
@@ -14,11 +14,12 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
 use super::alloc::{self, Place};
+use super::before::Before;
 use super::build::{Build, Runtime};
 use super::compose::{self, ContainerSpec, Limits};
 use super::creds::{Files, Tokens, user};
@@ -26,7 +27,7 @@ use super::engine::cli::Docker;
 use super::engine::{Container, Engine};
 use super::failure::Failure;
 use super::handshake::{Clock, Uptime};
-use super::image::{self, RunRef};
+use super::image::{self, ImageFault, RunRef, VolumePath};
 use super::nft::Tables;
 use super::sound::refusal;
 use super::state::{self, HostState};
@@ -34,7 +35,7 @@ use super::stops::Marks;
 use super::trust::chain::Origins;
 use super::{Net, bridge, enabled};
 use crate::DIR;
-use crate::addon::r#gen::{CONTAINER_STOP_GRACE_SECS, EXTERNAL_ADDR, Last, RuntimeType, StateInstall, StateV3, Status};
+use crate::addon::r#gen::{CONTAINER_STOP_GRACE_SECS, EXTERNAL_ADDR, Last, RuntimeType, StateInstall, StateV3, Status, Stop};
 use crate::config::Config;
 use crate::nft::Nft;
 
@@ -46,6 +47,14 @@ pub use trouble::Trouble;
 
 /// How long the process of a container has to end by itself.
 pub const STOP_GRACE: Duration = Duration::from_secs(CONTAINER_STOP_GRACE_SECS as u64);
+
+/// How long the pulls of one command may take together, in minutes: it has the shared lock all the while,
+/// and a registry of an author's gives its image as slowly as it likes.
+const PULLS_MINUTES: u64 = 30;
+
+/// How many of those a pull has to have had for its registry to be the one to blame. With less, the pulls
+/// before it took the time.
+const PULL_FAIR_MINUTES: u64 = 25;
 
 /// How many docker commands run at once.
 const AT_ONCE: usize = 8;
@@ -70,6 +79,10 @@ pub struct Runner<'a> {
     net: Net,
     /// The keys of v3 as they are on the disk; None when they are to be written in any case.
     saved: Option<StateV3>,
+    /// The builds that are not in the state any more and may be gone back to.
+    before: Before,
+    /// When the time for pulls is over; None until there is one.
+    pulls_until: Option<Instant>,
 }
 
 /// A build to start as an installation.
@@ -109,7 +122,7 @@ impl<'a> Runner<'a> {
     pub fn new(root: &'a Path, net: Net, tools: Tools<'a>) -> Result<Self> {
         let host = state::load(root, &net)?;
         let saved = Some(host.v3.clone());
-        Ok(Self { root, host, tools, net, saved })
+        Ok(Self { root, host, tools, net, saved, before: Before::load(root), pulls_until: None })
     }
 
     /// Writes the state, unless the disk has it as it is.
@@ -128,6 +141,29 @@ impl<'a> Runner<'a> {
 
     pub fn entry(&self, iid: &str) -> Option<&StateInstall> {
         self.host.v3.installs.get(iid)
+    }
+
+    /// Whether a build that has run here as iid held the bot; None for one that is new to this server. It is
+    /// the one the state has, or one that another took the place of and that has not come up since.
+    pub fn ran(&self, iid: &str, digest: &str, manifest_sha256: &str) -> Option<bool> {
+        let now = self.entry(iid).filter(|entry| (entry.digest.as_str(), entry.manifest_sha256.as_str()) == (digest, manifest_sha256));
+        now.map(holds_bot).or_else(|| self.before.held_bot(iid, digest, manifest_sha256))
+    }
+
+    /// Notes the build that makes way for that of launch, before the state has it no more.
+    fn make_way(&mut self, launch: &Launch) -> Result<()> {
+        let (iid, build) = (launch.iid, launch.build);
+        let there = self.host.v3.installs.get(iid).filter(|entry| !entry.digest.is_empty());
+        if let Some(entry) = there.filter(|entry| (&entry.digest, &entry.manifest_sha256) != (&build.digest, &build.manifest_sha256)) {
+            self.before.keep(iid, entry);
+        }
+        self.before.save(self.root)
+    }
+
+    /// Forgets the builds before the one of iid that is up: there is no way back to them from now on.
+    pub fn forget_before(&mut self, iid: &str) -> Result<()> {
+        self.before.forget(iid);
+        self.before.save(self.root)
     }
 
     pub fn set_status(&mut self, iid: &str, status: Status) {
@@ -153,16 +189,50 @@ impl<'a> Runner<'a> {
     }
 
     /// Has here what the start of build needs, while whatever runs of the installation runs on: its
-    /// place on the bridge and its image.
-    pub fn fetch(&mut self, launch: &Launch, say: &mut dyn FnMut(&str)) -> Result<(), Trouble> {
+    /// place on the bridge and its image. A stop that comes ends a pull, unless it is the one of seen, the
+    /// mark this start is to take off.
+    pub fn fetch(&mut self, launch: &Launch, seen: Option<&Stop>, say: &mut dyn FnMut(&str)) -> Result<(), Trouble> {
         let Runtime::Container { image, .. } = &launch.build.runtime else { return Ok(()) };
         self.ground()?;
         let place = alloc::assign(&mut self.host, launch.iid)?;
-        if let Err(fault) = image::ready(self.tools.engine, image, say) {
+        let ready = self.image(launch.iid, image, seen, say);
+        if let Err(Trouble::Build(_)) = ready {
             self.register(launch, place);
-            return Err(fault.into());
         }
-        Ok(())
+        ready.map(drop)
+    }
+
+    /// Whether a start of build has to pull nothing.
+    pub fn has_image(&self, build: &Build) -> Result<bool> {
+        match &build.runtime {
+            Runtime::Container { image, .. } => self.tools.engine.image_present(image),
+            Runtime::External => Ok(true),
+        }
+    }
+
+    /// Has the image here, and gives its VOLUME paths. A pull that is not done when the time for pulls is over
+    /// is the fault of its registry when it had nearly all of that time, as the first of a command has. Any
+    /// other is left for the next command, which begins with it.
+    fn image(&mut self, iid: &str, image: &RunRef, seen: Option<&Stop>, say: &mut dyn FnMut(&str)) -> Result<Vec<VolumePath>, Trouble> {
+        let Tools { engine, marks, clock, .. } = &self.tools;
+        let (pulls_until, mut own) = (&mut self.pulls_until, None);
+        let mut cut = || {
+            if marks.is_stopped_since(iid, seen) {
+                return Some(ImageFault::Server("a stop has come during the pull of the image".to_owned()));
+            }
+            let now = clock.now();
+            let until = *pulls_until.get_or_insert(now + Duration::from_secs(PULLS_MINUTES * 60));
+            let minutes = own.get_or_insert(until.saturating_duration_since(now)).as_secs() / 60;
+            if now < until {
+                return None;
+            }
+            Some(if minutes >= PULL_FAIR_MINUTES {
+                ImageFault::Unavailable(format!("its registry did not give the image in {minutes} min"))
+            } else {
+                ImageFault::Server(format!("the pulls have taken {PULLS_MINUTES} min, and the image is left for the next time"))
+            })
+        };
+        Ok(image::ready(*engine, image, &mut cut, say)?)
     }
 
     /// Starts a build in the place of what ran before, a container in an epoch of its own. false when
@@ -176,14 +246,21 @@ impl<'a> Runner<'a> {
 
     fn start_container(&mut self, launch: &Launch, image: &RunRef, limits: Limits, say: &mut dyn FnMut(&str)) -> Result<bool, Trouble> {
         let (iid, holder) = (launch.iid, launch.holder);
-        let volumes = image::ready(self.tools.engine, image, say)?;
         self.ground()?;
+        let volumes = match self.image(iid, image, None, say) {
+            Err(_) if self.held(iid) => {
+                self.halt(iid)?;
+                return Ok(false);
+            }
+            ready => ready?,
+        };
         let place = alloc::assign(&mut self.host, iid)?;
         if self.held(iid) {
             self.halt(iid)?;
             return Ok(false);
         }
         self.tools.engine.stop(iid, STOP_GRACE)?;
+        self.make_way(launch)?;
         let entry = StateInstall { status: launch.status, ..of_container(launch, place) };
         let epoch = self.issue(iid, entry, holder, place.uid)?;
         let spec = ContainerSpec { iid: iid.to_owned(), epoch, place, holder, image: image.clone(), limits, volumes };
@@ -222,6 +299,7 @@ impl<'a> Runner<'a> {
             last: launch.last.clone(),
             ..before
         };
+        self.make_way(launch)?;
         self.host.v3.installs.insert(iid.to_owned(), entry);
         self.save()?;
         self.reissue(iid, say);
@@ -289,7 +367,8 @@ impl<'a> Runner<'a> {
             alloc::release(&mut self.host, iid);
             self.save_anyway();
         }
-        Ok(())
+        self.before.forget(iid);
+        self.before.save(self.root)
     }
 }
 
