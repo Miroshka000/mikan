@@ -176,6 +176,28 @@ func TestRefusedWordsTakenOut(t *testing.T) {
 	}
 }
 
+// The proxy does not reach Telegram for a moment: the same screen goes again, in its place.
+func TestScreenAfterNoAnswer(t *testing.T) {
+	s := newStage(t)
+	noAnswer := refusal(http.StatusBadGateway, "Bad Gateway: Telegram did not answer")
+	s.tg.Refuse("sendMessage", noAnswer, 1)
+	s.say("/start")
+	s.done(0, "sendMessage", 1)
+	s.settle()
+	s.panel.mu.Lock()
+	menu, from := *s.panel.account.MenuMessageID, s.tg.Count()
+	s.panel.mu.Unlock()
+	s.tg.Refuse("editMessageText", noAnswer, 1)
+	s.press(menu, "m")
+	s.done(from, "editMessageText", 1)
+	s.settle()
+	for _, c := range s.tg.Calls(from) {
+		if c.Method == "sendMessage" || c.Method == "deleteMessage" {
+			t.Errorf("the menu is not edited alone: %s", c)
+		}
+	}
+}
+
 // Telegram asks to wait: the same screen goes after that, drawn once.
 func TestWaitsAsAsked(t *testing.T) {
 	s := newStage(t)

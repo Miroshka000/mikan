@@ -116,14 +116,17 @@ func (m *menuPlace) put(ctx context.Context, c *tgapi.Client, t *Turn, s Screen)
 			return nil
 		}
 		if _, refused := refusedWords(err); refused || !final(err) {
-			return err
+			return forOutbox(err)
 		}
 		// Too old to edit, gone, or sent by another bot of the panel: a new message instead.
 		m.message = 0
 	}
 	sent, err := c.Send(ctx, m.chat, s.HTML, s.Keyboard, false)
-	if err != nil || m.aside {
-		return err
+	if err != nil {
+		return forOutbox(err)
+	}
+	if m.aside {
+		return nil
 	}
 	if t != nil {
 		if old := t.menuMessage(); old != 0 && old != sent.MessageID {
@@ -144,5 +147,20 @@ func (m *menuPlace) remember(ctx context.Context, message int64) {
 // final: sending the same again changes nothing.
 func final(err error) bool {
 	var refused *tgapi.APIError
-	return errors.As(err, &refused) && refused.Code != http.StatusTooManyRequests
+	return errors.As(err, &refused) && refused.Code != http.StatusTooManyRequests && !unanswered(refused)
+}
+
+// unanswered: the proxy did not reach Telegram, or it failed. The proxy makes a call once, so it is for
+// the bot to make it again.
+func unanswered(e *tgapi.APIError) bool { return e.Code >= http.StatusInternalServerError }
+
+// forOutbox is err as the outbox is to take it: it gives a screen up at any *tgapi.APIError but a 429, and
+// sends it again after any other error. A menu that did come may come twice then, which is better than
+// none.
+func forOutbox(err error) error {
+	var e *tgapi.APIError
+	if errors.As(err, &e) && unanswered(e) {
+		return errors.New(e.Error())
+	}
+	return err
 }
