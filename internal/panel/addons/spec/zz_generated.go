@@ -844,7 +844,7 @@ var Combos = []Combo{
 	{ID: "K2",
 		When: []Condition{
 			{On: ConditionPermission, Scope: "", ObjectsAny: []Selector{SelectorSegment}, FieldsAny: nil, PredicateUsesSelfWritable: true}},
-		SelfWritable: map[string][]string{"org:write": {"group"}, "users:annotate": {"x.<ns>.*"}, "users:grant": {"tariff", "state"}, "users:moderate": {"state"}, "users:write": {"tags", "folder"}},
+		SelfWritable: map[string][]string{"org:write": {"group"}, "users:annotate": {"x.<ns>.*"}, "users:grant": {"tariff", "state", "group"}, "users:moderate": {"state"}, "users:write": {"tags", "folder"}},
 		Then:         ComboEffect{TreatObjectsAs: SelectorAll}},
 	{ID: "K3",
 		When: []Condition{
@@ -1074,7 +1074,7 @@ var Errors = map[string]ErrorCode{
 		Hint: Text{Ru: "Аренды нет, она чужая или уже истекла: элемент ушёл по дедлайну или вернулся в очередь. Ответ не дошёл; возьмите элемент следующим опросом", En: "The lease does not exist, belongs to another installation or has expired: the item ran out of its deadline or went back to the queue. The answer was not taken; get the item with the next poll"}},
 	"link_host_denied": {Code: "link_host_denied", Status: 403, Value: "host", Values: nil,
 		Text: Text{Ru: "Ссылка на неразрешённый хост", En: "Link to a host not allowed"},
-		Hint: Text{Ru: "Хост {host} не в списке: добавьте его в contributes.bot.links манифеста. Ссылки на приложения делайте плейсхолдером {{mikan:import:<app>}}. В названиях и описаниях каталога от аддона ссылок не бывает: поле — в errors[0].location", En: "Host {host} is not on the list: add it to contributes.bot.links in the manifest. Make app links with the {{mikan:import:<app>}} placeholder. Names and descriptions of the catalog written by an add-on carry no links: the field is in errors[0].location"}},
+		Hint: Text{Ru: "Хост {host} не в списке: добавьте его в contributes.bot.links манифеста. Ссылки на приложения делайте плейсхолдером {{mikan:import:<app>}}. В названиях и описаниях каталога, в именах подписок и устройств от аддона ссылок не бывает: поле — в errors[0].location", En: "Host {host} is not on the list: add it to contributes.bot.links in the manifest. Make app links with the {{mikan:import:<app>}} placeholder. Names and descriptions of the catalog and names of subscriptions and devices written by an add-on carry no links: the field is in errors[0].location"}},
 	"manifest_invalid": {Code: "manifest_invalid", Status: 422, Value: "pointer", Values: nil,
 		Text: Text{Ru: "Манифест не прошёл проверку", En: "The manifest failed the check"},
 		Hint: Text{Ru: "Манифест нарушает схему или правило панели в {pointer}; пустое значение — весь файл: до 64 КиБ, UTF-8 без BOM, без повторов ключей и текста после JSON. Исправьте манифест и опубликуйте новую версию", En: "The manifest breaks the schema or a panel rule at {pointer}; an empty value means the whole file: at most 64 KiB, UTF-8 without BOM, no repeated keys and no text after the JSON. Fix the manifest and publish a new version"}},
@@ -3294,7 +3294,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 	"openapi.TopupView": {
 		"account":     FieldPublic,
 		"amount":      FieldPublic,
-		"balance":     FieldPublic,
+		"balance":     FieldAdmin,
 		"created_at":  FieldPublic,
 		"currency":    FieldPublic,
 		"decided_at":  FieldPublic,

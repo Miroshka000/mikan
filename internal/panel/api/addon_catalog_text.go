@@ -1,12 +1,14 @@
 package api
 
 import (
+	"context"
 	"strings"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/panel/addons/bot/links"
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/tgtext"
 )
@@ -32,6 +34,16 @@ func addonCatalogText(field, text, was string) error {
 	}
 	return addonProblem(addonauth.CodeLinkHostDenied, &huma.ErrorDetail{Location: "body." + field,
 		Message: string(addonauth.CodeLinkHostDenied), Value: links.HostOf(found[0].URL)})
+}
+
+// addonShownName refuses an addon the name of a subscription or a device with a link in it: the
+// panel and the bot show it to the subscriber as they show the catalog's texts, and Telegram makes
+// links of the addresses. was is the name before, "" for a new one; anyone else passes.
+func addonShownName(ctx context.Context, field, name, was string) error {
+	if _, ok := v3auth.PrincipalOf(ctx); !ok {
+		return nil
+	}
+	return addonCatalogText(field, strings.TrimSpace(name), was)
 }
 
 // addonTariffTexts are the texts buyers see of a tariff, each as it is stored; was is the tariff

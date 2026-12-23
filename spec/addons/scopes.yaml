@@ -21,8 +21,9 @@ combos:
     self_writable:
       users:annotate: ["x.<ns>.*"]
       users:write: [tags, folder]
-      # Дни оживляют истёкшую подписку, трафик — исчерпанную; следующий тариф меняет тариф.
-      users:grant: [tariff, state]
+      # Дни оживляют истёкшую подписку, трафик — исчерпанную; следующий тариф меняет тариф,
+      # а с ним и группу: подписка без своей группы стоит в группе своего тарифа.
+      users:grant: [tariff, state, group]
       # update-user с disabled выключает и включает подписку.
       users:moderate: [state]
       # delete-group отпускает своих участников группы в группу их тарифа (ON DELETE CASCADE в user_group_members).

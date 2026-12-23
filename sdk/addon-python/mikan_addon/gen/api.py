@@ -10880,7 +10880,6 @@ class TopUser:
 class TopupView:
     account: str | None = None
     amount: int
-    balance: int
     created_at: datetime
     currency: str
     decided_at: datetime | None = None
@@ -10899,7 +10898,6 @@ class TopupView:
         return cls(
             account=found.get("account"),
             amount=found.get("amount"),
-            balance=found.get("balance"),
             created_at=codec.optional(codec.time, found.get("created_at")),
             currency=found.get("currency"),
             decided_at=codec.optional(codec.time, found.get("decided_at")),
@@ -10914,7 +10912,6 @@ class TopupView:
         return codec.fields(
             {
                 "amount": self.amount,
-                "balance": self.balance,
                 "created_at": self.created_at,
                 "currency": self.currency,
                 "id": self.id,

@@ -150,6 +150,7 @@ func TestAddonMoneyLists(t *testing.T) {
 // invoice leaves the panel: no payload, no link to pay, no snapshot, no screenshot.
 func TestAddonMoneyNamesTheAccount(t *testing.T) {
 	w := newMoneyWorld(t)
+	w.exec(`INSERT INTO balances (tg_id, amount, updated_at) VALUES (60, 987654, 1) ON CONFLICT (tg_id) DO UPDATE SET amount = 987654`)
 	for scope, path := range map[string]string{"billing.payments:read": "/api/v1/payments", "billing.topups:read": "/api/v1/topups"} {
 		for _, fields := range [][]addonauth.FieldClass{nil, {addonauth.ClassPII}} {
 			w.give(scope, v3auth.Segment{}, fields, addonauth.SelectorOwn)
@@ -158,7 +159,7 @@ func TestAddonMoneyNamesTheAccount(t *testing.T) {
 			if len(l.Items) != 1 || !strings.HasPrefix(l.Items[0].Account, "acc_") || (l.Items[0].TgID == 60) != (fields != nil) {
 				t.Errorf("%s with %v: %s", path, fields, got.body)
 			}
-			for _, secret := range []string{"payload", "pay_url", "pay.example", "snapshot", "photo"} {
+			for _, secret := range []string{"payload", "pay_url", "pay.example", "snapshot", "photo", "balance", "987654"} {
 				if strings.Contains(got.body, secret) {
 					t.Errorf("%s with %v shows %s: %s", path, fields, secret, got.body)
 				}

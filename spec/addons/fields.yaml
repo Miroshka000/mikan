@@ -878,7 +878,7 @@ openapi.TopupView:
   tg_username: pii
   amount: public
   currency: public
-  balance: public
+  balance: admin            # остаток читают ручки баланса, не список (bot.yaml, get-balance)
   photo: admin
   status: public
   reason: public

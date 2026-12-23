@@ -2847,7 +2847,6 @@ type TopUser struct {
 type TopupView struct {
 	Account   *string    `json:"account,omitzero"`
 	Amount    int64      `json:"amount"`
-	Balance   int64      `json:"balance"`
 	CreatedAt time.Time  `json:"created_at"`
 	Currency  string     `json:"currency"`
 	DecidedAt *time.Time `json:"decided_at,omitzero"`

@@ -47,6 +47,8 @@ func addonTariffClosed(ctx context.Context, b tariffBody) error {
 		field string
 	}{
 		{b.TrafficLimit == nil, "traffic_limit"}, // left out, it takes the limit off
+		// A limit nobody reaches is none: the most one grant of traffic gives is the most of a tariff.
+		{b.TrafficLimit != nil && *b.TrafficLimit > domain.MaxGrantBytes, "traffic_limit"},
 		{b.DurationDays == 0, "duration_days"},
 		{b.Gifts != nil, "gifts"},
 		{b.GroupID != nil, "group_id"},

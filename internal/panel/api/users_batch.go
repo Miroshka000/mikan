@@ -64,6 +64,11 @@ func (h *handlers) createUsersBatch(ctx context.Context, in *createUsersBatchInp
 	if err != nil {
 		return nil, mapDomainErr(err)
 	}
+	for _, name := range names { // each: 1.1.1.{nnn} is an address from its hundredth on
+		if err := addonShownName(ctx, "name_pattern", name, ""); err != nil {
+			return nil, err
+		}
+	}
 	us, err := h.d.Users.CreateMany(ctx, names, b.spec())
 	var taken *domain.NamesTakenError
 	switch {
