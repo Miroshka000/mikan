@@ -133,7 +133,7 @@ func (s *Users) updateTold(ctx context.Context, q *db.Queries, id int64, p Patch
 		if waits, err := Waiting(ctx, q, id); err != nil {
 			return out, err
 		} else if !waits {
-			told = []string{changedState, changedExpiry}
+			told = []string{changedExpiry}
 		}
 	}
 	return out, before.Tell(ctx, q, action.By(ctx), told...)

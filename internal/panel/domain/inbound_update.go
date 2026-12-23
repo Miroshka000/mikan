@@ -158,7 +158,8 @@ func (s *Inbounds) update(ctx context.Context, id int64, p InboundPatch) (prev, 
 }
 
 // savePatched writes next, the checked row, on one transaction while the inbound is still
-// prev (lockUnchanged), tells the addons what changed, and returns the row as saved. listens and network are checkPatched's.
+// prev (lockUnchanged), tells the addons what changed, and returns the row as
+// saved. listens and network are checkPatched's.
 func (s *Inbounds) savePatched(ctx context.Context, node db.Node, prev, next db.Inbound, p InboundPatch, listens bool, network string) (db.Inbound, error) {
 	client := p.ForClients()
 	// The transaction may run again (Store.Tx): it reads next, the checked row, and keeps

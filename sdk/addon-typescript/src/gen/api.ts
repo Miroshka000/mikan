@@ -1753,7 +1753,7 @@ export interface ReissueResult {
   online_ips?: string[];
   reset_strategy: "none" | "month_start" | "period" | (string & {});
   resets_at: string | null;
-  source: "admin" | "bot" | "web" | "trial" | "free" | "import" | (string & {});
+  source: "admin" | "bot" | "web" | "trial" | "free" | "addon" | "import" | (string & {});
   speed_limit: number | null;
   speed_state: SpeedStateView;
   starts_on_connect: boolean;
@@ -2632,7 +2632,7 @@ export interface UserView {
   online_ips?: string[];
   reset_strategy: "none" | "month_start" | "period" | (string & {});
   resets_at: string | null;
-  source: "admin" | "bot" | "web" | "trial" | "free" | "import" | (string & {});
+  source: "admin" | "bot" | "web" | "trial" | "free" | "addon" | "import" | (string & {});
   speed_limit: number | null;
   speed_state: SpeedStateView;
   starts_on_connect: boolean;
@@ -4012,7 +4012,7 @@ export type ListUsersQuery = {
   q?: string;
   folder?: string;
   group?: string;
-  source?: "all" | "admin" | "bot" | "web" | "trial" | "free" | "import" | (string & {});
+  source?: "all" | "admin" | "bot" | "web" | "trial" | "free" | "addon" | "import" | (string & {});
   hidden?: "hide" | "show" | "only" | (string & {});
   limit?: number;
   offset?: number;

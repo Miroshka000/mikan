@@ -1245,7 +1245,7 @@ type ListUsersQuery struct {
 	Q      string
 	Folder string
 	Group  string
-	// Known values: all, admin, bot, web, trial, free, import.
+	// Known values: all, admin, bot, web, trial, free, addon, import.
 	Source string
 	// Known values: hide, show, only.
 	Hidden string

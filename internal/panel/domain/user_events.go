@@ -63,11 +63,9 @@ func (b UsersBefore) Tell(ctx context.Context, q *db.Queries, by action.Actor, t
 	return feed.EmitBatch(ctx, q, b.now, items)
 }
 
-// Names of events.Updated.Changed the wait's end tells of itself (events.UserStarted).
-const (
-	changedState  = "state"
-	changedExpiry = "expires_at"
-)
+// changedExpiry is the name of the term's end, which the end of a wait tells itself
+// (events.UserStarted).
+const changedExpiry = "expires_at"
 
 // userChanges names what differs between two looks at a subscription, in the words of the contract
 // (user.updated in spec/addons/events.yaml). What it has no word for is not told: the note and the
@@ -75,7 +73,7 @@ const (
 func userChanges(before, after db.ListEventSubjectsRow, now time.Time) []string {
 	a, b := feed.SubscriptionState(before, now), feed.SubscriptionState(after, now)
 	return changedNames([]change{
-		{changedState, a.State != b.State},
+		{"state", a.State != b.State},
 		{"tariff", a.Tariff != b.Tariff},
 		{changedExpiry, a.ExpiresAt != b.ExpiresAt},
 		{"traffic_limit", before.TrafficLimit != after.TrafficLimit},
