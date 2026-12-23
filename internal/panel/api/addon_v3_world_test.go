@@ -141,7 +141,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.host = v3store.NewHostTable()
 	feed := v3store.NewFeed(st)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
-		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: feed, Chats: v3store.ClosedChats{}}, w.now)
+		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: feed, Chats: v3store.ClosedChats{}, Handles: v3store.NewHandles(st.Q)}, w.now)
 	grantees := &inbox.TokenGrantees{}
 	w.inbox = inbox.New(inbox.SystemClock{}, grantees, map[string]inbox.LaneSource{"events": inbox.NewEventLane(feed, objects, inbox.SystemClock{}, log)})
 	w.t.Cleanup(w.inbox.Close)

@@ -60,11 +60,11 @@ func (r *StoreObjectResolver) Match(ctx context.Context, p Principal, q ObjectQu
 	if slices.Contains(perm.Objects, addonauth.SelectorAll) {
 		return matchOf(addonauth.SelectorAll), nil
 	}
-	obj, ok := parseObject(q.Ref.Resource, q.ID)
-	if !ok {
-		return addonauth.ObjectMatch{}, nil
+	obj, ok, err := r.named(ctx, p, q)
+	if err != nil || !ok {
+		return addonauth.ObjectMatch{}, err
 	}
-	obj, ok, err := r.judged(ctx, obj)
+	obj, ok, err = r.judged(ctx, obj)
 	if err != nil || !ok {
 		return addonauth.ObjectMatch{}, err
 	}
@@ -82,6 +82,23 @@ func (r *StoreObjectResolver) Match(ctx context.Context, p Principal, q ObjectQu
 		}
 	}
 	return addonauth.ObjectMatch{}, nil
+}
+
+// named is the object of q: an account by its handle where the operation takes one
+// (AccountHandleParam), any other by its number. false: q names none.
+func (r *StoreObjectResolver) named(ctx context.Context, p Principal, q ObjectQuery) (namedObject, bool, error) {
+	if q.Ref.Resource != ResourceAccount || q.Ref.Name != AccountHandleParam {
+		obj, ok := parseObject(q.Ref.Resource, q.ID)
+		return obj, ok, nil
+	}
+	tgID, err := r.stores.Handles.Account(ctx, p.IID, q.ID)
+	if errors.Is(err, ErrNotFound) {
+		return namedObject{}, false, nil
+	}
+	if err != nil {
+		return namedObject{}, false, fmt.Errorf("v3auth: the account of a handle: %w", err)
+	}
+	return namedObject{kind: ResourceAccount, id: tgID}, true, nil
 }
 
 // judged is the object the selectors are checked on: obj itself, or for an app's report the
@@ -153,8 +170,8 @@ func (o namedObject) ofSubscriber() bool {
 }
 
 // parseObject takes the ids the panel's routes take: positive decimal numbers, and for a chat
-// any non-zero one (groups and channels are negative). An account is its tg_id: the forms
-// tg:<id> and acc_… are not objects of an operation (§4.7). An unknown resource is no object.
+// any non-zero one (groups and channels are negative). An account is its tg_id here, never
+// tg:<id>; its handle acc_… is looked up instead (named). An unknown resource is no object.
 func parseObject(resource, raw string) (namedObject, bool) {
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil {
