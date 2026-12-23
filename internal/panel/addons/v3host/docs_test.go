@@ -49,6 +49,7 @@ func TestWantNamesTheChains(t *testing.T) {
 		a.host = v3host.NewHost(v3host.HostOptions{Dir: a.dir, Grants: a.grants, Reader: a.reader, Wake: a.wake.call, Log: discard, Now: time.Now,
 			Chains: chainsOf{"acme/mailer": chain, "acme/stopped": chain, "acme/own": chain}})
 		a.run()
+		synctest.Wait() // the write of the start is over: one that asks for the chains as well takes its time
 		mailer, own := running("mailer", "1.0.0", 1), running("own", "1.0.0", 1)
 		mailer.SourceKind, mailer.SourceID, own.SourceKind = v3auth.SourceThirdParty, 7, v3auth.SourceLocal
 		a.says(mailer, own, running("slow", "1.0.0", 1), stopped(running("stopped", "1.0.0", 1)))

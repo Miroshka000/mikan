@@ -156,6 +156,12 @@ func TestUpdateAndRollBackAddon(t *testing.T) {
 		t.Error("the data are not to be moved")
 	}
 	expect(t, "the build in force again while the rollback waits", w.approve(tools, "0.2.0", `, "ack": true`), http.StatusConflict, "update_waiting")
+	// One that is revoked takes over no more and holds nothing back.
+	w.exec(`UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = 'revoked', suspended_at = 1 WHERE iid = 'tools' AND slot = 'next'`)
+	if card := w.installed(tools, "0.2.0"); card.Version != "0.2.0" {
+		t.Errorf("the build in force beside a revoked rollback: %+v", card.AddonInstallBrief)
+	}
+	w.exec(`UPDATE addon_grants_v3 SET state = 'active', suspend_reason = '', suspended_at = NULL WHERE iid = 'tools' AND slot = 'next'`)
 	w.runs("tools", "next", 2)
 	if n := w.count(`SELECT count(*) FROM addon_installs WHERE iid = 'tools' AND version = '0.1.0' AND state = 'running'`); n != 1 {
 		t.Error("the rollback has not taken over")

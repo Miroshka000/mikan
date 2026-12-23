@@ -123,6 +123,9 @@ func TestFetchCarriesTheSecretAndHidesIt(t *testing.T) {
 		if n := w.st.DB.Stats().InUse; n != 0 {
 			t.Errorf("%d connections to the database are held", n)
 		}
+		if n := w.count(`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state LIKE 'idle in transaction%'`); n != 0 {
+			t.Errorf("%d transactions are open, the addons' own connections with them", n)
+		}
 		key := r.Header.Get("X-Key")
 		if key != "Key "+secretValue {
 			t.Errorf("the host got %q", key)
