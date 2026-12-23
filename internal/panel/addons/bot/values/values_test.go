@@ -159,6 +159,7 @@ func TestPlaceholderOutOfPlace(t *testing.T) {
 		{tgtext.HTML, "<code>{{mikan:sub_link}}</code>/x"},
 		{tgtext.HTML, "<code>{{mikan:sub_link}}</code>,скопируйте"},
 		{tgtext.HTML, "<code>{{mikan:sub_link}}</code><b>x</b>"},
+		{tgtext.HTML, "<code>{{mikan:sub_link}}</code><code>{{mikan:sub_link:8}}</code>"},
 		{tgtext.HTML, "<code>{{mikan:sub_link}}</code>.<code>{{mikan:sub_link:8}}</code>"},
 		{tgtext.MarkdownV2, "`{{mikan:sub_link}}`x"},
 		{tgtext.MarkdownV2, `[x](https://acme.dev/?\{\{mikan:sub\_link\}\})`},
