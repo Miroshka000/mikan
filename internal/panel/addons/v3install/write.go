@@ -5,12 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 
-	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
+	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
@@ -38,6 +36,8 @@ type written struct {
 	// that was planned before an update.
 	before    *db.AddonGrantsV3
 	migration db.GetAddonMigrationRow
+	// bot is who the bot was taken from, nil for an approval that does not hold it.
+	bot *holder.Eviction
 }
 
 // isNew: there was no installation before the approval.
@@ -69,7 +69,7 @@ func (s *Service) write(ctx context.Context, q *db.Queries, o Order, confirmed s
 	if err != nil {
 		return err
 	}
-	if err := checkHolder(ctx, q, w.iid, a.record); err != nil {
+	if w.bot, err = s.makeWay(ctx, q, o.By, w, a.record); err != nil {
 		return err
 	}
 	approved, err := s.d.Grants.Approve(ctx, q, v3auth.Approval{IID: w.iid, Slot: w.slot, Grant: a.record, ChainFPs: a.chain, By: o.By})
@@ -77,6 +77,14 @@ func (s *Service) write(ctx context.Context, q *db.Queries, o Order, confirmed s
 		return err
 	}
 	w.rev, w.apply = approved.Rev, approved.Apply
+	if w.bot != nil {
+		if _, err := s.d.Bot.Take(ctx, q, w.iid, o.By); err != nil {
+			return err
+		}
+		if err := s.d.Bot.Await(ctx, q, w.iid, w.bot); err != nil {
+			return err
+		}
+	}
 	return s.journal(ctx, q, w, o, a.danger)
 }
 
@@ -106,11 +114,11 @@ func (s *Service) writeNew(ctx context.Context, q *db.Queries, o Order, hostIDs 
 		return err
 	}
 	w.iid = pick.IID
-	source, at := sql.NullInt64{Int64: v.SourceID, Valid: v.SourceID != 0}, s.d.Now().Unix()
+	source, repo, owner, at := known(v.SourceID), known(v.RepoID), known(v.OwnerID), s.d.Now().Unix()
 	if !pick.Removed {
 		w.added = true
 		err := q.AddAddonInstall(ctx, db.AddAddonInstallParams{Iid: w.iid, Ref: v.Ref, PublisherFp: v.PublisherFP, Tier: string(v.Tier), Version: v.Version,
-			Digest: v.Digest, SourceKind: string(v.Kind), SourceID: source, ManifestSha256: v.ManifestSHA256, At: at})
+			Digest: v.Digest, SourceKind: string(v.Kind), SourceID: source, RepoID: repo, OwnerID: owner, ManifestSha256: v.ManifestSHA256, At: at})
 		if err != nil {
 			return fmt.Errorf("v3install: add %q: %w", w.iid, err)
 		}
@@ -130,12 +138,15 @@ func (s *Service) writeNew(ctx context.Context, q *db.Queries, o Order, hostIDs 
 		return err
 	}
 	err = q.TakeBackAddonInstall(ctx, db.TakeBackAddonInstallParams{Iid: w.iid, Tier: string(v.Tier), Version: v.Version, Digest: v.Digest,
-		SourceKind: string(v.Kind), SourceID: source, ManifestSha256: v.ManifestSHA256, At: at})
+		SourceKind: string(v.Kind), SourceID: source, RepoID: repo, OwnerID: owner, ManifestSha256: v.ManifestSHA256, At: at})
 	if err != nil {
 		return fmt.Errorf("v3install: take %q back: %w", w.iid, err)
 	}
 	return nil
 }
+
+// known is an id of a Verified, NULL for 0: what its origin does not tell.
+func known(id int64) sql.NullInt64 { return sql.NullInt64{Int64: id, Valid: id != 0} }
 
 // writeUpdate readies the installation for another build in next, whose handshake makes it the one in
 // force, or for the build in force approved again.
@@ -166,21 +177,39 @@ func (s *Service) writeUpdate(ctx context.Context, q *db.Queries, target v3store
 	return v3store.NewRuntimes(q).PlanMigration(ctx, q, w.iid)
 }
 
-// checkHolder refuses a grant with a scope one installation alone holds while another has it (Р37).
-func checkHolder(ctx context.Context, q *db.Queries, iid string, g v3auth.GrantRecord) error {
-	for _, scope := range slices.Sorted(maps.Keys(g.Permissions)) {
-		if !spec.Scopes[scope].Exclusive {
-			continue
-		}
-		holder, err := q.AddonHolderBesides(ctx, db.AddonHolderBesidesParams{Iid: iid, Scope: scope})
-		switch {
-		case err == nil:
-			return &spec.InstallError{Code: string(addonauth.CodeHolderTaken), Value: holder, Reason: holder + " holds " + scope}
-		case !errors.Is(err, sql.ErrNoRows):
-			return fmt.Errorf("v3install: who holds %s: %w", scope, err)
-		}
+// checkHolder refuses the approval a of a grant that holds the bot, the one scope one installation alone
+// holds, while another addon has it: that one loses it by the admin's word alone (Р37), and never to an
+// installation that stays stopped, whatever his word.
+func (s *Service) checkHolder(ctx context.Context, q *db.Queries, o Order, a approval) error {
+	if !a.record.HoldsBot() {
+		return nil
+	}
+	var target v3auth.Install // zero for a new one
+	if a.target != nil {
+		target = a.target.Install
+	}
+	held, err := s.d.Bot.HeldBesides(ctx, q, target.IID)
+	switch {
+	case err != nil:
+		return err
+	case held == "":
+		return nil
+	case target.State.Halted():
+		return &v3auth.StateError{State: target.State}
+	case !o.TakeHolder:
+		return v3store.HolderTaken(held)
 	}
 	return nil
+}
+
+// makeWay readies the bot for the grant g of the installation of w, by the word of the admin by, which
+// checkHolder asked for: it is taken from the addon that holds it. nil: the bot stays where it is, as g does
+// not hold it or the installation stays stopped, which gets the bot by its start (holder.Reclaim).
+func (s *Service) makeWay(ctx context.Context, q *db.Queries, by int64, w *written, g v3auth.GrantRecord) (*holder.Eviction, error) {
+	if !g.HoldsBot() || !w.isNew() && w.was.State.Halted() {
+		return nil, nil
+	}
+	return s.d.Bot.Evict(ctx, q, s.d.Grants, w.iid, by)
 }
 
 // auditTarget is the target_type of the lines of an installation, as v3store writes them.

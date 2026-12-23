@@ -43,11 +43,15 @@ type Signature struct {
 
 // Verify says whether s was made with the secret name of user, or is its value (egress.VerifyEqual).
 // Past egress.VerifyFailuresMax noes in egress.VerifyFailuresWindow it says neither: a secret would be
-// guessed by it.
+// guessed by it. The checks of a payment's notification are bounded otherwise (ofNotification).
 func (u *Uses) Verify(ctx context.Context, user User, name string, s Signature) (bool, error) {
-	matches, err := s.check()
+	matches, err := s.check(user.PaymentProvider)
 	if err != nil {
 		return false, err
+	}
+	notification := u.ofNotification(user, s)
+	if _, internal := paymentMACs[s.Alg]; internal && !notification {
+		return false, unknownAlg()
 	}
 	build, err := u.declaring(ctx, user, name)
 	if err != nil {
@@ -61,6 +65,9 @@ func (u *Uses) Verify(ctx context.Context, user User, name string, s Signature) 
 		return false, refusedUse(err)
 	}
 	valid := matches(ref.Values[0])
+	if notification {
+		return valid, nil
+	}
 	wait, tell := u.failures.count(checked{user.IID, name}, valid, u.now())
 	if tell && u.blocked != nil {
 		u.blocked(ctx, user.IID, name)
@@ -76,7 +83,7 @@ func (u *Uses) Verify(ctx context.Context, user User, name string, s Signature) 
 func (u *Uses) MAC(ctx context.Context, user User, name string, s Signature) (string, error) {
 	newHash, ok := macHashes[s.Alg]
 	if !ok {
-		return "", &netfetch.FieldError{Field: "alg", Code: netfetch.FieldEnum}
+		return "", unknownAlg()
 	}
 	encoding, err := s.encoding()
 	if err != nil {
@@ -93,8 +100,9 @@ func (u *Uses) MAC(ctx context.Context, user User, name string, s Signature) (st
 	return hex.EncodeToString(mac), nil
 }
 
-// check is the check of s against a value, which takes the same time whatever it says.
-func (s Signature) check() (func(value string) bool, error) {
+// check is the check of s against a value, which takes the same time whatever it says. payments: the
+// algorithms of a payment adapter are known too.
+func (s Signature) check(payments bool) (func(value string) bool, error) {
 	if s.Alg == egress.VerifyEqual {
 		if s.MAC != "" {
 			return nil, &netfetch.FieldError{Field: "mac", Code: netfetch.FieldConflict}
@@ -105,17 +113,30 @@ func (s Signature) check() (func(value string) bool, error) {
 			return hmac.Equal(given[:], own[:])
 		}, nil
 	}
-	newHash, ok := macHashes[s.Alg]
-	if !ok {
-		return nil, &netfetch.FieldError{Field: "alg", Code: netfetch.FieldEnum}
+	mac := s.mac(payments)
+	if mac == nil {
+		return nil, unknownAlg()
 	}
 	encoding, err := s.encoding()
 	if err != nil {
 		return nil, err
 	}
 	given := decodeMAC(encoding, s.MAC)
-	return func(value string) bool { return hmac.Equal(given, macOf(newHash, value, s.Data)) }, nil
+	return func(value string) bool { return hmac.Equal(given, mac(value, s.Data)) }, nil
 }
+
+// mac is how s.Alg signs data by the value of a secret, nil for an algorithm that is not known.
+func (s Signature) mac(payments bool) func(value string, data []byte) []byte {
+	if newHash, ok := macHashes[s.Alg]; ok {
+		return func(value string, data []byte) []byte { return macOf(newHash, value, data) }
+	}
+	if payments {
+		return paymentMACs[s.Alg]
+	}
+	return nil
+}
+
+func unknownAlg() error { return &netfetch.FieldError{Field: "alg", Code: netfetch.FieldEnum} }
 
 func (s Signature) encoding() (string, error) {
 	switch {

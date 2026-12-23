@@ -12,10 +12,12 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3consent"
+	"mikan/internal/panel/addons/v3host"
 	"mikan/internal/panel/addons/v3trust"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
@@ -32,6 +34,9 @@ type Deps struct {
 	// (v3host.Reader.HostFeatures).
 	Host         v3auth.Host
 	HostFeatures func() []string
+	// Build is the host's record of an image mikan addon build made on this server, by the image's ID
+	// (v3host.Reader.Build). nil: there are none.
+	Build func(imageID string) (v3host.Build, bool)
 	// HostIDs are the ids of v1 and v2 the host has or is asked to run, which no iid takes until
 	// step 10 moves them (§2.2). nil: none.
 	HostIDs func() ([]string, error)
@@ -41,8 +46,10 @@ type Deps struct {
 	// it opens are in the window, with those a version comes to open by it. A nil Settings is a panel
 	// that keeps no such form.
 	Settings func(ctx context.Context, q *db.Queries, iid string) (map[string]any, error)
-	Log      *slog.Logger
-	Now      func() time.Time
+	// Bot turns the bot to an installation whose grant holds it.
+	Bot *holder.Holder
+	Log *slog.Logger
+	Now func() time.Time
 }
 
 // Service installs, updates and rolls back.
@@ -73,6 +80,9 @@ type Order struct {
 	Ack           bool
 	// Kept is what he decides on the data his addon left when it was removed (kept.go).
 	Kept KeptData
+	// TakeHolder: an addon that asks to hold the bot takes it from the one that holds it. Without it such
+	// an addon is refused with holder_taken.
+	TakeHolder bool
 	// Confirm asks what the level of the approval wants, his password for crit (Р10). Its error is
 	// the refusal.
 	Confirm func(ctx context.Context, danger spec.Danger) error
@@ -139,6 +149,7 @@ func (s *Service) Install(ctx context.Context, o Order) (Done, error) {
 		return Done{}, err
 	}
 	done := Done{IID: w.iid, Slot: w.slot}
+	s.botMoved(ctx, w)
 	if w.apply == nil { // it stays stopped until the admin starts it
 		return done, nil
 	}
@@ -163,6 +174,8 @@ func (s *Service) approve(ctx context.Context, q *db.Queries, o Order) (approval
 	}
 	w, err := v3consent.Build(l.input, spec.LangEn) // the hash is of no language
 	switch {
+	case buildGone(l.input, err):
+		return approval{}, v3auth.ErrStale
 	case err != nil:
 		return approval{}, err
 	case w.ConsentSHA256 != o.ConsentSHA256:
@@ -174,8 +187,12 @@ func (s *Service) approve(ctx context.Context, q *db.Queries, o Order) (approval
 		return approval{}, err
 	}
 	a := approval{look: l}
-	a.record, a.danger, err = v3consent.Apply(w)
-	return a, err
+	if a.record, a.danger, err = v3consent.Apply(w); err != nil {
+		return a, err
+	}
+	// Asked before the password too: a code of 2FA is good for one request, and the admin's word on the
+	// holder takes another.
+	return a, s.checkHolder(ctx, q, o, a)
 }
 
 // checkRegistry looks the registry of a stranger's image up right before the host is asked to pull it:

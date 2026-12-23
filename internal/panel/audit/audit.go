@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/store/db"
 )
 
@@ -40,14 +41,17 @@ func ActorSupport(grantID int64) string { return actorSupport + strconv.FormatIn
 // TargetSupportGrant is the target_type of the support.* lines.
 const TargetSupportGrant = "support_grant"
 
+// Write adds the line e. A line written in the call of an addon, by the domain too, keeps its
+// installation (action.AddonIID).
 func Write(ctx context.Context, q *db.Queries, now time.Time, e Entry) error {
-	var details sql.NullString
-	if e.Details != nil {
-		raw, err := json.Marshal(e.Details)
-		if err != nil {
-			return err
-		}
-		details = sql.NullString{String: string(raw), Valid: true}
+	_, err := insert(ctx, q, now, e)
+	return err
+}
+
+func insert(ctx context.Context, q *db.Queries, now time.Time, e Entry) (int64, error) {
+	details, err := detailsOf(e)
+	if err != nil {
+		return 0, err
 	}
 	return q.InsertAudit(ctx, db.InsertAuditParams{
 		Ts:         now.Unix(),
@@ -57,7 +61,35 @@ func Write(ctx context.Context, q *db.Queries, now time.Time, e Entry) error {
 		TargetID:   nullString(e.TargetID),
 		Ip:         nullString(e.IP),
 		Details:    details,
+		AddonIid:   nullString(action.AddonIID(ctx)),
 	})
+}
+
+// Journal writes the line of an addon's action in two steps (spec §6.9): Open in the action's
+// transaction with what is known of the call, Fill once its handler has said what it did.
+type Journal struct{}
+
+// Open adds the line e and gives its id.
+func (Journal) Open(ctx context.Context, q *db.Queries, now time.Time, e Entry) (int64, error) {
+	return insert(ctx, q, now, e)
+}
+
+// Fill makes the line id say e. When and who stay: the time, the admin, the installation and the
+// address it was opened with.
+func (Journal) Fill(ctx context.Context, q *db.Queries, id int64, e Entry) error {
+	details, err := detailsOf(e)
+	if err != nil {
+		return err
+	}
+	return q.FillAuditLine(ctx, db.FillAuditLineParams{ID: id, Action: e.Action, TargetType: nullString(e.TargetType), TargetID: nullString(e.TargetID), Details: details})
+}
+
+func detailsOf(e Entry) (sql.NullString, error) {
+	if e.Details == nil {
+		return sql.NullString{}, nil
+	}
+	raw, err := json.Marshal(e.Details)
+	return sql.NullString{String: string(raw), Valid: err == nil}, err
 }
 
 func nullString(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }

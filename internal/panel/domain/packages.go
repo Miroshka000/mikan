@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
@@ -36,7 +37,14 @@ type PackageInput struct {
 	Sort       int64
 	// Tariffs are the tariffs the package is sold to; none: every tariff it fits.
 	Tariffs []int64
+	// Approve holds the package to what its writer may sell, in the transaction that writes it: in
+	// is the package as it is written, was as it stood, the zero one when it is new. nil: the
+	// writer may sell anything.
+	Approve func(ctx context.Context, in PackageInput, was db.TrafficPackage) error
 }
+
+// objectPackage is the kind of a package an action made (package action).
+const objectPackage = "package"
 
 const maxPackageName = 60
 
@@ -69,6 +77,11 @@ func (s *Packages) Create(ctx context.Context, in PackageInput) (db.TrafficPacka
 	// No invariant across rows (a pool deleted after the check fails on its foreign key):
 	// READ COMMITTED.
 	err := s.st.TxRC(ctx, func(q *db.Queries) error {
+		if in.Approve != nil {
+			if err := in.Approve(ctx, in, db.TrafficPackage{}); err != nil {
+				return err
+			}
+		}
 		if err := PoolExists(ctx, q, in.PoolID); err != nil {
 			return err
 		}
@@ -79,6 +92,7 @@ func (s *Packages) Create(ctx context.Context, in PackageInput) (db.TrafficPacka
 		if err != nil {
 			return err
 		}
+		action.Created(ctx, objectPackage, p.ID)
 		return setPackageTariffs(ctx, q, p.ID, in.Tariffs)
 	})
 	return p, err
@@ -91,6 +105,9 @@ func (s *Packages) Update(ctx context.Context, id int64, in PackageInput) (db.Tr
 	}
 	var p db.TrafficPackage
 	err := s.st.TxRC(ctx, func(q *db.Queries) error {
+		if err := approveUpdate(ctx, q, id, in); err != nil {
+			return err
+		}
 		if err := PoolExists(ctx, q, in.PoolID); err != nil {
 			return err
 		}
@@ -111,6 +128,21 @@ func (s *Packages) Update(ctx context.Context, id int64, in PackageInput) (db.Tr
 		return recheckGiftsOf(ctx, q, p.ID)
 	})
 	return p, err
+}
+
+// approveUpdate asks in.Approve of the package id as it stands on q's transaction.
+func approveUpdate(ctx context.Context, q *db.Queries, id int64, in PackageInput) error {
+	if in.Approve == nil {
+		return nil
+	}
+	was, err := q.GetTrafficPackage(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && was.Archived != 0 {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return in.Approve(ctx, in, was)
 }
 
 // recheckGiftsOf checks the gifts of every tariff that gives package id (RecheckTariffGifts);

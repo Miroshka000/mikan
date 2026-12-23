@@ -20,8 +20,9 @@ import (
 
 // A link code opens the bot with /start <code> from a subscription page and ties that
 // subscription to the Telegram account that follows it. Whoever holds the subscription
-// link can get one, the same as with the link itself. It is signed, not stored: user id
-// and expiry, sealed with the panel's secret.
+// link can get one, the same as with the link itself, and loses it with the link: a new link
+// takes no code of the one before. It is signed, not stored: user id, expiry and a mark of the
+// link, sealed with the panel's secret.
 
 // LinkTTL: how long a code from the subscription page stays good.
 const LinkTTL = 30 * time.Minute
@@ -32,33 +33,58 @@ var (
 	ErrLinkExpired = model.ErrLinkExpired
 )
 
-const macSize = 12
+const (
+	codeIDs  = 16 // the user and the expiry
+	markSize = 8
+	macSize  = 12
 
-// LinkCode returns a code for /start: 38 characters of [A-Za-z0-9_-], within Telegram's 64.
-func LinkCode(secret []byte, userID int64, now time.Time) string {
-	b := make([]byte, 16, 16+macSize)
+	// LinkCodeLen is the length of a code, within the 64 Telegram takes: 48 of [A-Za-z0-9_-].
+	LinkCodeLen = (codeIDs + markSize + macSize) * 4 / 3
+)
+
+// LinkCode returns a code for /start of the user whose link has subToken now.
+func LinkCode(secret []byte, userID int64, subToken string, now time.Time) string {
+	b := make([]byte, codeIDs, codeIDs+markSize+macSize)
 	binary.BigEndian.PutUint64(b, uint64(userID))
 	binary.BigEndian.PutUint64(b[8:], uint64(now.Add(LinkTTL).Unix()))
-	return base64.RawURLEncoding.EncodeToString(append(b, sum(secret, b)...))
+	b = append(b, linkMark(secret, subToken)...)
+	return base64.RawURLEncoding.EncodeToString(append(b, sum(secret, "mikan-tg-link", b)[:macSize]...))
 }
 
-// ParseLinkCode returns the user a code was made for.
-func ParseLinkCode(secret []byte, code string, now time.Time) (int64, error) {
+// ParsedCode is what a code was made for.
+type ParsedCode struct {
+	User int64
+	mark []byte
+}
+
+// OfLink: the code was made of the link with subToken, and not of one before it.
+func (c ParsedCode) OfLink(secret []byte, subToken string) bool {
+	return hmac.Equal(c.mark, linkMark(secret, subToken))
+}
+
+// ParseLinkCode reads a code the panel signed that is not past its time.
+func ParseLinkCode(secret []byte, code string, now time.Time) (ParsedCode, error) {
+	const signed = codeIDs + markSize
 	b, err := base64.RawURLEncoding.DecodeString(code)
-	if err != nil || len(b) != 16+macSize || !hmac.Equal(b[16:], sum(secret, b[:16])) {
-		return 0, ErrLinkInvalid
+	if err != nil || len(b) != signed+macSize || !hmac.Equal(b[signed:], sum(secret, "mikan-tg-link", b[:signed])[:macSize]) {
+		return ParsedCode{}, ErrLinkInvalid
 	}
-	if now.Unix() > int64(binary.BigEndian.Uint64(b[8:16])) {
-		return 0, ErrLinkExpired
+	if now.Unix() > int64(binary.BigEndian.Uint64(b[8:codeIDs])) {
+		return ParsedCode{}, ErrLinkExpired
 	}
-	return int64(binary.BigEndian.Uint64(b[:8])), nil
+	return ParsedCode{User: int64(binary.BigEndian.Uint64(b[:8])), mark: b[codeIDs:signed]}, nil
 }
 
-func sum(secret, b []byte) []byte {
+// linkMark tells one link of a subscription from the next and nothing of its token.
+func linkMark(secret []byte, subToken string) []byte {
+	return sum(secret, "mikan-tg-link-of", []byte(subToken))[:markSize]
+}
+
+func sum(secret []byte, use string, b []byte) []byte {
 	m := hmac.New(sha256.New, secret)
-	m.Write([]byte("mikan-tg-link"))
+	m.Write([]byte(use))
 	m.Write(b)
-	return m.Sum(nil)[:macSize]
+	return m.Sum(nil)
 }
 
 // The Mini App proves who opened it with Telegram's initData: the launch parameters

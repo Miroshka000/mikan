@@ -266,12 +266,8 @@ func (s *Service) newPayment(ctx context.Context, tgID int64, now time.Time,
 				return nil
 			}
 		}
-		n, err := q.CountRecentInvoices(ctx, db.CountRecentInvoicesParams{TgID: tgID, CreatedAt: now.Add(-time.Hour).Unix()})
-		if err != nil {
+		if err := underHourlyLimit(ctx, q, tgID, now); err != nil {
 			return err
-		}
-		if n >= maxPerHour {
-			return ErrTooMany
 		}
 		if p, err = create(q); err != nil {
 			return err
@@ -282,6 +278,15 @@ func (s *Service) newPayment(ctx context.Context, tgID int64, now time.Time,
 		s.d.Events.Kick()
 	}
 	return p, open, err
+}
+
+// underHourlyLimit is ErrTooMany for an account that opened as many invoices in the last hour as it may.
+func underHourlyLimit(ctx context.Context, q *db.Queries, tgID int64, now time.Time) error {
+	n, err := q.CountRecentInvoices(ctx, db.CountRecentInvoicesParams{TgID: tgID, CreatedAt: now.Add(-time.Hour).Unix()})
+	if err == nil && n >= maxPerHour {
+		err = ErrTooMany
+	}
+	return err
 }
 
 func (s *Service) matchesOpenPayment(ctx context.Context, q *db.Queries, existing db.Payment, amount int64, code string) (bool, error) {

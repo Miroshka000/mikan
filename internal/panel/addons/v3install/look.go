@@ -47,6 +47,7 @@ func (s *Service) look(ctx context.Context, q *db.Queries, r Request) (look, err
 		if l.input.DevUntil, err = s.d.Grants.DevModeUntil(ctx, q, r.By); err != nil {
 			return look{}, err
 		}
+		l.input.Build = s.buildOf(r.Version)
 	}
 	if err := s.readPanel(ctx, q, &l.input); err != nil {
 		return look{}, err
@@ -196,7 +197,7 @@ func panelHosts(ctx context.Context, set *settings.Settings) ([]string, error) {
 }
 
 func (s *Service) installed(ctx context.Context, q *db.Queries, card v3store.InstallCard) (*v3consent.Installed, error) {
-	in := &v3consent.Installed{Version: card.Install.Version, Grant: *card.Install.Grant, Next: card.Install.Next, Manifest: card.Current.Manifest}
+	in := &v3consent.Installed{Version: card.Install.Version, Grant: *card.Install.Grant, Next: card.Install.Next, Manifest: card.Current.Manifest, PublicChats: card.Install.PublicChats}
 	if s.d.Settings == nil {
 		return in, nil
 	}
