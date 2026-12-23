@@ -9,7 +9,7 @@
   },
   "homepage": "https://github.com/Miroshka000/mikan",
   "source": {"repo": "github.com/Miroshka000/mikan", "commit": "0000000000000000000000000000000000000000"},
-  "publisher": {"ns": "getmikan", "key": "ed25519:MCowBQYDK2VwAyEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
+  "publisher": {"ns": "getmikan", "key": "ed25519:MCowBQYDK2VwAyEA2Ms8lqKe/oZm3IE5CoD2uJxTPbLoCRKlr6kJYrFnDDI="},
   "engines": {"addon-api": ">=3.0 <4"},
   "runtime": {
     "type": "container",

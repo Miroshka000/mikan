@@ -22,7 +22,7 @@ import (
 )
 
 // patience is how long the bot may take over something; nothing waits for it to pass.
-const patience = 15 * time.Second
+const patience = 30 * time.Second
 
 var scopes = []string{"bot:holder", "bot:notices", "accounts:read", "accounts:act", "accounts:link", "service:read", "catalog:read", "users:read"}
 
