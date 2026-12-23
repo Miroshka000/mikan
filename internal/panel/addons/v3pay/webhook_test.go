@@ -25,7 +25,7 @@ func TestWebhookHandsOverTheNotification(t *testing.T) {
 		{"the key among others", http.Header{"X-Secret": {"other", merchantKey}}, nil,
 			`"headers": {}, "secret_headers": {"X-Secret": "secret"}, "body_base64": ""}`},
 		{"not quite the key", http.Header{"X-Secret": {merchantKey + " "}, "X-Other": {merchantKey + "1"}}, nil,
-			`"headers": {"X-Secret": ["` + merchantKey + ` "], "X-Other": ["` + merchantKey + `1"]}, "secret_headers": {}, "body_base64": ""}`},
+			`"headers": {"X-Other": ["` + merchantKey + `1"]}, "secret_headers": {}, "body_base64": ""}`},
 		{"claims to have it", http.Header{"Secret_headers": {"secret"}}, []byte(`{"secret_headers":{"X-Secret":"secret"}}`),
 			`"headers": {"Secret_headers": ["secret"]}, "secret_headers": {}, "body_base64": "eyJzZWNyZXRfaGVhZGVycyI6eyJYLVNlY3JldCI6InNlY3JldCJ9fQ=="}`},
 		{"what is not the provider's", http.Header{"Cookie": {"a"}, "Authorization": {"b"}, "Te": {"c"}, "Proxy-Authorization": {"d"}, "X-Forwarded-For": {"e"},

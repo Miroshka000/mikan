@@ -70,6 +70,18 @@ func (q *Queries) CountTgLinksOf(ctx context.Context, tgID int64) (int64, error)
 	return count, err
 }
 
+const forgetBotMessages = `-- name: ForgetBotMessages :exec
+WITH updates AS (DELETE FROM addon_updates), messages AS (DELETE FROM addon_bot_messages)
+UPDATE tg_chats SET menu_msg_id = 0 WHERE menu_msg_id <> 0
+`
+
+// What is kept by the numbers of one bot, as another takes its place: its updates nobody has taken, the
+// messages an installation may name and the menus.
+func (q *Queries) ForgetBotMessages(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, forgetBotMessages)
+	return err
+}
+
 const getTgChat = `-- name: GetTgChat :one
 SELECT tg_id, username, first_name, menu_msg_id, current, blocked, created_at, updated_at, campaign_id, campaign_at FROM tg_chats WHERE tg_id = $1
 `

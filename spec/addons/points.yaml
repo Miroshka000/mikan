@@ -820,7 +820,7 @@ points:
         external_id: {type: string, required: true, class: public, note: "из ответа payment.invoice"}
       payment.webhook:
         remote_ip: {type: string, required: true, class: public, note: "адрес, с которого пришло уведомление"}
-        headers: {type: "map<array<string>>", required: true, class: pii, note: "без webhook.headers.dropped и без заголовков из secret_headers"}
+        headers: {type: "map<array<string>>", required: true, class: pii, note: "без webhook.headers.dropped, без заголовков из secret_headers и без тех, что названы в inject.header секретов манифеста: в них может прийти ключ, который админ ещё не вписал"}
         secret_headers:
           type: "map<string>"
           required: true

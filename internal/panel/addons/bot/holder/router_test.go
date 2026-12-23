@@ -141,13 +141,40 @@ func (l *linker) Intercept(_ context.Context, up tgapi.Update) (tgapi.Update, *L
 	return up, &Link{Result: Linked, User: 1042}, nil
 }
 
+// leaver gives the bot to another holder while an update of the one before is prepared.
+type leaver struct{ w *world }
+
+func (l leaver) Intercept(_ context.Context, up tgapi.Update) (tgapi.Update, *Link, error) {
+	l.w.holds("other")
+	return up, nil, nil
+}
+
+// An update that was on its way as the bot changed hands is for the new holder.
+func TestUpdateOfAChangeOfTheHolder(t *testing.T) {
+	w := newWorld(t)
+	w.h.SetLinker(leaver{w})
+	up := w.parsed(said(1, "hi"))
+	if err := w.router.Update(w.ctx, up); err == nil {
+		t.Error("it is taken, so Telegram does not send it again")
+	}
+	if n := w.count(`SELECT count(*) FROM addon_updates`); n != 0 {
+		t.Errorf("%d updates are kept for the holder before", n)
+	}
+	if err := w.router.Update(w.ctx, up); err != nil {
+		t.Fatal(err)
+	}
+	if got := idsOf(w.polled("other", PollQuery{})); !slices.Equal(got, []int64{1}) {
+		t.Errorf("the new holder got %v", got)
+	}
+}
+
 // The updates kept before a holder of protocol 3 came are as Telegram sent them: a code is acted on
 // once, nothing of it or of an address comes out, and the admin's chat stays the panel's.
 func TestUpdatesFromBefore(t *testing.T) {
 	w := newWorld(t)
 	l := &linker{}
 	w.h.SetLinker(l)
-	code := tgate.LinkCode(linkSecret, 1042, w.clock())
+	code := tgate.LinkCode(linkSecret, 1042, subToken, w.clock())
 	for id, raw := range map[int64]string{
 		1: said(1, "/start "+code),
 		2: said(2, "see https://sub.example.com/"+subToken+" please"),

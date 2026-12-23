@@ -77,6 +77,10 @@ func (p *Panel) addonHooks() v3auth.Hooks {
 	}
 	if p.BotHolder != nil {
 		hooks.Bot = p.BotHolder
+		hooks.Asked = func(ctx context.Context, iid string) error {
+			_, err := p.st.Q.DeleteAddonInteractions(ctx, iid)
+			return err
+		}
 	}
 	return hooks
 }

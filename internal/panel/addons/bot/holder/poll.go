@@ -131,15 +131,18 @@ func (h *Holder) open(ctx context.Context, p v3auth.Principal) error {
 	return nil
 }
 
-// confirm checks that p holds the bot and forgets the updates q confirms.
+// confirm checks that p holds the bot and forgets the updates q confirms, and those of the types it does
+// not ask for: Telegram keeps none of them either, and they would leave no room for the others.
 func (h *Holder) confirm(ctx context.Context, p v3auth.Principal, q PollQuery) error {
 	if err := h.open(ctx, p); err != nil {
 		return err
 	}
-	switch {
-	case q.Offset > 0:
-		return h.updates.Ack(ctx, p.IID, q.Offset, q.AllowedUpdates)
-	case q.Offset < 0:
+	if q.Offset > 0 || len(q.AllowedUpdates) > 0 {
+		if err := h.updates.Ack(ctx, p.IID, q.Offset, q.AllowedUpdates); err != nil {
+			return err
+		}
+	}
+	if q.Offset < 0 {
 		return h.updates.KeepLast(ctx, p.IID, -q.Offset)
 	}
 	return nil

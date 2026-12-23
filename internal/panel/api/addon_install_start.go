@@ -66,14 +66,25 @@ func (h *handlers) startAddonInstall(ctx context.Context, in *addonInstallInput)
 	if err := h.mayRunAddon(ctx, "iid"); err != nil {
 		return nil, err
 	}
-	return h.runAddon(ctx, in.IID, h.d.AddonGrants.UndoStart, func(q *db.Queries, was v3auth.Install) (*v3auth.HostApply, error) {
+	var tookBot bool // by this start, which gives it back when the host does not take it
+	undo := func(ctx context.Context, q *db.Queries, was v3auth.Install, by int64) (bool, error) {
+		if err := q.LockAddonInstalling(ctx); err != nil {
+			return false, err
+		}
+		undone, err := h.d.AddonGrants.UndoStart(ctx, q, was, by)
+		if err != nil || !undone || !tookBot {
+			return undone, err
+		}
+		return true, h.d.BotHolder.Release(ctx, q, was.IID)
+	}
+	return h.runAddon(ctx, in.IID, undo, func(q *db.Queries, was v3auth.Install) (*v3auth.HostApply, error) {
 		if err := q.LockAddonInstalling(ctx); err != nil {
 			return nil, err
 		}
 		by := sessionOf(ctx).AdminID
 		apply, err := h.d.AddonGrants.Start(ctx, q, in.IID, by)
 		if err == nil {
-			err = h.d.BotHolder.Reclaim(ctx, q, was, by)
+			tookBot, err = h.d.BotHolder.Reclaim(ctx, q, was, by)
 		}
 		return &apply, err
 	})

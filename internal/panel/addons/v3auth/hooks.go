@@ -47,6 +47,9 @@ type Hooks struct {
 	Fetches FetchCanceler
 	// Bot is nil where addons v3 are off.
 	Bot BotRevoker
+	// Asked ends the interactions of the installation and what it asked the subscribers; nil where addons v3
+	// are off.
+	Asked func(ctx context.Context, iid string) error
 	// Host is nil where addons v3 are off.
 	Host Host
 }
@@ -64,11 +67,18 @@ type Hooks struct {
 // same, for hostStopTimeout. Each part is told whatever the others answered.
 func (h Hooks) Revoked(ctx context.Context, iid string) error {
 	err := h.endUnderWay(iid)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), hostStopTimeout)
+	defer cancel()
+	if h.Asked != nil {
+		// The transaction ended them too, all but those of one that committed after it had begun to read:
+		// resumed, the installation is to act by no answer to a question of before.
+		if askedErr := h.Asked(ctx, iid); askedErr != nil {
+			err = errors.Join(err, fmt.Errorf("v3auth: %s keeps what it asked: %w", iid, askedErr))
+		}
+	}
 	if h.Host == nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), hostStopTimeout)
-	defer cancel()
 	if stopErr := h.Host.Stop(ctx, iid); stopErr != nil {
 		err = errors.Join(err, fmt.Errorf("v3auth: the host did not stop %s: %w", iid, stopErr))
 	}

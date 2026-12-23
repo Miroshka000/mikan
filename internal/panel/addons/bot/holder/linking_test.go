@@ -1,9 +1,7 @@
 package holder
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -58,7 +56,8 @@ func (w *world) linking(o Owners) {
 	w.h.SetLinker(NewLinking(LinkingDeps{Q: w.st.Q, Settings: w.set, Owners: o, Now: w.clock,
 		Links: tglink.New(tglink.Deps{Store: w.st, Settings: w.set, Users: users, Now: w.clock}),
 		UserOfCode: func(_ context.Context, code string) (int64, error) {
-			return tgate.ParseLinkCode(linkSecret, code, w.clock())
+			made, err := tgate.ParseLinkCode(linkSecret, code, w.clock())
+			return made.User, err
 		}}))
 }
 
@@ -82,8 +81,8 @@ func (w *world) owner() (tg int64) {
 func TestLinkingMessages(t *testing.T) {
 	w := newWorld(t)
 	w.linking(nil)
-	code := tgate.LinkCode(linkSecret, 1042, w.clock())
-	forged := strings.Repeat("a", 38)
+	code := tgate.LinkCode(linkSecret, 1042, subToken, w.clock())
+	forged := strings.Repeat("a", tgate.LinkCodeLen)
 	foreign := "https://shop.example.org/item/1"
 	linked, invalid := &Link{Result: Linked, User: 1042}, &Link{Result: Invalid}
 	for i, c := range []struct {
@@ -137,27 +136,20 @@ func TestLinkingMessages(t *testing.T) {
 	}
 }
 
-// A code is good for the account that came with it first, however it is written, until its term.
+// A code is good for the account that came with it first, until its term.
 func TestLinkCodeIsOneAccounts(t *testing.T) {
 	w := newWorld(t)
 	o := &owners{answer: Asked}
 	w.linking(o)
-	code := tgate.LinkCode(linkSecret, 1042, w.clock())
-	raw, err := base64.RawURLEncoding.DecodeString(code)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The same bytes in another form: the spare bits of the last letter are set.
-	last := strings.IndexByte("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", code[37])
-	twin := code[:37] + string("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[last|1])
-	if b, err := base64.RawURLEncoding.DecodeString(twin); err != nil || twin == code || !bytes.Equal(b, raw) {
-		t.Fatalf("%q is no other form of the code: %v", twin, err)
+	code := tgate.LinkCode(linkSecret, 1042, subToken, w.clock())
+	if len(code)%4 != 0 {
+		t.Fatal("the last letter of a code has bits to spare: one code is written in many ways")
 	}
 	for i, c := range []struct {
 		tg   int64
 		code string
 		want LinkResult
-	}{{account, code, Linked}, {account, code, Already}, {other, code, Expired}, {other, twin, Expired}} {
+	}{{account, code, Linked}, {account, code, Already}, {other, code, Expired}} {
 		if got, _ := w.writes(int64(i+1), c.tg, "/start "+c.code); got.Mikan.Link == nil || got.Mikan.Link.Result != c.want {
 			t.Errorf("%d: %d came with the code: %v, want %s", i, c.tg, got.Mikan.Link, c.want)
 		}
@@ -178,7 +170,7 @@ func TestLinkCodeIsOneAccounts(t *testing.T) {
 func TestLinkCodeAtOnce(t *testing.T) {
 	w := newWorld(t)
 	w.linking(nil)
-	code := tgate.LinkCode(linkSecret, 1042, w.clock())
+	code := tgate.LinkCode(linkSecret, 1042, subToken, w.clock())
 	var wg sync.WaitGroup
 	for i, tg := range []int64{account, other} {
 		up := w.parsed(message(int64(i+1), tg, fmt.Sprintf(`,"text":%q`, "/start "+code)))

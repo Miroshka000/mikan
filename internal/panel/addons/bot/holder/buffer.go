@@ -131,9 +131,23 @@ func (h *Holder) keep(ctx context.Context, iid string, up tgapi.Update) error {
 	if err := h.updates.Add(ctx, iid, *held, h.d.Now()); err != nil {
 		return err
 	}
+	// The bot may have changed hands while the update was prepared. Whoever has it now is to get it: Telegram
+	// sends again what is not taken.
+	switch slot, err := Slot(ctx, h.d.Settings); {
+	case err != nil:
+		return err
+	case slot != iid:
+		if err := h.updates.Drop(ctx, iid); err != nil {
+			return err
+		}
+		return errMoved
+	}
 	h.news.Kick()
 	return nil
 }
+
+// errMoved is an update that came for a holder the bot has left meanwhile.
+var errMoved = errors.New("holder: the bot has changed hands")
 
 // tellFull says, once in fullTellEvery, that iid does not take its updates and new ones are dropped.
 func (h *Holder) tellFull(iid string, kept int64) {

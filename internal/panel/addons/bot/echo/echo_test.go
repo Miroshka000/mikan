@@ -41,7 +41,7 @@ const (
 var codeKey = []byte("0123456789abcdef0123456789abcdef")
 
 // linkCode is a code of the panel's, long expired.
-var linkCode = tgate.LinkCode(codeKey, 1042, time.Unix(1_700_000_000, 0))
+var linkCode = tgate.LinkCode(codeKey, 1042, "token", time.Unix(1_700_000_000, 0))
 
 func isLinkCode(word string) bool {
 	_, err := tgate.ParseLinkCode(codeKey, word, time.Now())
@@ -169,7 +169,7 @@ func TestSecretsInAString(t *testing.T) {
 		{"two", link + " и " + linkCode, "{{mikan:sub_link}} и /start"},
 
 		{"a word of 24 that is no token", "Zb3dEf6hIj9kLm2nOp5qRs8t", "Zb3dEf6hIj9kLm2nOp5qRs8t"},
-		{"a word of 38 with another signature", "/start " + bad, "/start " + bad},
+		{"a word as long as a code with another signature", "/start " + bad, "/start " + bad},
 		{"a short imported token anywhere else", "ivan https://old.example/ivan", "ivan https://old.example/ivan"},
 		{"a longer word that begins with no token", "https://acme.dev/Zb3dEf6hIj9kLm2nOp5qRs8tx", "https://acme.dev/Zb3dEf6hIj9kLm2nOp5qRs8tx"},
 		{"no text of the database's", "a.example/%00 https://a.example/%2500/%FF?a", "a.example/%00 https://a.example/%2500/%FF?a"},

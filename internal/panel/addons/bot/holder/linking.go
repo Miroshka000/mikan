@@ -3,7 +3,6 @@ package holder
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -36,7 +36,7 @@ var (
 	// startWith is /start with what follows it.
 	startWith = regexp.MustCompile(`^/start(?:@[A-Za-z0-9_]+)?\s+(.+)$`)
 	// linkCode has the form of a code of tgate.LinkCode.
-	linkCode = regexp.MustCompile(`^[A-Za-z0-9_-]{38}$`)
+	linkCode = regexp.MustCompile(`^[A-Za-z0-9_-]{` + strconv.Itoa(tgate.LinkCodeLen) + `}$`)
 	// addressInText is an address as people send it: one of Telegram's may come without a scheme.
 	addressInText = regexp.MustCompile(`(?i)https?://\S+|\b(?:t|telegram)\.me/\S+`)
 	telegramHosts = []string{"t.me", "telegram.me"}
@@ -200,12 +200,7 @@ func (l *Linking) byCode(ctx context.Context, tgID int64, code string) (*Link, e
 	case err != nil:
 		return nil, fmt.Errorf("holder: the subscription of a code: %w", err)
 	}
-	// By its bytes: the last letter of a code has bits to spare, so one code is written in many ways.
-	raw, err := base64.RawURLEncoding.DecodeString(code)
-	if err != nil {
-		return &Link{Result: Invalid}, nil //nolint:nilerr // what does not decode is no code, and no failure
-	}
-	sum := sha256.Sum256(raw)
+	sum := sha256.Sum256([]byte(code)) // one code is written in one way: its length leaves no bits to spare
 	first, err := l.d.Q.UseTgLinkCode(ctx, db.UseTgLinkCodeParams{CodeSha256: hex.EncodeToString(sum[:]), TgID: tgID, Until: l.d.Now().Add(tgate.LinkTTL).Unix()})
 	if err != nil {
 		return nil, fmt.Errorf("holder: note who came with a code: %w", err)

@@ -225,7 +225,26 @@ func (s *Grants) Narrow(ctx context.Context, q *db.Queries, iid string, c v3auth
 	if current.DevUntil.IsZero() && !slots.current.DevUntil.IsZero() {
 		details["left_dev_mode"] = true
 	}
+	if err := leaveChats(ctx, q, iid, slots.current, &current, details); err != nil {
+		return 0, err
+	}
 	return rev, writeAudit(ctx, q, now, c.By, "addon.grant_narrowed", iid, withTold(details, c.Told))
+}
+
+// leaveChats takes the chats granted to iid when its grant in force, was before, is now one without
+// bot:chats: given the scope again, it has none (§8.9). details are of the line of the journal.
+func leaveChats(ctx context.Context, q *db.Queries, iid string, was, now *v3auth.GrantRecord, details map[string]any) error {
+	if !was.HasChats() || now.HasChats() {
+		return nil
+	}
+	chats, err := q.TakeAddonChats(ctx, iid)
+	if err != nil {
+		return fmt.Errorf("v3store: take the chats of %q: %w", iid, err)
+	}
+	if len(chats) > 0 {
+		details["chats"] = len(chats)
+	}
+	return nil
 }
 
 // leaveDevMode takes the end of the developer mode off g, a slot of inst just narrowed or nil, once it

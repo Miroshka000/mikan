@@ -12,8 +12,8 @@ import (
 )
 
 const ackHeldUpdates = `-- name: AckHeldUpdates :exec
-DELETE FROM addon_updates WHERE holder_iid = $1::TEXT AND update_id < $2::BIGINT
-  AND (delivered_at IS NOT NULL
+DELETE FROM addon_updates WHERE holder_iid = $1::TEXT
+  AND (update_id < $2::BIGINT AND delivered_at IS NOT NULL
     OR cardinality($3::TEXT[]) > 0 AND NOT kind = ANY($3::TEXT[]))
 `
 
@@ -25,7 +25,7 @@ type AckHeldUpdatesParams struct {
 
 // Those iid has got; with another bot, or after a week without updates, the numbers begin anew below
 // its offset, and what it has not got stays. Those of types other than kinds, which it does not ask
-// for, go as well; no kinds are all of them.
+// for, go whatever their number; no kinds are all of them.
 func (q *Queries) AckHeldUpdates(ctx context.Context, arg AckHeldUpdatesParams) error {
 	_, err := q.db.ExecContext(ctx, ackHeldUpdates, arg.Iid, arg.Below, pq.Array(arg.Kinds))
 	return err

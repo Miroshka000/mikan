@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
+
 	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/secure"
 )
@@ -91,7 +93,9 @@ func (s *Service) Webhook(ctx context.Context, iid string, n Notification) (stri
 	if err != nil {
 		return "", err
 	}
-	body := webhookBody{itemBody: a.item(), RemoteIP: n.RemoteIP, SecretHeaders: takeSecrets(headers, a.build.secrets, values),
+	held := takeSecrets(headers, a.build.secrets, values)
+	dropSecretHeaders(headers, a.build.declared)
+	body := webhookBody{itemBody: a.item(), RemoteIP: n.RemoteIP, SecretHeaders: held,
 		Headers: headers, Body: base64.StdEncoding.EncodeToString(n.Body)}
 	return ask(ctx, s, iid, item{id: itemID(kindWebhook, 0), kind: kindWebhook, body: body, personal: len(headers) > 0 || len(n.Body) > 0}, noticeOf)
 }
@@ -141,4 +145,14 @@ func takeSecrets(headers map[string][]string, names, values []string) map[string
 		delete(headers, header)
 	}
 	return held
+}
+
+// dropSecretHeaders takes out of headers those the provider has its secrets in, whatever came there: it
+// may be the key the admin has yet to enter.
+func dropSecretHeaders(headers map[string][]string, declared map[string]manifest.Secret) {
+	for _, secret := range declared {
+		if secret.Inject != nil && secret.Inject.Header != "" {
+			delete(headers, http.CanonicalHeaderKey(secret.Inject.Header))
+		}
+	}
 }

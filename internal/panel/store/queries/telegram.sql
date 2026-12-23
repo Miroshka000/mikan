@@ -70,3 +70,9 @@ SELECT COUNT(*) FROM tg_links;
 -- name: LockTgLinks :exec
 -- The subscriptions of one Telegram account are linked one transaction at a time.
 SELECT pg_advisory_xact_lock(hashtextextended('mikan-tg-links:' || CAST(sqlc.arg(tg_id) AS BIGINT), 0));
+
+-- name: ForgetBotMessages :exec
+-- What is kept by the numbers of one bot, as another takes its place: its updates nobody has taken, the
+-- messages an installation may name and the menus.
+WITH updates AS (DELETE FROM addon_updates), messages AS (DELETE FROM addon_bot_messages)
+UPDATE tg_chats SET menu_msg_id = 0 WHERE menu_msg_id <> 0;

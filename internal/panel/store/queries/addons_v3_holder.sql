@@ -46,9 +46,9 @@ DELETE FROM addon_updates WHERE update_id = $1 AND holder_iid IS NULL;
 -- name: AckHeldUpdates :exec
 -- Those iid has got; with another bot, or after a week without updates, the numbers begin anew below
 -- its offset, and what it has not got stays. Those of types other than kinds, which it does not ask
--- for, go as well; no kinds are all of them.
-DELETE FROM addon_updates WHERE holder_iid = sqlc.arg(iid)::TEXT AND update_id < sqlc.arg(below)::BIGINT
-  AND (delivered_at IS NOT NULL
+-- for, go whatever their number; no kinds are all of them.
+DELETE FROM addon_updates WHERE holder_iid = sqlc.arg(iid)::TEXT
+  AND (update_id < sqlc.arg(below)::BIGINT AND delivered_at IS NOT NULL
     OR cardinality(sqlc.arg(kinds)::TEXT[]) > 0 AND NOT kind = ANY(sqlc.arg(kinds)::TEXT[]));
 
 -- name: DropHeldUpdates :exec

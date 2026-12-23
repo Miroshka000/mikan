@@ -376,6 +376,20 @@ func TestStoppedHolderStartsWithTheBot(t *testing.T) {
 	w.wantHolder("started", "notes")
 }
 
+// A start the host did not take leaves the bot as it was: free, and not of an addon that is stopped.
+func TestStartTheHostDidNotTakeFreesTheBot(t *testing.T) {
+	w, _ := newHandoverWorld(t)
+	expect(t, "the stop", w.admin(http.MethodPost, addonInstallsPath+"/notes/stop", ""), http.StatusOK, "")
+	w.outside.applyErr = errors.New("the disk is full")
+	expect(t, "the start", w.admin(http.MethodPost, addonInstallsPath+"/notes/start", ""), http.StatusInternalServerError, "host_failed")
+	if slot := w.slot(); slot != "" {
+		t.Errorf("the updates go to %q", slot)
+	}
+	w.outside.applyErr = nil
+	expect(t, "the next start", w.admin(http.MethodPost, addonInstallsPath+"/notes/start", ""), http.StatusOK, "")
+	w.wantHolder("started", "notes")
+}
+
 // startFails has the host tell that it did not bring up the build of the slot of iid.
 func (w *v3World) startFails(iid, slot string) {
 	w.t.Helper()

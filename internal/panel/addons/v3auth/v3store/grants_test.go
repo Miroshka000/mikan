@@ -220,6 +220,27 @@ func TestNarrowHoldsFromTheNextRequest(t *testing.T) {
 	}
 }
 
+// The chats an installation was granted go with bot:chats: given the scope again, it has none.
+func TestChatsGoWithTheirScope(t *testing.T) {
+	w := newGrantWorld(t)
+	inChats := addonauth.Permission{Objects: []addonauth.Selector{addonauth.SelectorGranted}}
+	withChats := readAll()
+	withChats["bot:holder"], withChats["bot:chats"] = addonauth.Permission{}, inChats
+	chats := func() int { return countRows(t, w.st, `SELECT count(*) FROM addon_chat_grants`) }
+	rev := w.approve(v3auth.SlotCurrent, worldBuild, sha256Hex(manifestBody(worldRef, "1.4.0")), withChats).Rev
+	exec(t, w.st, `INSERT INTO addon_chat_grants (iid, chat_id, type, title, granted_at) VALUES ($1, -100, 'group', 'g', 1)`, worldIID)
+	rev, err := w.change(false, rev, addonauth.Grant{"bot:holder": {}, "bot:chats": inChats})
+	if err != nil || chats() != 1 {
+		t.Fatalf("another scope is taken away: %d chats, %v", chats(), err)
+	}
+	if _, err = w.change(false, rev, addonauth.Grant{"bot:holder": {}}); err != nil || chats() != 0 {
+		t.Fatalf("bot:chats is taken away: %d chats, %v", chats(), err)
+	}
+	if _, details := w.lastAudit(); details["chats"] != float64(1) {
+		t.Errorf("the journal has %v", details)
+	}
+}
+
 // An approved update narrows with the build that runs (§11.5), and a raise is the running build's
 // alone: the update keeps the consent it was approved with.
 func TestNarrowCarriesIntoTheUpdate(t *testing.T) {

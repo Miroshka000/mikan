@@ -34,8 +34,6 @@ func TestPollParameters(t *testing.T) {
 	}{
 		{"nothing confirmed", PollQuery{}, []int64{1, 2, 3, 4, 5}, 5},
 		{"a limit", PollQuery{Limit: 2}, []int64{1, 2}, 5},
-		{"a type", PollQuery{AllowedUpdates: []string{"callback_query", "poll"}}, []int64{5}, 5},
-		{"a type nobody gives", PollQuery{AllowedUpdates: []string{"inline_query"}}, []int64{}, 5},
 		{"an offset confirms", PollQuery{Offset: 3}, []int64{3, 4, 5}, 3},
 		{"more than there are", PollQuery{Offset: -10}, []int64{3, 4, 5}, 3},
 		{"the last two", PollQuery{Offset: -2}, []int64{4, 5}, 2},
@@ -48,6 +46,20 @@ func TestPollParameters(t *testing.T) {
 		if left := w.count(`SELECT count(*) FROM addon_updates`); left != c.left {
 			t.Errorf("%s: %d updates left, want %d", c.name, left, c.left)
 		}
+	}
+}
+
+// A holder that asks for some types alone has the others dropped, those that filled its buffer too.
+func TestPollOfSomeTypes(t *testing.T) {
+	w := newWorld(t)
+	w.exec(`INSERT INTO addon_updates (update_id, body, created_at, holder_iid, tg_id, kind) SELECT n, '{}', 1, 'subs', 1, 'message' FROM generate_series(1, 2000) n`)
+	presses := PollQuery{AllowedUpdates: []string{"callback_query", "poll"}}
+	if got := idsOf(w.polled("subs", presses)); len(got) != 0 {
+		t.Errorf("it got %v", got)
+	}
+	w.comes(press(2001, 40, "m"))
+	if got := idsOf(w.polled("subs", presses)); !slices.Equal(got, []int64{2001}) {
+		t.Errorf("it got %v", got)
 	}
 }
 

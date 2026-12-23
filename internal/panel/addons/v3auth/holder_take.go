@@ -12,7 +12,9 @@ import (
 const ScopeBotHolder = scopeBotHolder
 
 // botScopes change hands together with the bot: none does anything for an addon that does not hold it.
-var botScopes = []string{scopeBotHolder, ScopeBotNotices, "bot:chats"}
+var botScopes = []string{scopeBotHolder, ScopeBotNotices, scopeBotChats}
+
+const scopeBotChats = "bot:chats"
 
 // OfBot: scope changes hands together with the bot.
 func OfBot(scope string) bool { return slices.Contains(botScopes, scope) }
@@ -22,6 +24,9 @@ type BotRights map[string]map[string]int64
 
 // HoldsBot: the grant g, nil without one, has bot:holder.
 func (g *GrantRecord) HoldsBot() bool { return g != nil && g.holds(scopeBotHolder) }
+
+// HasChats: the grant g, nil without one, has bot:chats.
+func (g *GrantRecord) HasChats() bool { return g != nil && g.holds(scopeBotChats) }
 
 // BotRights are those of g.
 func (g GrantRecord) BotRights() BotRights {

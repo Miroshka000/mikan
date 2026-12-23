@@ -415,17 +415,17 @@ func MayHold(state v3auth.InstallState) bool {
 }
 
 // Reclaim gives the bot to iid, which starts again in q by the word of the admin by, when its grant holds
-// the bot and nobody has it.
-func (h *Holder) Reclaim(ctx context.Context, q *db.Queries, inst v3auth.Install, by int64) error {
+// the bot and nobody has it. taken: it did.
+func (h *Holder) Reclaim(ctx context.Context, q *db.Queries, inst v3auth.Install, by int64) (taken bool, err error) {
 	if !inst.Grant.HoldsBot() && !comesWithBot(inst) {
-		return nil
+		return false, nil
 	}
 	slot, err := Slot(ctx, settings.New(q))
 	if err != nil || slot != "" {
-		return err
+		return false, err
 	}
 	_, err = h.Take(ctx, q, inst.IID, by)
-	return err
+	return err == nil, err
 }
 
 // Moved follows a committed change of the holder: the calls of from, the holder before, end, and its

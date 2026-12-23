@@ -11,9 +11,11 @@ package tgate
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html"
 	"log/slog"
 	"net"
@@ -407,17 +409,34 @@ func (g *Gateway) LinkURL(ctx context.Context, userID int64) string {
 	if err != nil {
 		return ""
 	}
-	return "https://t.me/" + st.Bot.Username + "?start=" + LinkCode(secret, userID, g.d.Now())
+	u, err := g.d.Store.Q.GetUser(ctx, userID)
+	if err != nil {
+		return ""
+	}
+	return "https://t.me/" + st.Bot.Username + "?start=" + LinkCode(secret, userID, u.SubToken, g.d.Now())
 }
 
-// UserOfCode is the subscription a /start code from LinkURL was made for: ErrLinkExpired,
-// or ErrLinkInvalid for anything that is not a code of this panel.
+// UserOfCode is the subscription a /start code from LinkURL was made for: ErrLinkExpired, for one of
+// a link that was replaced since too, or ErrLinkInvalid for anything that is not a code of this panel.
 func (g *Gateway) UserOfCode(ctx context.Context, code string) (int64, error) {
 	secret, err := g.secret(ctx)
 	if err != nil {
 		return 0, ErrLinkInvalid
 	}
-	return ParseLinkCode(secret, code, g.d.Now())
+	made, err := ParseLinkCode(secret, code, g.d.Now())
+	if err != nil {
+		return 0, err
+	}
+	u, err := g.d.Store.Q.GetUser(ctx, made.User)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return 0, ErrLinkInvalid
+	case err != nil:
+		return 0, fmt.Errorf("the subscription of a code: %w", err)
+	case !made.OfLink(secret, u.SubToken):
+		return 0, ErrLinkExpired
+	}
+	return made.User, nil
 }
 
 // BeginInfrastructureAdminConnect makes a short lived deep link that binds one private
@@ -629,7 +648,10 @@ func (g *Gateway) poll(ctx context.Context, c *tgapi.Client) {
 	defer g.client.CompareAndSwap(c, nil)
 	defer g.out.CompareAndSwap(out, nil)
 	g.setStatus(func(s *Status) { *s = Status{Running: true, Bot: me} })
-	offset := g.loadOffset(ctx, me.ID)
+	offset, ok := g.startOffset(ctx, me.ID)
+	if !ok {
+		return
+	}
 	fails := map[int64]int{} // update → times it failed to be handled
 	failedPolls := 0
 	var conflictSince time.Time // another program polls this token (or set a webhook) since
@@ -739,6 +761,32 @@ func (g *Gateway) loadOffset(ctx context.Context, bot int64) int64 {
 		return 0
 	}
 	return rec.Offset
+}
+
+// startOffset is loadOffset once the panel has forgotten the bot before, when bot is another one: the
+// numbers of messages in a chat are of each bot, and by the ones kept of the last bot a holder would name
+// the messages of this one. false: ctx ended before that was done.
+func (g *Gateway) startOffset(ctx context.Context, bot int64) (int64, bool) {
+	for failed := 0; ; failed++ {
+		rec, saved, err := settings.Get[offsetRecord](ctx, g.d.Settings, KeyOffset)
+		if err == nil && saved && rec.Bot != bot {
+			err = g.d.Store.TxRC(ctx, func(q *db.Queries) error {
+				if err := q.ForgetBotMessages(ctx); err != nil {
+					return err
+				}
+				raw, _ := json.Marshal(offsetRecord{Bot: bot})
+				return q.SetSetting(ctx, db.SetSettingParams{Key: KeyOffset, Value: string(raw)})
+			})
+		}
+		if err == nil {
+			return g.loadOffset(ctx, bot), true
+		}
+		if ctx.Err() != nil {
+			return 0, false
+		}
+		g.d.Log.Warn("telegram: what is kept of the bot before is not cleared yet", "err", err)
+		pace.Sleep(ctx, pollPause.Next(failed))
+	}
 }
 
 // saveOffset writes the row itself, not through settings.Set: the position moves with
