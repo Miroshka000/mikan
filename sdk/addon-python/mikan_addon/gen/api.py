@@ -3615,7 +3615,7 @@ class ListUsersOutputBody:
     group_counts: dict[str, int]
     hidden_total: int
     items: list[UserView]
-    next_cursor: str | None
+    next_cursor: str | None = None
     source_counts: dict[str, int]
     total: int
     users_total: int
@@ -3643,12 +3643,13 @@ class ListUsersOutputBody:
                 "group_counts": self.group_counts,
                 "hidden_total": self.hidden_total,
                 "items": self.items,
-                "next_cursor": self.next_cursor,
                 "source_counts": self.source_counts,
                 "total": self.total,
                 "users_total": self.users_total,
             },
-            {},
+            {
+                "next_cursor": self.next_cursor,
+            },
         )
 
 
@@ -3945,7 +3946,7 @@ class NodeClientOnline:
 @dataclass(slots=True, kw_only=True)
 class NodeClientsOutputBody:
     items: list[NodeClient]
-    next_cursor: str | None
+    next_cursor: str | None = None
     online: int
     total: int
 
@@ -3963,11 +3964,12 @@ class NodeClientsOutputBody:
         return codec.fields(
             {
                 "items": self.items,
-                "next_cursor": self.next_cursor,
                 "online": self.online,
                 "total": self.total,
             },
-            {},
+            {
+                "next_cursor": self.next_cursor,
+            },
         )
 
 

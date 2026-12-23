@@ -961,7 +961,7 @@ export interface ListUsersOutputBody {
   group_counts: Record<string, number>;
   hidden_total: number;
   items: UserView[];
-  next_cursor: string | null;
+  next_cursor?: string;
   source_counts: Record<string, number>;
   total: number;
   users_total: number;
@@ -1040,7 +1040,7 @@ export interface NodeClientOnline {
 
 export interface NodeClientsOutputBody {
   items: NodeClient[];
-  next_cursor: string | null;
+  next_cursor?: string;
   online: number;
   total: number;
 }

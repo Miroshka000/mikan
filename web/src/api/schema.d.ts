@@ -10178,8 +10178,8 @@ export interface components {
              */
             hidden_total: number;
             items: components["schemas"]["UserView"][];
-            /** @description cursor следующей страницы: только аддонам, остальным всегда null; null — эта последняя */
-            next_cursor: string | null;
+            /** @description cursor следующей страницы, только аддонам; нет поля — страница последняя */
+            next_cursor?: string;
             /** @description Пользователи по источникам (admin, bot, web, trial, free, import) среди подходящих под папку, группу и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект */
             source_counts: {
                 [key: string]: number;
@@ -10576,8 +10576,8 @@ export interface components {
         NodeClientsOutputBody: {
             /** @description Последние увиденные сверху */
             items: components["schemas"]["NodeClient"][];
-            /** @description cursor следующей страницы: только аддонам, остальным всегда null; null — эта последняя */
-            next_cursor: string | null;
+            /** @description cursor следующей страницы, только аддонам; нет поля — страница последняя */
+            next_cursor?: string;
             /**
              * Format: int64
              * @description Сколько пользователей в сети на ноде сейчас, без учёта запроса

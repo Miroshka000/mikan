@@ -40,7 +40,7 @@ type listUsersOutput struct {
 	Body struct {
 		Items      []UserView `json:"items"`
 		Total      int        `json:"total" doc:"Сколько подходит под фильтр"`
-		NextCursor *string    `json:"next_cursor" doc:"cursor следующей страницы: только аддонам, остальным всегда null; null — эта последняя"`
+		NextCursor *string    `json:"next_cursor,omitempty" doc:"cursor следующей страницы, только аддонам; нет поля — страница последняя"`
 		Counts     UserCounts `json:"counts" doc:"Пользователи по состояниям среди подходящих под папку, группу, источник и скрытых; состояние и поиск не учитываются. Только на первой странице (offset = 0), на следующих — нули"`
 		// Each facet is counted with the other filters applied and its own left out, so a
 		// chip says how many users it would show.

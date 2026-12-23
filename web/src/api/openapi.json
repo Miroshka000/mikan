@@ -12342,11 +12342,8 @@
             "type": "array"
           },
           "next_cursor": {
-            "description": "cursor следующей страницы: только аддонам, остальным всегда null; null — эта последняя",
-            "type": [
-              "string",
-              "null"
-            ]
+            "description": "cursor следующей страницы, только аддонам; нет поля — страница последняя",
+            "type": "string"
           },
           "source_counts": {
             "additionalProperties": {
@@ -12370,7 +12367,6 @@
         "required": [
           "items",
           "total",
-          "next_cursor",
           "counts",
           "folder_counts",
           "group_counts",
@@ -13380,11 +13376,8 @@
             "type": "array"
           },
           "next_cursor": {
-            "description": "cursor следующей страницы: только аддонам, остальным всегда null; null — эта последняя",
-            "type": [
-              "string",
-              "null"
-            ]
+            "description": "cursor следующей страницы, только аддонам; нет поля — страница последняя",
+            "type": "string"
           },
           "online": {
             "description": "Сколько пользователей в сети на ноде сейчас, без учёта запроса",
@@ -13400,7 +13393,6 @@
         "required": [
           "items",
           "total",
-          "next_cursor",
           "online"
         ],
         "type": "object"

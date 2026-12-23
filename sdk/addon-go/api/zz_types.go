@@ -957,7 +957,7 @@ type ListUsersOutputBody struct {
 	GroupCounts  map[string]int64 `json:"group_counts"`
 	HiddenTotal  int64            `json:"hidden_total"`
 	Items        []UserView       `json:"items"`
-	NextCursor   *string          `json:"next_cursor"`
+	NextCursor   *string          `json:"next_cursor,omitzero"`
 	SourceCounts map[string]int64 `json:"source_counts"`
 	Total        int64            `json:"total"`
 	UsersTotal   int64            `json:"users_total"`
@@ -1039,7 +1039,7 @@ type NodeClientOnline struct {
 
 type NodeClientsOutputBody struct {
 	Items      []NodeClient `json:"items"`
-	NextCursor *string      `json:"next_cursor"`
+	NextCursor *string      `json:"next_cursor,omitzero"`
 	Online     int64        `json:"online"`
 	Total      int64        `json:"total"`
 }

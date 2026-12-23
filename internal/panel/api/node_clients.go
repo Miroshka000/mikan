@@ -52,7 +52,7 @@ type nodeClientsOutput struct {
 	Body struct {
 		Items      []NodeClient `json:"items" doc:"Последние увиденные сверху"`
 		Total      int64        `json:"total" doc:"Сколько всего пользователей под запрос"`
-		NextCursor *string      `json:"next_cursor" doc:"cursor следующей страницы: только аддонам, остальным всегда null; null — эта последняя"`
+		NextCursor *string      `json:"next_cursor,omitempty" doc:"cursor следующей страницы, только аддонам; нет поля — страница последняя"`
 		Online     int          `json:"online" doc:"Сколько пользователей в сети на ноде сейчас, без учёта запроса"`
 	}
 }
