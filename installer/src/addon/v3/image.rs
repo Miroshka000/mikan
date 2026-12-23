@@ -22,15 +22,15 @@ use crate::addon::r#gen::{
 use crate::addon::validate::{valid_digest, valid_reference};
 use crate::text;
 
-const MIB: u64 = 1 << 20;
+pub(super) const MIB: u64 = 1 << 20;
 
 /// The longest path of a VOLUME, in bytes, and how much of one an error shows.
 const VOLUME_PATH_MAX: usize = 255;
 const SHOWN_MAX: usize = 100;
 
-/// The free disk at which a pull is stopped, in MiB. An honest image may take a little of what was to
+/// The free disk at which a pull or a build is stopped, in MiB. An honest image may take a little of what was to
 /// stay free: some unpack to more than IMAGE_DISK_FACTOR counts on.
-const DISK_FLOOR_MIB: u64 = IMAGE_DISK_SPARE_MIB as u64 / 2;
+pub(super) const DISK_FLOOR_MIB: u64 = IMAGE_DISK_SPARE_MIB as u64 / 2;
 
 /// The one directory of /dev that is a container's own, in memory whoever mounts it.
 const SHM: &str = "/dev/shm";
@@ -184,7 +184,7 @@ pub fn room(engine: &dyn Engine, bytes: u64) -> Result<Vec<u64>, ImageFault> {
 }
 
 /// What is free on the fullest of the disks.
-fn least(free: &[u64]) -> u64 {
+pub(super) fn least(free: &[u64]) -> u64 {
     free.iter().copied().min().unwrap_or_default()
 }
 
