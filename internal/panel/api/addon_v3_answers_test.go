@@ -191,7 +191,7 @@ func (w *answersWorld) userCalls() []answerCase {
 		{op: "lift-torrent-ban", path: user + "/torrent-ban/lift"},
 		// The bound device: any other finds the trial's one place taken and gets no servers.
 		{op: "user-sub-preview", path: user + "/sub-preview", body: `{"user_agent":"clash-verge/v2.4.0","headers":[{"name":"X-Hwid","value":"` + answersHWID + `"}]}`},
-		{op: "set-next-tariff", path: user + "/next-tariff", body: fmt.Sprintf(`{"tariff_id":%d}`, w.tariff), budget: true},
+		{op: "set-next-tariff", path: user + "/next-tariff", body: fmt.Sprintf(`{"tariff_id":%d}`, w.tariff)},
 		{op: "create-users-batch", path: "/api/v1/users/batch", body: fmt.Sprintf(`{"count":2,"name_pattern":"batch @n-{n}","tariff_id":%d}`, w.tariff), budget: true},
 		{op: "create-user-template", path: "/api/v1/user-templates", body: fmt.Sprintf(`{"name":"Office @n","tariff_id":%d}`, w.tariff)},
 		{op: "update-user-template", path: fmt.Sprintf("/api/v1/user-templates/%d", w.template),

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/botpanel"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/store"

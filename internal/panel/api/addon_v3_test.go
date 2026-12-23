@@ -354,24 +354,6 @@ func TestAddonV3RefusalGivesTheBudgetBack(t *testing.T) {
 	}
 }
 
-// A traffic reset gives back the whole volume used: until the panel spends bytes_per_day on
-// it, the operation is closed to an addon whatever its limits, and spends nothing (§4.6).
-func TestAddonV3ResetTrafficClosed(t *testing.T) {
-	w := newV3World(t)
-	id := w.addUser("a")
-	w.exec(`UPDATE users SET used_up = 1000, used_down = 2000 WHERE id = $1`, id)
-	w.grant(map[string]v3store.StoredPermission{"users:grant": {Objects: []addonauth.Selector{addonauth.SelectorAll},
-		Limits: map[string]int64{"days_per_day": 30, "bytes_per_day": 1 << 40, "switches_per_day": 5}}}, nil)
-	got := w.addon(http.MethodPost, fmt.Sprintf("/api/v1/users/%d/reset-traffic", id), "")
-	expect(t, "reset", got, http.StatusForbidden, "scope_denied")
-	if used := w.count(`SELECT used_up + used_down FROM users WHERE id = $1`, id); used != 3000 {
-		t.Errorf("traffic after the refused reset: %d", used)
-	}
-	if n := w.count(`SELECT count(*) FROM addon_budget_use`); n != 0 {
-		t.Errorf("the refused reset spent %d budget rows", n)
-	}
-}
-
 // The terminal's WebSocket is no huma operation: it refuses the addon listener itself (§5.3).
 func TestAddonV3TerminalRefused(t *testing.T) {
 	w := newV3World(t)

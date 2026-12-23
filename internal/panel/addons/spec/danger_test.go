@@ -114,6 +114,19 @@ func TestAssessSelfWrittenSegment(t *testing.T) {
 			grant: Grant{Permissions: []Permission{{Scope: "org:write"},
 				{Scope: "users:read", Objects: SelectorSegment, Segment: Segment{Tariffs: []int64{3}}}}},
 			objects: SelectorSegment},
+		// Days bring an expired subscription back, and the next tariff is a change of tariff.
+		{name: "a tariff with users:grant",
+			grant: Grant{Permissions: []Permission{{Scope: "users:grant"},
+				{Scope: "users:read", Objects: SelectorSegment, Segment: Segment{Tariffs: []int64{3}}}}},
+			objects: SelectorAll},
+		{name: "a state with users:grant",
+			grant: Grant{Permissions: []Permission{{Scope: "users:grant", Objects: SelectorEvent},
+				{Scope: "users:read", Objects: SelectorSegment, Segment: Segment{States: []string{"expired"}}}}},
+			objects: SelectorAll},
+		{name: "tags with users:grant",
+			grant: Grant{Permissions: []Permission{{Scope: "users:grant"},
+				{Scope: "users:read", Objects: SelectorSegment, Segment: Segment{Tags: []string{"vip"}}}}},
+			objects: SelectorSegment},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

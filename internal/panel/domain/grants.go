@@ -9,10 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"mikan/internal/panel/events"
-	"mikan/internal/panel/model"
 	"mikan/internal/panel/action"
 	"mikan/internal/panel/events"
+	"mikan/internal/panel/model"
 	"mikan/internal/panel/store/db"
 )
 
@@ -617,8 +616,8 @@ type GrantInput struct {
 	By string
 }
 
-// Grant gives the user traffic from the admin, or from the addon that acts in ctx. A user (or a pool) that ran out gets back
-// in at once: the nodes get the bigger quota.
+// Grant gives the user traffic from the admin, or from the addon that acts in ctx. A user (or a
+// pool) that ran out gets back in at once: the nodes get the bigger quota.
 func (s *Users) Grant(ctx context.Context, userID int64, in GrantInput) (db.TrafficGrant, error) {
 	in, err := checkGrantInput(in)
 	if err != nil {
