@@ -67,6 +67,9 @@ stand_ends() {
     nft list ruleset | head -n 300
     docker ps -a
     docker compose --project-directory "$STAND_ROOT" logs --tail 40
+    # Whom the proxy asks for names, and whom the server does.
+    cat /etc/docker/daemon.json
+    cat "$(docker inspect --format '{{.ResolvConfPath}}' mikan-egress-1)" /etc/resolv.conf /run/systemd/resolve/resolv.conf
     if [ "$mode" = host ]; then
       journalctl --no-pager -n 150 -u 'mikan-*'
     else
@@ -78,12 +81,13 @@ stand_ends() {
   exit "$status"
 }
 
-# without_userland_proxy sets this server's Docker as some admins have it, and as dind's is: a
-# published port is then a rule of the firewall alone.
-without_userland_proxy() {
+# docker_settings sets this server's Docker as some admins have it, and as dind's is: without the userland
+# proxy a published port is a rule of the firewall alone. Some of CI's machines name a DNS of their own
+# there. Every container gets it instead of the server's, and it knows nothing of the stand's zone.
+docker_settings() {
   mkdir -p /etc/docker
   settings=$(cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
-  printf '%s' "$settings" | jq '. + {"userland-proxy": false}' >/etc/docker/daemon.json
+  printf '%s' "$settings" | jq 'del(.dns) + {"userland-proxy": false}' >/etc/docker/daemon.json
   systemctl restart docker
 }
 
@@ -137,7 +141,7 @@ if [ "$mode" != dind ]; then programs=$(cd "$programs" && pwd); fi
 case "$mode" in
   host)
     [ "$(id -u)" = 0 ] || { echo 'run.sh --mode host changes the server it runs on: as root' >&2; exit 1; }
-    without_userland_proxy
+    docker_settings
     if [ "$ufw" = 1 ] && [ $# = 0 ]; then set -- -test.run "$under_ufw"; fi
     checks "$@" ;;
   dind)
