@@ -182,8 +182,8 @@ errors:
         ru: "Каталог или реестр отозвал эту версию или весь аддон. Поможет обновление на неотозванную версию не ниже min_safe_version"
         en: "The catalog or the registry revoked this version or the whole addon. An update to a version that is not revoked and not below min_safe_version helps"
       key_revoked:
-        ru: "Ключ издателя отозван. Установку можно только удалить; под новым ключом это новая установка с новым согласием"
-        en: "The publisher's key is revoked. The installation can only be removed; under a new key it is a new installation with a new consent"
+        ru: "Ключ издателя отозван. Установку можно только удалить; под новым ключом это новая установка с новым согласием. Официальный аддон возвращает обновление, подписанное новым ключом getmikan"
+        en: "The publisher's key is revoked. The installation can only be removed; under a new key it is a new installation with a new consent. An official addon comes back with an update signed by the new key of getmikan"
       outdated:
         ru: "Версия ниже min_safe_version каталога или реестра. Поможет обновление на версию не ниже неё"
         en: "The version is below min_safe_version of the catalog or the registry. An update to a version not below it helps"
@@ -291,7 +291,7 @@ errors:
   rate_limited:
     status: 429
     since: "3.0"
-    where: [addon_api, bot_proxy, ui_bundle]
+    where: [handshake, addon_api, bot_proxy, ui_bundle]
     headers: [Retry-After]
     retry: true
     text: {ru: "Слишком часто", en: "Too many requests"}
@@ -300,9 +300,9 @@ errors:
       en: "The installation hit the limit {limit}. Retry after Retry-After"
     value: limit
     note:
-      ru: "Значение — предел: например, rps и mutations — частота запросов (budgets.yaml), ui_bundle_uploads — загрузки бандла UI: у панели не больше двух разом, у установки одна, а после отказа в бандле (413, 422, оборванное тело) или сбоя панели при его записи (500) — пауза"
-      en: "The value is the limit: rps and mutations, for one, are the request rate (budgets.yaml), ui_bundle_uploads the uploads of UI bundles: at most two at a time for the panel and one for an installation, and a pause after a bundle is refused (413, 422, a body broken off) or the panel fails to save it (500)"
-    refs: ["§4.6", "§6.5", "§8.6"]
+      ru: "Значение — предел: например, rps и mutations — частота запросов (budgets.yaml), ui_bundle_uploads — загрузки бандла UI: у панели не больше двух разом, у установки одна, а после отказа в бандле (413, 422, оборванное тело) или сбоя панели при его записи (500) — пауза; grant_requests — просьбы о правах: одна на область раз в 7 дней; net_fetch — запросы net/fetch в пути: у установки не больше 8, у панели 64; verify_failures — неудачные проверки /verify: 10 в час на один секрет установки; sessions_per_minute — рукопожатия: 6 в минуту; pending_polls — ожидающие опросы очереди: 8 на установку; status_reports — отчёты о здоровье: один в 10 секунд"
+      en: "The value is the limit: rps and mutations, for one, are the request rate (budgets.yaml), ui_bundle_uploads the uploads of UI bundles: at most two at a time for the panel and one for an installation, and a pause after a bundle is refused (413, 422, a body broken off) or the panel fails to save it (500); grant_requests the requests for scopes: one for a scope in 7 days; net_fetch is the requests of net/fetch on their way: at most 8 for an installation and 64 for the panel; verify_failures the failed checks of /verify: 10 an hour for one secret of an installation; sessions_per_minute the handshakes: 6 a minute; pending_polls the waiting polls of the inbox: 8 for an installation; status_reports the reports of its status: one in 10 seconds"
+    refs: ["§4.6", "§4.8", "§6.5", "§8.6", "§9.3"]
   budget_exhausted:
     status: 429
     since: "3.0"
@@ -428,6 +428,156 @@ errors:
       en: "A KV batch answers about 1 MiB of values, and a get past that gets this code. Read those keys with a GET each"
     refs: ["§9.2"]
 
+  # --- net/fetch and secrets ---
+  egress_denied:
+    status: 403
+    since: "3.0"
+    where: [addon_api]
+    value: reason
+    values:
+      host:
+        ru: "Хоста нет в списке установки: его нет в egress манифеста, или админ ещё не одобрил хост из настроек. Так же отвечает IP-адрес вместо имени и любое закрытое имя вне списка"
+        en: "The host is not on the installation's list: egress of the manifest does not have it, or the admin has not approved a host from the settings yet. An IP address in place of a name and any closed name off the list get the same"
+      port:
+        ru: "Хост в списке есть, а этого порта у него нет: добавьте его в ports"
+        en: "The host is on the list, this port of it is not: add it to ports"
+      address:
+        ru: "Имя ведёт на закрытый адрес: частная сеть, loopback, метаданные облака, подсеть аддонов, этот сервер, нода или Telegram"
+        en: "The name leads to a closed address: a private network, loopback, a cloud's metadata, the addons' subnet, this server, a node or Telegram"
+      telegram:
+        ru: "Имя Telegram: в Telegram аддон ходит только через прокси Bot API"
+        en: "A name of Telegram: an addon reaches Telegram through the Bot API proxy alone"
+      panel:
+        ru: "Имя панели или ноды: к панели аддон ходит только через MIKAN_API"
+        en: "A name of the panel or of a node: an addon reaches the panel through MIKAN_API alone"
+      scheme:
+        ru: "Адрес не https"
+        en: "The address is not https"
+    retry: false
+    text: {ru: "Этот адрес закрыт для аддона", en: "This address is closed to the addon"}
+    hint:
+      ru: "Панель не отправила запрос ({reason}). Наружу аддон ходит только по https и только на хосты и порты из egress манифеста и из настроек, которые одобрил админ"
+      en: "The panel did not send the request ({reason}). An addon goes out over https alone, to the hosts and ports of the manifest's egress and of the settings the admin approved"
+    refs: ["§9.3", "§10.4"]
+  fetch_failed:
+    status: 502
+    since: "3.0"
+    where: [addon_api]
+    value: reason
+    values:
+      dns:
+        ru: "Имя не нашлось в DNS"
+        en: "The name was not found in DNS"
+      connect:
+        ru: "Хост не принял соединение или оборвал его"
+        en: "The host did not take the connection or broke it off"
+      tls:
+        ru: "Сертификат хоста не прошёл проверку, или TLS не согласовался"
+        en: "The host's certificate did not pass, or TLS was not agreed on"
+      too_large:
+        ru: "Ответ больше 1 МиБ после распаковки"
+        en: "The answer is over 1 MiB once unpacked"
+      encoding:
+        ru: "В запросе был секрет, а ответ сжат тем, чего панель не распаковывает: вымарать секрет в нём нельзя. Панель распаковывает gzip и deflate"
+        en: "The request had a secret and the answer is packed in a way the panel does not unpack, so the secret cannot be cut out of it. The panel unpacks gzip and deflate"
+    retry: false
+    text: {ru: "Запрос к хосту не удался", en: "The request to the host failed"}
+    hint:
+      ru: "Ответа хоста нет ({reason}). Хост мог получить запрос: повторяйте его, только если повтор безвреден"
+      en: "There is no answer of the host ({reason}). The host may have got the request: repeat it only when a repeat does no harm"
+    refs: ["§9.3"]
+  fetch_timeout:
+    status: 504
+    since: "3.0"
+    where: [addon_api]
+    retry: false
+    text: {ru: "Хост не ответил вовремя", en: "The host did not answer in time"}
+    hint:
+      ru: "Хост не ответил за timeout_ms (по умолчанию 10 секунд, не больше 30). Он мог получить запрос: повторяйте его, только если повтор безвреден"
+      en: "The host did not answer within timeout_ms (10 seconds unless set, at most 30). It may have got the request: repeat it only when a repeat does no harm"
+    refs: ["§9.3"]
+  secret_unknown:
+    status: 404
+    since: "3.0"
+    where: [addon_api]
+    value: secret
+    retry: false
+    text: {ru: "Такого секрета нет", en: "No such secret"}
+    hint:
+      ru: "Секрета {secret} нет в secrets манифеста той версии, которая сейчас работает"
+      en: "The manifest of the version that runs now has no secret {secret}"
+    refs: ["§9.3"]
+  secret_unset:
+    status: 409
+    since: "3.0"
+    where: [addon_api]
+    value: reason
+    values:
+      unset:
+        ru: "Админ не ввёл значение"
+        en: "The admin has not entered the value"
+      reenter:
+        ru: "Значение есть, но панель не может его расшифровать, например после восстановления копии на другом сервере. Админ видит у поля «введите заново»"
+        en: "There is a value, but the panel cannot decrypt it, such as after a backup restored on another server. The admin sees “enter it again” at the field"
+    retry: false
+    text: {ru: "Секрет не задан", en: "The secret is not set"}
+    hint:
+      ru: "У секрета нет значения, которым можно воспользоваться ({reason}). Его вводит админ на странице настроек аддона, после сохранения приходит settings.changed"
+      en: "The secret has no value to use ({reason}). The admin enters it on the addon's settings page; settings.changed comes after the save"
+    note:
+      ru: "Имя секрета пишет errors[0].message"
+      en: "errors[0].message names the secret"
+    refs: ["§9.3"]
+  secret_ref_only:
+    status: 403
+    since: "3.0"
+    where: [addon_api]
+    value: secret
+    retry: false
+    text: {ru: "Секрет доступен только по ссылке", en: "The secret is for use by reference only"}
+    hint:
+      ru: "Операция раскрыла бы значение секрета {secret}. Значение и /hmac есть только у секрета с delivery: value, equal в /verify — только у секрета без hosts. Подписывайте запросы через inject, а подпись вебхука проверяйте /verify"
+      en: "The operation would give the value of the secret {secret} away. The value and /hmac are only for a secret with delivery: value, equal of /verify only for one without hosts. Sign requests with inject and check a webhook's signature with /verify"
+    refs: ["§9.3"]
+  secret_host_denied:
+    status: 403
+    since: "3.0"
+    where: [addon_api]
+    value: secret
+    retry: false
+    text: {ru: "Секрет не для этого хоста", en: "The secret is not for this host"}
+    hint:
+      ru: "Хоста запроса нет в hosts секрета {secret}. Добавьте его туда; новый хост в hosts админ одобряет вместе с новой версией"
+      en: "The request's host is not in hosts of the secret {secret}. Add it there; the admin approves a new host in hosts with the new version"
+    refs: ["§9.3"]
+  inject_invalid:
+    status: 422
+    since: "3.0"
+    where: [addon_api]
+    value: pointer
+    retry: false
+    text: {ru: "Запрос не подходит под inject", en: "The request does not fit inject"}
+    hint:
+      ru: "{pointer} запроса net/fetch не подходит: аддон не заполняет место, куда inject манифеста подставляет секрет, и не ставит заголовки, которые ставит сама панель, а рядом с секретом по ссылке — и Range"
+      en: "{pointer} of the net/fetch request does not fit: the addon does not fill the place inject of the manifest puts the secret in, nor sets the headers the panel sets itself, nor Range next to a secret by reference"
+    note:
+      ru: "Значение — JSON-указатель в теле запроса, например /headers/Authorization, если аддон сам поставил заголовок секрета, /url, если путь начинается не с текста inject.path, или /body, если тело не того вида. Заголовки, которые ставит панель: Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive и Proxy-*"
+      en: "The value is a JSON pointer into the request's body, such as /headers/Authorization when the addon set the secret's header itself, /url when the path does not start with the text of inject.path, or /body when the body is of another kind. The headers the panel sets: Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive and Proxy-*"
+    refs: ["§9.3"]
+  secrets_unavailable:
+    status: 503
+    since: "3.0"
+    where: [admin]
+    retry: false
+    text: {ru: "Панель не может хранить секреты", en: "The panel cannot keep secrets"}
+    hint:
+      ru: "У панели нет ключа, которым она шифрует секреты аддонов: файла secrets/addon_master_key на сервере. Настройки без секретов сохраняются. Обновите mikan на сервере или восстановите каталог secrets из копии"
+      en: "The panel has no key to encrypt the addons' secrets with: the file secrets/addon_master_key on the server. Settings without secrets are saved. Update mikan on the server or restore the secrets directory from a backup"
+    note:
+      ru: "Аддон этого кода не видит: у него такие секреты — secret_unset с причиной reenter"
+      en: "The addon never sees this code: for it such secrets are secret_unset with the reason reenter"
+    refs: ["§9.3"]
+
   # --- install, host and bundle ---
   panel_outdated:
     status: 409
@@ -443,7 +593,7 @@ errors:
   host_outdated:
     status: 409
     since: "3.0"
-    where: [install]
+    where: [install, admin]
     value: feature
     retry: false
     text: {ru: "Хост не умеет нужного", en: "The host lacks a required feature"}
@@ -451,6 +601,20 @@ errors:
       ru: "Хосту нужна возможность {feature}: обновите mikan командой mikan update"
       en: "The host needs the {feature} feature: update mikan with mikan update"
     refs: ["§14.2", "§14.4"]
+  host_unknown:
+    status: 409
+    since: "3.0"
+    where: [admin]
+    headers: [Retry-After]
+    retry: true
+    text: {ru: "Хост ещё не доложил, что запустил", en: "The host has not reported what it runs"}
+    hint:
+      ru: "Панель ещё не знает, какую сборку аддона запустил хост: так бывает первые секунды после её перезапуска. Повторите после Retry-After; если не помогает, проверьте сервер командой mikan doctor"
+      en: "The panel does not know yet which build of the addon the host runs, as in the first seconds after its restart. Retry after Retry-After; if that does not help, check the server with mikan doctor"
+    note:
+      ru: "Так отвечает только одобрение обновления, у которого тот же образ, что у работающей версии: в прежней эпохе его права достались бы процессу, который хост запустил до одобрения"
+      en: "Only the approval of an update with the very image of the running version answers so: in the epoch before, its permissions would go to a process the host started before the approval"
+    refs: ["§11.5"]
   bundle_invalid:
     status: 422
     since: "3.0"
@@ -551,11 +715,11 @@ errors:
     retry: true
     text: {ru: "Каталог устарел", en: "Catalog is stale"}
     hint:
-      ru: "Срок свежести каталога или корня реестра либо источника истёк: новые установки и обновления закрыты, установленное работает. Повторите после Retry-After; если не помогает, проверьте время сервера"
-      en: "The freshness of the catalog or the root of the registry or source has expired: new installs and updates are closed, installed addons run. Retry after Retry-After; if that does not help, check the server's clock"
+      ru: "Срок свежести каталога или корня реестра либо источника истёк, или документ не удалось прочитать: новые установки и обновления закрыты, установленное работает. Повторите после Retry-After; если не помогает, проверьте время сервера и его доступ к сети"
+      en: "The freshness of the catalog or the root of the registry or source has expired, or the document could not be read: new installs and updates are closed, installed addons run. Retry after Retry-After; if that does not help, check the server's clock and its network access"
     note:
-      ru: "Значение — документ доверия, срок которого истёк: catalog_timestamp, catalog_index, community_index или source_index"
-      en: "The value names the trust document that expired: catalog_timestamp, catalog_index, community_index or source_index"
+      ru: "Значение — документ доверия, срок которого истёк или который не прочитан: catalog_timestamp, catalog_index, community_index или source_index"
+      en: "The value names the trust document that expired or was not read: catalog_timestamp, catalog_index, community_index or source_index"
     refs: ["§2.4"]
   ns_reserved:
     status: 403

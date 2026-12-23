@@ -25,7 +25,11 @@ const (
 )
 
 // goInitialisms keep Go's spelling of initialisms in generated names: CodeAPIUnsupported.
-var goInitialisms = map[string]string{"api": "API", "id": "ID", "kv": "KV", "pii": "PII", "totp": "TOTP", "url": "URL"}
+var goInitialisms = map[string]string{
+	"api": "API", "cli": "CLI", "dns": "DNS", "ech": "ECH", "hmac": "HMAC", "id": "ID", "iid": "IID", "json": "JSON", "kv": "KV",
+	"nft": "NFT", "ok": "OK", "oom": "OOM", "pii": "PII", "sha1": "SHA1", "sha256": "SHA256", "sha512": "SHA512", "sni": "SNI", "tls": "TLS",
+	"totp": "TOTP", "uid": "UID", "url": "URL",
+}
 
 func init() { register(target{name: "addonauth", render: renderAddonAuth}) }
 

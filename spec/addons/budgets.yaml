@@ -1,7 +1,8 @@
 # Бюджеты прав аддонов (§4.6): единица, окно, умолчание, максимум и к чему применяется.
 # Умолчания — из §4.6. Максимумы с пометкой «предложение» в спецификации не заданы и ждут решения владельца.
 # window: 1s, 1m, 1h, 1d — фиксированное окно (строка addon_budget_use с window_start); null — квота или граница без окна.
-# counter: memory — частота в памяти панели на установку и эпоху; tx — условный UPDATE в транзакции действия; size — занятый объём.
+# counter: memory — частота в памяти панели на установку и эпоху; tx — условный UPDATE в транзакции действия; size — занятый объём;
+# meter — счёт того, что уже прошло: байты туннеля заранее неизвестны, поэтому предел превышается на то, что успело пройти до обрыва.
 format: 1
 budgets:
   rps:
@@ -197,10 +198,14 @@ budgets:
   egress_mib_per_day:
     unit: MiB
     window: 1d
-    counter: tx
+    counter: meter
     default: {community: 256, local: 256, official: 1024, verified: 1024}
     max: 10240  # предложение
     applies: [egress, net/fetch]
+    # Одна книга на прокси и net/fetch, сутки UTC.
+    note:
+      ru: "байты соединений в обе стороны вместе с TLS за сутки UTC; прокси и net/fetch тратят один бюджет. На исчерпании открытые туннели рвутся: сверх предела проходит только то, что успело пройти до обрыва"
+      en: "the bytes of connections both ways with TLS in a UTC day; the proxy and net/fetch spend one budget. When it runs out open tunnels are cut: only what passed before the cut goes over the limit"
 
   kv_mib:
     unit: MiB

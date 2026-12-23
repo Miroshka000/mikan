@@ -13,6 +13,11 @@ var areaTitles = map[string]string{
 	"network":  "Маршрутизация и сеть",
 	"nodes":    "Ноды и инбаунды",
 	"settings": "Настройки и система",
+
+	"addon_devmode":  "Аддоны v3: режим разработчика и просьбы прав",
+	"addon_pages":    "Аддоны v3: страницы в админке",
+	"addon_settings": "Аддоны v3: настройки",
+	"addon_installs": "Аддоны v3: установки, их права и состояния",
 }
 
 //nolint:gosec // G101 reads the reason code admin_credentials as a secret; these are never.yaml codes and their titles.
@@ -43,7 +48,7 @@ var objectSources = map[string]string{"path": "пути", "query": "запрос
 
 func operationsPage(c *addonspec.Contract) string {
 	p := newPage("Справочник: операции API",
-		"Каждая операция /api/v1 панели для аддонов v3: какая область её открывает или почему она закрыта для аддонов всегда. Операции аккаунта собеседника, держателя бота, сессии и очереди с примерами ответов.")
+		"Каждая операция /api/v1 панели для аддонов v3: какая область её открывает или почему она закрыта для аддонов всегда. Операции аккаунта собеседника, держателя бота, сессии, очереди, запросов наружу и секретов с примерами ответов.")
 	ops := c.AllOperations()
 	never := 0
 	for _, op := range ops {
@@ -51,8 +56,8 @@ func operationsPage(c *addonspec.Contract) string {
 			never++
 		}
 	}
-	p.para("Первая часть страницы — операции, которые появляются в v3 только для аддонов: аккаунт собеседника, бот, сессия, очередь, настройки, KV и алерты. Вторая — операции панели, которые есть и у админки, с областью или причиной закрытия. Полную схему запросов и ответов по гранту своей установки отдаёт `GET /api/v1/addon/openapi.json`.")
-	p.para("Колонка «Считается» — в какие пределы частоты входит вызов: `rps` — все запросы установки, `mutations` — изменяющие. Вызовы самого протокола (рукопожатие, очередь, настройки, отчёт о здоровье) входят только в `rps`. Пределы — в [справочнике бюджетов](/mikan/addons-v3/reference/budgets/).")
+	p.para("Первая часть страницы — операции, которые появляются в v3 только для аддонов: аккаунт собеседника, бот, сессия, очередь, настройки, KV, алерты, запросы наружу и секреты. Вторая — операции панели, которые есть и у админки, с областью или причиной закрытия. Полную схему запросов и ответов по гранту своей установки отдаёт `GET /api/v1/addon/openapi.json`.")
+	p.para("Колонка «Считается» — в какие пределы частоты входит вызов: `rps` — все запросы установки, `mutations` — изменяющие. Вызовы самого протокола (рукопожатие, очередь, настройки, отчёт о здоровье) и вызовы, которые ничего в панели не меняют (`net/fetch` и секреты), входят только в `rps`. Пределы — в [справочнике бюджетов](/mikan/addons-v3/reference/budgets/).")
 	addonAPI(p, c.AddonAPI)
 	p.heading("Операции панели")
 	p.para(fmt.Sprintf("Всего операций: %d. Открыты по области: %d. Закрыты для любых аддонов, включая официальные: %d. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.", len(ops), len(ops)-never, never))
@@ -116,9 +121,9 @@ func addonAPI(p *page, f addonspec.AddonAPIFile) {
 }
 
 // counted names the rate limits a call counts in: every call counts in rps, a change also in
-// mutations, but not a call of the protocol itself.
+// mutations, but not a call of the protocol itself nor one that changes nothing in the panel.
 func counted(op addonspec.AddonAPIOperation) string {
-	if op.Method == "GET" || op.Rate == addonspec.RateProtocol {
+	if op.Method == "GET" || op.Rate != "" {
 		return "`rps`"
 	}
 	return "`rps`, `mutations`"
@@ -133,6 +138,9 @@ func addonAPIExample(p *page, op addonspec.AddonAPIOperation) {
 		target += "?" + op.Query
 	}
 	p.b.WriteString("\n### " + code(target) + "\n")
+	if op.Item == addonspec.ItemOptional {
+		p.para("Необязательный заголовок `Mikan-Item` — id элемента `configure`, который аддон сейчас проверяет: с ним видны секреты, которые админ ввёл в форму и ещё не сохранил.")
+	}
 	if op.Request.Kind != 0 {
 		p.para("Тело запроса:")
 		p.json(&op.Request)

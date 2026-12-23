@@ -40,6 +40,12 @@ type Grant struct {
 	Secrets            []Secret
 	// SettingsExtensions are the extensions the settings fields use, such as x-mikan-egress.
 	SettingsExtensions []string
+	// SettingsPorts are the ports x-mikan-egress opens a host the admin enters on, by the field it is
+	// entered in, and SettingsLinks the fields with x-mikan-links. A field is its JSON pointer below
+	// the properties of the form: crm, mail/properties/imap inside an object, boxes/items/properties/imap
+	// in the objects of an array.
+	SettingsPorts map[string][]int
+	SettingsLinks []string
 	// Contributes are the contributions that work, by path of contributes (bot.commands,
 	// ui.pages, events.subscribe and so on); one the panel does not run is in Inactive instead.
 	Contributes []string

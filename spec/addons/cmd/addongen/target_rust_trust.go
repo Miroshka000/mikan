@@ -50,7 +50,7 @@ func writeRustTrust(b *bytes.Buffer, t addonspec.TrustFile) error {
 	}
 	fmt.Fprintf(b, "\n/// The DER of a key before its 32 raw bytes.\n")
 	b.WriteString(rustItems(fmt.Sprintf("pub const KEY_SPKI_PREFIX: [u8; %d] =", len(der)), "[", "]", false, bytesLit...))
-	fmt.Fprintf(b, "\n/// The tolerance for the server's clock when `expires` or `at` is checked.\npub const CLOCK_SKEW_SECS: u64 = %d;\n", t.ClockSkewS)
+	fmt.Fprintf(b, "\n/// The tolerance for the server's clock when `expires`, `at` or the `seq` of the catalog's\n/// freshness is checked.\npub const CLOCK_SKEW_SECS: u64 = %d;\n", t.ClockSkewS)
 	return writeRustTrustDocuments(b, t.Documents)
 }
 

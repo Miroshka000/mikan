@@ -1,8 +1,9 @@
 // Package addonspec is the addon protocol v3 contract: scopes, field classes, events,
 // extension points, operations, budgets, errors, the Bot API methods of the bot holder, the
-// capabilities of the panel and the SDK, the inbox and the documents of trust. The YAML and
-// JSON Schema files next to this one are the only source; generators and checks read them
-// through Load, which refuses unknown keys so a typo cannot silently drop a rule.
+// capabilities of the panel and the SDK, the inbox, the documents of trust, the files the panel
+// and the host exchange and an addon's way out. The YAML and JSON Schema files next to this one
+// are the only source; generators and checks read them through Load, which refuses unknown keys
+// so a typo cannot silently drop a rule.
 package addonspec
 
 import (
@@ -39,6 +40,8 @@ type Contract struct {
 	Features     FeaturesFile
 	Inbox        InboxFile
 	Trust        TrustFile
+	Host         HostFile
+	Egress       EgressFile
 	Bridge       BridgeFile
 	BotMethods   BotMethodsFile
 	Telegram     OfficialAddonFile
@@ -273,8 +276,20 @@ type AddonAPIArea struct {
 	Operations []AddonAPIOperation `yaml:"operations"`
 }
 
-// RateProtocol marks a call of the protocol itself: it counts in rps, never in mutations (§6.5).
-const RateProtocol = "protocol"
+// Rates of an addon-only operation. One without a rate counts by its method: a GET in rps alone,
+// any other in mutations too.
+const (
+	// RateProtocol marks a call of the protocol itself: it counts in rps, never in mutations (§6.5).
+	RateProtocol = "protocol"
+	// RateRead marks a call that changes nothing in the panel though its method is no GET, such as
+	// net/fetch: it counts in rps, never in mutations, and takes no Idempotency-Key.
+	RateRead = "read"
+)
+
+// ItemOptional is the Item of an operation that takes the header Mikan-Item: the id of the inbox
+// item the addon makes the call for. The call then sees the secrets the admin has entered in the
+// form that item checks and not saved yet (§12.5).
+const ItemOptional = "optional"
 
 // AddonAPIOperation is one addon-only operation with example bodies.
 type AddonAPIOperation struct {
@@ -285,6 +300,7 @@ type AddonAPIOperation struct {
 	Object      *ObjectRef `yaml:"object"`
 	Interaction string     `yaml:"interaction"`
 	Idempotency string     `yaml:"idempotency"`
+	Item        string     `yaml:"item"`
 	Rate        string     `yaml:"rate"`
 	Ru          string     `yaml:"ru"`
 	Query       string     `yaml:"query"`
@@ -919,6 +935,8 @@ func LoadFS(fsys fs.FS) (*Contract, error) {
 		"features.yaml":          &c.Features,
 		"inbox.yaml":             &c.Inbox,
 		"trust.yaml":             &c.Trust,
+		"host.yaml":              &c.Host,
+		"egress.yaml":            &c.Egress,
 		"bridge.yaml":            &c.Bridge,
 		"bot_methods.yaml":       &c.BotMethods,
 		"official/telegram.yaml": &c.Telegram,
