@@ -10,7 +10,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"mikan/internal/panel/addons/bot/rules"
 	"mikan/internal/panel/addons/credscan"
 )
 
@@ -50,15 +49,7 @@ const (
 	miniAppPath = "/tg"
 )
 
-var (
-	happLink = regexp.MustCompile(`(?i)happ://crypt`)
-	// scheme begins an address; JSON may write its slashes escaped.
-	scheme = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*:(?://|\\/\\/)`)
-	// importPage is the panel's page that opens a subscription in an app (part 7.15).
-	importPage = regexp.MustCompile(`^https?://[^?#]*\?(?:[^#]*&)?import=([a-z0-9_-]{1,32})(?:[&#]|$)`)
-	// afterStart is the space between /start and what is said with it, at the end of a text.
-	afterStart = regexp.MustCompile(`(?:^|\s)/start(?:@[A-Za-z0-9_]+)?(\s+)$`)
-)
+var happLink = regexp.MustCompile(`(?i)happ://crypt`)
 
 // span is a piece of a string to cut out, by its bytes, and what to put there.
 type span struct {
@@ -116,129 +107,86 @@ func apart(spans []span) []span {
 func (f finder) secrets(s string, layers int, inBase64 bool) []span {
 	var out []span
 	for start, end := range runs(s) {
-		run := s[start:end]
-		for _, found := range f.inRun(run, layers, inBase64) {
-			out = append(out, span{start + found.start, start + found.end, found.with})
+		r := newRun(s[start:end])
+		found := f.inRun(r, layers, inBase64)
+		for from, to := range f.linkCodes(r.text) {
+			found = append(found, r.code(s[:start], from, to))
 		}
-		for from, to := range f.linkCodes(run) {
-			out = append(out, codeSpan(s, start, end, from, to))
+		for _, in := range found {
+			out = append(out, span{start + in.start, start + in.end, in.with})
 		}
 	}
 	return out
 }
 
 // inRun finds the subscriptions' addresses and tokens in a run of an address's characters.
-func (f finder) inRun(run string, layers int, inBase64 bool) []span {
+func (f finder) inRun(r *run, layers int, inBase64 bool) []span {
 	var out []span
-	if at := happLink.FindStringIndex(run); at != nil {
-		start, end := address(run, at[0], trimmed(run, at[1]))
+	if at := happLink.FindStringIndex(r.text); at != nil {
+		start, end := r.address(at[0], r.trimmed(at[1]))
 		out = append(out, span{start, end, placeholderHapp})
 	}
-	for from, to := range words(run) {
-		if f.judge.token(run[from:to]) {
-			out = append(out, linkSpan(run, from, to))
+	for from, to := range words(r.text) {
+		if f.judge.token(r.text[from:to]) {
+			out = append(out, r.link(from, to))
 		}
 	}
-	out = append(out, f.inPath(run)...)
-	for from, to := range credscan.SignedTokens(run) {
-		if f.judge.signed(run[from:to]) {
-			out = append(out, linkSpan(run, from, to))
+	out = append(out, f.inPath(r)...)
+	for from, to := range credscan.SignedTokens(r.text) {
+		if f.judge.signed(r.text[from:to]) {
+			out = append(out, r.link(from, to))
 		}
 	}
 	if layers == 0 {
 		return out
 	}
-	return append(out, f.encoded(run, layers, inBase64)...)
+	return append(out, f.encoded(r, layers, inBase64)...)
 }
 
 // inPath finds what the parts of an address's path give away in a run: the path of the panel's
 // subscriptions and the tokens of imported links.
-func (f finder) inPath(run string) []span {
+func (f finder) inPath(r *run) []span {
 	var out []span
-	for from, to := range segments(run) {
-		part := run[from:to]
+	for from, to := range segments(r) {
+		part := r.text[from:to]
 		if decoded, ok := credscan.PercentDecoded(part); ok {
 			part = decoded // 3x-ui's admin may have put a space into one
 		}
 		if f.judge.path(part) {
-			if own, ok := ownSpan(run, from, to); ok {
+			if own, ok := r.own(from, to); ok {
 				out = append(out, own)
 			}
 		}
-		if f.judge.segment(run[:from], part) {
-			out = append(out, linkSpan(run, from, to))
+		if f.judge.segment(r.text[:from], part) {
+			out = append(out, r.link(from, to))
 		}
 	}
 	return out
 }
 
 // encoded finds what a run holds escaped or in base64, by reading it decoded once more.
-func (f finder) encoded(run string, layers int, inBase64 bool) []span {
+func (f finder) encoded(r *run, layers int, inBase64 bool) []span {
 	var out []span
 	hidden := func(from, to int, decoded string, inBase64 bool) {
 		if found := f.secrets(decoded, layers-1, inBase64); len(found) > 0 {
-			start, end := address(run, from, to)
+			start, end := r.address(from, to)
 			out = append(out, span{start, end, cmp.Or(found[0].with, startCommand)})
 		}
 	}
-	if decoded, ok := credscan.PercentDecoded(run); ok {
-		hidden(0, trimmed(run, 0), decoded, inBase64)
+	if decoded, ok := credscan.PercentDecoded(r.text); ok {
+		hidden(0, r.trimmed(0), decoded, inBase64)
 	}
-	if strings.Contains(run, `\/`) {
-		hidden(0, trimmed(run, 0), strings.ReplaceAll(run, `\/`, "/"), inBase64)
+	if strings.Contains(r.text, `\/`) {
+		hidden(0, r.trimmed(0), strings.ReplaceAll(r.text, `\/`, "/"), inBase64)
 	}
 	if inBase64 {
-		for from, to := range runsOf(run, isBase64) {
-			if decoded, ok := fromBase64(run[from:to]); ok {
+		for from, to := range runsOf(r.text, isBase64) {
+			if decoded, ok := fromBase64(r.text[from:to]); ok {
 				hidden(from, to, decoded, false)
 			}
 		}
 	}
 	return out
-}
-
-// linkSpan is the address around a token, or the token alone where it stands so.
-func linkSpan(run string, from, to int) span {
-	start, end := address(run, from, to)
-	with := placeholderLink
-	if app := importPage.FindStringSubmatch(run[start:end]); app != nil {
-		with = "{{mikan:import:" + app[1] + "}}"
-	}
-	return span{start, end, with}
-}
-
-// ownSpan is the address around the path of the panel's subscriptions, whatever its host is: the
-// Mini App's, or any other with a path long enough to be a secret; behind a shorter one only
-// tokens are looked for.
-func ownSpan(run string, from, to int) (out span, ok bool) {
-	start, end := address(run, from, to)
-	if behind, ok := strings.CutPrefix(run[to:end], miniAppPath); ok && (behind == "" || strings.ContainsRune(partEnds, rune(behind[0]))) {
-		with := placeholderApp
-		if _, anchor, _ := strings.Cut(behind, "#"); rules.Placeholders["mini_app"].Anchor.MatchString(anchor) {
-			with = "{{mikan:mini_app#" + anchor + "}}"
-		}
-		return span{start, end, with}, true
-	}
-	return linkSpan(run, from, to), to-from >= credscan.MinSubPath
-}
-
-// address is the address a piece of a run is in: from its scheme, the first of the run as one
-// address may carry another, or without one from the start of the run, to the run's end. A piece
-// with nothing of an address before it stands alone.
-func address(run string, from, to int) (start, end int) {
-	if at := scheme.FindStringIndex(run[:to]); len(at) > 0 && at[0] < from {
-		return at[0], trimmed(run, to)
-	}
-	if strings.ContainsAny(run[:from], "/?") {
-		return 0, trimmed(run, to)
-	}
-	return from, to
-}
-
-// trimmed is the end of the run without the punctuation of the sentence it is in, not before
-// least.
-func trimmed(run string, least int) int {
-	return max(least, len(strings.TrimRight(run, SentenceEnd)))
 }
 
 // EndsValue: rest, what a text has right behind a value the panel puts in, does not go on with its
@@ -264,16 +212,6 @@ func (f finder) linkCodes(run string) iter.Seq2[int, int] {
 			}
 		}
 	}
-}
-
-// codeSpan is what goes with a code at from to to of the run s[start:end]: behind /start the
-// code with the space before it, elsewhere the address around it or the code alone for /start.
-func codeSpan(s string, start, end, from, to int) span {
-	if at := afterStart.FindStringSubmatchIndex(s[:start+from]); at != nil {
-		return span{at[2], start + to, ""}
-	}
-	from, to = address(s[start:end], from, to)
-	return span{start + from, start + to, startCommand}
 }
 
 // words yields the words of a run a token could be: whole, without the "_" and "-" a markup may
@@ -324,18 +262,18 @@ func marked(word string) iter.Seq2[int, int] {
 }
 
 // segments yields what stands in a run between a "/" and what ends a part of a path.
-func segments(run string) iter.Seq2[int, int] {
+func segments(r *run) iter.Seq2[int, int] {
 	return func(yield func(from, to int) bool) {
-		for i := range len(run) {
-			if run[i] != '/' {
+		for i := range len(r.text) {
+			if r.text[i] != '/' {
 				continue
 			}
 			from := i + 1
 			var to int
-			if n := strings.IndexAny(run[from:], partEnds); n >= 0 {
+			if n := strings.IndexAny(r.text[from:], partEnds); n >= 0 {
 				to = from + n
 			} else {
-				to = trimmed(run, from)
+				to = r.trimmed(from)
 			}
 			if to > from && to-from <= maxToken && !yield(from, to) {
 				return
