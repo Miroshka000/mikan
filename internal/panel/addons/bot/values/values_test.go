@@ -249,7 +249,7 @@ func TestLength(t *testing.T) {
 			t.Errorf("%d of %d: %v", c.before, c.field.Max, err)
 		}
 		if !c.ok {
-			refused(t, "too long", err, addonauth.CodeMessageTooLong)
+			_ = refused(t, "too long", err, addonauth.CodeMessageTooLong)
 		}
 	}
 }
@@ -269,11 +269,11 @@ func TestWhole(t *testing.T) {
 	}
 	for _, anchor := range []string{"promocodes?tgWebAppData=x", "tgWebAppData=x", "a&b=c", "%3Fa", "a%26b", "a#b", "", "A", "a\n", strings.Repeat("a", 33)} {
 		_, _, err := values.Whole("{{mikan:mini_app#"+anchor+"}}", mini)
-		refused(t, "anchor "+anchor, err, addonauth.CodePlaceholderDenied)
+		_ = refused(t, "anchor "+anchor, err, addonauth.CodePlaceholderDenied)
 	}
 	for _, value := range []string{"https://acme.dev/?{{mikan:sub_link}}", "{{mikan:sub_link}} ", "{{mikan:sub_link}}{{mikan:sub_link}}", "{{mikan:sub_link", "{{mikan:happ_link}}", "{{mikan:mini_app}}", "{{mikan:miniapp:shop}}"} {
 		_, _, err := values.Whole(value, button)
-		refused(t, value, err, addonauth.CodePlaceholderDenied)
+		_ = refused(t, value, err, addonauth.CodePlaceholderDenied)
 	}
 	if _, ok, err := values.Whole("https://acme.dev", button); ok || err != nil {
 		t.Errorf("an address of the addon's: %v %v", ok, err)
