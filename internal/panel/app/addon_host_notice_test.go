@@ -28,6 +28,7 @@ func TestAddonHostText(t *testing.T) {
 	unknown.Failure = v3auth.StartFailure{Code: "moon<phase>"}
 	again := v3host.Notice{Kind: v3host.NoticeStartFailed, IID: "subs", Version: "1.4.0",
 		Failure: v3auth.StartFailure{Version: "1.4.0", Code: v3host.CodeNoHandshake, Error: "no handshake in 60 s, twice"}}
+	lost := v3host.Notice{Kind: v3host.NoticeIsolationLost, Failure: v3auth.StartFailure{Error: "nft: <no>"}, Of: "5"}
 	for _, c := range []struct {
 		name, lang string
 		notice     v3host.Notice
@@ -65,6 +66,12 @@ func TestAddonHostText(t *testing.T) {
 		{"an addon that did not start again", "en", again, "⚠️ <b>An addon did not start again and is stopped</b>\nAddon: subs, version 1.4.0\n" +
 			"Reason: The build started and did not shake hands in time.\nThe server says: <code>no handshake in 60 s, twice</code>\n" +
 			"Its permissions and data are intact. The addon can be started again on its page."},
+		{"a bridge without its tables", "ru", lost, "⛔ <b>Сеть аддонов не изолирована, аддоны остановлены</b>\n" +
+			"На сервере пропали правила nftables, которые отделяют аддоны друг от друга и от сервера, и вернуть их не удалось. " +
+			"Сервер остановил все контейнеры аддонов. Права и данные целы.\nСообщение сервера: <code>nft: &lt;no&gt;</code>\n" +
+			"Что не так с nftables, покажет mikan doctor на сервере. Когда правила вернутся, аддоны запустятся сами."},
+		{"a bridge whose tables are back", "en", v3host.Notice{Kind: v3host.NoticeIsolationBack, Of: "9"},
+			"✅ <b>The addons' network is isolated again</b>\nThe nftables rules are in place, and the server starts the stopped addons again."},
 		{"a reason of a newer host", "ru", unknown, "⚠️ <b>Обновление аддона не запустилось</b>\nАддон: subs, версия 1.5.0\n" +
 			"Причина: moon&lt;phase&gt;.\nСервер возвращает прежнюю версию: 1.4.0."},
 	} {

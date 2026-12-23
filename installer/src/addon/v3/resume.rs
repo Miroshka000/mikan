@@ -61,7 +61,7 @@ fn raise_one(runner: &mut Runner, iid: &str, container: Option<&Container>, say:
         return Ok(false);
     }
     if entry.runtime == Some(RuntimeType::External) {
-        runner.reissue(iid, say);
+        runner.reissue(iid, holds_bot(&entry), say);
         return Ok(true);
     }
     let up = container.is_some_and(|container| container.running && container.epoch == entry.epoch);
@@ -83,13 +83,18 @@ pub fn down(say: &mut dyn FnMut(&str)) {
     }
 }
 
-/// Stops the containers of addons v3 and takes them away; nothing else of the server is changed.
+/// Stops the containers of addons v3 and takes them away; nothing else of the server is changed. One that
+/// does not stop in time is killed, and what counts in the end is that it is gone.
 pub fn take_down(engine: &dyn Engine) -> Result<()> {
     let containers = engine.inspect()?;
     let iids: Vec<&str> = containers.iter().map(|container| container.iid.as_str()).collect();
     let mut faults = Faults::default();
-    for (iid, e) in at_once(&iids, |iid| engine.stop(iid, STOP_GRACE).and_then(|()| engine.rm(iid))) {
-        faults.take::<()>(Err(e.context(format!("stop {iid}"))));
+    let take_away = |iid: &str| {
+        let _ = engine.stop(iid, STOP_GRACE).or_else(|_| engine.kill(iid));
+        engine.rm(iid)
+    };
+    for (iid, e) in at_once(&iids, take_away) {
+        faults.take::<()>(Err(e.context(format!("take {iid} away"))));
     }
     faults.settle()
 }
@@ -365,11 +370,19 @@ mod tests {
     fn every_container_is_taken_down() {
         let (stand, ..) = with_two("down");
         let state = stand.state();
-        stand.docker.fail("stop crm", 1, "Cannot connect to the Docker daemon");
+        stand.docker.fail("rm crm", 1, "Cannot connect to the Docker daemon");
         let e = format!("{:#}", take_down(&stand.docker).unwrap_err());
-        assert_eq!((e.as_str(), stand.docker.containers()), ("stop crm: Cannot connect to the Docker daemon", vec!["crm 1 up".to_owned()]));
+        let left = vec!["crm 1 ended".to_owned()];
+        assert_eq!((e.as_str(), stand.docker.containers()), ("take crm away: Cannot connect to the Docker daemon", left));
         take_down(&stand.docker).unwrap();
         assert_eq!((stand.docker.containers(), stand.state(), stand.time.passed() < Duration::from_secs(1)), (vec![], state, true));
         take_down(&stand.docker).unwrap();
+        // one that does not stop in time is killed, and goes even where neither is told to have worked
+        for fails in [&["stop crm"][..], &["stop crm", "kill crm"]] {
+            stand.run(raise).unwrap();
+            fails.iter().for_each(|call| stand.docker.fail(call, 1, "it did not answer in time"));
+            take_down(&stand.docker).unwrap();
+            assert!(stand.docker.containers().is_empty(), "{fails:?}");
+        }
     }
 }

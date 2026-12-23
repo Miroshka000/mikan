@@ -151,7 +151,11 @@ impl Engine for Dock {
     }
 
     fn kill(&self, iid: &str) -> Result<()> {
-        panic!("nothing here kills {iid}");
+        if self.there().containers.get(iid).is_some_and(|container| container.running) {
+            self.call(format!("kill {iid}"))?;
+            self.change(iid, |container| container.running = false);
+        }
+        Ok(())
     }
 
     fn rm(&self, iid: &str) -> Result<()> {

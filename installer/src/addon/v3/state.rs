@@ -41,6 +41,15 @@ pub struct FileKeys {
     want_gen: Value,
 }
 
+impl FileKeys {
+    /// The external processes that have an owner, each with that.
+    pub(super) fn owners(&self) -> impl Iterator<Item = (String, String)> {
+        let owner = |entry: &Value| entry.get("owner")?.as_str().filter(|owner| !owner.is_empty()).map(str::to_owned);
+        let installs = self.installs.as_object().into_iter().flatten().filter(|(iid, _)| valid_id(iid));
+        installs.filter(|(_, entry)| is_external(entry)).filter_map(move |(iid, entry)| Some((iid.clone(), owner(entry)?)))
+    }
+}
+
 /// The state at hand: load gives it, alloc and its holder change it, save writes it.
 #[derive(Debug)]
 pub struct HostState {
@@ -140,6 +149,9 @@ impl HostState {
                 bail!("the state of the addon {iid:?} is not written: another one has its address, {}", entry.addr);
             }
             self.floor.raise(iid, entry.epoch);
+            if entry.runtime == Some(RuntimeType::Container) {
+                self.floor.forget_owner(iid);
+            }
             self.unsound.remove(iid);
         }
         Ok(())
@@ -202,11 +214,11 @@ pub(super) fn addresses(root: &Path) -> Result<BTreeMap<String, Ipv4Addr>> {
 /// The installations that are processes of the admin's by the state in the file, for a stop: it has
 /// no container of theirs to end.
 pub(super) fn externals(root: &Path) -> Result<BTreeSet<String>> {
-    let is_external = |entry: &Value| {
-        let runtime = entry.get("runtime").and_then(|runtime| RuntimeType::deserialize(runtime).ok());
-        runtime == Some(RuntimeType::External)
-    };
     Ok(installs_in(&raw(root)?).filter(|(_, entry)| is_external(entry)).map(|(iid, _)| iid.clone()).collect())
+}
+
+fn is_external(entry: &Value) -> bool {
+    entry.get("runtime").and_then(|runtime| RuntimeType::deserialize(runtime).ok()) == Some(RuntimeType::External)
 }
 
 fn installs_in(file: &Value) -> impl Iterator<Item = (&String, &Value)> {

@@ -16,6 +16,7 @@ use crate::config::Kind;
 use crate::ops::Install;
 use crate::{DIR, release, system};
 
+mod old;
 mod runner;
 mod scripts;
 

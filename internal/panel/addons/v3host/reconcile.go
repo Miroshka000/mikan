@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,6 +52,9 @@ type Reconciler struct {
 	log    *slog.Logger
 	// first are the changes of First that Run has yet to follow.
 	first []change
+	// cutOff: the admin was told that the containers are stopped for want of the bridge's isolation, and
+	// not yet that it is back.
+	cutOff bool
 }
 
 // change is what one word of the host's changed of an installation: nothing, when done says so.
@@ -81,6 +85,7 @@ func (r *Reconciler) First(ctx context.Context) error {
 // Settle takes in what the host says now and tells of it outside the database. An error is of what the
 // database did not take, which the next Settle takes in.
 func (r *Reconciler) Settle(ctx context.Context) error {
+	r.tellIsolation(ctx)
 	changes, err := r.takeIn(ctx)
 	r.follow(ctx, changes)
 	return err
@@ -112,6 +117,30 @@ func (r *Reconciler) Run(ctx context.Context) {
 		case <-again:
 		}
 	}
+}
+
+// tellIsolation tells the admin that the host has stopped every container, as it cannot put the tables of
+// the bridge back, and once more when they are. No state changes for it: the installations are to run,
+// and the host starts them again by itself. A panel that starts over in between tells it anew.
+func (r *Reconciler) tellIsolation(ctx context.Context) {
+	said := r.host.reader.said.Load()
+	h := said.freshHealth()
+	if h == nil {
+		return
+	}
+	lost, known := h.isolationLost(said.state)
+	if !known || lost == r.cutOff {
+		return
+	}
+	r.cutOff = lost
+	notice := Notice{Kind: NoticeIsolationBack, Of: strconv.FormatInt(h.At.UnixMilli(), 10)}
+	if lost {
+		notice.Kind, notice.Failure.Error = NoticeIsolationLost, spec.CleanLine(h.Net.Error, outcomeErrorMax)
+		r.log.Error("addons v3: the bridge of the addons is not isolated, and the host has stopped them all", "why", notice.Failure.Error)
+	} else {
+		r.log.Info("addons v3: the bridge of the addons is isolated again")
+	}
+	r.notify(ctx, notice)
 }
 
 // takeIn takes in what the host says now and gives the changes made, those before an error too: each is
@@ -298,13 +327,17 @@ func (s hostState) failedStart(w v3store.Wanted) (v3auth.FailedStart, bool) {
 		return v3auth.FailedStart{}, false
 	}
 	refused := last.State == OutcomeRefused
-	status := s.status[w.IID]
-	runsOn := !w.Update && (status == StatusRunning || status == StatusStarting)
+	runsOn := !w.Update && s.toRun(w.IID)
 	if refused && (runsOn || !w.Run && last.Code == CodeWantInvalid) {
 		return v3auth.FailedStart{}, false
 	}
 	return v3auth.FailedStart{Rev: last.Rev, ManifestSHA256: last.ManifestSHA256, Refused: refused, StartFailure: v3auth.StartFailure{
 		Version: w.Build.Version, Code: spec.CleanLine(last.Code, outcomeCodeMax), Error: spec.CleanLine(last.Error, outcomeErrorMax)}}, true
+}
+
+// toRun: the host runs iid, or a start of it is on its way.
+func (s hostState) toRun(iid string) bool {
+	return s.status[iid] == StatusRunning || s.status[iid] == StatusStarting
 }
 
 // startedSince: the start the state of iid tells of came after the stop of mark, which the panel asked

@@ -198,9 +198,13 @@ fn save_state(s: &mut State) -> Result<()> {
 /// The one place that writes the state, of every protocol: root's copy below root first, then the
 /// panel's, which holds the tokens it calls adapters with. The keys of addons v3 are written
 /// only where their switch is on: a server it was turned off on, or one that restored the
-/// state of another, tells the panel of no addon and no feature it does not have.
+/// state of another, tells the panel of no addon and no feature it does not have. Root alone keeps
+/// who had the credentials of the admin's own processes, for when the switch is on again.
 fn save_in(root: &Path, s: &mut State) -> Result<()> {
     if s.v3 != v3::state::FileKeys::default() && !v3::enabled(&Config::load(root)?) {
+        if let Err(e) = v3::alloc::keep_owners(root, &s.v3) {
+            crate::warn(&format!("mikan: the external addons need mikan addon credentials once addons v3 are on again: {e:#}"));
+        }
         s.v3 = v3::state::FileKeys::default();
     }
     s.host_version = crate::version().to_owned();

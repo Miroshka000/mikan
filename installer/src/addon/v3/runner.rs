@@ -197,13 +197,16 @@ impl<'a> Runner<'a> {
     }
 
     /// Takes the admin's own process for the installation. mikan starts nothing, so the process keeps
-    /// the epoch and the tokens it has: its next handshake is of this build.
+    /// the epoch and the tokens it has: its next handshake is of this build. One this server had before
+    /// addons v3 were switched off gets new tokens, for the user it had.
     fn admit(&mut self, launch: &Launch, say: &mut dyn FnMut(&str)) -> Result<bool, Trouble> {
         let iid = launch.iid;
         if self.held(iid) {
             return Ok(false);
         }
         let there = self.entry(iid).filter(|entry| entry.runtime == Some(RuntimeType::External)).cloned();
+        let holder = there.as_ref().map_or(launch.holder, holds_bot);
+        let mut remembered = false;
         let before = match there {
             Some(entry) => entry,
             None => {
@@ -212,7 +215,9 @@ impl<'a> Runner<'a> {
                 self.tools.engine.rm(iid)?;
                 self.tools.files.remove(iid)?;
                 let epoch = alloc::next_epoch(&mut self.host, iid);
-                StateInstall { runtime: Some(RuntimeType::External), addr: EXTERNAL_ADDR.to_owned(), epoch, ..refusal(None) }
+                let owner = self.host.floor.owner(iid).to_owned();
+                remembered = !owner.is_empty();
+                StateInstall { runtime: Some(RuntimeType::External), owner, addr: EXTERNAL_ADDR.to_owned(), epoch, ..refusal(None) }
             }
         };
         let entry = StateInstall {
@@ -224,26 +229,28 @@ impl<'a> Runner<'a> {
         };
         self.host.v3.installs.insert(iid.to_owned(), entry);
         self.save()?;
-        self.reissue(iid, say);
+        self.reissue(iid, holder, say);
+        if let Some(entry) = self.entry(iid).filter(|entry| remembered && !entry.bootstrap_sha256.is_empty()) {
+            say(&format!("{iid} has new tokens for {}, as it had before addons v3 were off: restart its process", entry.owner));
+        }
         Ok(true)
     }
 
     /// Gives an external process whose files are gone, as after a reboot, new ones for the same user. One
     /// the admin has asked no credentials for has none to get back. The process is the admin's and runs
     /// or not whatever becomes of its files, so an error is said and no more.
-    pub fn reissue(&mut self, iid: &str, say: &mut dyn FnMut(&str)) {
-        if let Err(e) = self.renew_lost(iid) {
+    pub fn reissue(&mut self, iid: &str, holder: bool, say: &mut dyn FnMut(&str)) {
+        if let Err(e) = self.renew_lost(iid, holder) {
             say(&format!("{iid} has no tokens until mikan addon credentials gives it new ones: {e:#}"));
         }
     }
 
-    fn renew_lost(&mut self, iid: &str) -> Result<()> {
+    fn renew_lost(&mut self, iid: &str, holder: bool) -> Result<()> {
         let Some(entry) = self.entry(iid).filter(|entry| !entry.owner.is_empty()).cloned() else { return Ok(()) };
         if self.tools.files.current(iid, &entry)?.is_some() {
             return Ok(());
         }
         let reader = user::uid(&entry.owner)?;
-        let holder = holds_bot(&entry);
         self.issue(iid, entry, holder, reader)?;
         Ok(())
     }
@@ -285,7 +292,8 @@ impl<'a> Runner<'a> {
         }
         self.tools.files.remove(iid)?;
         self.tools.marks.clear(iid)?;
-        if self.host.v3.installs.contains_key(iid) || self.host.unsound.contains_key(iid) {
+        let on_record = !self.host.floor.owner(iid).is_empty();
+        if on_record || self.host.v3.installs.contains_key(iid) || self.host.unsound.contains_key(iid) {
             alloc::release(&mut self.host, iid);
             self.save_anyway();
         }
