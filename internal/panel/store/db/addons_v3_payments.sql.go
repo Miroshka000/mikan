@@ -31,7 +31,7 @@ func (q *Queries) IsAddonPaymentKnown(ctx context.Context, iid string) (bool, er
 
 const listAddonPaymentAdapters = `-- name: ListAddonPaymentAdapters :many
 SELECT i.iid, i.state, g.slot, g.state AS grant_state, g.digest, g.manifest_sha256, g.approved_epoch, g.dev_until, g.payment_provider,
-  COALESCE(s.enabled, false)::BOOLEAN AS enabled, COALESCE(s.values::TEXT, '{}')::TEXT AS saved_values,
+  COALESCE(s.enabled, false)::BOOLEAN AS enabled, COALESCE(s.rev, 0)::BIGINT AS rev, COALESCE(s.values::TEXT, '{}')::TEXT AS saved_values,
   (CASE WHEN m.sha256 = ANY($1::TEXT[]) THEN ''::BYTEA ELSE m.body END)::BYTEA AS body
 FROM addon_installs i
 JOIN addon_grants_v3 g ON g.iid = i.iid
@@ -59,16 +59,17 @@ type ListAddonPaymentAdaptersRow struct {
 	DevUntil        sql.NullInt64
 	PaymentProvider bool
 	Enabled         bool
+	Rev             int64
 	SavedValues     string
 	Body            []byte
 }
 
 // The payment adapters of protocol 3 (§8.14), or the one of iid when it is given: every slot of the
 // grants of those a slot of which takes payments, as which build runs is the host's to say, with
-// whether the admin offers the method and what he saved. The catalog alone has them: a slot's
-// payment_provider is the official's. The states are read as they are; a removed one is no method.
-// body is the manifest of the slot, empty for one the caller has among known: a manifest does not
-// change under its sha256.
+// whether the admin offers the method and what he saved, of rev 0 for nothing. The catalog alone has
+// them: a slot's payment_provider is the official's. The states are read as they are; a removed one is
+// no method. body is the manifest of the slot, empty for one the caller has among known: a manifest
+// does not change under its sha256.
 func (q *Queries) ListAddonPaymentAdapters(ctx context.Context, arg ListAddonPaymentAdaptersParams) ([]ListAddonPaymentAdaptersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listAddonPaymentAdapters, pq.Array(arg.Known), arg.Iid)
 	if err != nil {
@@ -89,6 +90,7 @@ func (q *Queries) ListAddonPaymentAdapters(ctx context.Context, arg ListAddonPay
 			&i.DevUntil,
 			&i.PaymentProvider,
 			&i.Enabled,
+			&i.Rev,
 			&i.SavedValues,
 			&i.Body,
 		); err != nil {

@@ -25,6 +25,8 @@ import (
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3consent"
+	"mikan/internal/panel/addons/v3pay"
+	"mikan/internal/panel/addons/v3pay/v3paytest"
 	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/addons/v3trust/v3trusttest"
@@ -82,7 +84,10 @@ type v3World struct {
 	log      logged // what the panel logged
 	runtimes *v3store.Runtimes
 	support  *support.Service
-	reviewer *settingsReviewer            // the addon as its settings ask it
+	reviewer *settingsReviewer // the addon as its settings ask it
+	settings *v3settings.Service
+	methods  *v3pay.Service
+	payInbox *inbox.Dispatcher            // the adapters of v3paytest poll this one, not inbox
 	outside  *addonOutside                // what follows the admin's changes outside the database
 	shelf    *addonShelf                  // what the catalog, the registry and the sources publish
 	outbox   atomic.Pointer[tgapi.Outbox] // of the bot of the service; nil: it is off
@@ -166,6 +171,9 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.support = support.New(st, w.now, log)
 	subBase := func(context.Context) string { return v3SubBase }
 	w.alerts = v3alerts.New(v3alerts.Options{Store: st, Tell: func(context.Context, v3alerts.Notice) {}, Log: log, Now: w.now})
+	w.settings = v3settings.New(st, w.grants, w.secrets, w.reviewer, w.now)
+	w.payInbox = v3paytest.NewInbox()
+	w.methods = v3pay.New(v3pay.Deps{Store: v3store.NewPayments(st.Q, w.host), Tx: st.Tx, Secrets: w.secrets, Inbox: w.payInbox, Log: log, Now: w.now})
 	handler, _, err := New(Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
 		Telegram: botpanel.New(botpanel.Deps{Backend: &botpanel.Local{Store: st, Settings: set, SubBase: subBase, MiniApp: func() bool { return !w.noPage.Load() }, Now: w.now},
@@ -177,7 +185,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		SubBase:    subBase,
 		Online:     w.liveOnline,
 		NodeOnline: w.nodeOnline,
-		AddonGate:  w.gate, AddonGrants: w.grants, AddonsV3: true, AddonSettings: v3settings.New(st, w.grants, w.secrets, w.reviewer, w.now),
+		AddonGate:  w.gate, AddonGrants: w.grants, AddonsV3: true, AddonSettings: w.settings, AddonPayments: w.methods,
 		AddonPages: w.addonPages(set, log), Support: w.support,
 		AddonInstalls: w.outside.installs(),
 		AddonAlerts:   w.alerts,

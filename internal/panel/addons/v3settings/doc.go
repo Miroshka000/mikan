@@ -25,6 +25,10 @@
 // One transaction then raises the grant for a new host (v3store.Grants.Raise), writes the values and
 // the secrets (v3secrets.Service.Save) with their lines of the journal, and leaves the addon the word of it (settings.changed).
 //
+// A payment adapter is asked by its own item, payment.check, for the save and for «Check» (Verifier, §8.14).
+// While its method is off a form half filled in is saved too; one that is on is saved only whole and once
+// its provider takes it, whatever force says, and a method switched meanwhile refuses the save.
+//
 // The form is of the build in force. An approved update that has not taken over yet has a form of
 // its own, which may open a host the one in force does not: no consent stands between the save and
 // the takeover, so what either form opens the admin approves at the save.

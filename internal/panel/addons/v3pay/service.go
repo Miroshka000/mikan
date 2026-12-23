@@ -18,6 +18,7 @@ import (
 // Deps is what the payment methods go by.
 type Deps struct {
 	Store   *v3store.Payments
+	Tx      func(ctx context.Context, fn func(q *db.Queries) error) error // store.Store.Tx
 	Secrets *v3secrets.Service
 	Inbox   *inbox.Dispatcher
 	Log     *slog.Logger

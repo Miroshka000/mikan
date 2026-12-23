@@ -29,6 +29,9 @@ type SavedSettings struct {
 	// Problems are the addon's own that a forced save was over, none otherwise.
 	Problems []AddonProblem
 	SavedAt  time.Time
+	// Enabled: the admin offers the payment method (§8.14). It is a switch beside the form: a save leaves
+	// it as it is. It says nothing of another addon.
+	Enabled bool
 }
 
 // ErrSettingsChanged: the settings were saved since the admin read them, so what he changed is no

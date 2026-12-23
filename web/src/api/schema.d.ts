@@ -495,7 +495,7 @@ export interface paths {
         get: operations["get-addon-install-settings"];
         /**
          * Сохранить настройки аддона
-         * @description Сначала значения проверяет панель: тип и пределы поля, объект панели, хост — 422 с кодом `setting_…` у поля. Ключ, токен или ссылка подписки в значении — 403 `admin_credential_refused`. Секрет проверяется так же, его отказ — у `body.secrets.<имя>`, самого значения ни в одном ответе нет; без мастер-ключа панели новое значение секрета — 503 `secrets_unavailable`, остальное сохраняется. Хост, которого у аддона ещё не было, открывается только после одобрения: без него 422 `host_not_approved` у поля, имя хоста — в `value`. Затем значения смотрит сам аддон, до 30 секунд; новый секрет он может проверить запросом, но не прочитать. Его проблемы — 422 `addon_problem` у полей, слова аддона в `value`: значения не сохранены, `force` сохраняет их всё равно. Аддон не ответил — значения сохраняются с `verified: unchecked`.
+         * @description Сначала значения проверяет панель: тип и пределы поля, объект панели, хост — 422 с кодом `setting_…` у поля. Ключ, токен или ссылка подписки в значении — 403 `admin_credential_refused`. Секрет проверяется так же, его отказ — у `body.secrets.<имя>`, самого значения ни в одном ответе нет; без мастер-ключа панели новое значение секрета — 503 `secrets_unavailable`, остальное сохраняется. Хост, которого у аддона ещё не было, открывается только после одобрения: без него 422 `host_not_approved` у поля, имя хоста — в `value`. Затем значения смотрит сам аддон, до 30 секунд; новый секрет он может проверить запросом, но не прочитать. Его проблемы — 422 `addon_problem` у полей, слова аддона в `value`: значения не сохранены, `force` сохраняет их всё равно. Аддон не ответил — значения сохраняются с `verified: unchecked`. У способа оплаты вместо аддона отвечает провайдер, до 40 секунд. Выключенный способ сохраняется и заполненным наполовину; включённый — только если провайдер принял ключи: `force` не действует, а без ответа — 503 `addon_unavailable`, и ничего не записано.
          */
         put: operations["update-addon-install-settings"];
         post?: never;
@@ -3249,6 +3249,46 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Способы оплаты: аддоны v3
+         * @description Платёжные адаптеры протокола v3. Их ключи и настройки — в `GET` и `PUT /api/v1/addon-installs/{iid}/settings`.
+         */
+        get: operations["list-payment-methods"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment-methods/{iid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Включить или выключить способ оплаты
+         * @description Включается заполненный способ, ключи которого принял провайдер: панель спрашивает его, до 40 секунд. Не хватает полей — 422 `setting_required` у `body.values.<поле>` и `body.secrets.<имя>`, провайдер отказал — 422 `addon_problem` там же, способ не принимает рубли — 422 `payment_no_rubles`, адаптер не ответил — 503 `addon_unavailable`, настройки за это время сохранили — 409 `settings_changed`. Выключенный способ не выставляет новых счетов, открытые дооплачиваются.
+         */
+        patch: operations["update-payment-method"];
         trace?: never;
     };
     "/api/v1/payments": {
@@ -7040,7 +7080,7 @@ export interface components {
         };
         AddonProblemView: {
             code: string;
-            /** @description Поле настроек; нет — о форме целиком */
+            /** @description Поле настроек, у способа оплаты и имя секрета; нет — о форме целиком */
             field?: string;
             message: components["schemas"]["AddonWords"];
         };
@@ -7425,7 +7465,7 @@ export interface components {
         AddonSettingsSaveInputBody: {
             /** @description Новые хосты, которые админ одобряет: имена из ответа host_not_approved */
             approve_hosts?: string[];
-            /** @description Сохранить поверх проблем аддона. Проверки панели это не отменяет */
+            /** @description Сохранить поверх проблем аддона. Проверки панели это не отменяет, у включённого способа оплаты не действует */
             force?: boolean;
             /** @description Новый хост при host_approval.requires_reauth: пароль админа */
             password?: string;
@@ -12374,6 +12414,47 @@ export interface components {
             speed_mbps: number;
             /** Format: int64 */
             traffic_mib: number;
+        };
+        PaymentMethodFailure: {
+            /** Format: date-time */
+            at: string;
+            /** @description Код адаптера или панели: addon_unavailable, addon_timeout, adapter_bad_answer, checkout_host_denied */
+            code: string;
+            /** @description При checkout_host_denied: хост страницы оплаты, которого нет в checkout_hosts */
+            host?: string;
+        };
+        PaymentMethodInputBody: {
+            enabled: boolean;
+        };
+        PaymentMethodView: {
+            /** @description Покупатель видит способ прямо сейчас */
+            available: boolean;
+            capabilities: string[];
+            /** @description Хосты страниц оплаты: на другой адаптер покупателя не отправит */
+            checkout_hosts: string[];
+            currencies: string[];
+            enabled: boolean;
+            /** @description Где взять ключи и куда вписать адрес уведомлений */
+            help: components["schemas"]["AddonWords"];
+            iid: string;
+            /** @description Последний сбой с запуска панели */
+            last_error?: components["schemas"]["PaymentMethodFailure"];
+            /** @description Имена незаполненных обязательных полей и секретов: пока они есть, способ не включить */
+            missing: string[];
+            name: components["schemas"]["AddonWords"];
+            /**
+             * @description Почему покупатель не видит способ: suspended — права приостановлены, stopped — аддон остановлен, secrets_reenter — панель не может расшифровать секрет, введите его заново, incomplete — не всё заполнено (missing), no_rubles — не принимает рубли, off — выключен, not_polling — включён, но не отвечает. Причин несколько — названа первая в этом порядке
+             * @enum {string}
+             */
+            reason?: "off" | "incomplete" | "secrets_reenter" | "not_polling" | "suspended" | "stopped" | "no_rubles";
+            /** @enum {string} */
+            state: "pending_consent" | "installing" | "running" | "suspended" | "stopped" | "crashloop" | "revoked" | "outdated" | "removed";
+            version: string;
+            /** @description Адрес для уведомлений в кабинете провайдера. Пусто — у панели нет адреса подписок, или смотрит оператор поддержки: в адресе секретный путь */
+            webhook_url: string;
+        };
+        PaymentMethodsOutputBody: {
+            items: components["schemas"]["PaymentMethodView"][];
         };
         PaymentSettingsView: {
             /** @description Новые люди могут купить подписку в боте; иначе — только продление */
@@ -23045,6 +23126,70 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-payment-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentMethodsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-payment-method": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentMethodInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentMethodView"];
+                };
             };
             /** @description Error */
             default: {

@@ -29,8 +29,10 @@ type PaymentAdapter struct {
 	// Grant is the slot of the build the host runs. It has what says which build that is and whether
 	// it may work, and nothing of what it may do.
 	Grant v3auth.GrantRecord
-	// Enabled: the admin offers the method. Values is the JSON of what he saved in the form.
+	// Enabled: the admin offers the method. Values is the JSON of what he saved in the form, and Rev
+	// counts the saves.
 	Enabled bool
+	Rev     int64
 	Values  string
 }
 
@@ -91,7 +93,34 @@ func (s *Payments) adapterOf(rows []db.ListAddonPaymentAdaptersRow) (PaymentAdap
 		return PaymentAdapter{}, false
 	}
 	return PaymentAdapter{IID: first.Iid, State: v3auth.InstallState(first.State), StoppedByHost: inst.StoppedByHost,
-		Grant: *grant, Enabled: first.Enabled, Values: first.SavedValues}, true
+		Grant: *grant, Enabled: first.Enabled, Rev: first.Rev, Values: first.SavedValues}, true
+}
+
+// PaymentForm is what the switch of a payment method goes by.
+type PaymentForm struct {
+	// Rev is that of the settings, 0 for none saved.
+	Rev     int64
+	Enabled bool
+	// Manifests are the hex sha256 of those approved: of the build in force, and of an update's.
+	Manifests []string
+}
+
+// Lock reads the form of iid in the caller's transaction q, and holds the installation until it ends: a
+// save, an approval and a removal wait. v3auth.ErrNotFound: iid is removed, or has no grant.
+func (s *Payments) Lock(ctx context.Context, q *db.Queries, iid string) (PaymentForm, error) {
+	_, slots, err := lockGranted(ctx, q, iid)
+	if err != nil {
+		return PaymentForm{}, err
+	}
+	saved, err := savedSettings(ctx, q, iid)
+	if err != nil {
+		return PaymentForm{}, err
+	}
+	form := PaymentForm{Rev: saved.Rev, Enabled: saved.Enabled, Manifests: []string{slots.current.ManifestSHA256}}
+	if slots.next != nil {
+		form.Manifests = append(form.Manifests, slots.next.ManifestSHA256)
+	}
+	return form, nil
 }
 
 // Known: a provider that sends a webhook to iid is to send it again later, as the adapter is there or

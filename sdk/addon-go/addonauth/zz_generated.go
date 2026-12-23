@@ -1900,6 +1900,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/auth/passkeys",
 		never:  "admin_credentials",
 	},
+	"list-payment-methods": {
+		method: "GET",
+		path:   "/api/v1/payment-methods",
+		never:  "money",
+	},
 	"list-payments": {
 		method: "GET",
 		path:   "/api/v1/payments",
@@ -2924,6 +2929,11 @@ var operations = map[string]operationRule{
 		idempotency: true,
 		bodyBudgets: []string{"price_rub", "price_stars"},
 	},
+	"update-payment-method": {
+		method: "PATCH",
+		path:   "/api/v1/payment-methods/{iid}",
+		never:  "money",
+	},
 	"update-payment-settings": {
 		method: "PATCH",
 		path:   "/api/v1/payments/settings",
@@ -3246,6 +3256,7 @@ var neverOperations = map[string]string{
 	"list-ingress-lists":                 "egress_bypass",
 	"list-marketplace":                   "platform",
 	"list-passkeys":                      "admin_credentials",
+	"list-payment-methods":               "money",
 	"list-routing-geo-names":             "egress_bypass",
 	"list-sessions":                      "admin_credentials",
 	"list-support-grants":                "support",
@@ -3332,6 +3343,7 @@ var neverOperations = map[string]string{
 	"update-node-version":                "server",
 	"update-node-warp":                   "node_keys",
 	"update-nodes":                       "server",
+	"update-payment-method":              "money",
 	"update-payment-settings":            "money",
 	"update-routing-geo":                 "egress_bypass",
 	"update-settings":                    "admin_paths",

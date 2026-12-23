@@ -68,7 +68,7 @@
       - update-legacy-links
   reason: data_dump
 
-# Деньги. /addons* — платёжные адаптеры v1 (тег payments); страницы аддонов /addons/{id}/ui* — ниже, в platform.
+# Деньги. /payment-methods — способы оплаты v3, /addons* — платёжные адаптеры v1 (тег payments); страницы аддонов /addons/{id}/ui* — ниже, в platform.
 - match:
     ops:
       - get-payment-settings
@@ -80,6 +80,8 @@
       - adjust-balance
       - list-addons
       - update-addon
+      - list-payment-methods
+      - update-payment-method
       - install-addon
       - remove-addon
   reason: money

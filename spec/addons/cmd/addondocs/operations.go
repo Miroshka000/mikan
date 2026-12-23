@@ -16,13 +16,14 @@ var areaTitles = map[string]string{
 	"nodes":    "Ноды и инбаунды",
 	"settings": "Настройки и система",
 
-	"addon_alerts":   "Аддоны v3: алерты админу",
-	"addon_devmode":  "Аддоны v3: режим разработчика и просьбы прав",
-	"addon_pages":    "Аддоны v3: страницы в админке",
-	"addon_settings": "Аддоны v3: настройки",
-	"addon_installs": "Аддоны v3: установки, их права и состояния",
-	"addon_local":    "Аддоны v3: установка своего аддона",
-	"addon_market":   "Аддоны v3: каталог, окно согласия и установка",
+	"addon_alerts":    "Аддоны v3: алерты админу",
+	"addon_devmode":   "Аддоны v3: режим разработчика и просьбы прав",
+	"addon_pages":     "Аддоны v3: страницы в админке",
+	"addon_settings":  "Аддоны v3: настройки",
+	"addon_installs":  "Аддоны v3: установки, их права и состояния",
+	"addon_local":     "Аддоны v3: установка своего аддона",
+	"addon_market":    "Аддоны v3: каталог, окно согласия и установка",
+	"payment_methods": "Аддоны v3: способы оплаты",
 }
 
 //nolint:gosec // G101 reads the reason code admin_credentials as a secret; these are never.yaml codes and their titles.

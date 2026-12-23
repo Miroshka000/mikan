@@ -25,6 +25,7 @@ import (
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3index"
 	"mikan/internal/panel/addons/v3install"
+	"mikan/internal/panel/addons/v3pay"
 	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
@@ -76,6 +77,9 @@ type Deps struct {
 	// AddonSettings reads and saves the settings of addons v3 (spec §12.5); nil in tests that do not
 	// need them.
 	AddonSettings *v3settings.Service
+	// AddonPayments are the payment adapters of addons v3 as payment methods (spec §8.14); nil: there
+	// are none.
+	AddonPayments *v3pay.Service
 	// AddonInstalls runs the installations of addons v3 and tells how they do (spec §11.4, §12.4).
 	AddonInstalls AddonInstalls
 	// AddonAlerts keeps what addons v3 tell the admin and sends it to his alert channels (spec §8.8).
@@ -520,6 +524,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerPayments()
 	h.registerPromocodes()
 	h.registerAddons()
+	h.registerPaymentMethods()
 	h.registerAddonSources()
 	h.registerMarketplace()
 	h.registerBotSlot()

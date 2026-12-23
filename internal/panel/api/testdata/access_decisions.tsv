@@ -187,6 +187,7 @@ list-node-speedtests	ok	ok	ok	ok	ok	ok	ok	ok
 list-nodes	ok	ok	ok	ok	ok	ok	ok	ok
 list-packages	ok	ok	ok	ok	ok	ok	ok	ok
 list-passkeys	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+list-payment-methods	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-payments	ok	ok	ok	ok	ok	ok	ok	ok
 list-pools	ok	ok	ok	ok	ok	ok	ok	ok
 list-presets	ok	ok	ok	ok	ok	ok	ok	ok
@@ -348,6 +349,7 @@ update-node-version	session_only	session_only	support_read_only	support_read_onl
 update-node-warp	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 update-nodes	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 update-package	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
+update-payment-method	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 update-payment-settings	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 update-promocode	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 update-routing-geo	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok

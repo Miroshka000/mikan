@@ -84,7 +84,7 @@ func (w *world) withKey(digits string) {
 
 // over is the service of the world reading through q.
 func (w *world) over(q *db.Queries) *Service {
-	return New(Deps{Store: v3store.NewPayments(q, w.host), Secrets: v3secrets.NewService(w.keys, v3store.NewSecrets(q, now)),
+	return New(Deps{Store: v3store.NewPayments(q, w.host), Tx: w.st.Tx, Secrets: v3secrets.NewService(w.keys, v3store.NewSecrets(q, now)),
 		Inbox: w.inbox, Log: slog.New(slog.DiscardHandler), Now: now})
 }
 
