@@ -20,6 +20,7 @@ A file is `{"cases": [...]}`. The fields of a case are documented in `sdktest/sc
   stop: every request after it gets a 401 and serves no step.
 - `error` of a call is the code the panel refuses it with, or why it is not sent: `scope`,
   `unsupported`, or `key` for a name on the key of a call the selector `event` opens.
+- `silent` of an operation: a success of its call may come as a 204, which is no error.
 - Once every step is served, the process gets SIGTERM a second later (or at `stop_at_ms`) and must exit
   by itself, unless `want.exit` names the refusal it gives up with.
 - Times are of a clock the test drives: `at_ms`, `end_ms` and `stop_at_ms` count from the start.
@@ -40,6 +41,7 @@ The cases of `relay/` are of `mikan-addon relay` alone, which is written in Go: 
 SDKs do not read them. Go plays them in `sdk/addon-go/internal/relay/scenario_test.go`.
 
 - `http` of a handler is the request the application behind the relay gets and what it answers; the
-  handlers go by the kind of the item, one entry a request, and none repeats.
+  handlers go by the kind of the item, one entry a request, and none repeats. `down` is how it does not
+  answer: `refused` for a port nobody listens on, `cut` for an end with the request in its hands.
 - `calls` go to the relay without a credential and with the `Mikan-Item` of that request; `key` is an
   `Idempotency-Key` of the application itself.

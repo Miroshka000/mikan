@@ -59,7 +59,7 @@ test("events: the keys, a value of a later panel, a field the grant hides, a bod
         "payment.paid": async (e, ctx) => {
           const user = await ctx.api.users.extendUser(e.subject.user!, { days: 3 });
           await assert.rejects(ctx.api.users.extendUser(e.subject.user!, { days: 1 }, { key: "bonus" }), { name: "KeyError" });
-          seen.push(e.data.kind, user.name, user.state);
+          seen.push(e.data.kind, user?.name, user?.state);
         },
       },
     },
@@ -98,6 +98,29 @@ test("what a handler has begun ends with it, and nothing of a handled item is ke
   await run({ name: "", session: lanes("interactive"), steps }, { check: (ctx) => void signals.push(ctx.signal) });
   assert.deepEqual(signals.map((signal) => signal.aborted), Array.from({ length: COUNT }, () => true));
   assert.equal(listening.size, 0);
+});
+
+test("a change by the event alone has no answer, and no other operation may do without one", async () => {
+  const grant = { rev: 7, scopes: [{ scope: "users:grant", objects: "event" }, { scope: "users:read", objects: "all" }] };
+  const steps = [
+    poll("events", event(81, "payment.paid", {})),
+    step("POST", "/api/v1/users/1042/extend", { days: 3 }, { status: 204 }),
+    step("GET", "/api/v1/users/1042", undefined, { status: 204 }),
+    step("POST", "/api/v1/addon/inbox/ack", { upto: 81 }, { body: { upto: 81 } }),
+  ];
+  const seen: unknown[] = [];
+  await run(
+    { name: "", steps, session: { ...lanes("events"), grant } },
+    {
+      events: {
+        "payment.paid": async (e, ctx) => {
+          seen.push(await ctx.api.users.extendUser(e.subject.user!, { days: 3 }));
+          await assert.rejects(ctx.api.users.getUser(e.subject.user!), /without a body/);
+        },
+      },
+    },
+  );
+  assert.deepEqual(seen, [undefined]);
 });
 
 test("a field of the body with a scope of its own takes that scope alone", async () => {

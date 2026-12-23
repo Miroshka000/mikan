@@ -147,10 +147,11 @@ function scopesOf(op: Operation, body: unknown): string[] {
 }
 
 /**
- * The JSON of an answer. One that is not what the operation gives is an error and never an empty
- * value; the error does not quote it.
+ * The JSON of an answer, undefined for a silent operation's success without one. One that is not what
+ * the operation gives is an error and never an empty value; the error does not quote it.
  */
 function jsonOf(op: Operation, answer: WireAnswer): unknown {
+  if (answer.status === 204 && op.silent) return undefined;
   if (answer.status === 204) throw new Error(`${op.id}: the panel answered without a body`);
   const type = (answer.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
   if (type !== "application/json" && !type.endsWith("+json")) throw new Error(`${op.id}: the panel's answer is not JSON`);

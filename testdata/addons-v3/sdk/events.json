@@ -126,5 +126,13 @@
    "stop_at_ms": 2000,
    "steps": [
      {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 5, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}, {"id": 5, "lease": "l_a", "lane": "events", "kind": "bot.notice", "deadline_ms": 60000, "body": {"type": "payment.paid", "tg_id": 555, "vars": {}}}]}}}],
+   "want": {"handled": {"event": 1}}},
+  {"name": "a change by the event alone has no answer, and is made",
+   "session": {"inbox": {"lanes": ["events"], "max_wait_ms": 25000}, "grant": {"rev": 7, "state": "active", "scopes": [{"scope": "users:grant", "objects": "event"}], "inactive": []}},
+   "handlers": {"event": [{"calls": [{"op": {"id": "extend-user", "method": "POST", "path": "/api/v1/users/1042/extend", "scope": "users:grant", "idempotency": true, "event": true, "silent": true}, "body": {"text": "sekret"}}]}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 5, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/users/1042/extend", "headers": {"Idempotency-Key": "evt:5:0"}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 5}}, "reply": {"body": {"upto": 5}}}],
    "want": {"handled": {"event": 1}}}
 ]}

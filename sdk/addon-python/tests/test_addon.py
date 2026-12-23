@@ -25,13 +25,13 @@ from unittest import mock
 import httpx2
 
 import mikan_addon
-from mikan_addon import Addon, AddonError, ApiError, Ctx, Event, Fail, Gap, Item, ManifestError, Notice, ScopeError, Secret
+from mikan_addon import Addon, AddonError, ApiError, BadAnswer, Ctx, Event, Fail, Gap, Item, ManifestError, Notice, ScopeError, Secret
 from mikan_addon.asgi import AsgiApp, Caller, call_app, request_of
 from mikan_addon.client import Calls
 from mikan_addon.client import Panel as Shared
 from mikan_addon.egress import outside
 from mikan_addon.feed import _comes_again
-from mikan_addon.gen.api import Operation
+from mikan_addon.gen.api import ExtendInputBody, Operation
 from mikan_addon.gen.events import PaymentPaidData
 from mikan_addon.holder import Link, Subject, read_update
 from mikan_addon.inbox import _code_of
@@ -108,6 +108,25 @@ class AddonTest(unittest.TestCase):
     def test_every_module_imports(self) -> None:
         for module in pkgutil.walk_packages(mikan_addon.__path__, "mikan_addon."):
             importlib.import_module(module.name)
+
+    def test_a_change_by_the_event_alone_has_no_answer(self) -> None:
+        def step(method: str, path: str) -> dict[str, Any]:
+            return {"expect": {"method": method, "path": path}, "reply": {"status": 204}}
+
+        grant = {"rev": 7, "scopes": [{"scope": "users:grant", "objects": "event"}, {"scope": "users:read", "objects": "all"}]}
+        steps = [polled("events", BATCH[:1]), step("POST", "/api/v1/users/1042/extend"), step("GET", "/api/v1/users/1042"), acked(81)]
+        stand = Stand(self.folder, steps, grant=grant, **LANES)
+        came: list[Any] = []
+
+        @stand.addon.on("payment.paid")
+        async def paid(event: Event, ctx: Ctx) -> None:
+            came.append(await ctx.api.users.extend_user(event.subject.user, ExtendInputBody(days=3)))
+            with self.assertRaises(BadAnswer):
+                await ctx.api.users.get_user(event.subject.user)
+
+        play(stand.play())
+        self.assertEqual(came, [None])
+        self.assertEqual(stand.panel.faults(), [])
 
     def test_events_are_typed(self) -> None:
         stand = Stand(self.folder, [polled("events", BATCH), acked(84)], **LANES)

@@ -45,8 +45,11 @@ class Calls:
         self._item = item
 
     async def json(self, call: Call) -> Any:
-        """The JSON of the answer. An answer that is none is an error and never an empty value."""
+        """The JSON of the answer; None for a silent operation's success without one. An answer that is
+        no JSON is an error and never an empty value."""
         answer = await self._made(call)
+        if answer.status == 204 and call.op.silent:
+            return None
         kind = answer.headers.get("Content-Type", "").partition(";")[0].strip().lower()
         if answer.status == 204 or not is_json(kind):
             raise BadAnswer(f"{call.op.id}: the panel's answer is not JSON")

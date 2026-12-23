@@ -68,6 +68,9 @@ type HTTP struct {
 	Status  int               `json:"status"`
 	Headers map[string]string `json:"headers"`
 	Body    any               `json:"body"` // a string goes as it is, anything else as JSON
+	// Down is how it does not answer: refused for a port nobody listens on, cut for an application
+	// that ends with the request in its hands.
+	Down string `json:"down"`
 }
 
 // Do is one use of what the SDK gives a handler: one of its fields is set. The handler fails with
@@ -155,6 +158,7 @@ type APICall struct {
 		Idempotency bool   `json:"idempotency"`
 		Interaction bool   `json:"interaction"`
 		Event       bool   `json:"event"`
+		Silent      bool   `json:"silent"`
 	} `json:"op"`
 	Body  any    `json:"body"`
 	Key   string `json:"key"`   // the name of the key, WithKey; behind the relay the whole key

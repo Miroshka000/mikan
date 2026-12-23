@@ -41,6 +41,9 @@ type sdkOperation struct {
 	Group string // its tag in the document
 	Since string // the minor of the addon API that opened it to addons
 	Event bool   // its scope takes the selector event
+	// Quiet are the fields of the body whose scopes have no objects: by an answer to a change of them
+	// alone the panel would tell of an object the grant does not open, so there is none.
+	Quiet []string
 
 	PathParams []sdkField // in the order of the path
 	Query      []sdkField
@@ -191,6 +194,13 @@ func buildSDKModel(c *addonspec.Contract, doc []byte, released fs.FS) (*sdkModel
 			}
 			out := sdkOperation{addonAuthOperation: mark, Since: since[op.ID],
 				Event: slices.Contains(c.Scopes.Scopes.Items[mark.Scope].Objects.Allowed, "event")}
+			if mark.Object != nil {
+				for _, field := range slices.Sorted(maps.Keys(mark.BodyScopes)) {
+					if len(c.Scopes.Scopes.Items[mark.BodyScopes[field]].Objects.Allowed) == 0 {
+						out.Quiet = append(out.Quiet, field)
+					}
+				}
+			}
 			if err := types.operation(&out, op); err != nil {
 				return nil, fmt.Errorf("%s: %w", op.ID, err)
 			}

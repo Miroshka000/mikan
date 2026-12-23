@@ -68,7 +68,7 @@ Several calls at once fit in an `asyncio.TaskGroup`: the SDK looks into the `Exc
 
 ## Ctx
 
-- `ctx.api` — the operations of the panel by section, with typed bodies and answers. An operation outside the grant raises `ScopeError` without a request; `ctx.can("bot:send")` asks before. A refusal of the panel is an `ApiError` with its `code`. A field the grant does not open is `None`.
+- `ctx.api` — the operations of the panel by section, with typed bodies and answers. An operation outside the grant raises `ScopeError` without a request; `ctx.can("bot:send")` asks before. A refusal of the panel is an `ApiError` with its `code`. A field the grant does not open is `None`, and so is the answer of a change the grant opens by the event alone.
 - `ctx.kv` — the store: `get`, `put`, `delete`, `incr`, `all` and `batch`.
 - `ctx.settings.bonus_days` — what the admin saved, `None` for an empty field.
 - `ctx.secrets` — `fetch` has the panel send a request with a secret in it, `verify` checks a signature by one. The addon never sees the value.

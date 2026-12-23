@@ -295,6 +295,7 @@ func (w *goWriter) writeOperations(m *sdkModel) error {
 		l.flag("Idempotency", op.Idempotency == "required")
 		l.flag("Interaction", op.interaction)
 		l.flag("Event", op.Event)
+		l.flag("Silent", op.silent())
 		fmt.Fprintf(&w.b, "%q: {%s},\n", op.Op, strings.Join(l.fields, ", "))
 	}
 	w.b.WriteString("}\n")

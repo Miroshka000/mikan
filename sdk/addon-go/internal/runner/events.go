@@ -23,6 +23,7 @@ const (
 
 	statusSkipped = "event_skipped"
 	statusBudget  = "budget_exhausted"
+	statusWaiting = "events_waiting"
 )
 
 // feed is where the events lane stands.
@@ -30,7 +31,15 @@ type feed struct {
 	handled int64 // the last event handled and not acked yet, 0 for none
 	failing int64 // the event at the head that failed
 	tries   int
-	since   time.Time // its first failure
+	since   time.Time // its first failure, later by the time it waited since then
+	waits   time.Time // since when the event at the head waits, zero when it does not
+}
+
+// wait has the time until the next failure count for nothing.
+func (f *feed) wait() {
+	if f.waits.IsZero() {
+		f.waits = time.Now()
+	}
 }
 
 // verdict is what becomes of an event after its handler.
@@ -105,12 +114,21 @@ func (r *Runner) takeEvent(ctx context.Context, f *feed, it *Item) verdict {
 	_, err := r.handle(ctx, it)
 	if err == nil {
 		r.status.Clear(statusBudget)
+		r.status.Clear(statusWaiting)
 		return verdict{done: true}
 	}
 	if r.handling.Err() != nil || r.session.Err() != nil {
 		return verdict{} // the addon stops: the event is for its next start
 	}
 	reason := redact.Text(err.Error())
+	var unseen *Unseen
+	if errors.As(err, &unseen) {
+		r.log.Warn("the event waits for its handler", "kind", it.Kind, "item", it.ID, "reason", reason)
+		r.status.Report(statusWaiting, unseen.Message)
+		f.wait()
+		return verdict{}
+	}
+	r.status.Clear(statusWaiting)
 	var refused *api.Error
 	overBudget := errors.As(err, &refused) && refused.Code == string(addonauth.CodeBudgetExhausted)
 	switch {
@@ -123,6 +141,7 @@ func (r *Runner) takeEvent(ctx context.Context, f *feed, it *Item) verdict {
 	case overBudget && refused.Status == http.StatusTooManyRequests && refused.RetryAfter > 0:
 		r.log.Warn("the event waits for a spent budget", "kind", it.Kind, "item", it.ID, "reason", reason)
 		r.status.Report(statusBudget, budgetMessage)
+		f.wait()
 		return verdict{pause: min(refused.RetryAfter, budgetPauseMax)}
 	}
 	return r.failedEvent(f, it, reason)
@@ -130,9 +149,13 @@ func (r *Runner) takeEvent(ctx context.Context, f *feed, it *Item) verdict {
 
 // failedEvent counts a failure that may pass. The count is of the process: a restart begins anew.
 func (r *Runner) failedEvent(f *feed, it *Item, reason string) verdict {
-	if f.failing != it.Seq {
+	switch {
+	case f.failing != it.Seq:
 		f.failing, f.tries, f.since = it.Seq, 0, time.Now()
+	case !f.waits.IsZero():
+		f.since = f.since.Add(time.Since(f.waits))
 	}
+	f.waits = time.Time{}
 	f.tries++
 	if f.tries < eventTries && time.Since(f.since) < eventAge {
 		r.log.Warn("the event failed and comes again", "kind", it.Kind, "item", it.ID, "try", f.tries, "reason", reason)

@@ -124,6 +124,8 @@ class Operation:
     idempotency: bool = False  # it takes an Idempotency-Key
     interaction: bool = False  # it takes the interaction of a subscriber
     event: bool = False  # its scope takes the selector event
+    # A success may come without an answer: the grant opens the change and not the object.
+    silent: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -151,7 +153,7 @@ class Caller(Protocol):
     """What makes the calls: the runtime of the SDK."""
 
     async def json(self, call: Call) -> Any:
-        """The JSON of the answer."""
+        """The JSON of the answer; None for a success of a silent operation that has none."""
 
     async def raw(self, call: Call) -> Raw: ...
 
@@ -502,6 +504,9 @@ func pyNamed(op sdkOperation, query []string) []string {
 // pyCall is what a method of op returns and how it makes the call.
 func pyCall(op sdkOperation, call string) (answer, run string) {
 	read := "await self._caller.json(" + call + ")"
+	if op.silent() {
+		return pyType(op.Answer, true), "return " + pyRead(op.Answer, read)
+	}
 	switch op.Answer.Kind {
 	case sdkNone:
 		return "None", "await self._caller.send(" + call + ")"

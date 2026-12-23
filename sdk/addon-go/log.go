@@ -53,7 +53,8 @@ func cleanAttr(a slog.Attr) slog.Attr {
 	return slog.Attr{Key: a.Key, Value: v}
 }
 
-// cleanAny leaves a value as it is unless its text has a credential in it.
+// cleanAny leaves a value as it is unless its text has a credential in it, or its JSON: fmt prints a
+// pointer inside of a value by its address, and a handler of JSON follows it.
 func cleanAny(v slog.Value) slog.Value {
 	var text string
 	switch of := v.Any().(type) {
@@ -64,8 +65,24 @@ func cleanAny(v slog.Value) slog.Value {
 	default:
 		text = fmt.Sprintf("%+v", of)
 	}
-	if clean := redact.Text(text); clean != text {
-		return slog.StringValue(clean)
+	for _, seen := range []string{text, jsonText(v.Any())} {
+		if clean := redact.Text(seen); clean != seen {
+			return slog.StringValue(clean)
+		}
 	}
 	return v
+}
+
+// jsonText is v as a handler of JSON writes it, "" when it has none.
+func jsonText(v any) (text string) {
+	defer func() {
+		if recover() != nil { // a MarshalJSON of the author's: the journal must not end his handler
+			text = ""
+		}
+	}()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
 }
