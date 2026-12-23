@@ -20,6 +20,7 @@ import (
 type Uses struct {
 	secrets  *Service
 	builds   Builds
+	items    Items
 	now      func() time.Time
 	failures failures
 	// blocked is told of a secret whose checks failed too often, once a window.
@@ -47,12 +48,16 @@ type User struct {
 	// Item is the item of the inbox the request is about (Mikan-Item), "" for none: with the one of a
 	// configure the values are those the admin is about to save.
 	Item string
+	// PaymentProvider: the build is a payment adapter by its grant (v3auth.Principal), not by what its
+	// manifest says of it.
+	PaymentProvider bool
 }
 
-// NewUses are the uses of secrets by the manifests of builds. blocked hears, once in
-// egress.VerifyFailuresWindow, of a secret whose checks failed too often; nil: nobody does.
-func NewUses(secrets *Service, builds Builds, now func() time.Time, blocked func(ctx context.Context, iid, name string)) *Uses {
-	return &Uses{secrets: secrets, builds: builds, now: now, blocked: blocked}
+// NewUses are the uses of secrets by the manifests of builds, about the items the addons have in hand.
+// blocked hears, once in egress.VerifyFailuresWindow, of a secret whose checks failed too often; nil:
+// nobody does.
+func NewUses(secrets *Service, builds Builds, items Items, now func() time.Time, blocked func(ctx context.Context, iid, name string)) *Uses {
+	return &Uses{secrets: secrets, builds: builds, items: items, now: now, blocked: blocked}
 }
 
 // Of are the secrets of user for a request of net/fetch.

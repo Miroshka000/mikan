@@ -51,7 +51,7 @@ func (w *wiring) addonsV3() {
 		Peers: w.p.AddonHost, Tokens: w.p.AddonTokens, Limits: limiter, Objects: objects,
 		Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Exhausted: w.p.addonCallExhausted, Tx: st.Tx,
 		Inbox: w.p.AddonInbox, Runtimes: runtimes, NetFetch: w.p.addonFetches,
-		Secrets: v3secrets.NewUses(w.p.AddonSecrets, w.deps.AddonSettings, now, w.p.tellAdminOfFailedChecks),
+		Secrets: v3secrets.NewUses(w.p.AddonSecrets, w.deps.AddonSettings, w.p.AddonInbox, now, w.p.tellAdminOfFailedChecks),
 	}
 	w.addonEgressLog()
 	if w.o.DataDir != "" {
