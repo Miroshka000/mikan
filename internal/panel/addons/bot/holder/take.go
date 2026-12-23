@@ -235,7 +235,7 @@ func (h *Holder) Hand(ctx context.Context, q *db.Queries, grants *v3store.Grants
 
 // Undo takes back what Evict and Take did for iid, which does not run: the bot goes back to whoever had
 // it, unless that one or the bot moved on since. The updates that came for either are gone. The official bot
-// that cannot have it so gets it later (Settle).
+// that cannot have it so gets it later (Settle), and one that was stopped since gives it up.
 func (h *Holder) Undo(ctx context.Context, q *db.Queries, grants *v3store.Grants, iid string, e *Eviction, by int64) error {
 	set := settings.New(q)
 	slot, err := Slot(ctx, set)
@@ -274,7 +274,29 @@ func (h *Holder) Undo(ctx context.Context, q *db.Queries, grants *v3store.Grants
 			return err
 		}
 	}
-	return settings.Set(ctx, set, SlotKey, to)
+	if err := settings.Set(ctx, set, SlotKey, to); err != nil {
+		return err
+	}
+	return h.stoppedSince(ctx, q, grants, to, by)
+}
+
+// stoppedSince has iid, which has the bot again by Undo, give it up when the admin has stopped it meanwhile:
+// the bot was another one's then, and that stop gave up nothing. A suspended one keeps the bot, and one the
+// host gave up is started again (revive).
+func (h *Holder) stoppedSince(ctx context.Context, q *db.Queries, grants *v3store.Grants, iid string, by int64) error {
+	card, err := grants.Card(ctx, q, iid)
+	if errors.Is(err, v3auth.ErrNotFound) { // nobody, or an addon of protocol 2
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	inst := card.Install
+	if inst.State != v3auth.InstallStopped || gaveUpByHost(inst.State, inst.StateReason) {
+		return nil
+	}
+	_, err = h.GiveUp(ctx, q, grants, iid, false, by)
+	return err
 }
 
 // GiveUp follows a stop or, when removed, a removal of the installation iid by the admin by, in its

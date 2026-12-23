@@ -472,7 +472,8 @@ func TestHolderWithoutTheScopeLosesTheBot(t *testing.T) {
 
 // A build that took the bot and will not run, failed or revoked, gives it back with the scopes, the state and
 // the chats of the holder before, whether it is an update or a new installation. The holder before that the
-// host stopped meanwhile, as one does not run without the bot, starts again; one the admin stopped does not.
+// host stopped meanwhile, as one does not run without the bot, starts again; one the admin stopped does not,
+// and gets the bot by its next start.
 func TestFailedStartGivesTheBotBack(t *testing.T) {
 	fails := func(w *v3World, slot string) { w.startFails("tools", slot) }
 	revoked := func(w *v3World, slot string) {
@@ -515,13 +516,43 @@ func TestFailedStartGivesTheBotBack(t *testing.T) {
 			w.wantHolder("not started yet", "tools")
 			c.ends(w, c.slot)
 			w.settles()
-			w.wantHolder("not started", "notes")
 			if state := w.stateOf("notes"); state != c.state || w.count(`SELECT count(*) FROM addon_chat_grants WHERE iid = 'notes'`) != 1 {
 				t.Errorf("the holder is %s, or its chat is gone", state)
 			}
+			if c.state == "stopped" {
+				if slot := w.slot(); slot != "" {
+					t.Errorf("the holder before is stopped, and the updates go to %q", slot)
+				}
+				expect(t, "its start", w.admin(http.MethodPost, addonInstallsPath+"/notes/start", ""), http.StatusOK, "")
+				w.wantHolder("started again", "notes")
+				return
+			}
+			w.wantHolder("not started", "notes")
 			if former := w.botView().Previous; former != nil {
 				t.Errorf("held before by %+v", former)
 			}
+		})
+	}
+}
+
+// The holder before that the admin stopped or suspended while the build that took the bot was coming up: that
+// build failed, and the bot goes to the official one, as by any stop of a holder, or stays with the suspended.
+func TestFailedStartAfterAStopOfTheHolderBefore(t *testing.T) {
+	for _, c := range []struct{ action, body, holds string }{
+		{"stop", "", "telegram"},
+		{"suspend", "{}", "notes"},
+	} {
+		t.Run(c.action, func(t *testing.T) {
+			w := newOfficialWorld(t)
+			w.shelf.put(shelfSource, asks(v3trusttest.Source(w.now()), tools, optional(asksHolder)))
+			expect(t, "the taking", w.approveHash(tools, "0.2.0", w.window(tools, "0.2.0").ConsentSHA256,
+				`, "ack": true, "take_holder": true, `+strings.Trim(w.credentials(""), "{}")), http.StatusOK, "")
+			expect(t, "the "+c.action, w.admin(http.MethodPost, addonInstallsPath+"/notes/"+c.action, c.body), http.StatusOK, "")
+			w.settles()
+			w.wantHolder("not started yet", "tools")
+			w.startFails("tools", "current")
+			w.settles()
+			w.wantHolder("not started", c.holds)
 		})
 	}
 }
