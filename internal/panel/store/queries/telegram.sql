@@ -31,6 +31,18 @@ SELECT EXISTS (SELECT 1 FROM tg_clients WHERE tg_id = $1);
 -- name: UnlinkTg :exec
 DELETE FROM tg_links WHERE user_id = $1;
 
+-- name: UnlinkTgFrom :execrows
+DELETE FROM tg_links WHERE user_id = sqlc.arg(user_id) AND tg_id = sqlc.arg(tg_id);
+
+-- name: UseTgLinkCode :one
+-- The account that came with the code first: tg_id, unless another did.
+INSERT INTO tg_link_uses (code_sha256, tg_id, until) VALUES (sqlc.arg(code_sha256), sqlc.arg(tg_id), sqlc.arg(until))
+ON CONFLICT (code_sha256) DO UPDATE SET until = tg_link_uses.until
+RETURNING tg_id;
+
+-- name: PruneTgLinkUses :exec
+DELETE FROM tg_link_uses WHERE until < sqlc.arg(now)::BIGINT;
+
 -- name: GetTgLink :one
 SELECT * FROM tg_links WHERE user_id = $1;
 

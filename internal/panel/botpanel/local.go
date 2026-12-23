@@ -5,10 +5,7 @@ package botpanel
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"regexp"
-	"strings"
 	"time"
 
 	"mikan/internal/bottext"
@@ -17,13 +14,13 @@ import (
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/model"
-	"mikan/internal/panel/panelimport"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/subpage"
 	"mikan/internal/panel/tgate"
 	"mikan/internal/panel/tgbot"
+	"mikan/internal/panel/tglink"
 )
 
 // Backend is tgbot.Backend and what only the panel's side of the bot reads: the broadcasts'
@@ -57,9 +54,6 @@ type Local struct {
 }
 
 var _ Backend = (*Local)(nil)
-
-// nativeToken is the panel's own subscription token: 24 letters and digits.
-var nativeToken = regexp.MustCompile(`^[A-Za-z0-9]{24}$`)
 
 func (l *Local) TagCampaign(ctx context.Context, tgID int64, code string) (bool, error) {
 	return domain.NewCampaigns(l.Store, l.Now).Tag(ctx, tgID, code)
@@ -153,76 +147,34 @@ func (l *Local) UserOfCode(ctx context.Context, code string) (int64, error) {
 	return l.Gateway.UserOfCode(ctx, code)
 }
 
-// UserOfAddress: the own token is a path segment of 24 letters and digits. An old panel's
-// address is taken as the panel serves it (panelimport.LinkToken), and only while old links
-// are set up; the signature of a token Marzban or PasarGuard signed is checked as there
-// (Verifier.User).
+// links is what links subscriptions to accounts.
+func (l *Local) links() *tglink.Service {
+	return tglink.New(tglink.Deps{Store: l.Store, Settings: l.Settings, Users: l.Users, Now: l.Now})
+}
+
 func (l *Local) UserOfAddress(ctx context.Context, urlPath string) (int64, bool) {
-	for seg := range strings.SplitSeq(urlPath, "/") {
-		if !nativeToken.MatchString(seg) {
-			continue
-		}
-		if u, err := l.Store.Q.GetUserBySubToken(ctx, seg); err == nil {
-			return u.ID, true
-		}
-	}
-	legacyPath, verifier, err := panelimport.LoadLegacy(ctx, l.Settings)
-	if err != nil {
-		return 0, false
-	}
-	token, _, ok := panelimport.LinkToken(urlPath, legacyPath)
-	if !ok {
-		return 0, false
-	}
-	if u, ok := verifier.User(ctx, l.Store.Q, token); ok {
-		return u.ID, true
-	}
-	return 0, false
+	id, ok, err := l.links().UserOfAddress(ctx, urlPath)
+	return id, ok && err == nil
 }
 
-// Link: a subscription has one owner. An owner who cannot be asked, as they blocked the
-// bot, is not in the way.
+// Link is told as one by the address: the bot of protocol 2 does not say that it had a code.
 func (l *Local) Link(ctx context.Context, tgID, userID int64) (tgbot.Linked, error) {
-	row, err := l.Store.Q.GetUser(ctx, userID)
+	done, err := l.links().Link(ctx, tgID, userID, events.LinkedByLink)
 	if err != nil {
 		return tgbot.Linked{}, err
 	}
-	u := model.User(row)
-	prev, err := l.Store.Q.GetTgLink(ctx, userID)
-	switch {
-	case err == nil && prev.TgID == tgID:
-		_ = l.SetCurrent(ctx, tgID, userID)
-		return tgbot.Linked{Status: tgbot.LinkAlready, User: u}, nil
-	case err != nil && !errors.Is(err, sql.ErrNoRows):
-		return tgbot.Linked{}, err
+	out := tgbot.Linked{User: done.User}
+	switch done.Status {
+	case tglink.Already:
+		out.Status = tgbot.LinkAlready
+	case tglink.Limit:
+		out.Status = tgbot.LinkLimit
+	case tglink.Taken:
+		out.Status, out.Owner = tgbot.LinkTaken, done.Owner
+	default:
+		out.Status = tgbot.LinkDone
 	}
-	// The check and the link are one transaction under the account's and the subscription's
-	// locks (domain.LinkTg): two links at once do not pass the limit together, nor take a
-	// subscription from each other unseen.
-	owner := prev.TgID
-	err = l.Store.TxRC(ctx, func(q *db.Queries) error {
-		return domain.LinkTg(ctx, q, tgID, userID, model.MaxLinks, l.Now(), func(p int64) bool {
-			owner = p
-			return l.reachable(ctx, p)
-		}, events.LinkedByLink)
-	})
-	switch {
-	case errors.Is(err, domain.ErrLinkLimit):
-		return tgbot.Linked{Status: tgbot.LinkLimit, User: u}, nil
-	case errors.Is(err, domain.ErrLinkTaken):
-		return tgbot.Linked{Status: tgbot.LinkTaken, User: u, Owner: owner}, nil
-	case err != nil:
-		return tgbot.Linked{}, err
-	}
-	l.Users.Told()
-	_ = l.SetCurrent(ctx, tgID, userID)
-	return tgbot.Linked{Status: tgbot.LinkDone, User: u}, nil
-}
-
-// reachable: the account has a chat with the bot and has not blocked it, so it can be asked.
-func (l *Local) reachable(ctx context.Context, tgID int64) bool {
-	ch, err := l.Store.Q.GetTgChat(ctx, tgID)
-	return err == nil && ch.Blocked == 0
+	return out, nil
 }
 
 func (l *Local) Owner(ctx context.Context, userID int64) (int64, error) {
@@ -230,24 +182,26 @@ func (l *Local) Owner(ctx context.Context, userID int64) (int64, error) {
 	return link.TgID, err
 }
 
+// Transfer takes the subscription from whoever owns it: the bot of protocol 2 does not say whose
+// yes it has.
 func (l *Local) Transfer(ctx context.Context, userID, to int64) error {
-	// The owner asked for it: whoever owned it lets it go (keep nil).
-	err := l.Store.TxRC(ctx, func(q *db.Queries) error {
-		return domain.LinkTg(ctx, q, to, userID, model.MaxLinks, l.Now(), nil, events.LinkedByTransfer)
-	})
-	if errors.Is(err, domain.ErrLinkLimit) {
-		return model.ErrLinkLimit
-	}
+	from, err := l.links().Owner(ctx, userID)
 	if err != nil {
 		return err
 	}
-	l.Users.Told()
-	_ = l.SetCurrent(ctx, to, userID)
-	return nil
+	err = l.links().Transfer(ctx, userID, from, to)
+	if errors.Is(err, domain.ErrLinkLimit) {
+		return model.ErrLinkLimit
+	}
+	return err
 }
 
 func (l *Local) Unlink(ctx context.Context, userID int64) error {
-	return l.Store.Q.UnlinkTg(ctx, userID)
+	from, err := l.links().Owner(ctx, userID)
+	if err != nil || from == 0 {
+		return err
+	}
+	return l.links().Unlink(ctx, userID, from)
 }
 
 func (l *Local) User(ctx context.Context, id int64) (model.User, error) {
