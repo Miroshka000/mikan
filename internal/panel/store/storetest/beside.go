@@ -5,22 +5,22 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
-	"os"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/store/testdb"
 )
 
-// beside opens a second store on st's schema, over pgx's connections as wrap gives them.
+// beside opens a second store on st's database, over pgx's connections as wrap gives them.
 func beside(ctx context.Context, st *store.Store, wrap func(*stdlib.Conn) driver.Conn) (*store.Store, error) {
-	var schema string
-	if err := st.DB.QueryRowContext(ctx, "SELECT current_schema()").Scan(&schema); err != nil {
+	dsn, err := testdb.DSN(ctx, st.DB)
+	if err != nil {
 		return nil, err
 	}
-	cfg, err := pgx.ParseConfig(withSearchPath(os.Getenv("MIKAN_TEST_DATABASE_URL"), schema))
+	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return nil, err
 	}

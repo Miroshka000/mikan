@@ -98,6 +98,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-client-18
           echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+      # Every test has a database of its own (internal/panel/store/testdb), and none has to outlive
+      # the job: PostgreSQL does not wait for the disk.
+      - name: PostgreSQL that waits for no disk
+        run: |
+          psql "$MIKAN_TEST_DATABASE_URL" -c 'ALTER SYSTEM SET fsync = off' -c 'ALTER SYSTEM SET synchronous_commit = off' \
+            -c 'ALTER SYSTEM SET full_page_writes = off' -c 'SELECT pg_reload_conf()'
       # The xray JSON tests run every config through a real xray-core; without one they skip,
       # so the release pinned here (by the hash of its archive) is what they check against.
       # It moves together with the image internal/sub/subtest/corecheck uses without one.
@@ -218,6 +224,10 @@ jobs:
           key: audit
       - run: cargo install --locked --version 0.22.2 cargo-audit
       - run: cargo audit --deny warnings
+      # And their licenses: every crate is under one installer/about.toml takes, and has the
+      # files the release's notices are written from (installer/notices.py).
+      - run: cargo install --locked --version 0.9.3 --features cli cargo-about
+      - run: cargo about generate --locked --fail -c about.toml about.hbs -o "$RUNNER_TEMP/notices.txt"
 
   image:
     runs-on: ubuntu-24.04

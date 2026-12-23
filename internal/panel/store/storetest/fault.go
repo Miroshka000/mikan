@@ -9,7 +9,7 @@ import (
 	"mikan/internal/panel/store"
 )
 
-// WithFault opens a second store on st's schema whose every statement goes past fault
+// WithFault opens a second store on st's database whose every statement goes past fault
 // first: an error from it fails the statement in PostgreSQL's place, nil sends it on. A test
 // makes the database fail on cue with it where PostgreSQL would only now and then (a
 // serialization failure on one statement of a transaction). fault sees sqlc's statements by
