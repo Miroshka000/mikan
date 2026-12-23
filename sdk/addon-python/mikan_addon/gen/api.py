@@ -11081,6 +11081,13 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="service:read",
         since="3.0",
     ),
+    "get-shop": Operation(
+        id="get-shop",
+        method="GET",
+        path="/api/v1/shop",
+        scope="catalog:read",
+        since="3.0",
+    ),
     "get-site-page": Operation(
         id="get-site-page",
         method="GET",
@@ -11196,6 +11203,22 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="users:moderate",
         since="3.0",
         idempotency=True,
+    ),
+    "list-account-offers": Operation(
+        id="list-account-offers",
+        method="GET",
+        path="/api/v1/accounts/{account}/offers",
+        scope="accounts:read",
+        since="3.0",
+        interaction=True,
+    ),
+    "list-account-promocodes": Operation(
+        id="list-account-promocodes",
+        method="GET",
+        path="/api/v1/accounts/{account}/promocodes",
+        scope="accounts:read",
+        since="3.0",
+        interaction=True,
     ),
     "list-addon-kv": Operation(
         id="list-addon-kv",

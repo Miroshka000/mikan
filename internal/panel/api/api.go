@@ -530,6 +530,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonOpenAPI()
 	h.registerAddonNetFetch()
 	h.registerAddonKV()
+	h.registerAddonShop()
 	h.registerAddonUIBundle()
 	h.registerAddonDevMode()
 	h.registerAddonGrantRequests()
