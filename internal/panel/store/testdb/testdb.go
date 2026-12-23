@@ -84,7 +84,8 @@ func Open[S io.Closer](ctx context.Context, name string, open func(ctx context.C
 	if err := create(ctx, server, name, templateName()); err != nil && !hasCode(err, duplicateDatabase) {
 		return none, err
 	}
-	return open(ctx, dsnOf(server, name), func() error { return exec(context.Background(), server, dropSQL(name)) })
+	// The end of the test may have ended ctx.
+	return open(ctx, dsnOf(server, name), func() error { return exec(context.WithoutCancel(ctx), server, dropSQL(name)) })
 }
 
 func server() (string, error) {
