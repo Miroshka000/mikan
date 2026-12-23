@@ -242,7 +242,7 @@ function ChangedNote() {
 }
 
 /** How long after they wrote to the bot people stay contacts of the addon. */
-function ContactsField({ choosing }: { choosing: Choosing }) {
+export function ContactsField({ choosing }: { choosing: Choosing }) {
   const { id, w, draft, errors, disabled, change } = choosing;
   const { contacts } = w;
   if (!contacts) return null;

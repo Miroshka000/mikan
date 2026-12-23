@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addonsSearch, diagSearch, loginSearch, nodesSearch, noneOrId, paymentsSearch, positiveId, settingsSearch, supportSearch, tariffsSearch, telegramSearch, usersSearch } from "./search";
+import { addonInstallSearch, addonsSearch, diagSearch, loginSearch, nodesSearch, noneOrId, paymentsSearch, positiveId, settingsSearch, supportSearch, tariffsSearch, telegramSearch, usersSearch } from "./search";
 
 describe("an id in the address", () => {
   it("is a whole number from 1, as a number or as text", () => {
@@ -199,5 +199,12 @@ describe("the payments' address", () => {
   it("drops the rest", () => {
     expect(paymentsSearch({ tab: "codes", promo: "promocodes" })).toStrictEqual({ tab: undefined, promo: undefined });
     expect(paymentsSearch({})).toStrictEqual({ tab: undefined, promo: undefined });
+  });
+});
+
+describe("the card of an installed addon", () => {
+  it("opens on its state, or on the tab in the address", () => {
+    expect(addonInstallSearch({ tab: "rights" })).toEqual({ tab: "rights" });
+    for (const tab of ["overview", "of_tomorrow", 1, undefined]) expect(addonInstallSearch({ tab }).tab).toBeUndefined();
   });
 });

@@ -6443,6 +6443,242 @@
     "readOnly": "A support operator can see the permissions but cannot approve an addon.",
     "openDevMode": "Turn on developer mode"
   },
+  "addonInstall": {
+    "group": "Addons v3",
+    "open": "Open",
+    "updateTo": "updating to {version}",
+    "openLabel": "Open the card: {name}",
+    "loadFailed": "Could not load the addons v3",
+    "gone": "There is no such addon v3",
+    "goneText": "It was removed, or the link is wrong.",
+    "tabs": {
+      "label": "Sections of the addon",
+      "overview": "State",
+      "rights": "Permissions",
+      "settings": "Settings"
+    },
+    "state": {
+      "pending_consent": "awaits approval",
+      "installing": "starting",
+      "running": "running",
+      "degraded": "running with errors",
+      "suspended": "suspended",
+      "stopped": "stopped",
+      "crashloop": "crashing",
+      "revoked": "revoked",
+      "outdated": "unsafe version"
+    },
+    "reason": {
+      "admin": "An administrator of the panel decided so.",
+      "emergency_stop": "Emergency stop: pressed in the panel or on the server.",
+      "dev_mode": "The developer mode is over, and the permissions were given in it. A new approval is needed.",
+      "revoked": "The addon or this version was revoked. Only an update to another version brings it back.",
+      "key_revoked": "The publisher's key is revoked. The addon can only be removed.",
+      "outdated": "The version is below the safe one. An update helps.",
+      "crashloop": "The addon crashed several times in a row, and the server stopped it.",
+      "start_failed": "The addon did not start.",
+      "host_refused": "The server refused to run this build.",
+      "host": "The addon was stopped on the server."
+    },
+    "degraded": {
+      "session_stale": "The addon has not been in touch for a while.",
+      "lane_silent": "The addon does not take work from its queue.",
+      "migrate_failed": "The addon did not move its data after an update.",
+      "reported": "The addon itself reported a problem.",
+      "check_failed": "The last check of the settings failed.",
+      "restarts": "The container restarted several times within 10 minutes.",
+      "out_of_memory": "The container ran out of memory."
+    },
+    "from": {
+      "catalog": "mikan catalog",
+      "registry": "community registry",
+      "source": "source",
+      "local": "from a file"
+    },
+    "about": "About the addon",
+    "source": "From",
+    "fingerprint": "Publisher's key",
+    "installedAt": "Installed",
+    "changedAt": "Changed",
+    "role": "Role",
+    "holder": "answers in the bot",
+    "payment": "takes payments",
+    "reenter": "The secrets cannot be read: the panel cannot decrypt them. Enter them again in the settings.",
+    "reenterTab": "enter the secrets again",
+    "outcome": {
+      "failed": "The last start failed",
+      "refused": "The server would not run the build",
+      "version": "version {version}"
+    },
+    "health": {
+      "title": "Link with the panel",
+      "none": "The addon has not been in touch yet.",
+      "session": "Last in touch",
+      "sdk": "Written with",
+      "lanes": "Queues",
+      "laneOk": "takes work",
+      "laneSilent": "silent",
+      "unread": "Does not read events",
+      "unreadSince": "since {when}",
+      "report": "Says of itself",
+      "reportOk": "all is well",
+      "reportDegraded": "there is a problem",
+      "check": "Check of the settings",
+      "checkStatus": {
+        "ok": "passed",
+        "warn": "with remarks",
+        "fail": "failed"
+      },
+      "refusal": "Last refused connection",
+      "migration": "Moving data",
+      "migrationOf": "from {from} to {to}, failures: {n}",
+      "migrationFailed": "The addon does not try again until the next update."
+    },
+    "update": {
+      "title": "Update to {version}",
+      "waiting": "Approved, the server is starting it. Until then version {version} runs.",
+      "stopped": "Approved. It takes over once the addon is started.",
+      "suspended": "Approved, but the permissions of the update are suspended.",
+      "changes": "What changes",
+      "do": "Update to {version}",
+      "again": "Approve again"
+    },
+    "rights": {
+      "title": "Permissions",
+      "sub": "Approved {when}, version {version}",
+      "given": "Given",
+      "notGiven": "Not given",
+      "none": "The addon has no permissions",
+      "optional": "optional",
+      "required": "required",
+      "edit": "Change permissions",
+      "contacts": "A person stays a contact for {n, plural, one {# day} other {# days}} after they wrote to the bot",
+      "events": "Receives events",
+      "inactive": "Does not work yet",
+      "inactiveReason": {
+        "phase": "comes in later versions of the panel",
+        "unsupported": "this version of the panel does not know it"
+      },
+      "devUntil": "The developer mode permissions last until {until}.",
+      "refused": "This version of the panel does not accept the addon's manifest: {why}. The permissions can only be narrowed.",
+      "suspended": "The permissions are suspended: the addon can do nothing now."
+    },
+    "edit": {
+      "title": "Permissions of the addon",
+      "sub": "Takes effect from the addon's next request",
+      "save": "Save permissions",
+      "saved": "{name}: permissions changed",
+      "required": "The author calls this permission required: without it the addon may not work.",
+      "narrowOnly": {
+        "update": "The approved update has not taken over yet: until then the permissions can only be narrowed.",
+        "refused": "The panel does not accept the addon's manifest: the permissions can only be narrowed.",
+        "suspended": "The permissions are suspended: for now they can only be narrowed."
+      },
+      "changed": "The permissions have changed since. Load them again: your choices will be lost.",
+      "loadAnew": "Load again",
+      "reauth": "You are giving critical permissions: confirm with your password."
+    },
+    "actions": {
+      "title": "Actions",
+      "suspend": "Suspend",
+      "emergency_stop": "Emergency stop",
+      "resume": "Resume",
+      "stop": "Stop",
+      "start": "Start",
+      "remove": "Remove"
+    },
+    "ask": {
+      "suspend": {
+        "title": "Suspend {name}?",
+        "text": "The permissions end at once and the container stops. The data stay, and you can resume the addon at any time."
+      },
+      "emergency_stop": {
+        "title": "Stop {name} at once?",
+        "text": "The permissions end at once, and the server stops the container out of turn, without letting the addon finish. The data stay. Pressed again, it asks the server again."
+      },
+      "resume": {
+        "title": "Resume {name}?",
+        "text": "The addon gets back all the permissions it had."
+      },
+      "stop": {
+        "title": "Stop {name}?",
+        "text": "The addon gets up to 10 seconds to finish. The permissions stay, and it can be started without a new approval."
+      },
+      "remove": {
+        "title": "Remove {name}?",
+        "text": "The permissions, secrets and settings are erased at once. The addon's data are kept for 30 more days: installing the same addon by the same publisher brings them back."
+      }
+    },
+    "warn": {
+      "holder": "The bot goes silent while the addon does not run.",
+      "payment": "Buyers will not be able to use its payment method.",
+      "reauth": "The addon has critical permissions: confirm with your password."
+    },
+    "done": {
+      "suspend": "{name}: suspended",
+      "emergency_stop": "{name}: stopped at once",
+      "resume": "{name}: permissions are back",
+      "stop": "{name}: stopped",
+      "start": "{name}: the server is starting the addon",
+      "remove": "{name}: removed"
+    },
+    "notStopped": "{name}: the server did not confirm the stop. The addon's permissions are gone already, but its process may still run.",
+    "readOnly": "A support operator can see the addon but cannot change it.",
+    "objects": {
+      "subject": "the person who asked",
+      "contacts": "the addon's contacts",
+      "own": "made by the addon",
+      "segment": "a segment of subscriptions",
+      "all": "all",
+      "event": "of the event",
+      "granted": "the chats given",
+      "bot_contacts": "the bot's contacts",
+      "refs": "those named in the manifest"
+    },
+    "fields": {
+      "pii": "personal data",
+      "credential": "subscription links"
+    },
+    "budgets": {
+      "days_per_day": "Days a day",
+      "bytes_per_day": "Traffic a day",
+      "switches_per_day": "Tariff switches a day",
+      "users_per_day": "Subscriptions a day",
+      "tariffs": "Tariffs to create on",
+      "actions_per_day": "Actions a day",
+      "changes_per_day": "Changes a day",
+      "price_per_30d_bounds": "Price per 30 days",
+      "package_price_per_gib_bounds": "Price per GiB",
+      "transfers_per_day": "Transfer requests a day",
+      "identities_per_day": "Links a day",
+      "checks_per_day": "Node checks a day",
+      "credit_minor_per_day": "Amount a day, in the balance's currency",
+      "discount_pct_max": "Discount at most, %",
+      "codes_per_day": "Promo codes a day",
+      "uses_per_code_max": "Uses of a code at most",
+      "messages_per_day": "Messages a day",
+      "alerts_per_day": "Notifications a day",
+      "recipients_per_day": "Recipients a day"
+    },
+    "axis": {
+      "segment": "other conditions of the segment",
+      "contacts": "Window of contacts, days",
+      "egress": "Connection to a host",
+      "settings": "Hosts from the settings",
+      "settings_hosts": "Setting with a host",
+      "links": "Links in bot messages",
+      "secret": "Secret",
+      "secret_hosts": "Host of a secret",
+      "secret_inject": "Place of a secret in the request",
+      "secret_delivery": "How the addon gets a secret",
+      "contribution": "Contribution to the panel",
+      "runtime": "Runtime",
+      "publisher": "Publisher's key",
+      "payment_api_hosts": "Host of the payment system",
+      "payment_checkout_hosts": "Checkout page",
+      "payment_capabilities": "Payment capability"
+    }
+  },
   "addonSettings": {
     "title": "Settings of the addon",
     "none": "Nothing is saved yet",

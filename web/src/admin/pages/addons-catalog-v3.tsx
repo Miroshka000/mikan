@@ -174,7 +174,7 @@ function CardV3({ view, item, index, onOpen, onAsk }: { view: CatalogV3; item: C
 }
 
 /** One addon with its publisher and versions, any of which that may be installed the admin can ask consent for. */
-function VersionsDrawer({ item, open, onClose, onClosed, onAsk }: { item: CatalogV3Item; open: boolean; onClose: () => void; onClosed: () => void; onAsk: Ask }) {
+export function VersionsDrawer({ item, open, onClose, onClosed, onAsk }: { item: CatalogV3Item; open: boolean; onClose: () => void; onClosed: () => void; onAsk: Ask }) {
   const catalog = useAddonCatalog(item.ref);
   const view = catalog.data;
   const read = view?.addons.find((i) => i.kind === item.kind && i.source_id === item.source_id);

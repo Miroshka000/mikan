@@ -200,7 +200,7 @@ func (h *handlers) addonInstallView(ctx context.Context, card v3store.InstallCar
 		return AddonInstallView{}, err
 	}
 	health, seen := healths[inst.IID]
-	view := AddonInstallView{AddonInstallBrief: addonBrief(card, terms, health), CreatedAt: card.CreatedAt.UTC(), Outcome: h.addonOutcome(card)}
+	view := AddonInstallView{AddonInstallBrief: addonBrief(card, terms, health), CreatedAt: card.CreatedAt.UTC(), Outcome: h.addonOutcome(card, health.Failure)}
 	if seen {
 		view.Health = healthView(health)
 	}
