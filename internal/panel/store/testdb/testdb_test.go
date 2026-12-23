@@ -105,7 +105,7 @@ func TestNextProcessSweeps(t *testing.T) {
 	for _, name := range names {
 		run("DROP DATABASE IF EXISTS " + name)
 		run("CREATE DATABASE " + name)
-		defer func() { _, _ = c.Exec(context.Background(), "DROP DATABASE IF EXISTS "+name) }()
+		t.Cleanup(func() { _, _ = c.Exec(context.Background(), "DROP DATABASE IF EXISTS "+name) })
 	}
 	run("SELECT pg_advisory_lock(hashtextextended('00000000000000bb', 0))")
 	if err := testdb.Sweep(t.Context(), server(t)); err != nil {
