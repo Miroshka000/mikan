@@ -16,6 +16,8 @@ sql:
             go_type: database/sql.NullString
           - column: addon_events.subject_state
             go_type: database/sql.NullString
+          - column: addon_updates.link
+            go_type: database/sql.NullString
           - column: tariffs.fup
             go_type: database/sql.NullString
           - column: tariffs.boost

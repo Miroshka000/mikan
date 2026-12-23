@@ -9,6 +9,7 @@ import { safeHref } from "../../lib/url";
 import { useUrlSearchText } from "../../lib/url-search";
 import { ADDON_KINDS, type AddonKind } from "../search";
 import { actionLabel, catalogItems, catalogLoad, kindLabel, searchItems, type Item } from "./addons-catalog-model";
+import { AddonsV3Section } from "./addons-catalog-v3";
 import type { AddonActions } from "./addons-installed";
 import { useInstallMarket, useInstallPayment, permLabel } from "./market-dialogs";
 import { KIND_ICONS, actsAsAdmin, marketReady, queuedIds, sortPermissions, unofficial, type Market } from "./market-common";
@@ -37,6 +38,7 @@ export function CatalogTab({ market, pay, act, q, kind, onSearch }: CatalogTabPr
   return (
     <>
       <CatalogSearch kind={kind} count={counts} loading={loading} onKind={(k) => onSearch({ kind: k })} text={text} setText={setText} />
+      <AddonsV3Section tab="catalog" q={q} kind={kind} />
       {payFailed !== marketFailed && !loading ? <PartialBanner market={market} pay={pay} payFailed={payFailed} onRetry={retry} /> : null}
       {loading ? (
         <CatalogSkeleton />

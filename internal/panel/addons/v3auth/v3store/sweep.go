@@ -51,7 +51,7 @@ const (
 // budgets long ended (§4.6), what addons sent out egressLogKeep ago with the names of the files
 // it came in (§6.9), the tokens and interactions an hour after their end (§5.1,
 // §4.7: those of a past epoch nothing else pushes out), what an interaction or a slot
-// opened (§4.7; own has no end), the index of the pages' bundles no slot of a grant names
+// opened (§4.7; own has no end), the bot's messages past their terms (§8.2: sweepBotMessages), the index of the pages' bundles no slot of a grant names
 // (§8.6: UIBundles.SweepFiles takes their files on disk), the secrets no manifest of their
 // installation declares any more (§9.3: sweepSecrets), installations removed RemovedKeep
 // ago with their KV (§9.4) and the unsigned manifests nothing refers to then: a signed one
@@ -82,6 +82,7 @@ func Sweep(ctx context.Context, q *db.Queries, now time.Time) error {
 		sweep(ctx, "objects an interaction or a slot opened", func(ctx context.Context) (int64, error) {
 			return q.PruneAddonObjectAccess(ctx, db.PruneAddonObjectAccessParams{Now: at, Batch: sweepBatch})
 		}),
+		sweepBotMessages(ctx, q, now),
 		sweep(ctx, "files of the bundles no grant names", func(ctx context.Context) (int64, error) {
 			return q.PruneAddonUIFiles(ctx, sweepBatch)
 		}),

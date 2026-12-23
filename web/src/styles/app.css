@@ -650,6 +650,7 @@
   .topbar { flex-wrap: wrap; }
   .kpi-value { font-size: 26px; line-height: 32px; }
   .search-field { min-width: 0; flex: 1; }
+  .top-actions { flex-wrap: wrap; }
   .tabs button { padding: 0 8px; }
   .tabs button svg { display: none; }
 }
