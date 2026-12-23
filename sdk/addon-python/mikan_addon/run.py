@@ -15,7 +15,7 @@ from .context import Ctx
 from .control import tried_again
 from .credentials import sdk_name
 from .egress import outside
-from .errors import AddonError
+from .errors import AddonError, Unseen
 from .gen.api import Areas
 from .holder import Update
 from .inbox import SETTINGS_CHANGED, Item
@@ -31,6 +31,11 @@ from .transport import Backoff, Http, Transport
 
 # The bound of the pause before a loop is started again without the settings.
 _LOOP_PAUSE_MAX = 30.0
+# What the admin reads while the events wait for the settings.
+_NO_SETTINGS_MESSAGE = {
+    "ru": "Аддон не может прочитать свои настройки: события ждут, пока это не пройдёт",
+    "en": "The addon cannot read its settings: the events wait until it can",
+}
 
 
 class Run:
@@ -103,7 +108,8 @@ class Run:
             try:
                 settings = await self._settings.load(Calls(self._panel, life))
             except AddonError as err:
-                raise tried_again(err) from err  # nobody has looked at the item: no event is passed over for it
+                failed = tried_again(err)
+                raise Unseen(_NO_SETTINGS_MESSAGE, failed) from failed
             log = self._log.about(kind=item.kind, item=item.id)
             return await handler(item, self._context(life, settings, log, item.call(), until))
 

@@ -15,10 +15,11 @@ test("the paths a page may ask for", () => {
   const denied = [
     ...["", "users", "/mikan/v3/event", "//mikan/v3/event", "/x/../mikan/v3/event", "/./mikan/v3/event", "/%6dikan/v3/event", "/MIKAN/v3/event"],
     ...["/mikan", "/mikan?x=1", "/%20mikan/v3/event", "/..%2fmikan", "/%2e%2e/mikan", "/x%5c..", "/x%252e", "/x\\..\\mikan", "/a\nb", "/a%0ab", "/a%00"],
+    ...["/mikan;v=1/v3/event", "/;/mikan/v3/event", "/x/..;/mikan/v3/event", "/x/..%3b/mikan", "/mikan%3bx/v3/event", "/%3B/mikan", "/a;v=1/b"],
     ...["/a b", "/имя", "/a#b", "/%zz", "http://panel/x", `/${"a".repeat(1024)}`],
   ];
   assert.deepEqual(denied.filter(isSafePath), []);
-  const allowed = ["/", "/api/orders?from=1&q=a%20b", "/a/%D0%B8", "/mikan-stats", "/x/mikan/", `/${"a".repeat(1023)}`];
+  const allowed = ["/", "/api/orders?from=1;2&q=a%20b", "/a/%D0%B8", "/mikan-stats", "/x/mikan/", `/${"a".repeat(1023)}`];
   assert.deepEqual(allowed.filter(isSafePath), allowed);
 });
 

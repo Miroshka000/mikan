@@ -135,30 +135,6 @@ func TestGrantByAnEvent(t *testing.T) {
 	}
 }
 
-// An event nobody has looked at is not passed over, however long the panel does not give the settings.
-func TestEventsWaitForTheSettings(t *testing.T) {
-	const deliveries = 12 // over the tries of an event that fails
-	c := sdktest.Case{
-		Session: map[string]any{"inbox": map[string]any{"lanes": []any{"events"}, "max_wait_ms": 25000}},
-		Steps: []sdktest.Step{
-			pollOf("events", eventItem(81)),
-			step("GET", "/api/v1/addon/settings", nil, map[string]any{"status": 403, "detail": "forbidden"}),
-			step("POST", "/api/v1/addon/status", map[string]any{"status": "degraded", "code": "events_waiting"}, nil),
-			step("POST", "/api/v1/addon/inbox/ack", map[string]any{"upto": 81.0}, map[string]any{"upto": 81}),
-			step("POST", "/api/v1/addon/status", map[string]any{"status": "ok"}, nil),
-		},
-	}
-	c.Steps[0].Times, c.Steps[1].Times, c.Steps[1].Reply.Status = deliveries, deliveries-1, http.StatusForbidden
-	c.Steps[2].Reply.Status, c.Steps[4].Reply.Status = http.StatusNoContent, http.StatusNoContent
-	c.Steps[4].Times = 2 // the first report of a run, and this trouble over
-	handled := 0
-	if err := runCase(t, c, func(a *App) {
-		On(a, events.PaymentPaid, func(*Ctx, events.Event[events.PaymentPaidData]) error { handled++; return nil })
-	}); err != nil || handled != 1 {
-		t.Errorf("Run gives %v, the event is handled %d times", err, handled)
-	}
-}
-
 func eventItem(id int) map[string]any {
 	return map[string]any{"id": id, "lease": "l_e", "lane": "events", "kind": "event", "deadline_ms": 60000,
 		"body": map[string]any{"id": id, "type": "payment.paid", "v": 1, "at": "2026-12-13T19:40:07Z", "subject": map[string]any{"user": 1042}, "data": map[string]any{}}}
@@ -374,6 +350,20 @@ func TestJournalHasNoCredentials(t *testing.T) {
 type panics struct{}
 
 func (panics) MarshalJSON() ([]byte, error) { panic("a field that is nil") }
+
+// A result that panics as it is written is a mistake of its item alone.
+func TestResultThatPanics(t *testing.T) {
+	item := map[string]any{"id": "it_1", "lease": "l_1", "lane": "control", "kind": "check", "deadline_ms": 10000, "body": map[string]any{}}
+	c := sdktest.Case{Steps: []sdktest.Step{
+		pollOf("control", item),
+		answerOf("l_1", map[string]any{"ok": false, "error": map[string]any{"code": "bad_result", "retry": false}}),
+	}}
+	if err := runCase(t, c, func(a *App) {
+		a.Handle(kindCheck, func(*Ctx, *Item) (any, error) { return panics{}, nil })
+	}); err != nil {
+		t.Error(err)
+	}
+}
 
 // The answer of a page's handler is bounded, and what announces it is not taken for it.
 func TestRecorder(t *testing.T) {

@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .control import Handle
-from .errors import AddonError, ApiError, Chain, Fail, NamedKeyError, ScopeError, Stopped, UnsupportedError, chains, first_of
+from .errors import AddonError, ApiError, Chain, Fail, NamedKeyError, ScopeError, Stopped, UnsupportedError, Unseen, chains, first_of, found_in
 from .gen import contract
 from .inbox import EVENTS, GAP, Inbox, Item
 from .lease import Lease
@@ -26,6 +26,7 @@ _BUDGET_PAUSE_MAX = 900.0
 
 _SKIPPED = "event_skipped"
 _BUDGET = "budget_exhausted"
+_WAITING = "events_waiting"
 
 # What the admin reads on the card of the addon.
 _SKIPPED_MESSAGE = {
@@ -44,7 +45,7 @@ class _Failing:
 
     seq: int = 0
     tries: int = 0
-    since: float = 0.0
+    since: float = 0.0  # its first failure, later by the time it waited since then
 
 
 class Feed:
@@ -58,6 +59,7 @@ class Feed:
         self._log = log
         self._handled = 0  # the last event handled and not acked yet, 0 for none
         self._failing = _Failing()
+        self._waits: float | None = None  # since when the event at the head waits
 
     async def serve(self, pacer: Pacer, intake: Scope) -> None:
         """Takes the events until intake ends."""
@@ -115,10 +117,18 @@ class Feed:
         _, err = await self._handle(item, until, self._handling)
         if err is None:
             self._status.clear(_BUDGET)
+            self._status.clear(_WAITING)
             return None
         if self._handling.closed or self._session.ended is not None or isinstance(err, Stopped):
             return 0.0  # the addon stops: the event is for its next start
         reason = str(err) or type(err).__name__
+        unseen = found_in(err, Unseen)
+        if unseen is not None:
+            self._log.warning("%s %s waits for its handler: %s", item.kind, item.id, reason)
+            self._status.report(_WAITING, unseen.message)
+            self._wait()
+            return 0.0
+        self._status.clear(_WAITING)
         spent = [one for chain in chains(err) if (one := first_of(chain, ApiError)) is not None and one.code == _BUDGET]
         if not _comes_again(err):
             self._log.error("%s %s is refused for good and passed over: %s", item.kind, item.id, reason)
@@ -129,14 +139,23 @@ class Feed:
         if opens > 0:
             self._log.warning("%s %s waits for a spent budget: %s", item.kind, item.id, reason)
             self._status.report(_BUDGET, _BUDGET_MESSAGE)
+            self._wait()
             return min(opens, _BUDGET_PAUSE_MAX)
         return self._count(item, reason)
+
+    def _wait(self) -> None:
+        """Has the time until the next failure count for nothing."""
+        if self._waits is None:
+            self._waits = asyncio.get_running_loop().time()
 
     def _count(self, item: Item, reason: str) -> float | None:
         """Counts a failure that may pass."""
         now = asyncio.get_running_loop().time()
         if self._failing.seq != item.seq:
             self._failing = _Failing(seq=item.seq, since=now)
+        elif self._waits is not None:
+            self._failing.since += now - self._waits
+        self._waits = None
         self._failing.tries += 1
         tries = self._failing.tries
         if tries < _TRIES and now - self._failing.since < _AGE:

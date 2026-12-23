@@ -327,7 +327,8 @@ func (a CampaignsArea) ListCampaigns(ctx context.Context, query ListCampaignsQue
 	return valueOf[[]CampaignView](ctx, a.c, "list-campaigns", Request{Query: query.values()})
 }
 
-// UpdateCampaign is update-campaign, PATCH /api/v1/campaigns/{id}. Scope campaigns:write.
+// UpdateCampaign is update-campaign, PATCH /api/v1/campaigns/{id}. Scope campaigns:write. A success
+// has no answer when the call comes again under its key and the grant no longer opens the object.
 func (a CampaignsArea) UpdateCampaign(ctx context.Context, id int64, body PatchCampaignInputBody) (*CampaignView, error) {
 	return pointerTo[CampaignView](ctx, a.c, "update-campaign", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -500,23 +501,28 @@ func (a InboundsArea) UpdateSection(ctx context.Context, id int64, body PatchSec
 // NodeArea calls the operations of the tag node.
 type NodeArea struct{ c *Client }
 
-// CheckNode is check-node, POST /api/v1/nodes/{id}/check. Scope nodes.check:run.
+// CheckNode is check-node, POST /api/v1/nodes/{id}/check. Scope nodes.check:run. A success has no
+// answer when the call comes again under its key and the grant no longer opens the object.
 func (a NodeArea) CheckNode(ctx context.Context, id int64) (*CheckView, error) {
 	return pointerTo[CheckView](ctx, a.c, "check-node", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
-// CheckNodeGeo is check-node-geo, POST /api/v1/nodes/{id}/geo. Scope nodes.check:run.
+// CheckNodeGeo is check-node-geo, POST /api/v1/nodes/{id}/geo. Scope nodes.check:run. A success has
+// no answer when the call comes again under its key and the grant no longer opens the object.
 func (a NodeArea) CheckNodeGeo(ctx context.Context, id int64) (*GeoCheck, error) {
 	return pointerTo[GeoCheck](ctx, a.c, "check-node-geo", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
-// CheckNodeRegions is check-node-regions, POST /api/v1/nodes/{id}/regions. Scope nodes.check:run.
+// CheckNodeRegions is check-node-regions, POST /api/v1/nodes/{id}/regions. Scope nodes.check:run. A
+// success has no answer when the call comes again under its key and the grant no longer opens the
+// object.
 func (a NodeArea) CheckNodeRegions(ctx context.Context, id int64) (*ServiceRegions, error) {
 	return pointerTo[ServiceRegions](ctx, a.c, "check-node-regions", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
 // CheckNodeRussia is check-node-russia, POST /api/v1/nodes/{id}/check-russia. Scope
-// nodes.check:run.
+// nodes.check:run. A success has no answer when the call comes again under its key and the grant no
+// longer opens the object.
 func (a NodeArea) CheckNodeRussia(ctx context.Context, id int64) (*RussiaView, error) {
 	return pointerTo[RussiaView](ctx, a.c, "check-node-russia", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
@@ -673,11 +679,15 @@ func (a NodeArea) RedistributeBalance(ctx context.Context, group string) (*Redis
 }
 
 // RunNodeSpeedtest is run-node-speedtest, POST /api/v1/nodes/{id}/speedtest. Scope nodes.check:run.
+// A success has no answer when the call comes again under its key and the grant no longer opens the
+// object.
 func (a NodeArea) RunNodeSpeedtest(ctx context.Context, id int64) (*SpeedTestView, error) {
 	return pointerTo[SpeedTestView](ctx, a.c, "run-node-speedtest", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
 // SetNodeBalance is set-node-balance, PUT /api/v1/nodes/{id}/balance. Scope traffic-control:write.
+// A success has no answer when the call comes again under its key and the grant no longer opens the
+// object.
 func (a NodeArea) SetNodeBalance(ctx context.Context, id int64, body SetNodeBalanceInputBody) (*NodeInfo, error) {
 	return pointerTo[NodeInfo](ctx, a.c, "set-node-balance", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -788,7 +798,9 @@ func (a PromocodesArea) DeletePromocode(ctx context.Context, id int64) error {
 	return a.c.Do(ctx, operations["delete-promocode"], Request{Path: []string{strconv.FormatInt(id, 10)}}, nil)
 }
 
-// EnablePromocode is enable-promocode, POST /api/v1/promocodes/{id}/enabled. Scope promo:write.
+// EnablePromocode is enable-promocode, POST /api/v1/promocodes/{id}/enabled. Scope promo:write. A
+// success has no answer when the call comes again under its key and the grant no longer opens the
+// object.
 func (a PromocodesArea) EnablePromocode(ctx context.Context, id int64, body EnablePromocodeRequest) (*PromoCodeView, error) {
 	return pointerTo[PromoCodeView](ctx, a.c, "enable-promocode", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -857,7 +869,8 @@ func (a PromocodesArea) PromocodeStats(ctx context.Context) (*PromoStatsView, er
 	return pointerTo[PromoStatsView](ctx, a.c, "promocode-stats", Request{})
 }
 
-// UpdatePromocode is update-promocode, PUT /api/v1/promocodes/{id}. Scope promo:write.
+// UpdatePromocode is update-promocode, PUT /api/v1/promocodes/{id}. Scope promo:write. A success
+// has no answer when the call comes again under its key and the grant no longer opens the object.
 func (a PromocodesArea) UpdatePromocode(ctx context.Context, id int64, body PromoBody) (*PromoCodeView, error) {
 	return pointerTo[PromoCodeView](ctx, a.c, "update-promocode", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -943,6 +956,8 @@ func (a RoutingArea) OrderRoutingRules(ctx context.Context, id int64, body Routi
 }
 
 // PutNodeRouting is put-node-routing, PUT /api/v1/nodes/{id}/routing. Scope traffic-control:write.
+// A success has no answer when the call comes again under its key and the grant no longer opens the
+// object.
 func (a RoutingArea) PutNodeRouting(ctx context.Context, id int64, body NodeRoutingPutInputBody) (*NodeRoutingView, error) {
 	return pointerTo[NodeRoutingView](ctx, a.c, "put-node-routing", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -1281,12 +1296,14 @@ func (a TariffsArea) OrderTariffs(ctx context.Context, body OrderTariffsInputBod
 	return a.c.Do(ctx, operations["order-tariffs"], Request{Body: body}, nil)
 }
 
-// UpdatePackage is update-package, PUT /api/v1/packages/{id}. Scope catalog:write.
+// UpdatePackage is update-package, PUT /api/v1/packages/{id}. Scope catalog:write. A success has no
+// answer when the call comes again under its key and the grant no longer opens the object.
 func (a TariffsArea) UpdatePackage(ctx context.Context, id int64, body PackageBody) (*PackageView, error) {
 	return pointerTo[PackageView](ctx, a.c, "update-package", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
 
-// UpdateTariff is update-tariff, PUT /api/v1/tariffs/{id}. Scope catalog:write.
+// UpdateTariff is update-tariff, PUT /api/v1/tariffs/{id}. Scope catalog:write. A success has no
+// answer when the call comes again under its key and the grant no longer opens the object.
 func (a TariffsArea) UpdateTariff(ctx context.Context, id int64, body TariffBody) (*TariffView, error) {
 	return pointerTo[TariffView](ctx, a.c, "update-tariff", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -1343,7 +1360,8 @@ func (a TorrentArea) UpdateTorrent(ctx context.Context, body PatchTorrentInputBo
 type UsersArea struct{ c *Client }
 
 // BanDevice is ban-device, POST /api/v1/users/{id}/bound-devices/{device}/ban. Scope
-// users:moderate.
+// users:moderate. A success has no answer when the call comes again under its key and the grant no
+// longer opens the object.
 func (a UsersArea) BanDevice(ctx context.Context, id int64, device int64) (*DeviceBanView, error) {
 	return pointerTo[DeviceBanView](ctx, a.c, "ban-device", Request{Path: []string{strconv.FormatInt(id, 10), strconv.FormatInt(device, 10)}})
 }
@@ -1416,7 +1434,8 @@ func (a UsersArea) DeviceBans(ctx context.Context, id int64) ([]DeviceBanView, e
 }
 
 // ExtendUser is extend-user, POST /api/v1/users/{id}/extend. Scope users:grant. A success has no
-// answer when the grant opens the object by the event alone.
+// answer when the grant opens the object by the event alone and when the call comes again under its
+// key and the grant no longer opens the object.
 func (a UsersArea) ExtendUser(ctx context.Context, id int64, body ExtendInputBody) (*UserView, error) {
 	return pointerTo[UserView](ctx, a.c, "extend-user", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -1448,19 +1467,22 @@ func (a UsersArea) GetUser(ctx context.Context, id int64) (*UserView, error) {
 }
 
 // GrantTraffic is grant-traffic, POST /api/v1/users/{id}/grants. Scope users:grant. A success has
-// no answer when the grant opens the object by the event alone.
+// no answer when the grant opens the object by the event alone and when the call comes again under
+// its key and the grant no longer opens the object.
 func (a UsersArea) GrantTraffic(ctx context.Context, id int64, body GrantInputBody) (*GrantView, error) {
 	return pointerTo[GrantView](ctx, a.c, "grant-traffic", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
 
 // GrantUserBoost is grant-user-boost, POST /api/v1/users/{id}/boost. Scope users:grant. A success
-// has no answer when the grant opens the object by the event alone.
+// has no answer when the grant opens the object by the event alone and when the call comes again
+// under its key and the grant no longer opens the object.
 func (a UsersArea) GrantUserBoost(ctx context.Context, id int64, body GrantBoostInputBody) (*UserView, error) {
 	return pointerTo[UserView](ctx, a.c, "grant-user-boost", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
 
 // LiftTorrentBan is lift-torrent-ban, POST /api/v1/users/{id}/torrent-ban/lift. Scope
-// users:moderate.
+// users:moderate. A success has no answer when the call comes again under its key and the grant no
+// longer opens the object.
 func (a UsersArea) LiftTorrentBan(ctx context.Context, id int64) (*LiftTorrentOutputBody, error) {
 	return pointerTo[LiftTorrentOutputBody](ctx, a.c, "lift-torrent-ban", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
@@ -1580,7 +1602,8 @@ func (a UsersArea) PutGroupPageImage(ctx context.Context, id int64, name string,
 	return pointerTo[PageAsset](ctx, a.c, "put-group-page-image", Request{Path: []string{strconv.FormatInt(id, 10), name}, Body: body})
 }
 
-// ReissueUser is reissue-user, POST /api/v1/users/{id}/reissue. Scope users:moderate.
+// ReissueUser is reissue-user, POST /api/v1/users/{id}/reissue. Scope users:moderate. A success has
+// no answer when the call comes again under its key and the grant no longer opens the object.
 func (a UsersArea) ReissueUser(ctx context.Context, id int64, body *ReissueUserInputBody) (*ReissueResult, error) {
 	r := Request{Path: []string{strconv.FormatInt(id, 10)}}
 	if body != nil {
@@ -1590,36 +1613,43 @@ func (a UsersArea) ReissueUser(ctx context.Context, id int64, body *ReissueUserI
 }
 
 // RenameDevice is rename-device, PATCH /api/v1/users/{id}/bound-devices/{device}. Scope
-// users:write.
+// users:write. A success has no answer when the call comes again under its key and the grant no
+// longer opens the object.
 func (a UsersArea) RenameDevice(ctx context.Context, id int64, device int64, body RenameDeviceInputBody) (*RenameDeviceOutputBody, error) {
 	return pointerTo[RenameDeviceOutputBody](ctx, a.c, "rename-device", Request{Path: []string{strconv.FormatInt(id, 10), strconv.FormatInt(device, 10)}, Body: body})
 }
 
 // ResetUserConnections is reset-user-connections, POST /api/v1/users/{id}/reset-connections. Scope
-// users:moderate.
+// users:moderate. A success has no answer when the call comes again under its key and the grant no
+// longer opens the object.
 func (a UsersArea) ResetUserConnections(ctx context.Context, id int64, body ResetConnectionsInputBody) (*ResetConnectionsOutputBody, error) {
 	return pointerTo[ResetConnectionsOutputBody](ctx, a.c, "reset-user-connections", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
 
 // ResetUserTraffic is reset-user-traffic, POST /api/v1/users/{id}/reset-traffic. Scope users:grant.
-// A success has no answer when the grant opens the object by the event alone.
+// A success has no answer when the grant opens the object by the event alone and when the call
+// comes again under its key and the grant no longer opens the object.
 func (a UsersArea) ResetUserTraffic(ctx context.Context, id int64) (*UserView, error) {
 	return pointerTo[UserView](ctx, a.c, "reset-user-traffic", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
-// RevokeUserBoost is revoke-user-boost, DELETE /api/v1/users/{id}/boost. Scope users:moderate.
+// RevokeUserBoost is revoke-user-boost, DELETE /api/v1/users/{id}/boost. Scope users:moderate. A
+// success has no answer when the call comes again under its key and the grant no longer opens the
+// object.
 func (a UsersArea) RevokeUserBoost(ctx context.Context, id int64) (*UserView, error) {
 	return pointerTo[UserView](ctx, a.c, "revoke-user-boost", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
 // SetNextTariff is set-next-tariff, PUT /api/v1/users/{id}/next-tariff. Scope users:grant. A
-// success has no answer when the grant opens the object by the event alone.
+// success has no answer when the grant opens the object by the event alone and when the call comes
+// again under its key and the grant no longer opens the object.
 func (a UsersArea) SetNextTariff(ctx context.Context, id int64, body NextTariffInputBody) (*NextTariffOutputBody, error) {
 	return pointerTo[NextTariffOutputBody](ctx, a.c, "set-next-tariff", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
 
 // SetUserPools is set-user-pools, PUT /api/v1/users/{id}/pools. Scope users:grant. A success has no
-// answer when the grant opens the object by the event alone.
+// answer when the grant opens the object by the event alone and when the call comes again under its
+// key and the grant no longer opens the object.
 func (a UsersArea) SetUserPools(ctx context.Context, id int64, body UserPoolsInputBody) ([]UserPoolView, error) {
 	return valueOf[[]UserPoolView](ctx, a.c, "set-user-pools", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -1648,7 +1678,7 @@ func (a UsersArea) UpdateGroup(ctx context.Context, id int64, body PatchGroupInp
 // UpdateUser is update-user, PATCH /api/v1/users/{id}. Scope users:write. The field custom_fields
 // takes the scope users.fields:write. The field disabled takes the scope users:moderate. The field
 // group_id takes the scope org:write. A success has no answer when the body sets nothing but
-// group_id.
+// group_id and when the call comes again under its key and the grant no longer opens the object.
 func (a UsersArea) UpdateUser(ctx context.Context, id int64, body PatchUserInputBody) (*UserView, error) {
 	return pointerTo[UserView](ctx, a.c, "update-user", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }

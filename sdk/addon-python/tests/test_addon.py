@@ -36,6 +36,7 @@ from mikan_addon.gen.events import PaymentPaidData
 from mikan_addon.holder import Link, Subject, read_update
 from mikan_addon.inbox import _code_of
 from mikan_addon.keys import ItemCall
+from mikan_addon.kv import _body
 from mikan_addon.limiter import Limiter, Limits
 from mikan_addon.log import journal
 from mikan_addon.scope import Scope
@@ -476,6 +477,12 @@ class Parts(unittest.TestCase):
         ):
             with self.subTest(name):
                 self.assertEqual((_comes_again(err), _code_of(err)), (comes, answer))
+
+    def test_the_store_takes_no_number_for_bytes(self) -> None:
+        self.assertEqual([_body("ю"), _body(b"a"), _body(bytearray(b"b")), _body(memoryview(b"c"))], ["ю".encode(), b"a", b"b", b"c"])
+        for value in (3, [1, 2], None, {"a": 1}):
+            with self.subTest(value), self.assertRaises(TypeError):
+                _body(value)  # type: ignore[arg-type]
 
     def test_paths_a_page_may_not_ask_for(self) -> None:
         denied = ["", "users", "/mikan/v3/event", "//mikan/v3/event", "/x/../mikan/v3/event", "/./mikan/v3/event", "/%6dikan/v3/event"]

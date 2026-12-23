@@ -26,4 +26,5 @@ class Silent:
 
 assert asyncio.run(Areas(Silent()).users.extend_user(7, ExtendInputBody(days=3))) is None
 assert OPERATIONS["update-user"].silent and not OPERATIONS["create-user"].silent and not OPERATIONS["get-user"].silent
+assert OPERATIONS["reissue-user"].silent and not OPERATIONS["reissue-user"].event  # repeated under its key
 assert OPERATIONS["extend-user"].event and OPERATIONS["get-addon-kv"].id == "get-addon-kv"

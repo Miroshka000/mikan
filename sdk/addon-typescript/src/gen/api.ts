@@ -3070,14 +3070,14 @@ export const OPERATIONS = {
   "answer-addon-inbox": { id: "answer-addon-inbox", method: "POST", path: "/api/v1/addon/inbox/{lease}", since: "3.0", rate: "protocol" },
   "archive-package": { id: "archive-package", method: "DELETE", path: "/api/v1/packages/{id}", scope: "catalog:write", since: "3.0", idempotency: true },
   "archive-tariff": { id: "archive-tariff", method: "DELETE", path: "/api/v1/tariffs/{id}", scope: "catalog:write", since: "3.0", idempotency: true },
-  "ban-device": { id: "ban-device", method: "POST", path: "/api/v1/users/{id}/bound-devices/{device}/ban", scope: "users:moderate", since: "3.0", idempotency: true },
+  "ban-device": { id: "ban-device", method: "POST", path: "/api/v1/users/{id}/bound-devices/{device}/ban", scope: "users:moderate", since: "3.0", idempotency: true, silent: true },
   "batch-addon-kv": { id: "batch-addon-kv", method: "POST", path: "/api/v1/addon/kv-batch", since: "3.0" },
   "batch-get-users": { id: "batch-get-users", method: "POST", path: "/api/v1/users/batch-get", scope: "users:read", since: "3.0", rate: "read" },
   "cancel-account-topup": { id: "cancel-account-topup", method: "DELETE", path: "/api/v1/accounts/{account}/topups/{id}", scope: "billing:invoice", since: "3.0", idempotency: true, interaction: true },
-  "check-node": { id: "check-node", method: "POST", path: "/api/v1/nodes/{id}/check", scope: "nodes.check:run", since: "3.0", idempotency: true },
-  "check-node-geo": { id: "check-node-geo", method: "POST", path: "/api/v1/nodes/{id}/geo", scope: "nodes.check:run", since: "3.0", idempotency: true },
-  "check-node-regions": { id: "check-node-regions", method: "POST", path: "/api/v1/nodes/{id}/regions", scope: "nodes.check:run", since: "3.0", idempotency: true },
-  "check-node-russia": { id: "check-node-russia", method: "POST", path: "/api/v1/nodes/{id}/check-russia", scope: "nodes.check:run", since: "3.0", idempotency: true },
+  "check-node": { id: "check-node", method: "POST", path: "/api/v1/nodes/{id}/check", scope: "nodes.check:run", since: "3.0", idempotency: true, silent: true },
+  "check-node-geo": { id: "check-node-geo", method: "POST", path: "/api/v1/nodes/{id}/geo", scope: "nodes.check:run", since: "3.0", idempotency: true, silent: true },
+  "check-node-regions": { id: "check-node-regions", method: "POST", path: "/api/v1/nodes/{id}/regions", scope: "nodes.check:run", since: "3.0", idempotency: true, silent: true },
+  "check-node-russia": { id: "check-node-russia", method: "POST", path: "/api/v1/nodes/{id}/check-russia", scope: "nodes.check:run", since: "3.0", idempotency: true, silent: true },
   "clear-next-tariff": { id: "clear-next-tariff", method: "DELETE", path: "/api/v1/users/{id}/next-tariff", scope: "users:grant", since: "3.0", idempotency: true, event: true },
   "clear-traffic-detail": { id: "clear-traffic-detail", method: "DELETE", path: "/api/v1/traffic-detail/sites", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "create-account-invoice": { id: "create-account-invoice", method: "POST", path: "/api/v1/accounts/{account}/invoices", scope: "billing:invoice", since: "3.0", idempotency: true, interaction: true },
@@ -3124,7 +3124,7 @@ export const OPERATIONS = {
   "delete-user": { id: "delete-user", method: "DELETE", path: "/api/v1/users/{id}", scope: "users:delete", since: "3.0", idempotency: true },
   "delete-user-template": { id: "delete-user-template", method: "DELETE", path: "/api/v1/user-templates/{id}", scope: "org:write", since: "3.0", idempotency: true },
   "device-bans": { id: "device-bans", method: "GET", path: "/api/v1/users/{id}/device-bans", scope: "users:read", since: "3.0" },
-  "enable-promocode": { id: "enable-promocode", method: "POST", path: "/api/v1/promocodes/{id}/enabled", scope: "promo:write", since: "3.0", idempotency: true },
+  "enable-promocode": { id: "enable-promocode", method: "POST", path: "/api/v1/promocodes/{id}/enabled", scope: "promo:write", since: "3.0", idempotency: true, silent: true },
   "extend-addon-inbox": { id: "extend-addon-inbox", method: "POST", path: "/api/v1/addon/inbox/{lease}/extend", since: "3.0", rate: "protocol" },
   "extend-user": { id: "extend-user", method: "POST", path: "/api/v1/users/{id}/extend", scope: "users:grant", since: "3.0", idempotency: true, event: true, silent: true },
   "fetch-addon-net": { id: "fetch-addon-net", method: "POST", path: "/api/v1/addon/net/fetch", since: "3.0", rate: "read" },
@@ -3168,7 +3168,7 @@ export const OPERATIONS = {
   "grant-user-boost": { id: "grant-user-boost", method: "POST", path: "/api/v1/users/{id}/boost", scope: "users:grant", since: "3.0", idempotency: true, event: true, silent: true },
   "hmac-addon-secret": { id: "hmac-addon-secret", method: "POST", path: "/api/v1/addon/secrets/{name}/hmac", since: "3.0", rate: "read" },
   "incr-addon-kv": { id: "incr-addon-kv", method: "POST", path: "/api/v1/addon/kv-incr", since: "3.0" },
-  "lift-torrent-ban": { id: "lift-torrent-ban", method: "POST", path: "/api/v1/users/{id}/torrent-ban/lift", scope: "users:moderate", since: "3.0", idempotency: true },
+  "lift-torrent-ban": { id: "lift-torrent-ban", method: "POST", path: "/api/v1/users/{id}/torrent-ban/lift", scope: "users:moderate", since: "3.0", idempotency: true, silent: true },
   "list-account-balance-history": { id: "list-account-balance-history", method: "GET", path: "/api/v1/accounts/{account}/balance/history", scope: "accounts:read", since: "3.0", interaction: true },
   "list-account-offers": { id: "list-account-offers", method: "GET", path: "/api/v1/accounts/{account}/offers", scope: "accounts:read", since: "3.0", interaction: true },
   "list-account-promocodes": { id: "list-account-promocodes", method: "GET", path: "/api/v1/accounts/{account}/promocodes", scope: "accounts:read", since: "3.0", interaction: true },
@@ -3226,7 +3226,7 @@ export const OPERATIONS = {
   "put-addon-ui-bundle": { id: "put-addon-ui-bundle", method: "PUT", path: "/api/v1/addon/ui/bundle", since: "3.0" },
   "put-group-page": { id: "put-group-page", method: "PUT", path: "/api/v1/groups/{id}/page", scope: "pages:write", since: "3.0", idempotency: true },
   "put-group-page-image": { id: "put-group-page-image", method: "PUT", path: "/api/v1/groups/{id}/page/images/{name}", scope: "pages:write", since: "3.0", idempotency: true },
-  "put-node-routing": { id: "put-node-routing", method: "PUT", path: "/api/v1/nodes/{id}/routing", scope: "traffic-control:write", since: "3.0", idempotency: true },
+  "put-node-routing": { id: "put-node-routing", method: "PUT", path: "/api/v1/nodes/{id}/routing", scope: "traffic-control:write", since: "3.0", idempotency: true, silent: true },
   "put-site-page": { id: "put-site-page", method: "PUT", path: "/api/v1/settings/site-page", scope: "pages:write", since: "3.0", idempotency: true },
   "put-sub-apps": { id: "put-sub-apps", method: "PUT", path: "/api/v1/sub-apps", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "put-sub-page-app-icon": { id: "put-sub-page-app-icon", method: "PUT", path: "/api/v1/sub-page/apps/{id}/icon", scope: "pages:write", since: "3.0", idempotency: true },
@@ -3236,24 +3236,24 @@ export const OPERATIONS = {
   "put-user-annotations": { id: "put-user-annotations", method: "PUT", path: "/api/v1/users/{id}/annotations", scope: "users:annotate", since: "3.0", idempotency: true },
   "redistribute-balance": { id: "redistribute-balance", method: "POST", path: "/api/v1/balance/{group}/redistribute", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "reissue-account-user": { id: "reissue-account-user", method: "POST", path: "/api/v1/accounts/{account}/users/{id}/reissue", scope: "accounts:act", since: "3.0", idempotency: true, interaction: true },
-  "reissue-user": { id: "reissue-user", method: "POST", path: "/api/v1/users/{id}/reissue", scope: "users:moderate", since: "3.0", idempotency: true },
-  "rename-device": { id: "rename-device", method: "PATCH", path: "/api/v1/users/{id}/bound-devices/{device}", scope: "users:write", since: "3.0", idempotency: true },
+  "reissue-user": { id: "reissue-user", method: "POST", path: "/api/v1/users/{id}/reissue", scope: "users:moderate", since: "3.0", idempotency: true, silent: true },
+  "rename-device": { id: "rename-device", method: "PATCH", path: "/api/v1/users/{id}/bound-devices/{device}", scope: "users:write", since: "3.0", idempotency: true, silent: true },
   "rename-pool": { id: "rename-pool", method: "PATCH", path: "/api/v1/pools/{id}", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "report-addon-status": { id: "report-addon-status", method: "POST", path: "/api/v1/addon/status", since: "3.0", rate: "protocol" },
   "request-addon-grant": { id: "request-addon-grant", method: "POST", path: "/api/v1/addon/grant/requests", since: "3.0", idempotency: true },
-  "reset-user-connections": { id: "reset-user-connections", method: "POST", path: "/api/v1/users/{id}/reset-connections", scope: "users:moderate", since: "3.0", idempotency: true },
+  "reset-user-connections": { id: "reset-user-connections", method: "POST", path: "/api/v1/users/{id}/reset-connections", scope: "users:moderate", since: "3.0", idempotency: true, silent: true },
   "reset-user-traffic": { id: "reset-user-traffic", method: "POST", path: "/api/v1/users/{id}/reset-traffic", scope: "users:grant", since: "3.0", idempotency: true, event: true, silent: true },
-  "revoke-user-boost": { id: "revoke-user-boost", method: "DELETE", path: "/api/v1/users/{id}/boost", scope: "users:moderate", since: "3.0", idempotency: true },
+  "revoke-user-boost": { id: "revoke-user-boost", method: "DELETE", path: "/api/v1/users/{id}/boost", scope: "users:moderate", since: "3.0", idempotency: true, silent: true },
   "routes-catalog": { id: "routes-catalog", method: "GET", path: "/api/v1/settings/routes/catalog", scope: "traffic-control:write", since: "3.0" },
   "routes-preview": { id: "routes-preview", method: "POST", path: "/api/v1/settings/routes/preview", scope: "traffic-control:write", since: "3.0" },
-  "run-node-speedtest": { id: "run-node-speedtest", method: "POST", path: "/api/v1/nodes/{id}/speedtest", scope: "nodes.check:run", since: "3.0", idempotency: true },
+  "run-node-speedtest": { id: "run-node-speedtest", method: "POST", path: "/api/v1/nodes/{id}/speedtest", scope: "nodes.check:run", since: "3.0", idempotency: true, silent: true },
   "send-addon-alert": { id: "send-addon-alert", method: "POST", path: "/api/v1/addon/alerts", scope: "alerts:send", since: "3.0", idempotency: true },
   "send-subscription-link": { id: "send-subscription-link", method: "POST", path: "/api/v1/bot/subscription-link", scope: "bot:holder", since: "3.0", idempotency: true },
   "set-account-current": { id: "set-account-current", method: "PUT", path: "/api/v1/accounts/{account}/current", scope: "accounts:act", since: "3.0", rate: "read", interaction: true },
   "set-account-menu": { id: "set-account-menu", method: "PUT", path: "/api/v1/accounts/{account}/menu", scope: "accounts:act", since: "3.0", rate: "read", interaction: true },
   "set-inbound-exits": { id: "set-inbound-exits", method: "POST", path: "/api/v1/inbounds/exit", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "set-next-tariff": { id: "set-next-tariff", method: "PUT", path: "/api/v1/users/{id}/next-tariff", scope: "users:grant", since: "3.0", idempotency: true, event: true, silent: true },
-  "set-node-balance": { id: "set-node-balance", method: "PUT", path: "/api/v1/nodes/{id}/balance", scope: "traffic-control:write", since: "3.0", idempotency: true },
+  "set-node-balance": { id: "set-node-balance", method: "PUT", path: "/api/v1/nodes/{id}/balance", scope: "traffic-control:write", since: "3.0", idempotency: true, silent: true },
   "set-pool-inbounds": { id: "set-pool-inbounds", method: "PUT", path: "/api/v1/pools/{id}/inbounds", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "set-pool-tariffs": { id: "set-pool-tariffs", method: "PUT", path: "/api/v1/pools/{id}/tariffs", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "set-site-filter": { id: "set-site-filter", method: "PUT", path: "/api/v1/filters/site", scope: "traffic-control:write", since: "3.0", idempotency: true },
@@ -3273,15 +3273,15 @@ export const OPERATIONS = {
   "unbind-device": { id: "unbind-device", method: "DELETE", path: "/api/v1/users/{id}/bound-devices/{device}", scope: "users:moderate", since: "3.0", idempotency: true },
   "unlink-user": { id: "unlink-user", method: "POST", path: "/api/v1/users/{id}/unlink", scope: "accounts:link", since: "3.0", idempotency: true, interaction: true },
   "update-account-topup": { id: "update-account-topup", method: "PATCH", path: "/api/v1/accounts/{account}/topups/{id}", scope: "billing:invoice", since: "3.0", idempotency: true, interaction: true },
-  "update-campaign": { id: "update-campaign", method: "PATCH", path: "/api/v1/campaigns/{id}", scope: "campaigns:write", since: "3.0", idempotency: true },
+  "update-campaign": { id: "update-campaign", method: "PATCH", path: "/api/v1/campaigns/{id}", scope: "campaigns:write", since: "3.0", idempotency: true, silent: true },
   "update-exit-dns": { id: "update-exit-dns", method: "PUT", path: "/api/v1/exit-dns", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "update-filters": { id: "update-filters", method: "PATCH", path: "/api/v1/filters", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "update-folder": { id: "update-folder", method: "PATCH", path: "/api/v1/folders/{id}", scope: "org:write", since: "3.0", idempotency: true },
   "update-group": { id: "update-group", method: "PATCH", path: "/api/v1/groups/{id}", scope: "org:write", since: "3.0", idempotency: true },
   "update-inbound": { id: "update-inbound", method: "PATCH", path: "/api/v1/inbounds/{id}", scope: "inbounds:write", since: "3.0", idempotency: true },
   "update-inbound-host": { id: "update-inbound-host", method: "PUT", path: "/api/v1/inbounds/{id}/hosts/{host_id}", scope: "traffic-control:write", since: "3.0", idempotency: true },
-  "update-package": { id: "update-package", method: "PUT", path: "/api/v1/packages/{id}", scope: "catalog:write", since: "3.0", idempotency: true },
-  "update-promocode": { id: "update-promocode", method: "PUT", path: "/api/v1/promocodes/{id}", scope: "promo:write", since: "3.0", idempotency: true },
+  "update-package": { id: "update-package", method: "PUT", path: "/api/v1/packages/{id}", scope: "catalog:write", since: "3.0", idempotency: true, silent: true },
+  "update-promocode": { id: "update-promocode", method: "PUT", path: "/api/v1/promocodes/{id}", scope: "promo:write", since: "3.0", idempotency: true, silent: true },
   "update-routing-group": { id: "update-routing-group", method: "PATCH", path: "/api/v1/routing/groups/{id}", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "update-routing-outbound": { id: "update-routing-outbound", method: "PATCH", path: "/api/v1/routing/outbounds/{id}", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "update-routing-profile": { id: "update-routing-profile", method: "PATCH", path: "/api/v1/routing/profiles/{id}", scope: "traffic-control:write", since: "3.0", idempotency: true },
@@ -3292,7 +3292,7 @@ export const OPERATIONS = {
   "update-sub-page-apps": { id: "update-sub-page-apps", method: "PUT", path: "/api/v1/sub-page/apps", scope: "pages:write", since: "3.0", idempotency: true },
   "update-sub-snippet": { id: "update-sub-snippet", method: "PATCH", path: "/api/v1/sub-snippets/{id}", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "update-sub-template": { id: "update-sub-template", method: "PATCH", path: "/api/v1/sub-templates/{id}", scope: "traffic-control:write", since: "3.0", idempotency: true },
-  "update-tariff": { id: "update-tariff", method: "PUT", path: "/api/v1/tariffs/{id}", scope: "catalog:write", since: "3.0", idempotency: true },
+  "update-tariff": { id: "update-tariff", method: "PUT", path: "/api/v1/tariffs/{id}", scope: "catalog:write", since: "3.0", idempotency: true, silent: true },
   "update-torrent": { id: "update-torrent", method: "PATCH", path: "/api/v1/torrent", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "update-user": { id: "update-user", method: "PATCH", path: "/api/v1/users/{id}", scope: "users:write", bodyScopes: { custom_fields: "users.fields:write", disabled: "users:moderate", group_id: "org:write" }, since: "3.0", idempotency: true, silent: true },
   "update-user-template": { id: "update-user-template", method: "PUT", path: "/api/v1/user-templates/{id}", scope: "org:write", since: "3.0", idempotency: true },
@@ -3608,8 +3608,12 @@ export class CampaignsArea {
     return this.#caller.json({ ...options, op: OPERATIONS["list-campaigns"], query });
   }
 
-  /** updateCampaign is update-campaign, PATCH /api/v1/campaigns/{id}. Scope campaigns:write. */
-  updateCampaign(id: number, body: PatchCampaignInputBody, options?: WriteOptions): Promise<CampaignView> {
+  /**
+   * updateCampaign is update-campaign, PATCH /api/v1/campaigns/{id}. Scope campaigns:write. A
+   * success has no answer when the call comes again under its key and the grant no longer opens the
+   * object.
+   */
+  updateCampaign(id: number, body: PatchCampaignInputBody, options?: WriteOptions): Promise<CampaignView | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["update-campaign"], path: [String(id)], body });
   }
 }
@@ -3848,28 +3852,37 @@ export class NodeArea {
     this.#caller = caller;
   }
 
-  /** checkNode is check-node, POST /api/v1/nodes/{id}/check. Scope nodes.check:run. */
-  checkNode(id: number, options?: WriteOptions): Promise<CheckView> {
+  /**
+   * checkNode is check-node, POST /api/v1/nodes/{id}/check. Scope nodes.check:run. A success has no
+   * answer when the call comes again under its key and the grant no longer opens the object.
+   */
+  checkNode(id: number, options?: WriteOptions): Promise<CheckView | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["check-node"], path: [String(id)] });
   }
 
-  /** checkNodeGeo is check-node-geo, POST /api/v1/nodes/{id}/geo. Scope nodes.check:run. */
-  checkNodeGeo(id: number, options?: WriteOptions): Promise<GeoCheck> {
+  /**
+   * checkNodeGeo is check-node-geo, POST /api/v1/nodes/{id}/geo. Scope nodes.check:run. A success
+   * has no answer when the call comes again under its key and the grant no longer opens the object.
+   */
+  checkNodeGeo(id: number, options?: WriteOptions): Promise<GeoCheck | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["check-node-geo"], path: [String(id)] });
   }
 
   /**
    * checkNodeRegions is check-node-regions, POST /api/v1/nodes/{id}/regions. Scope nodes.check:run.
+   * A success has no answer when the call comes again under its key and the grant no longer opens
+   * the object.
    */
-  checkNodeRegions(id: number, options?: WriteOptions): Promise<ServiceRegions> {
+  checkNodeRegions(id: number, options?: WriteOptions): Promise<ServiceRegions | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["check-node-regions"], path: [String(id)] });
   }
 
   /**
    * checkNodeRussia is check-node-russia, POST /api/v1/nodes/{id}/check-russia. Scope
-   * nodes.check:run.
+   * nodes.check:run. A success has no answer when the call comes again under its key and the grant
+   * no longer opens the object.
    */
-  checkNodeRussia(id: number, options?: WriteOptions): Promise<RussiaView> {
+  checkNodeRussia(id: number, options?: WriteOptions): Promise<RussiaView | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["check-node-russia"], path: [String(id)] });
   }
 
@@ -3947,17 +3960,19 @@ export class NodeArea {
 
   /**
    * runNodeSpeedtest is run-node-speedtest, POST /api/v1/nodes/{id}/speedtest. Scope
-   * nodes.check:run.
+   * nodes.check:run. A success has no answer when the call comes again under its key and the grant
+   * no longer opens the object.
    */
-  runNodeSpeedtest(id: number, options?: WriteOptions): Promise<SpeedTestView> {
+  runNodeSpeedtest(id: number, options?: WriteOptions): Promise<SpeedTestView | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["run-node-speedtest"], path: [String(id)] });
   }
 
   /**
    * setNodeBalance is set-node-balance, PUT /api/v1/nodes/{id}/balance. Scope
-   * traffic-control:write.
+   * traffic-control:write. A success has no answer when the call comes again under its key and the
+   * grant no longer opens the object.
    */
-  setNodeBalance(id: number, body: SetNodeBalanceInputBody, options?: WriteOptions): Promise<NodeInfo> {
+  setNodeBalance(id: number, body: SetNodeBalanceInputBody, options?: WriteOptions): Promise<NodeInfo | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["set-node-balance"], path: [String(id)], body });
   }
 }
@@ -4063,9 +4078,11 @@ export class PromocodesArea {
   }
 
   /**
-   * enablePromocode is enable-promocode, POST /api/v1/promocodes/{id}/enabled. Scope promo:write.
+   * enablePromocode is enable-promocode, POST /api/v1/promocodes/{id}/enabled. Scope promo:write. A
+   * success has no answer when the call comes again under its key and the grant no longer opens the
+   * object.
    */
-  enablePromocode(id: number, body: EnablePromocodeRequest, options?: WriteOptions): Promise<PromoCodeView> {
+  enablePromocode(id: number, body: EnablePromocodeRequest, options?: WriteOptions): Promise<PromoCodeView | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["enable-promocode"], path: [String(id)], body });
   }
 
@@ -4093,8 +4110,11 @@ export class PromocodesArea {
     return this.#caller.json({ ...options, op: OPERATIONS["promocode-stats"] });
   }
 
-  /** updatePromocode is update-promocode, PUT /api/v1/promocodes/{id}. Scope promo:write. */
-  updatePromocode(id: number, body: PromoBody, options?: WriteOptions): Promise<PromoCodeView> {
+  /**
+   * updatePromocode is update-promocode, PUT /api/v1/promocodes/{id}. Scope promo:write. A success
+   * has no answer when the call comes again under its key and the grant no longer opens the object.
+   */
+  updatePromocode(id: number, body: PromoBody, options?: WriteOptions): Promise<PromoCodeView | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["update-promocode"], path: [String(id)], body });
   }
 }
@@ -4213,9 +4233,10 @@ export class RoutingArea {
 
   /**
    * putNodeRouting is put-node-routing, PUT /api/v1/nodes/{id}/routing. Scope
-   * traffic-control:write.
+   * traffic-control:write. A success has no answer when the call comes again under its key and the
+   * grant no longer opens the object.
    */
-  putNodeRouting(id: number, body: NodeRoutingPutInputBody, options?: WriteOptions): Promise<NodeRoutingView> {
+  putNodeRouting(id: number, body: NodeRoutingPutInputBody, options?: WriteOptions): Promise<NodeRoutingView | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["put-node-routing"], path: [String(id)], body });
   }
 
@@ -4613,13 +4634,19 @@ export class TariffsArea {
     return this.#caller.send({ ...options, op: OPERATIONS["order-tariffs"], body });
   }
 
-  /** updatePackage is update-package, PUT /api/v1/packages/{id}. Scope catalog:write. */
-  updatePackage(id: number, body: PackageBody, options?: WriteOptions): Promise<PackageView> {
+  /**
+   * updatePackage is update-package, PUT /api/v1/packages/{id}. Scope catalog:write. A success has
+   * no answer when the call comes again under its key and the grant no longer opens the object.
+   */
+  updatePackage(id: number, body: PackageBody, options?: WriteOptions): Promise<PackageView | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["update-package"], path: [String(id)], body });
   }
 
-  /** updateTariff is update-tariff, PUT /api/v1/tariffs/{id}. Scope catalog:write. */
-  updateTariff(id: number, body: TariffBody, options?: WriteOptions): Promise<TariffView> {
+  /**
+   * updateTariff is update-tariff, PUT /api/v1/tariffs/{id}. Scope catalog:write. A success has no
+   * answer when the call comes again under its key and the grant no longer opens the object.
+   */
+  updateTariff(id: number, body: TariffBody, options?: WriteOptions): Promise<TariffView | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["update-tariff"], path: [String(id)], body });
   }
 }
@@ -4720,9 +4747,10 @@ export class UsersArea {
 
   /**
    * banDevice is ban-device, POST /api/v1/users/{id}/bound-devices/{device}/ban. Scope
-   * users:moderate.
+   * users:moderate. A success has no answer when the call comes again under its key and the grant
+   * no longer opens the object.
    */
-  banDevice(id: number, device: number, options?: WriteOptions): Promise<DeviceBanView> {
+  banDevice(id: number, device: number, options?: WriteOptions): Promise<DeviceBanView | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["ban-device"], path: [String(id), String(device)] });
   }
 
@@ -4804,7 +4832,8 @@ export class UsersArea {
 
   /**
    * extendUser is extend-user, POST /api/v1/users/{id}/extend. Scope users:grant. A success has no
-   * answer when the grant opens the object by the event alone.
+   * answer when the grant opens the object by the event alone and when the call comes again under
+   * its key and the grant no longer opens the object.
    */
   extendUser(id: number, body: ExtendInputBody, options?: WriteOptions): Promise<UserView | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["extend-user"], path: [String(id)], body });
@@ -4840,7 +4869,8 @@ export class UsersArea {
 
   /**
    * grantTraffic is grant-traffic, POST /api/v1/users/{id}/grants. Scope users:grant. A success has
-   * no answer when the grant opens the object by the event alone.
+   * no answer when the grant opens the object by the event alone and when the call comes again
+   * under its key and the grant no longer opens the object.
    */
   grantTraffic(id: number, body: GrantInputBody, options?: WriteOptions): Promise<GrantView | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["grant-traffic"], path: [String(id)], body });
@@ -4848,7 +4878,8 @@ export class UsersArea {
 
   /**
    * grantUserBoost is grant-user-boost, POST /api/v1/users/{id}/boost. Scope users:grant. A success
-   * has no answer when the grant opens the object by the event alone.
+   * has no answer when the grant opens the object by the event alone and when the call comes again
+   * under its key and the grant no longer opens the object.
    */
   grantUserBoost(id: number, body: GrantBoostInputBody, options?: WriteOptions): Promise<UserView | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["grant-user-boost"], path: [String(id)], body });
@@ -4856,9 +4887,10 @@ export class UsersArea {
 
   /**
    * liftTorrentBan is lift-torrent-ban, POST /api/v1/users/{id}/torrent-ban/lift. Scope
-   * users:moderate.
+   * users:moderate. A success has no answer when the call comes again under its key and the grant
+   * no longer opens the object.
    */
-  liftTorrentBan(id: number, options?: WriteOptions): Promise<LiftTorrentOutputBody> {
+  liftTorrentBan(id: number, options?: WriteOptions): Promise<LiftTorrentOutputBody | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["lift-torrent-ban"], path: [String(id)] });
   }
 
@@ -4926,45 +4958,54 @@ export class UsersArea {
     return this.#caller.json({ ...options, op: OPERATIONS["put-group-page-image"], path: [String(id), name], body });
   }
 
-  /** reissueUser is reissue-user, POST /api/v1/users/{id}/reissue. Scope users:moderate. */
-  reissueUser(id: number, body?: ReissueUserInputBody, options?: WriteOptions): Promise<ReissueResult> {
+  /**
+   * reissueUser is reissue-user, POST /api/v1/users/{id}/reissue. Scope users:moderate. A success
+   * has no answer when the call comes again under its key and the grant no longer opens the object.
+   */
+  reissueUser(id: number, body?: ReissueUserInputBody, options?: WriteOptions): Promise<ReissueResult | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["reissue-user"], path: [String(id)], body });
   }
 
   /**
    * renameDevice is rename-device, PATCH /api/v1/users/{id}/bound-devices/{device}. Scope
-   * users:write.
+   * users:write. A success has no answer when the call comes again under its key and the grant no
+   * longer opens the object.
    */
-  renameDevice(id: number, device: number, body: RenameDeviceInputBody, options?: WriteOptions): Promise<RenameDeviceOutputBody> {
+  renameDevice(id: number, device: number, body: RenameDeviceInputBody, options?: WriteOptions): Promise<RenameDeviceOutputBody | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["rename-device"], path: [String(id), String(device)], body });
   }
 
   /**
    * resetUserConnections is reset-user-connections, POST /api/v1/users/{id}/reset-connections.
-   * Scope users:moderate.
+   * Scope users:moderate. A success has no answer when the call comes again under its key and the
+   * grant no longer opens the object.
    */
-  resetUserConnections(id: number, body: ResetConnectionsInputBody, options?: WriteOptions): Promise<ResetConnectionsOutputBody> {
+  resetUserConnections(id: number, body: ResetConnectionsInputBody, options?: WriteOptions): Promise<ResetConnectionsOutputBody | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["reset-user-connections"], path: [String(id)], body });
   }
 
   /**
    * resetUserTraffic is reset-user-traffic, POST /api/v1/users/{id}/reset-traffic. Scope
-   * users:grant. A success has no answer when the grant opens the object by the event alone.
+   * users:grant. A success has no answer when the grant opens the object by the event alone and
+   * when the call comes again under its key and the grant no longer opens the object.
    */
   resetUserTraffic(id: number, options?: WriteOptions): Promise<UserView | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["reset-user-traffic"], path: [String(id)] });
   }
 
   /**
-   * revokeUserBoost is revoke-user-boost, DELETE /api/v1/users/{id}/boost. Scope users:moderate.
+   * revokeUserBoost is revoke-user-boost, DELETE /api/v1/users/{id}/boost. Scope users:moderate. A
+   * success has no answer when the call comes again under its key and the grant no longer opens the
+   * object.
    */
-  revokeUserBoost(id: number, options?: WriteOptions): Promise<UserView> {
+  revokeUserBoost(id: number, options?: WriteOptions): Promise<UserView | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["revoke-user-boost"], path: [String(id)] });
   }
 
   /**
    * setNextTariff is set-next-tariff, PUT /api/v1/users/{id}/next-tariff. Scope users:grant. A
-   * success has no answer when the grant opens the object by the event alone.
+   * success has no answer when the grant opens the object by the event alone and when the call
+   * comes again under its key and the grant no longer opens the object.
    */
   setNextTariff(id: number, body: NextTariffInputBody, options?: WriteOptions): Promise<NextTariffOutputBody | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["set-next-tariff"], path: [String(id)], body });
@@ -4972,7 +5013,8 @@ export class UsersArea {
 
   /**
    * setUserPools is set-user-pools, PUT /api/v1/users/{id}/pools. Scope users:grant. A success has
-   * no answer when the grant opens the object by the event alone.
+   * no answer when the grant opens the object by the event alone and when the call comes again
+   * under its key and the grant no longer opens the object.
    */
   setUserPools(id: number, body: UserPoolsInputBody, options?: WriteOptions): Promise<UserPoolView[] | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["set-user-pools"], path: [String(id)], body });
@@ -5007,7 +5049,8 @@ export class UsersArea {
    * updateUser is update-user, PATCH /api/v1/users/{id}. Scope users:write. The field custom_fields
    * takes the scope users.fields:write. The field disabled takes the scope users:moderate. The
    * field group_id takes the scope org:write. A success has no answer when the body sets nothing
-   * but group_id.
+   * but group_id and when the call comes again under its key and the grant no longer opens the
+   * object.
    */
   updateUser(id: number, body: PatchUserInputBody, options?: WriteOptions): Promise<UserView | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["update-user"], path: [String(id)], body });

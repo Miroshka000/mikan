@@ -174,5 +174,8 @@ func silentNote(op sdkOperation) string {
 	if len(op.Quiet) > 0 {
 		when = append(when, "when the body sets nothing but "+strings.Join(op.Quiet, ", "))
 	}
+	if op.losesObject() {
+		when = append(when, "when the call comes again under its key and the grant no longer opens the object")
+	}
 	return "A success has no answer " + strings.Join(when, " and ") + "."
 }

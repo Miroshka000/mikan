@@ -1,4 +1,5 @@
 import { CODE_PATTERN, CODES } from "./gen/contract.ts";
+import type { Text } from "./status.ts";
 
 const CODE = new RegExp(CODE_PATTERN);
 
@@ -130,6 +131,21 @@ export class Failure extends Error {
     super(code, options.cause === undefined ? undefined : { cause: options.cause });
     this.code = code;
     this.retry = options.retry ?? false;
+  }
+}
+
+/**
+ * An item its handler has not looked at, because of a trouble that is not the item's: an event waits
+ * until it is over, however long, and no such delivery counts as a try. Any other item is answered as
+ * after failure.
+ */
+export class Unseen extends Failure {
+  /** What the admin reads while the events wait. */
+  readonly told: Text;
+
+  constructor(told: Text, failure: Failure) {
+    super(failure.code, { retry: failure.retry, cause: failure.cause });
+    this.told = told;
   }
 }
 

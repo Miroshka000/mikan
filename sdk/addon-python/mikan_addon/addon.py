@@ -134,8 +134,9 @@ class Addon:
 
     def grant_changed(self, handler: F) -> F:
         """Tells that the admin has changed the grant or the chats of the bot: can() and the calls go by
-        the new one already. An exception brings it again, three times in all. handler(ctx)."""
-        return self._kind(GRANT_CHANGED, handler, _told(handler))
+        the new one already. Any exception but a Fail without retry brings it again, three times in all.
+        handler(ctx)."""
+        return self._kind(GRANT_CHANGED, handler, _retried(_told(handler)))
 
     def migrate(self, handler: F) -> F:
         """Brings the addon's data to this version after an update or a rollback: handler(version, ctx),
@@ -144,12 +145,9 @@ class Addon:
         Fail without retry, and the third failure, leave the addon degraded until the next update."""
 
         async def take(item: Item, ctx: Ctx) -> None:
-            try:
-                await handler(jsontext.text(jsontext.fields(item.body).get("from")), ctx)
-            except Exception as err:
-                raise tried_again(err) from err
+            await handler(jsontext.text(jsontext.fields(item.body).get("from")), ctx)
 
-        return self._kind(MIGRATE, handler, take)
+        return self._kind(MIGRATE, handler, _retried(take))
 
     def background(self, handler: F) -> F:
         """Runs handler(ctx) beside the items for as long as the addon works: the loop of getUpdates, a
@@ -309,6 +307,18 @@ def _told(handler: Callable[[Ctx], Awaitable[Any]]) -> _Handler:
 
     async def take(item: Item, ctx: Ctx) -> None:
         await handler(ctx)
+
+    return take
+
+
+def _retried(handler: _Handler) -> _Handler:
+    """Has the item come again after any error but Fail, which says itself whether."""
+
+    async def take(item: Item, ctx: Ctx) -> Any:
+        try:
+            return await handler(item, ctx)
+        except Exception as err:
+            raise tried_again(err) from err
 
     return take
 

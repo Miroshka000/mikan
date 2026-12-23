@@ -81,7 +81,7 @@ export interface Handlers<S extends object = Record<string, unknown>> {
   readonly check?: (ctx: Ctx<S>) => Awaitable<Verdict | undefined | void>;
   /**
    * The admin has changed the grant or the chats of the bot: can and the calls go by the new one
-   * already. An error brings it again, three times in all.
+   * already. Any error but a Failure without retry brings it again, three times in all.
    */
   readonly grantChanged?: (ctx: Ctx<S>) => unknown;
   /**

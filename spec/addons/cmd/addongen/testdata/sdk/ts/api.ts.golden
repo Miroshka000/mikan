@@ -111,7 +111,7 @@ export const OPERATIONS = {
   "grant-thing": { id: "grant-thing", method: "POST", path: "/things/{id}/grant", scope: "users:grant", since: "3.0", idempotency: true, event: true, silent: true },
   "list-things": { id: "list-things", method: "GET", path: "/things", scope: "users:read", since: "3.0" },
   "put-thing-image": { id: "put-thing-image", method: "PUT", path: "/things/{id}/image", scope: "users:write", since: "3.0", idempotency: true },
-  "update-part": { id: "update-part", method: "PATCH", path: "/things/{thing_id}/parts/{type}", scope: "users:write", since: "3.0", idempotency: true },
+  "update-part": { id: "update-part", method: "PATCH", path: "/things/{thing_id}/parts/{type}", scope: "users:write", since: "3.0", idempotency: true, silent: true },
 } as const satisfies Readonly<Record<string, Operation>>;
 export type OperationId = keyof typeof OPERATIONS;
 
@@ -140,8 +140,11 @@ export class ThingPartsArea {
     this.#caller = caller;
   }
 
-  /** updatePart is update-part, PATCH /things/{thing_id}/parts/{type}. Scope users:write. */
-  updatePart(thingId: number, type: string, body: Part, options?: WriteOptions): Promise<Part> {
+  /**
+   * updatePart is update-part, PATCH /things/{thing_id}/parts/{type}. Scope users:write. A success
+   * has no answer when the call comes again under its key and the grant no longer opens the object.
+   */
+  updatePart(thingId: number, type: string, body: Part, options?: WriteOptions): Promise<Part | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["update-part"], path: [String(thingId), type], body });
   }
 }
@@ -186,7 +189,8 @@ export class ThingsArea {
 
   /**
    * grantThing is grant-thing, POST /things/{id}/grant. Scope users:grant. A success has no answer
-   * when the grant opens the object by the event alone.
+   * when the grant opens the object by the event alone and when the call comes again under its key
+   * and the grant no longer opens the object.
    */
   grantThing(id: number, body?: Part, options?: WriteOptions): Promise<Record<string, Part> | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["grant-thing"], path: [String(id)], body });

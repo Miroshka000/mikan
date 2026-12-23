@@ -58,13 +58,13 @@ export function requestOf(item: Pick<Item, "ctx" | "body">, signal?: AbortSignal
 
 /**
  * Tells a path every router reads the same: visible ASCII from one slash, with no dot segments, no
- * escaped slash, backslash, dot or percent, which one router decodes before it routes and another
- * does not, and not the relay's own. A query may follow it.
+ * escaped slash, backslash, dot, semicolon or percent, which one router decodes before it routes and
+ * another does not, no parameters of a segment, which some take off, and not the relay's own. A query may follow it.
  */
 export function isSafePath(target: string): boolean {
   if (target.length > PATH_MAX || !/^[!-~]*$/.test(target) || /[\\#]/.test(target)) return false;
   const path = target.split("?", 1)[0]!;
-  if (!path.startsWith("/") || path.startsWith("//") || /%(2f|5c|2e|25)/i.test(path)) return false;
+  if (!path.startsWith("/") || path.startsWith("//") || path.includes(";") || /%(2f|5c|2e|3b|25)/i.test(path)) return false;
   let decoded: string;
   try {
     decoded = decodeURIComponent(path);

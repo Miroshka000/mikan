@@ -128,8 +128,7 @@ class Store:
         the key is otherwise."""
         _exclusive(if_absent, if_version)
         query = {**({"ttl": str(_seconds(ttl))} if ttl is not None else {}), **({"if_absent": "1"} if if_absent else {})}
-        body = value.encode() if isinstance(value, str) else bytes(value)
-        await self._write(_PUT, key, if_version, query=query, body=body)
+        await self._write(_PUT, key, if_version, query=query, body=_body(value))
 
     async def delete(self, key: str, *, if_version: int | None = None) -> None:
         """Removes key; a key without a value is no error."""
@@ -217,6 +216,15 @@ def _value(said: Mapping[str, Any]) -> bytes:
     if "value" in said:
         return jsontext.write(said["value"])
     return base64.b64decode(said.get("value_base64") or "")
+
+
+def _body(value: bytes | str) -> bytes:
+    """bytes() would make as many zeros of a number, and a byte of each number of a list."""
+    if isinstance(value, str):
+        return value.encode()
+    if isinstance(value, bytes | bytearray | memoryview):
+        return bytes(value)
+    raise TypeError(f"put writes str or bytes, not {type(value).__name__}: give it json.dumps(value)")
 
 
 def _seconds(ttl: Ttl) -> int:

@@ -12038,6 +12038,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="users:moderate",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "batch-addon-kv": Operation(
         id="batch-addon-kv",
@@ -12069,6 +12070,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="nodes.check:run",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "check-node-geo": Operation(
         id="check-node-geo",
@@ -12077,6 +12079,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="nodes.check:run",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "check-node-regions": Operation(
         id="check-node-regions",
@@ -12085,6 +12088,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="nodes.check:run",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "check-node-russia": Operation(
         id="check-node-russia",
@@ -12093,6 +12097,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="nodes.check:run",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "clear-next-tariff": Operation(
         id="clear-next-tariff",
@@ -12470,6 +12475,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="promo:write",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "extend-addon-inbox": Operation(
         id="extend-addon-inbox",
@@ -12789,6 +12795,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="users:moderate",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "list-account-balance-history": Operation(
         id="list-account-balance-history",
@@ -13205,6 +13212,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="traffic-control:write",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "put-site-page": Operation(
         id="put-site-page",
@@ -13286,6 +13294,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="users:moderate",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "rename-device": Operation(
         id="rename-device",
@@ -13294,6 +13303,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="users:write",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "rename-pool": Operation(
         id="rename-pool",
@@ -13324,6 +13334,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="users:moderate",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "reset-user-traffic": Operation(
         id="reset-user-traffic",
@@ -13342,6 +13353,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="users:moderate",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "routes-catalog": Operation(
         id="routes-catalog",
@@ -13364,6 +13376,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="nodes.check:run",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "send-addon-alert": Operation(
         id="send-addon-alert",
@@ -13424,6 +13437,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="traffic-control:write",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "set-pool-inbounds": Operation(
         id="set-pool-inbounds",
@@ -13589,6 +13603,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="campaigns:write",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "update-exit-dns": Operation(
         id="update-exit-dns",
@@ -13645,6 +13660,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="catalog:write",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "update-promocode": Operation(
         id="update-promocode",
@@ -13653,6 +13669,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="promo:write",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "update-routing-group": Operation(
         id="update-routing-group",
@@ -13741,6 +13758,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="catalog:write",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
     "update-torrent": Operation(
         id="update-torrent",
@@ -14043,9 +14061,11 @@ class CampaignsArea:
         selector leaves in the answer only the campaigns it opens."""
         return codec.optional(codec.list_of(CampaignView.from_json), await self._caller.json(Call(op=OPERATIONS["list-campaigns"], query=codec.query({"days": days}))))
 
-    async def update_campaign(self, id: int, body: PatchCampaignInputBody, *, key: str | None = None) -> CampaignView:
-        """update_campaign is update-campaign, PATCH /api/v1/campaigns/{id}. Scope campaigns:write."""
-        return CampaignView.from_json(await self._caller.json(Call(op=OPERATIONS["update-campaign"], path=(codec.text(id),), body=codec.dump(body), key=key)))
+    async def update_campaign(self, id: int, body: PatchCampaignInputBody, *, key: str | None = None) -> CampaignView | None:
+        """update_campaign is update-campaign, PATCH /api/v1/campaigns/{id}. Scope campaigns:write. A
+        success has no answer when the call comes again under its key and the grant no longer opens
+        the object."""
+        return codec.optional(CampaignView.from_json, await self._caller.json(Call(op=OPERATIONS["update-campaign"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
 
 class FiltersArea:
@@ -14192,23 +14212,29 @@ class NodeArea:
     def __init__(self, caller: Caller) -> None:
         self._caller = caller
 
-    async def check_node(self, id: int, *, key: str | None = None) -> CheckView:
-        """check_node is check-node, POST /api/v1/nodes/{id}/check. Scope nodes.check:run."""
-        return CheckView.from_json(await self._caller.json(Call(op=OPERATIONS["check-node"], path=(codec.text(id),), key=key)))
+    async def check_node(self, id: int, *, key: str | None = None) -> CheckView | None:
+        """check_node is check-node, POST /api/v1/nodes/{id}/check. Scope nodes.check:run. A success
+        has no answer when the call comes again under its key and the grant no longer opens the
+        object."""
+        return codec.optional(CheckView.from_json, await self._caller.json(Call(op=OPERATIONS["check-node"], path=(codec.text(id),), key=key)))
 
-    async def check_node_geo(self, id: int, *, key: str | None = None) -> GeoCheck:
-        """check_node_geo is check-node-geo, POST /api/v1/nodes/{id}/geo. Scope nodes.check:run."""
-        return GeoCheck.from_json(await self._caller.json(Call(op=OPERATIONS["check-node-geo"], path=(codec.text(id),), key=key)))
+    async def check_node_geo(self, id: int, *, key: str | None = None) -> GeoCheck | None:
+        """check_node_geo is check-node-geo, POST /api/v1/nodes/{id}/geo. Scope nodes.check:run. A
+        success has no answer when the call comes again under its key and the grant no longer opens
+        the object."""
+        return codec.optional(GeoCheck.from_json, await self._caller.json(Call(op=OPERATIONS["check-node-geo"], path=(codec.text(id),), key=key)))
 
-    async def check_node_regions(self, id: int, *, key: str | None = None) -> ServiceRegions:
+    async def check_node_regions(self, id: int, *, key: str | None = None) -> ServiceRegions | None:
         """check_node_regions is check-node-regions, POST /api/v1/nodes/{id}/regions. Scope
-        nodes.check:run."""
-        return ServiceRegions.from_json(await self._caller.json(Call(op=OPERATIONS["check-node-regions"], path=(codec.text(id),), key=key)))
+        nodes.check:run. A success has no answer when the call comes again under its key and the
+        grant no longer opens the object."""
+        return codec.optional(ServiceRegions.from_json, await self._caller.json(Call(op=OPERATIONS["check-node-regions"], path=(codec.text(id),), key=key)))
 
-    async def check_node_russia(self, id: int, *, key: str | None = None) -> RussiaView:
+    async def check_node_russia(self, id: int, *, key: str | None = None) -> RussiaView | None:
         """check_node_russia is check-node-russia, POST /api/v1/nodes/{id}/check-russia. Scope
-        nodes.check:run."""
-        return RussiaView.from_json(await self._caller.json(Call(op=OPERATIONS["check-node-russia"], path=(codec.text(id),), key=key)))
+        nodes.check:run. A success has no answer when the call comes again under its key and the
+        grant no longer opens the object."""
+        return codec.optional(RussiaView.from_json, await self._caller.json(Call(op=OPERATIONS["check-node-russia"], path=(codec.text(id),), key=key)))
 
     async def get_node_cascade(self, id: int) -> CascadeView:
         """get_node_cascade is get-node-cascade, GET /api/v1/nodes/{id}/cascade. Scope inbounds:read."""
@@ -14260,15 +14286,17 @@ class NodeArea:
         Scope traffic-control:write."""
         return RedistributeOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["redistribute-balance"], path=(codec.text(group),), key=key)))
 
-    async def run_node_speedtest(self, id: int, *, key: str | None = None) -> SpeedTestView:
+    async def run_node_speedtest(self, id: int, *, key: str | None = None) -> SpeedTestView | None:
         """run_node_speedtest is run-node-speedtest, POST /api/v1/nodes/{id}/speedtest. Scope
-        nodes.check:run."""
-        return SpeedTestView.from_json(await self._caller.json(Call(op=OPERATIONS["run-node-speedtest"], path=(codec.text(id),), key=key)))
+        nodes.check:run. A success has no answer when the call comes again under its key and the
+        grant no longer opens the object."""
+        return codec.optional(SpeedTestView.from_json, await self._caller.json(Call(op=OPERATIONS["run-node-speedtest"], path=(codec.text(id),), key=key)))
 
-    async def set_node_balance(self, id: int, body: SetNodeBalanceInputBody, *, key: str | None = None) -> NodeInfo:
+    async def set_node_balance(self, id: int, body: SetNodeBalanceInputBody, *, key: str | None = None) -> NodeInfo | None:
         """set_node_balance is set-node-balance, PUT /api/v1/nodes/{id}/balance. Scope
-        traffic-control:write."""
-        return NodeInfo.from_json(await self._caller.json(Call(op=OPERATIONS["set-node-balance"], path=(codec.text(id),), body=codec.dump(body), key=key)))
+        traffic-control:write. A success has no answer when the call comes again under its key and
+        the grant no longer opens the object."""
+        return codec.optional(NodeInfo.from_json, await self._caller.json(Call(op=OPERATIONS["set-node-balance"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
 
 class NodesArea:
@@ -14321,10 +14349,11 @@ class PromocodesArea:
         """delete_promocode is delete-promocode, DELETE /api/v1/promocodes/{id}. Scope promo:write."""
         await self._caller.send(Call(op=OPERATIONS["delete-promocode"], path=(codec.text(id),), key=key))
 
-    async def enable_promocode(self, id: int, body: EnablePromocodeRequest, *, key: str | None = None) -> PromoCodeView:
+    async def enable_promocode(self, id: int, body: EnablePromocodeRequest, *, key: str | None = None) -> PromoCodeView | None:
         """enable_promocode is enable-promocode, POST /api/v1/promocodes/{id}/enabled. Scope
-        promo:write."""
-        return PromoCodeView.from_json(await self._caller.json(Call(op=OPERATIONS["enable-promocode"], path=(codec.text(id),), body=codec.dump(body), key=key)))
+        promo:write. A success has no answer when the call comes again under its key and the grant
+        no longer opens the object."""
+        return codec.optional(PromoCodeView.from_json, await self._caller.json(Call(op=OPERATIONS["enable-promocode"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
     async def list_promocode_redemptions(self, *, limit: int | None = None, offset: int | None = None, cursor: str | None = None, q: str | None = None) -> PromoRedemptionsOutputBody:
         """list_promocode_redemptions is list-promocode-redemptions, GET
@@ -14342,9 +14371,11 @@ class PromocodesArea:
         narrower selector leaves in the answer only the promocodes it opens."""
         return PromoStatsView.from_json(await self._caller.json(Call(op=OPERATIONS["promocode-stats"])))
 
-    async def update_promocode(self, id: int, body: PromoBody, *, key: str | None = None) -> PromoCodeView:
-        """update_promocode is update-promocode, PUT /api/v1/promocodes/{id}. Scope promo:write."""
-        return PromoCodeView.from_json(await self._caller.json(Call(op=OPERATIONS["update-promocode"], path=(codec.text(id),), body=codec.dump(body), key=key)))
+    async def update_promocode(self, id: int, body: PromoBody, *, key: str | None = None) -> PromoCodeView | None:
+        """update_promocode is update-promocode, PUT /api/v1/promocodes/{id}. Scope promo:write. A
+        success has no answer when the call comes again under its key and the grant no longer opens
+        the object."""
+        return codec.optional(PromoCodeView.from_json, await self._caller.json(Call(op=OPERATIONS["update-promocode"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
 
 class RoutingArea:
@@ -14418,10 +14449,11 @@ class RoutingArea:
         Scope traffic-control:write."""
         await self._caller.send(Call(op=OPERATIONS["order-routing-rules"], path=(codec.text(id),), body=codec.dump(body), key=key))
 
-    async def put_node_routing(self, id: int, body: NodeRoutingPutInputBody, *, key: str | None = None) -> NodeRoutingView:
+    async def put_node_routing(self, id: int, body: NodeRoutingPutInputBody, *, key: str | None = None) -> NodeRoutingView | None:
         """put_node_routing is put-node-routing, PUT /api/v1/nodes/{id}/routing. Scope
-        traffic-control:write."""
-        return NodeRoutingView.from_json(await self._caller.json(Call(op=OPERATIONS["put-node-routing"], path=(codec.text(id),), body=codec.dump(body), key=key)))
+        traffic-control:write. A success has no answer when the call comes again under its key and
+        the grant no longer opens the object."""
+        return codec.optional(NodeRoutingView.from_json, await self._caller.json(Call(op=OPERATIONS["put-node-routing"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
     async def update_routing_group(self, id: int, body: EgressGroupInput, *, key: str | None = None) -> EgressGroup:
         """update_routing_group is update-routing-group, PATCH /api/v1/routing/groups/{id}. Scope
@@ -14694,13 +14726,16 @@ class TariffsArea:
         the selector all."""
         await self._caller.send(Call(op=OPERATIONS["order-tariffs"], body=codec.dump(body), key=key))
 
-    async def update_package(self, id: int, body: PackageBody, *, key: str | None = None) -> PackageView:
-        """update_package is update-package, PUT /api/v1/packages/{id}. Scope catalog:write."""
-        return PackageView.from_json(await self._caller.json(Call(op=OPERATIONS["update-package"], path=(codec.text(id),), body=codec.dump(body), key=key)))
+    async def update_package(self, id: int, body: PackageBody, *, key: str | None = None) -> PackageView | None:
+        """update_package is update-package, PUT /api/v1/packages/{id}. Scope catalog:write. A success
+        has no answer when the call comes again under its key and the grant no longer opens the
+        object."""
+        return codec.optional(PackageView.from_json, await self._caller.json(Call(op=OPERATIONS["update-package"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
-    async def update_tariff(self, id: int, body: TariffBody, *, key: str | None = None) -> TariffView:
-        """update_tariff is update-tariff, PUT /api/v1/tariffs/{id}. Scope catalog:write."""
-        return TariffView.from_json(await self._caller.json(Call(op=OPERATIONS["update-tariff"], path=(codec.text(id),), body=codec.dump(body), key=key)))
+    async def update_tariff(self, id: int, body: TariffBody, *, key: str | None = None) -> TariffView | None:
+        """update_tariff is update-tariff, PUT /api/v1/tariffs/{id}. Scope catalog:write. A success has
+        no answer when the call comes again under its key and the grant no longer opens the object."""
+        return codec.optional(TariffView.from_json, await self._caller.json(Call(op=OPERATIONS["update-tariff"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
 
 class TelegramArea:
@@ -14740,10 +14775,11 @@ class UsersArea:
     def __init__(self, caller: Caller) -> None:
         self._caller = caller
 
-    async def ban_device(self, id: int, device: int, *, key: str | None = None) -> DeviceBanView:
+    async def ban_device(self, id: int, device: int, *, key: str | None = None) -> DeviceBanView | None:
         """ban_device is ban-device, POST /api/v1/users/{id}/bound-devices/{device}/ban. Scope
-        users:moderate."""
-        return DeviceBanView.from_json(await self._caller.json(Call(op=OPERATIONS["ban-device"], path=(codec.text(id), codec.text(device),), key=key)))
+        users:moderate. A success has no answer when the call comes again under its key and the
+        grant no longer opens the object."""
+        return codec.optional(DeviceBanView.from_json, await self._caller.json(Call(op=OPERATIONS["ban-device"], path=(codec.text(id), codec.text(device),), key=key)))
 
     async def clear_next_tariff(self, id: int, *, key: str | None = None) -> None:
         """clear_next_tariff is clear-next-tariff, DELETE /api/v1/users/{id}/next-tariff. Scope
@@ -14803,7 +14839,8 @@ class UsersArea:
 
     async def extend_user(self, id: int, body: ExtendInputBody, *, key: str | None = None) -> UserView | None:
         """extend_user is extend-user, POST /api/v1/users/{id}/extend. Scope users:grant. A success has
-        no answer when the grant opens the object by the event alone."""
+        no answer when the grant opens the object by the event alone and when the call comes again
+        under its key and the grant no longer opens the object."""
         return codec.optional(UserView.from_json, await self._caller.json(Call(op=OPERATIONS["extend-user"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
     async def get_app_report(self, id: int) -> AppReportView:
@@ -14829,18 +14866,21 @@ class UsersArea:
 
     async def grant_traffic(self, id: int, body: GrantInputBody, *, key: str | None = None) -> GrantView | None:
         """grant_traffic is grant-traffic, POST /api/v1/users/{id}/grants. Scope users:grant. A success
-        has no answer when the grant opens the object by the event alone."""
+        has no answer when the grant opens the object by the event alone and when the call comes
+        again under its key and the grant no longer opens the object."""
         return codec.optional(GrantView.from_json, await self._caller.json(Call(op=OPERATIONS["grant-traffic"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
     async def grant_user_boost(self, id: int, body: GrantBoostInputBody, *, key: str | None = None) -> UserView | None:
         """grant_user_boost is grant-user-boost, POST /api/v1/users/{id}/boost. Scope users:grant. A
-        success has no answer when the grant opens the object by the event alone."""
+        success has no answer when the grant opens the object by the event alone and when the call
+        comes again under its key and the grant no longer opens the object."""
         return codec.optional(UserView.from_json, await self._caller.json(Call(op=OPERATIONS["grant-user-boost"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
-    async def lift_torrent_ban(self, id: int, *, key: str | None = None) -> LiftTorrentOutputBody:
+    async def lift_torrent_ban(self, id: int, *, key: str | None = None) -> LiftTorrentOutputBody | None:
         """lift_torrent_ban is lift-torrent-ban, POST /api/v1/users/{id}/torrent-ban/lift. Scope
-        users:moderate."""
-        return LiftTorrentOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["lift-torrent-ban"], path=(codec.text(id),), key=key)))
+        users:moderate. A success has no answer when the call comes again under its key and the
+        grant no longer opens the object."""
+        return codec.optional(LiftTorrentOutputBody.from_json, await self._caller.json(Call(op=OPERATIONS["lift-torrent-ban"], path=(codec.text(id),), key=key)))
 
     async def list_custom_fields(self) -> list[CustomFieldView]:
         """list_custom_fields is list-custom-fields, GET /api/v1/custom-fields. Scope
@@ -14888,38 +14928,46 @@ class UsersArea:
         Scope pages:write."""
         return PageAsset.from_json(await self._caller.json(Call(op=OPERATIONS["put-group-page-image"], path=(codec.text(id), codec.text(name),), body=codec.dump(body), key=key)))
 
-    async def reissue_user(self, id: int, body: ReissueUserInputBody | None = None, *, key: str | None = None) -> ReissueResult:
-        """reissue_user is reissue-user, POST /api/v1/users/{id}/reissue. Scope users:moderate."""
-        return ReissueResult.from_json(await self._caller.json(Call(op=OPERATIONS["reissue-user"], path=(codec.text(id),), body=codec.dump(body), key=key)))
+    async def reissue_user(self, id: int, body: ReissueUserInputBody | None = None, *, key: str | None = None) -> ReissueResult | None:
+        """reissue_user is reissue-user, POST /api/v1/users/{id}/reissue. Scope users:moderate. A
+        success has no answer when the call comes again under its key and the grant no longer opens
+        the object."""
+        return codec.optional(ReissueResult.from_json, await self._caller.json(Call(op=OPERATIONS["reissue-user"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
-    async def rename_device(self, id: int, device: int, body: RenameDeviceInputBody, *, key: str | None = None) -> RenameDeviceOutputBody:
+    async def rename_device(self, id: int, device: int, body: RenameDeviceInputBody, *, key: str | None = None) -> RenameDeviceOutputBody | None:
         """rename_device is rename-device, PATCH /api/v1/users/{id}/bound-devices/{device}. Scope
-        users:write."""
-        return RenameDeviceOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["rename-device"], path=(codec.text(id), codec.text(device),), body=codec.dump(body), key=key)))
+        users:write. A success has no answer when the call comes again under its key and the grant
+        no longer opens the object."""
+        return codec.optional(RenameDeviceOutputBody.from_json, await self._caller.json(Call(op=OPERATIONS["rename-device"], path=(codec.text(id), codec.text(device),), body=codec.dump(body), key=key)))
 
-    async def reset_user_connections(self, id: int, body: ResetConnectionsInputBody, *, key: str | None = None) -> ResetConnectionsOutputBody:
+    async def reset_user_connections(self, id: int, body: ResetConnectionsInputBody, *, key: str | None = None) -> ResetConnectionsOutputBody | None:
         """reset_user_connections is reset-user-connections, POST /api/v1/users/{id}/reset-connections.
-        Scope users:moderate."""
-        return ResetConnectionsOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["reset-user-connections"], path=(codec.text(id),), body=codec.dump(body), key=key)))
+        Scope users:moderate. A success has no answer when the call comes again under its key and
+        the grant no longer opens the object."""
+        return codec.optional(ResetConnectionsOutputBody.from_json, await self._caller.json(Call(op=OPERATIONS["reset-user-connections"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
     async def reset_user_traffic(self, id: int, *, key: str | None = None) -> UserView | None:
         """reset_user_traffic is reset-user-traffic, POST /api/v1/users/{id}/reset-traffic. Scope
-        users:grant. A success has no answer when the grant opens the object by the event alone."""
+        users:grant. A success has no answer when the grant opens the object by the event alone and
+        when the call comes again under its key and the grant no longer opens the object."""
         return codec.optional(UserView.from_json, await self._caller.json(Call(op=OPERATIONS["reset-user-traffic"], path=(codec.text(id),), key=key)))
 
-    async def revoke_user_boost(self, id: int, *, key: str | None = None) -> UserView:
+    async def revoke_user_boost(self, id: int, *, key: str | None = None) -> UserView | None:
         """revoke_user_boost is revoke-user-boost, DELETE /api/v1/users/{id}/boost. Scope
-        users:moderate."""
-        return UserView.from_json(await self._caller.json(Call(op=OPERATIONS["revoke-user-boost"], path=(codec.text(id),), key=key)))
+        users:moderate. A success has no answer when the call comes again under its key and the
+        grant no longer opens the object."""
+        return codec.optional(UserView.from_json, await self._caller.json(Call(op=OPERATIONS["revoke-user-boost"], path=(codec.text(id),), key=key)))
 
     async def set_next_tariff(self, id: int, body: NextTariffInputBody, *, key: str | None = None) -> NextTariffOutputBody | None:
         """set_next_tariff is set-next-tariff, PUT /api/v1/users/{id}/next-tariff. Scope users:grant. A
-        success has no answer when the grant opens the object by the event alone."""
+        success has no answer when the grant opens the object by the event alone and when the call
+        comes again under its key and the grant no longer opens the object."""
         return codec.optional(NextTariffOutputBody.from_json, await self._caller.json(Call(op=OPERATIONS["set-next-tariff"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
     async def set_user_pools(self, id: int, body: UserPoolsInputBody, *, key: str | None = None) -> list[UserPoolView] | None:
         """set_user_pools is set-user-pools, PUT /api/v1/users/{id}/pools. Scope users:grant. A success
-        has no answer when the grant opens the object by the event alone."""
+        has no answer when the grant opens the object by the event alone and when the call comes
+        again under its key and the grant no longer opens the object."""
         return codec.optional(codec.list_of(UserPoolView.from_json), await self._caller.json(Call(op=OPERATIONS["set-user-pools"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
     async def unban_device(self, id: int, ban: int, *, key: str | None = None) -> None:
@@ -14944,7 +14992,8 @@ class UsersArea:
         """update_user is update-user, PATCH /api/v1/users/{id}. Scope users:write. The field
         custom_fields takes the scope users.fields:write. The field disabled takes the scope
         users:moderate. The field group_id takes the scope org:write. A success has no answer when
-        the body sets nothing but group_id."""
+        the body sets nothing but group_id and when the call comes again under its key and the grant
+        no longer opens the object."""
         return codec.optional(UserView.from_json, await self._caller.json(Call(op=OPERATIONS["update-user"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
     async def update_user_template(self, id: int, body: UserTemplateBody, *, key: str | None = None) -> UserTemplateView:

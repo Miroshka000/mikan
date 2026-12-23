@@ -81,7 +81,7 @@ func (r *Runner) handle(ctx context.Context, it *Item) (result any, err error) {
 	}
 	defer func() {
 		if p := recover(); p != nil {
-			r.log.Error("the handler panicked", "kind", it.Kind, "item", it.ID, "panic", redact.Text(fmt.Sprint(p)), "stack", redact.Text(string(debug.Stack())))
+			r.panicked(it, p)
 			result, err = nil, errPanic
 		}
 	}()
@@ -93,6 +93,11 @@ func (r *Runner) handle(ctx context.Context, it *Item) (result any, err error) {
 		return r.unhandled(it)
 	}
 	return result, err
+}
+
+// panicked puts what the author's code panicked with in the journal; it is for his deferred recover.
+func (r *Runner) panicked(it *Item, p any) {
+	r.log.Error("the handler panicked", "kind", it.Kind, "item", it.ID, "panic", redact.Text(fmt.Sprint(p)), "stack", redact.Text(string(debug.Stack())))
 }
 
 // unhandled is the answer to a kind the author does not handle: what the panel may take for

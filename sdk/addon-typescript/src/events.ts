@@ -1,4 +1,4 @@
-import { ApiError } from "./error.ts";
+import { ApiError, Unseen } from "./error.ts";
 import { LANES } from "./gen/contract.ts";
 import { comesAgain, type Delivery } from "./inbox.ts";
 import type { Runner } from "./runner.ts";
@@ -12,6 +12,7 @@ const BUDGET_PAUSE_MAX_MS = 15 * 60_000;
 
 const SKIPPED = "event_skipped";
 const BUDGET = "budget_exhausted";
+const WAITING = "events_waiting";
 /** What the admin reads on the card of the addon. */
 const MESSAGES = {
   [SKIPPED]: {
@@ -32,8 +33,10 @@ export class EventsLane {
   readonly #runner: Runner;
   /** The last event handled and not acked yet, 0 for none. */
   #handled = 0;
-  /** The event at the head that failed, and since when. */
+  /** The event at the head that failed, and since when, later by the time it waited since then. */
   #failing = { seq: 0, tries: 0, since: 0 };
+  /** Since when the event at the head waits, undefined when it does not. */
+  #waits: number | undefined;
 
   constructor(runner: Runner) {
     this.#runner = runner;
@@ -91,11 +94,19 @@ export class EventsLane {
     const outcome = await this.#runner.handle(scope, item);
     if (!("error" in outcome)) {
       status.clear(BUDGET);
+      status.clear(WAITING);
       return "done";
     }
     // The addon stops: the event is for its next start.
     if (this.#runner.handling.aborted || this.#runner.session.fatal !== undefined) return { pauseMs: 0 };
     const { error } = outcome;
+    if (error instanceof Unseen) {
+      log.warn("the event waits for its handler", { ...about, reason: error });
+      status.report(WAITING, error.told);
+      this.#waits ??= now();
+      return { pauseMs: 0 };
+    }
+    status.clear(WAITING);
     const isOverBudget = error instanceof ApiError && error.code === BUDGET;
     if (!comesAgain(error)) {
       log.error("the event is refused for good and passed over", { ...about, reason: error });
@@ -105,6 +116,7 @@ export class EventsLane {
     if (isOverBudget && error.status === 429 && error.retryAfterMs > 0) {
       log.warn("the event waits for a spent budget", { ...about, reason: error });
       status.report(BUDGET, MESSAGES[BUDGET]);
+      this.#waits ??= now();
       return { pauseMs: Math.min(error.retryAfterMs, BUDGET_PAUSE_MAX_MS) };
     }
     return this.#failed(item, error);
@@ -113,6 +125,8 @@ export class EventsLane {
   /** Counts a failure that may pass. The count is of the process: a restart begins anew. */
   #failed(item: Delivery, reason: unknown): Verdict {
     if (this.#failing.seq !== item.seq) this.#failing = { seq: item.seq, tries: 0, since: now() };
+    else if (this.#waits !== undefined) this.#failing.since += now() - this.#waits;
+    this.#waits = undefined;
     const tries = ++this.#failing.tries;
     const about = { kind: item.kind, item: item.id, tries, reason };
     if (tries < TRIES_MAX && now() - this.#failing.since < FAILING_MAX_MS) {

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
@@ -104,6 +104,16 @@ class Fail(AddonError):
         super().__init__(f"{code}: {reason}" if reason else code)
         self.code = code
         self.retry = retry
+
+
+class Unseen(AddonError):
+    """An item its handler has not looked at, because of a trouble that is not the item's: an event waits
+    until it is over, however long, and no such delivery counts as a try. Any other item is answered as
+    after what this is raised from. The message is what the admin reads while the events wait."""
+
+    def __init__(self, message: Mapping[str, str], reason: Exception) -> None:
+        super().__init__(f"the handler has not seen the item: {reason}")
+        self.message = message
 
 
 class Refused(AddonError):

@@ -46,9 +46,15 @@ func (a *App) Check(h func(*Ctx) settings.Status) {
 }
 
 // GrantChanged tells that the admin has changed the grant or the chats of the bot: Can and the
-// calls go by the new one already. An error brings it again, three times in all.
+// calls go by the new one already. Any error but a Fail without retry brings it again, three times
+// in all.
 func (a *App) GrantChanged(h func(*Ctx) error) {
-	a.Handle(kindGrantChanged, func(c *Ctx, _ *Item) (any, error) { return struct{}{}, h(c) })
+	a.Handle(kindGrantChanged, func(c *Ctx, _ *Item) (any, error) {
+		if err := h(c); err != nil {
+			return nil, triedAgain(err)
+		}
+		return struct{}{}, nil
+	})
 }
 
 // OnMigrate brings the addon's data to this version after an update or a rollback; from is the

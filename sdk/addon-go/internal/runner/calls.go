@@ -85,7 +85,7 @@ func (r *Runner) answer(it *Item, result any, failure error) {
 	if failure != nil {
 		body = r.refusal(it, failure)
 	}
-	raw, err := json.Marshal(body)
+	raw, err := r.encode(it, body)
 	switch {
 	case err != nil:
 		r.log.Error("the handler's result is no JSON", "kind", it.Kind, "item", it.ID)
@@ -103,6 +103,17 @@ func (r *Runner) answer(it *Item, result any, failure error) {
 	if err != nil {
 		r.log.Warn("the item is not answered", "kind", it.Kind, "item", it.ID, "reason", err)
 	}
+}
+
+// encode is body as JSON. A result the author gives writes itself, and may panic as his handler may.
+func (r *Runner) encode(it *Item, body answerBody) (raw []byte, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			r.panicked(it, p)
+			raw, err = nil, errPanic
+		}
+	}()
+	return json.Marshal(body)
 }
 
 // failed is the answer of a failure that comes back the same however often the item is tried.

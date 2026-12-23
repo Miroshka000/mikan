@@ -36,7 +36,8 @@ func (a AccountsArea) ActAccount(ctx context.Context, account string) (*Part, er
 // ThingPartsArea calls the operations of the tag thing-parts.
 type ThingPartsArea struct{ c *Client }
 
-// UpdatePart is update-part, PATCH /things/{thing_id}/parts/{type}. Scope users:write.
+// UpdatePart is update-part, PATCH /things/{thing_id}/parts/{type}. Scope users:write. A success
+// has no answer when the call comes again under its key and the grant no longer opens the object.
 func (a ThingPartsArea) UpdatePart(ctx context.Context, thingID int64, typeValue string, body Part) (*Part, error) {
 	return pointerTo[Part](ctx, a.c, "update-part", Request{Path: []string{strconv.FormatInt(thingID, 10), typeValue}, Body: body})
 }
@@ -66,7 +67,8 @@ func (a ThingsArea) GetThingImage(ctx context.Context, id int64) (*Raw, error) {
 }
 
 // GrantThing is grant-thing, POST /things/{id}/grant. Scope users:grant. A success has no answer
-// when the grant opens the object by the event alone.
+// when the grant opens the object by the event alone and when the call comes again under its key
+// and the grant no longer opens the object.
 func (a ThingsArea) GrantThing(ctx context.Context, id int64, body *Part) (map[string]Part, error) {
 	r := Request{Path: []string{strconv.FormatInt(id, 10)}}
 	if body != nil {

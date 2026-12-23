@@ -163,7 +163,13 @@ func (op sdkOperation) flags() []string {
 
 // silent tells an operation whose success may come without the answer it gives otherwise.
 func (op sdkOperation) silent() bool {
-	return op.Answer.Kind != sdkNone && (op.Event || len(op.Quiet) > 0)
+	return op.Answer.Kind != sdkNone && (op.Event || len(op.Quiet) > 0 || op.losesObject())
+}
+
+// losesObject: by the time the call comes again under its key, its object may be out of the grant's
+// reach, by the action itself for one, and the panel says no more than that the action is done.
+func (op sdkOperation) losesObject() bool {
+	return op.Idempotency == "required" && op.Object != nil
 }
 
 // sdkGroups are the operations that have a method, by their tag.

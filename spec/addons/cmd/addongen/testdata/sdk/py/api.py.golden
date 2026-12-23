@@ -255,6 +255,7 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="users:write",
         since="3.0",
         idempotency=True,
+        silent=True,
     ),
 }
 
@@ -277,9 +278,11 @@ class ThingPartsArea:
     def __init__(self, caller: Caller) -> None:
         self._caller = caller
 
-    async def update_part(self, thing_id: int, type: str, body: Part, *, key: str | None = None) -> Part:
-        """update_part is update-part, PATCH /things/{thing_id}/parts/{type}. Scope users:write."""
-        return Part.from_json(await self._caller.json(Call(op=OPERATIONS["update-part"], path=(codec.text(thing_id), codec.text(type),), body=codec.dump(body), key=key)))
+    async def update_part(self, thing_id: int, type: str, body: Part, *, key: str | None = None) -> Part | None:
+        """update_part is update-part, PATCH /things/{thing_id}/parts/{type}. Scope users:write. A
+        success has no answer when the call comes again under its key and the grant no longer opens
+        the object."""
+        return codec.optional(Part.from_json, await self._caller.json(Call(op=OPERATIONS["update-part"], path=(codec.text(thing_id), codec.text(type),), body=codec.dump(body), key=key)))
 
 
 class ThingsArea:
@@ -307,7 +310,8 @@ class ThingsArea:
 
     async def grant_thing(self, id: int, body: Part | None = None, *, key: str | None = None) -> dict[str, Part] | None:
         """grant_thing is grant-thing, POST /things/{id}/grant. Scope users:grant. A success has no
-        answer when the grant opens the object by the event alone."""
+        answer when the grant opens the object by the event alone and when the call comes again
+        under its key and the grant no longer opens the object."""
         return codec.optional(codec.map_of(Part.from_json), await self._caller.json(Call(op=OPERATIONS["grant-thing"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
     async def list_things(self, *, state: str | None = None, limit: int | None = None, hidden: bool | None = None) -> list[Thing]:

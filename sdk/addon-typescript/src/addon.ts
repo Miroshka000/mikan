@@ -3,7 +3,7 @@ import { readBundle } from "./bundle.ts";
 import { Client, type Work } from "./client.ts";
 import { Ctx, type PageCaller, type Runtime, type Subject } from "./context.ts";
 import { useProxy } from "./egress.ts";
-import { ApiError, Failure } from "./error.ts";
+import { ApiError, Failure, Unseen } from "./error.ts";
 import { KINDS, type Kind } from "./gen/contract.ts";
 import type { Gap, Notice } from "./gen/events.ts";
 import type { Event, Handlers, Problem } from "./handlers.ts";
@@ -17,6 +17,7 @@ import { Runner, type Handler } from "./runner.ts";
 import { redact } from "./secret.ts";
 import { defaultBootstrapFile, isContained, sdkVersion, Session } from "./session.ts";
 import { SettingsStore, type Saved } from "./settings.ts";
+import type { Text } from "./status.ts";
 import { Backoff, sleep, type Scope } from "./time.ts";
 import { Transport } from "./transport.ts";
 
@@ -191,7 +192,7 @@ export class App<S extends object> implements Addon<S> {
         try {
           saved = await settings.load(work);
         } catch (err) {
-          throw triedAgain(err); // nobody has looked at the item: no event is passed over for it
+          throw new Unseen(NO_SETTINGS, triedAgain(err));
         }
         const ctx = this.#context(live(), work, { kind: item.kind, item: item.id }, () => saved, aboutOf(item));
         return handler(ctx, item);
@@ -227,6 +228,12 @@ export class App<S extends object> implements Addon<S> {
   }
 }
 
+/** What the admin reads while the events wait for the settings. */
+const NO_SETTINGS: Text = {
+  ru: "Аддон не может прочитать свои настройки: события ждут, пока это не пройдёт",
+  en: "The addon cannot read its settings: the events wait until it can",
+};
+
 /** The folder of the program and the working one. */
 const besideProgram = (): string[] => [...(process.argv[1] ? [dirname(process.argv[1])] : []), process.cwd()];
 
@@ -251,10 +258,18 @@ function authorHandlers<S extends object>(handlers: Handlers<S>): Map<Kind, Auth
     await done;
     return {};
   };
+  const retried = async (run: () => unknown): Promise<object> => {
+    try {
+      await run();
+    } catch (err) {
+      throw triedAgain(err);
+    }
+    return {};
+  };
   if (events && Object.keys(events).length > 0) out.set("event", (ctx, item) => handleEvent(events, ctx, item.body));
   if (notice) out.set("bot.notice", (ctx, item) => notice(item.body as unknown as Notice, ctx));
   if (gap) out.set("gap", (ctx, item) => gap(item.body as unknown as Gap, ctx));
-  if (grantChanged) out.set("grant.changed", (ctx) => nothing(grantChanged(ctx)));
+  if (grantChanged) out.set("grant.changed", (ctx) => retried(() => grantChanged(ctx)));
   if (pageRpc) out.set("ui.rpc", async (ctx, item) => resultOf(await pageRpc(requestOf(item, ctx.signal), ctx)));
   if (!out.has("settings.changed")) out.set("settings.changed", (ctx) => nothing(settings?.changed?.(ctx)));
   if (settings?.check) {
@@ -277,12 +292,7 @@ function authorHandlers<S extends object>(handlers: Handlers<S>): Map<Kind, Auth
     out.set("lifecycle.migrate", async (ctx, item) => {
       const { from } = item.body;
       if (typeof from !== "string") throw badItem();
-      try {
-        await migrate(from, ctx);
-      } catch (err) {
-        throw triedAgain(err);
-      }
-      return {};
+      return retried(() => migrate(from, ctx));
     });
   }
   return out;
