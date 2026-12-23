@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/internal/keystore"
@@ -71,7 +72,10 @@ func (e *usageError) Error() string { return e.reason }
 
 // Main runs the command of args and gives the exit code of the process.
 func Main(ctx context.Context, args []string, a *App) int {
-	err := dispatch(ctx, a, "mikan-addon", commands, args)
+	err := refuseKeyText(args)
+	if err == nil {
+		err = dispatch(ctx, a, "mikan-addon", commands, args)
+	}
 	if err == nil || errors.Is(err, flag.ErrHelp) {
 		return exitOK
 	}
@@ -85,6 +89,15 @@ func Main(ctx context.Context, args []string, a *App) int {
 		return exitUsage
 	}
 	return exitFailed
+}
+
+// refuseKeyText refuses a command line with a private key in it before anything repeats an
+// argument: package flag, a file that is not there, a name that is none.
+func refuseKeyText(args []string) error {
+	if slices.ContainsFunc(args, keystore.IsKeyText) {
+		return &usageError{keystore.ErrKeyInPlace.Error()}
+	}
+	return nil
 }
 
 // dispatch runs the one of list that args names; prefix is what stands before it in the line.
