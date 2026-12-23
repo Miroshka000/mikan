@@ -57,6 +57,9 @@ func (h *Holder) Poll(ctx context.Context, p v3auth.Principal, q PollQuery) ([]j
 		// Whatever was found: it was not confirmed, so the next getUpdates gives it.
 		return nil, context.Cause(ctx)
 	}
+	if err == nil {
+		h.CountRead(p.IID, len(updates))
+	}
 	return updates, err
 }
 

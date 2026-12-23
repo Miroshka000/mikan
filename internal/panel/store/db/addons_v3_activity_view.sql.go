@@ -126,10 +126,10 @@ FROM (
   SELECT a.hour, sum(a.objects) AS objects, COALESCE(sum(a.calls) FILTER (WHERE a.kind = 'refused'), 0) AS refused, 0::NUMERIC AS messages, 0::NUMERIC AS bytes
   FROM addon_activity a WHERE a.iid = $1::TEXT AND a.hour >= $2::BIGINT GROUP BY a.hour
   UNION ALL
-  SELECT b.hour, 0, 0, sum(b.n), 0
-  FROM addon_bot_use b WHERE b.iid = $1::TEXT AND b.hour >= $2::BIGINT AND b.kind = 'sent' GROUP BY b.hour
+  SELECT b.hour, 0, COALESCE(sum(b.n) FILTER (WHERE b.kind LIKE 'refused:%'), 0), COALESCE(sum(b.n) FILTER (WHERE b.kind IN ('sent', 'edited', 'deleted')), 0), 0
+  FROM addon_bot_use b WHERE b.iid = $1::TEXT AND b.hour >= $2::BIGINT GROUP BY b.hour
   UNION ALL
-  SELECT e.hour, 0, 0, 0, sum(e.up) + sum(e.down)
+  SELECT e.hour, 0, COALESCE(sum(e.conns) FILTER (WHERE e.result <> $3::TEXT), 0), 0, sum(e.up) + sum(e.down)
   FROM addon_egress_log e WHERE e.iid = $1::TEXT AND e.hour >= $2::BIGINT GROUP BY e.hour
 ) AS h GROUP BY hour ORDER BY hour
 `
@@ -137,6 +137,7 @@ FROM (
 type ListAddonHoursParams struct {
 	Iid   string
 	Since int64
+	Ok    string
 }
 
 type ListAddonHoursRow struct {
@@ -147,9 +148,10 @@ type ListAddonHoursRow struct {
 	Bytes    int64
 }
 
-// The hours in which iid read, was refused, sent or went out, with how much of each.
+// The hours in which iid read, was refused, wrote as the bot or went out, with how much of each. refused is
+// whatever did not go through: calls of the API, those of the bot (refused:<code>) and connections outside.
 func (q *Queries) ListAddonHours(ctx context.Context, arg ListAddonHoursParams) ([]ListAddonHoursRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAddonHours, arg.Iid, arg.Since)
+	rows, err := q.db.QueryContext(ctx, listAddonHours, arg.Iid, arg.Since, arg.Ok)
 	if err != nil {
 		return nil, err
 	}
@@ -195,55 +197,6 @@ func (q *Queries) SetAddonEgressLimit(ctx context.Context, arg SetAddonEgressLim
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const sumAddonActivity = `-- name: SumAddonActivity :many
-SELECT kind, what, detail, LEAST(sum(calls), 9007199254740991)::BIGINT AS calls, LEAST(sum(objects), 9007199254740991)::BIGINT AS objects
-FROM addon_activity WHERE iid = $1::TEXT AND hour >= $2::BIGINT
-GROUP BY kind, what, detail ORDER BY kind, 4 DESC, what, detail
-`
-
-type SumAddonActivityParams struct {
-	Iid   string
-	Since int64
-}
-
-type SumAddonActivityRow struct {
-	Kind    string
-	What    string
-	Detail  string
-	Calls   int64
-	Objects int64
-}
-
-// What iid read and was refused, the most first. Every name is one of the contract's, so the rows are few.
-func (q *Queries) SumAddonActivity(ctx context.Context, arg SumAddonActivityParams) ([]SumAddonActivityRow, error) {
-	rows, err := q.db.QueryContext(ctx, sumAddonActivity, arg.Iid, arg.Since)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SumAddonActivityRow{}
-	for rows.Next() {
-		var i SumAddonActivityRow
-		if err := rows.Scan(
-			&i.Kind,
-			&i.What,
-			&i.Detail,
-			&i.Calls,
-			&i.Objects,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const sumAddonBotUse = `-- name: SumAddonBotUse :many
@@ -343,6 +296,102 @@ func (q *Queries) SumAddonEgress(ctx context.Context, arg SumAddonEgressParams) 
 			&i.Down,
 			&i.WithSecret,
 			&i.Hosts,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sumAddonReads = `-- name: SumAddonReads :many
+SELECT what AS scope, detail AS selector, LEAST(sum(calls), 9007199254740991)::BIGINT AS calls, LEAST(sum(objects), 9007199254740991)::BIGINT AS objects
+FROM addon_activity WHERE iid = $1::TEXT AND hour >= $2::BIGINT AND kind = 'read'
+GROUP BY what, detail ORDER BY 3 DESC, what, detail
+`
+
+type SumAddonReadsParams struct {
+	Iid   string
+	Since int64
+}
+
+type SumAddonReadsRow struct {
+	Scope    string
+	Selector string
+	Calls    int64
+	Objects  int64
+}
+
+// What iid read, the most often first. The rows are few: a scope of the contract with a selector of its own.
+func (q *Queries) SumAddonReads(ctx context.Context, arg SumAddonReadsParams) ([]SumAddonReadsRow, error) {
+	rows, err := q.db.QueryContext(ctx, sumAddonReads, arg.Iid, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SumAddonReadsRow{}
+	for rows.Next() {
+		var i SumAddonReadsRow
+		if err := rows.Scan(
+			&i.Scope,
+			&i.Selector,
+			&i.Calls,
+			&i.Objects,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sumAddonRefusals = `-- name: SumAddonRefusals :many
+SELECT what AS code, detail AS operation, LEAST(sum(calls), 9007199254740991)::BIGINT AS calls, count(*) OVER () AS refusals
+FROM addon_activity WHERE iid = $1::TEXT AND hour >= $2::BIGINT AND kind = 'refused'
+GROUP BY what, detail ORDER BY 3 DESC, what, detail LIMIT $3::BIGINT
+`
+
+type SumAddonRefusalsParams struct {
+	Iid   string
+	Since int64
+	Lim   int64
+}
+
+type SumAddonRefusalsRow struct {
+	Code      string
+	Operation string
+	Calls     int64
+	Refusals  int64
+}
+
+// What iid was refused, the most often first. refusals is how many pairs of a code and an operation there
+// are in all: an addon comes to as many as it likes to try.
+func (q *Queries) SumAddonRefusals(ctx context.Context, arg SumAddonRefusalsParams) ([]SumAddonRefusalsRow, error) {
+	rows, err := q.db.QueryContext(ctx, sumAddonRefusals, arg.Iid, arg.Since, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SumAddonRefusalsRow{}
+	for rows.Next() {
+		var i SumAddonRefusalsRow
+		if err := rows.Scan(
+			&i.Code,
+			&i.Operation,
+			&i.Calls,
+			&i.Refusals,
 		); err != nil {
 			return nil, err
 		}

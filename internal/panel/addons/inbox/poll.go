@@ -415,6 +415,9 @@ func (d *Dispatcher) deliver(calls []*call, now time.Time) []Item {
 			continue
 		}
 		c.deliveredAt = now
+		if c.req.Delivered != nil {
+			c.req.Delivered()
+		}
 		items = append(items, c.item(now))
 	}
 	return items
