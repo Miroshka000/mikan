@@ -197,7 +197,6 @@ func (e *env) lastPayment() db.Payment {
 // provider failed, it is not switched off.
 func TestAdapterOpensNoInvoice(t *testing.T) {
 	e, a, _ := stubEnv(t)
-	ctx := context.Background()
 	const notJSON = "adapter /v1/invoices: invalid character 'o' in literal null (expecting 'u')"
 	for i, c := range []struct {
 		name   string
@@ -216,6 +215,7 @@ func TestAdapterOpensNoInvoice(t *testing.T) {
 		{"no answer", hangUp, "addon_unreachable", "addon_unreachable: Post "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			ctx := t.Context()
 			a.answer("/v1/invoices", c.answer)
 			e.logs.Reset()
 			_, err := e.s.Invoice(ctx, InvoiceRequest{TgID: int64(1000 + i), TariffID: e.sale.ID, Provider: "addon:fake"})
@@ -266,6 +266,7 @@ func TestAdapterInvoiceRequests(t *testing.T) {
 		{browser, "", true},
 	} {
 		t.Run(c.a.id, func(t *testing.T) {
+			ctx := t.Context()
 			e.switchOn(c.a.id)
 			order := WebOrder{Key: strings.Repeat(strconv.Itoa(i+1), 64), Email: "buyer@example.com", TariffID: e.sale.ID, Provider: "addon:" + c.a.id}
 			c.a.answer("/v1/invoices", reply(502, `{"code":"provider_unavailable","message":"try later"}`))
@@ -413,6 +414,7 @@ func TestReconcileAsksASilentAdapterOnce(t *testing.T) {
 		{name: "not running", break_: func() func() { return stopAdapter(t, dir, "fake") }, told: []db.Payment{first}, log: "addon_not_installed"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			ctx := t.Context()
 			a.answer("/v1/status", c.answer)
 			if c.break_ != nil {
 				defer c.break_()()
