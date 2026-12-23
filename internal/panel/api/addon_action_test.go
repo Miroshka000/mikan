@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -27,8 +28,9 @@ import (
 // middleware writes with them is in the database. The worlds of one test share a store, each empty.
 type changeWorld struct {
 	*addonWorld
-	t  *testing.T
-	st *store.Store
+	t       *testing.T
+	st      *store.Store
+	folders int // the names given so far: no two folders share one
 }
 
 func changeStore(t *testing.T) *store.Store {
@@ -66,7 +68,7 @@ func (w *changeWorld) change(ctx context.Context, tell ...func(ctx context.Conte
 		for _, f := range tell {
 			f(ctx)
 		}
-		_, err := q.CreateFolder(ctx, db.CreateFolderParams{Name: "a"})
+		_, err := q.CreateFolder(ctx, db.CreateFolderParams{Name: w.folder()})
 		return err
 	})
 }
@@ -78,6 +80,11 @@ func (w *changeWorld) count(query string, args ...any) int64 {
 		w.t.Fatalf("%s: %v", query, err)
 	}
 	return n
+}
+
+func (w *changeWorld) folder() string {
+	w.folders++
+	return "folder " + strconv.Itoa(w.folders)
 }
 
 // changed is how many changes the handlers made.
@@ -154,7 +161,7 @@ func TestAddonActionKeepsItsKey(t *testing.T) {
 			first: 409, again: 409, detail: "no"},
 		{name: "rolled back", do: func(w *changeWorld, ctx context.Context) error {
 			return w.st.Tx(ctx, func(q *db.Queries) error {
-				_, err := q.CreateFolder(ctx, db.CreateFolderParams{Name: "a"})
+				_, err := q.CreateFolder(ctx, db.CreateFolderParams{Name: w.folder()})
 				return errors.Join(err, huma.Error422UnprocessableEntity("bad"))
 			})
 		}, first: 422, again: 422, detail: "bad"},
@@ -446,7 +453,7 @@ func TestAddonAnswerThatIsNotKept(t *testing.T) {
 		}
 	}
 	expectRoom("the rest", "inst1", keptAnswersMax-keptAnswerMax, v3Start, 0, true)
-	if got := keep("one more", 1); got != v3auth.AnswerLost {
+	if got := keep("more", 1); got != v3auth.AnswerLost {
 		t.Errorf("past 32 MiB: status %d", got)
 	}
 	expectRoom("another installation", "other", 1, v3Start, 0, true)
