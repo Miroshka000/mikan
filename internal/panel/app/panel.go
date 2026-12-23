@@ -43,6 +43,7 @@ import (
 	"mikan/internal/panel/ipgeo"
 	"mikan/internal/panel/nodesync"
 	"mikan/internal/panel/nodeupdate"
+	"mikan/internal/panel/notices"
 	"mikan/internal/panel/panelimport"
 	"mikan/internal/panel/reach"
 	"mikan/internal/panel/selfaddr"
@@ -70,9 +71,12 @@ type Panel struct {
 	// NodeUpdates updates the remote nodes to the panel's version; nil without nodes.
 	NodeUpdates *nodeupdate.Service
 	// Gateway is the panel's side of Telegram: the token, polling, Stars, the alerts' way
-	// out; Telegram is the admin's setup of the bot, its notices and broadcasts on top of it.
+	// out; Telegram is the admin's setup of the bot and its broadcasts on top of it.
 	Gateway  *tgate.Gateway
 	Telegram *botpanel.Panel
+	// notices tells the feed of events of the terms and the traffic that run out: the
+	// housekeeping runs its rounds.
+	notices  *notices.Service
 	Billing  *billing.Service
 	Updates  *updates.Checker
 	Alerts   *infraalerts.Monitor
@@ -342,7 +346,7 @@ func (p *Panel) Run(ctx context.Context) {
 		workers = append(workers, p.selfAddr.Run)
 	}
 	workers = append(workers, p.addonV3Workers...)
-	workers = append(workers, p.address.Run, p.Gateway.Run, p.Telegram.Run, p.Billing.Run, p.AddonsAPI.Run, p.AddonsAPI.RunPush, p.Webhooks.Run, (&botAddon{p: p}).Run, p.Updates.Run, p.Alerts.Run, p.Backups.Run, p.Importer.Run,
+	workers = append(workers, p.address.Run, p.Gateway.Run, p.Billing.Run, p.AddonsAPI.Run, p.AddonsAPI.RunPush, p.Webhooks.Run, (&botAddon{p: p}).Run, p.Updates.Run, p.Alerts.Run, p.Backups.Run, p.Importer.Run,
 		p.subs.RunAppWatch,
 		func(ctx context.Context) {
 			pace.Tick(ctx, 5*time.Second, func(ctx context.Context) {

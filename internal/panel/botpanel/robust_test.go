@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/panel/notices"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/tgapi"
 )
@@ -26,13 +27,12 @@ func (e *env) expireIn(d time.Duration) {
 	}
 }
 
-func (e *env) noticeRows() int {
+// notify is the panel's round of notices: the bot is told of them through the feed (reads).
+func (e *env) notify() {
 	e.t.Helper()
-	var n int
-	if err := e.st.DB.QueryRowContext(e.ctx, "SELECT count(*) FROM tg_notices").Scan(&n); err != nil {
+	if _, err := notices.New(e.st, nil, e.clock).Round(e.ctx); err != nil {
 		e.t.Fatal(err)
 	}
-	return n
 }
 
 func (e *env) sendsTo(chat int64, from int) int {

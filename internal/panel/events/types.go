@@ -274,7 +274,7 @@ var Docs = []Doc{
 	{UserCreated, "A subscription was made: by the admin, bought, taken as a trial or as the free plan; not by an import.",
 		User{Source: "bot", TariffID: 2}},
 	{UserGranted, "An addon with users:grant gave a subscription days or traffic.", Granted{Days: 7, Addon: "referrals"}},
-	{UserExpiring, "A subscription ends in 3 or 1 days (the admin's switches decide which are told).",
+	{UserExpiring, "A subscription ends in 3 or 1 days, linked to Telegram or not. The admin's reminder switches are the bot's to follow: the event comes whatever they say.",
 		Notice{Days: 3, ExpiresAt: 1_800_000_000}},
 	{UserExpired, "A subscription ended.", Notice{ExpiresAt: 1_800_000_000}},
 	{UserStarted, "A subscription whose term waited for its first connection started it: by that connection, or by the admin.",

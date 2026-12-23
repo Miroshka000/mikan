@@ -9,30 +9,6 @@ import (
 	"context"
 )
 
-const addTgNotice = `-- name: AddTgNotice :execrows
-INSERT INTO tg_notices (user_id, kind, period, sent_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING
-`
-
-type AddTgNoticeParams struct {
-	UserID int64
-	Kind   string
-	Period int64
-	SentAt int64
-}
-
-func (q *Queries) AddTgNotice(ctx context.Context, arg AddTgNoticeParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, addTgNotice,
-		arg.UserID,
-		arg.Kind,
-		arg.Period,
-		arg.SentAt,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const broadcastTargets = `-- name: BroadcastTargets :many
 SELECT DISTINCT l.tg_id FROM tg_links l LEFT JOIN tg_chats c ON c.tg_id = l.tg_id WHERE COALESCE(c.blocked, 0) = 0
 `
@@ -219,15 +195,6 @@ SELECT pg_advisory_xact_lock(hashtextextended('mikan-tg-links:' || CAST($1 AS BI
 // The subscriptions of one Telegram account are linked one transaction at a time.
 func (q *Queries) LockTgLinks(ctx context.Context, tgID int64) error {
 	_, err := q.db.ExecContext(ctx, lockTgLinks, tgID)
-	return err
-}
-
-const pruneTgNotices = `-- name: PruneTgNotices :exec
-DELETE FROM tg_notices WHERE sent_at < $1
-`
-
-func (q *Queries) PruneTgNotices(ctx context.Context, sentAt int64) error {
-	_, err := q.db.ExecContext(ctx, pruneTgNotices, sentAt)
 	return err
 }
 

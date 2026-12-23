@@ -541,6 +541,30 @@ ALTER TABLE addon_sources
   ADD CONSTRAINT addon_sources_pinned CHECK ((format = 3) = (key_v3 <> '')),
   ADD CONSTRAINT addon_sources_seq CHECK (seq >= 0 AND (format = 3 OR seq = 0));
 
+-- The events of terms and traffic running out (package notices) are of every subscription from
+-- this release on. Until now they were of those linked to an account that has not blocked the bot,
+-- and of the kinds the admin has on. What the others have already come to is marked as told, so
+-- that the update sends the admin's webhooks no volley of old news; what the release before would
+-- have told in its next round is left for this one to tell.
+INSERT INTO tg_notices (user_id, kind, period, sent_at)
+SELECT d.user_id, d.kind, d.period, c.now
+FROM (SELECT extract(epoch FROM now())::BIGINT AS now) c
+CROSS JOIN LATERAL (
+  SELECT u.id AS user_id, CASE WHEN u.expires_at <= c.now THEN 'expired' WHEN u.expires_at <= c.now + 86400 THEN 'expire_1d'
+    ELSE 'expire_3d' END AS kind, u.expires_at AS period
+  FROM users u WHERE u.expires_at > c.now - 3 * 86400 AND u.expires_at <= c.now + 3 * 86400
+  UNION ALL
+  SELECT u.id, CASE WHEN u.used_up + u.used_down >= u.traffic_limit THEN 'traffic_100' ELSE 'traffic_90' END, u.period_start
+  FROM users u WHERE u.traffic_limit > 0 AND u.used_up + u.used_down >= u.traffic_limit - u.traffic_limit / 10
+    AND NOT EXISTS (SELECT 1 FROM traffic_grants g WHERE g.user_id = u.id AND g.pool_id IS NULL AND g.remaining > 0
+      AND (g.expires_at IS NULL OR g.expires_at > c.now))
+) d
+WHERE NOT EXISTS (SELECT 1 FROM user_starts s WHERE s.user_id = d.user_id)
+  AND (NOT EXISTS (SELECT 1 FROM tg_links l LEFT JOIN tg_chats t ON t.tg_id = l.tg_id WHERE l.user_id = d.user_id AND COALESCE(t.blocked, 0) = 0)
+    OR EXISTS (SELECT 1 FROM settings s WHERE s.key = 'tg_config'
+      AND CASE WHEN s.value IS JSON OBJECT THEN s.value::JSON -> 'notify' ->> d.kind = 'false' ELSE false END))
+ON CONFLICT DO NOTHING;
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.

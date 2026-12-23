@@ -34,8 +34,9 @@ const (
 // events with the addons' expired values and the bot's updates no addon took, what the
 // tables of addons v3 keep past its term and the files of page bundles nothing refers to,
 // devices nobody has used for 90 days: their keys burn), folds each client's rows of
-// connection changes into one (sub_conn_users), moves the subscriptions' lifecycle on and ends
-// the developer modes of addons past their term.
+// connection changes into one (sub_conn_users), moves the subscriptions' lifecycle on,
+// tells of the terms and the traffic that run out, and ends the developer modes of addons past
+// their term.
 func (p *Panel) maintain(ctx context.Context) {
 	now := p.now()
 	if err := p.st.Q.PrunePaymentAccessTraffic(ctx, now.Add(-paymentTrafficKeep).Unix()); err != nil {
@@ -76,6 +77,8 @@ func (p *Panel) maintain(ctx context.Context) {
 		p.log.Error("compact the clients' counts of connection changes", "err", err)
 	}
 	p.lifecycle(ctx)
+	// After the lifecycle: a term the next tariff took over from is not over.
+	p.tellNotices(ctx)
 	p.expireDevModes(ctx)
 	// Last, as a backlog after a long stop must not hold the lifecycle back.
 	p.pruneAddonData(ctx, now)
@@ -86,6 +89,17 @@ func (p *Panel) maintain(ctx context.Context) {
 		if err := p.addonUI.SweepFiles(ctx); err != nil {
 			p.log.Error("sweep the files of the addons' page bundles", "err", err)
 		}
+	}
+}
+
+// tellNotices tells the feed of events of the terms and the traffic that run out and forgets
+// what it told long ago.
+func (p *Panel) tellNotices(ctx context.Context) {
+	if n, err := p.notices.Round(ctx); err != nil {
+		p.log.Error("tell of the terms and the traffic that run out", "told", n, "err", err)
+	}
+	if err := p.notices.Prune(ctx); err != nil {
+		p.log.Error("prune the notices told", "err", err)
 	}
 }
 

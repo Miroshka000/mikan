@@ -1,7 +1,6 @@
 // Package botpanel is the panel's side of the Telegram bot: Local answers the bot addon's calls
 // from the panel's store, settings and billing in the bot's model (served over the Panel API by
-// RPCHandler), and Panel tells the addon of the notices that are due and sends the admin's
-// broadcasts. The bot's screens are the addon's (tgbot).
+// RPCHandler), and Panel sends the admin's broadcasts. The bot's screens are the addon's (tgbot).
 package botpanel
 
 import (
@@ -25,18 +24,11 @@ import (
 	"mikan/internal/panel/tgbot"
 )
 
-// Backend is tgbot.Backend and what only the panel's side of the bot reads: the notices about
-// the term and the traffic (which were told, tg_notices) and the broadcasts' targets. The
-// addon never asks for these, so tgbot.Remote has none of them and the Panel API opens none:
-// a list of every subscriber's account is not the addon's to read.
+// Backend is tgbot.Backend and what only the panel's side of the bot reads: the broadcasts'
+// targets. The addon never asks for them, so tgbot.Remote does not have them and the Panel API
+// does not open them: a list of every subscriber's account is not the addon's to read.
 type Backend interface {
 	tgbot.Backend
-	// Notices are the subscriptions that may get a notice now.
-	Notices(ctx context.Context, now time.Time) ([]db.ListNoticeSubscriptionsRow, error)
-	// NoticesTold are the notices these subscriptions were told, as long as they are remembered.
-	NoticesTold(ctx context.Context, userIDs []int64) ([]db.ListTgNoticesOfRow, error)
-	NoticeDelivered(ctx context.Context, userID int64, kind string, period int64, at time.Time) error
-	PruneNotices(ctx context.Context, before time.Time) error
 	// BroadcastTargets are the accounts a broadcast goes to.
 	BroadcastTargets(ctx context.Context) ([]int64, error)
 }
@@ -359,23 +351,6 @@ func (l *Local) ReissueState(ctx context.Context, userID int64) (model.ReissueSt
 func (l *Local) Reissue(ctx context.Context, userID int64) error {
 	_, err := l.Users.ReissueByOwner(ctx, userID, "bot")
 	return err
-}
-
-func (l *Local) Notices(ctx context.Context, now time.Time) ([]db.ListNoticeSubscriptionsRow, error) {
-	return l.Store.Q.ListNoticeSubscriptions(ctx, now.Unix())
-}
-
-func (l *Local) NoticesTold(ctx context.Context, userIDs []int64) ([]db.ListTgNoticesOfRow, error) {
-	return l.Store.Q.ListTgNoticesOf(ctx, userIDs)
-}
-
-func (l *Local) NoticeDelivered(ctx context.Context, userID int64, kind string, period int64, at time.Time) error {
-	_, err := l.Store.Q.AddTgNotice(ctx, db.AddTgNoticeParams{UserID: userID, Kind: kind, Period: period, SentAt: at.Unix()})
-	return err
-}
-
-func (l *Local) PruneNotices(ctx context.Context, before time.Time) error {
-	return l.Store.Q.PruneTgNotices(ctx, before.Unix())
 }
 
 func (l *Local) BroadcastTargets(ctx context.Context) ([]int64, error) {

@@ -57,7 +57,9 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"DELETE FROM inbound_reach WHERE inbound_id = 1", "inbound_reach", "inbound_reach_inbound"},
 		{"DELETE FROM sub_fetches WHERE fetched_at < 1", "sub_fetches", "sub_fetches_fetched"},
 		{"DELETE FROM inbound_events WHERE created_at < 1", "inbound_events", "inbound_events_created"},
-		{"DELETE FROM tg_notices WHERE sent_at < 1", "tg_notices", "tg_notices_sent"},
+		{"DELETE FROM tg_notices n WHERE n.sent_at < 1 AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = n.user_id AND n.kind IN ('traffic_90', 'traffic_100') AND u.period_start = n.period)", "tg_notices", "tg_notices_sent"},
+		// The rounds of notices, every ten minutes: the terms by their end, the traffic by id.
+		{"SELECT u.id FROM users u WHERE (u.expires_at, u.id) > (1, 1) AND u.expires_at <= 9 AND u.status <> 'disabled' AND NOT EXISTS (SELECT 1 FROM tg_notices n WHERE n.user_id = u.id AND n.kind = 'expired' AND n.period = u.expires_at) ORDER BY u.expires_at, u.id LIMIT 500", "users", "users_expires"},
 		{"DELETE FROM user_pools WHERE pool_id = 1", "user_pools", "user_pools_pool"},
 		{"DELETE FROM tariff_pools WHERE pool_id = 1", "tariff_pools", "tariff_pools_pool"},
 		{"SELECT id FROM slots WHERE state = 'free' ORDER BY id LIMIT 1", "slots", "slots_free"},

@@ -38,7 +38,7 @@ func (s Subject) Emit(ctx context.Context, q *db.Queries, now time.Time, typ str
 	if err != nil {
 		return err
 	}
-	if err := q.LockAddonEvents(ctx, emitLock); err != nil {
+	if err := Lock(ctx, q); err != nil {
 		return err
 	}
 	return q.AddAddonEvent(ctx, db.AddAddonEventParams{Type: typ, UserID: nullID(s.userID), TgID: nullID(s.tgID), Data: string(raw),
