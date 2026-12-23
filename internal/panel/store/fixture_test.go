@@ -9,6 +9,8 @@ import (
 	"os"
 
 	"github.com/jackc/pgx/v5"
+
+	"mikan/internal/panel/store/testschema"
 )
 
 // OpenTest is storetest.Open for this package's own tests, which cannot import storetest
@@ -21,8 +23,7 @@ func OpenTest(ctx context.Context, _ string) (*Store, error) {
 	var token [12]byte
 	rand.Read(token[:])
 	name := "mikan_test_" + hex.EncodeToString(token[:])
-	err := withConn(ctx, dsn, func(c *pgx.Conn) error { _, err := c.Exec(ctx, "CREATE SCHEMA "+quote(name)); return err })
-	if err != nil {
+	if err := withConn(ctx, dsn, func(c *pgx.Conn) error { _, err := c.Exec(ctx, "CREATE SCHEMA "+quote(name)); return err }); err != nil {
 		return nil, err
 	}
 	u, err := url.Parse(dsn)
@@ -33,6 +34,6 @@ func OpenTest(ctx context.Context, _ string) (*Store, error) {
 	query.Set("search_path", name)
 	u.RawQuery = query.Encode()
 	return OpenMigrated(ctx, u.String(), func() error {
-		return DropSchema(context.Background(), dsn, name)
+		return testschema.Drop(context.Background(), dsn, name)
 	})
 }
