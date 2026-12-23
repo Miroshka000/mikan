@@ -178,6 +178,18 @@ func (o *Outbox) pending(p priority) int {
 // BulkPending is how many broadcast messages wait: a broadcast is fed in as they go.
 func (o *Outbox) BulkPending() int { return o.pending(prioBulk) }
 
+// Idle: nothing waits, and nothing is being sent.
+func (o *Outbox) Idle() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, q := range o.queues {
+		if q.Len() > 0 {
+			return false
+		}
+	}
+	return len(o.busy) == 0
+}
+
 // next takes the first job allowed to go now, by priority, and its tokens; otherwise it
 // says how long until something could.
 func (o *Outbox) next() (*job, time.Duration) {

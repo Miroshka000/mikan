@@ -411,6 +411,12 @@ func (c *Client) Updates(ctx context.Context, offset int64) ([]Update, error) {
 	return ups, err
 }
 
+// Confirm tells that the updates below offset are done with, as the next Updates would: for a bot that
+// stops and asks for no more. Those behind them stay for its next start.
+func (c *Client) Confirm(ctx context.Context, offset int64) error {
+	return c.call(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": 0, "limit": 1}, nil)
+}
+
 // Send posts an HTML message; kb may be nil. A silent one arrives without a sound.
 func (c *Client) Send(ctx context.Context, chat int64, text string, kb *Keyboard, silent bool) (Message, error) {
 	var m Message
