@@ -182,6 +182,37 @@ func (a AccountsArea) ListAccountPromocodes(ctx context.Context, account string)
 	return pointerTo[AddonPromocodesOutputBody](ctx, a.c, "list-account-promocodes", Request{Path: []string{account}})
 }
 
+// ReissueAccountUser is reissue-account-user, POST /api/v1/accounts/{account}/users/{id}/reissue.
+// Scope accounts:act. Only in an interaction of the subscriber.
+func (a AccountsArea) ReissueAccountUser(ctx context.Context, account string, id int64) (*AddonAccountReissueOutputBody, error) {
+	return pointerTo[AddonAccountReissueOutputBody](ctx, a.c, "reissue-account-user", Request{Path: []string{account, strconv.FormatInt(id, 10)}})
+}
+
+// SetAccountCurrent is set-account-current, PUT /api/v1/accounts/{account}/current. Scope
+// accounts:act. Only in an interaction of the subscriber.
+func (a AccountsArea) SetAccountCurrent(ctx context.Context, account string, body AddonCurrentInputBody) error {
+	return a.c.Do(ctx, operations["set-account-current"], Request{Path: []string{account}, Body: body}, nil)
+}
+
+// SetAccountMenu is set-account-menu, PUT /api/v1/accounts/{account}/menu. Scope accounts:act. Only
+// in an interaction of the subscriber.
+func (a AccountsArea) SetAccountMenu(ctx context.Context, account string, body AddonMenuInputBody) error {
+	return a.c.Do(ctx, operations["set-account-menu"], Request{Path: []string{account}, Body: body}, nil)
+}
+
+// TagAccountCampaign is tag-account-campaign, POST /api/v1/accounts/{account}/campaign. Scope
+// accounts:act. Only in an interaction of the subscriber.
+func (a AccountsArea) TagAccountCampaign(ctx context.Context, account string, body AddonCampaignInputBody) (*AddonCampaignOutputBody, error) {
+	return pointerTo[AddonCampaignOutputBody](ctx, a.c, "tag-account-campaign", Request{Path: []string{account}, Body: body})
+}
+
+// UnbindAccountDevice is unbind-account-device, POST
+// /api/v1/accounts/{account}/users/{id}/devices/{device}/unbind. Scope accounts:act. Only in an
+// interaction of the subscriber.
+func (a AccountsArea) UnbindAccountDevice(ctx context.Context, account string, id int64, device int64) (*AddonAccountUnbindOutputBody, error) {
+	return pointerTo[AddonAccountUnbindOutputBody](ctx, a.c, "unbind-account-device", Request{Path: []string{account, strconv.FormatInt(id, 10), strconv.FormatInt(device, 10)}})
+}
+
 // CampaignsArea calls the operations of the tag campaigns.
 type CampaignsArea struct{ c *Client }
 

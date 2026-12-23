@@ -520,6 +520,48 @@
         ],
         "type": "object"
       },
+      "AddonAccountReissueOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "reissued": {
+            "type": "boolean"
+          },
+          "user": {
+            "description": "id подписки",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user",
+          "reissued"
+        ],
+        "type": "object"
+      },
+      "AddonAccountUnbindOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "description": "id устройства",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unbound": {
+            "type": "boolean"
+          },
+          "user": {
+            "description": "id подписки",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user",
+          "device",
+          "unbound"
+        ],
+        "type": "object"
+      },
       "AddonAckInputBody": {
         "additionalProperties": true,
         "properties": {
@@ -1095,6 +1137,34 @@
         ],
         "type": "object"
       },
+      "AddonCampaignInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "campaign": {
+            "description": "Параметр /start как есть: c_ и код кампании",
+            "maxLength": 64,
+            "pattern": "^c_",
+            "type": "string"
+          }
+        },
+        "required": [
+          "campaign"
+        ],
+        "type": "object"
+      },
+      "AddonCampaignOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "tagged": {
+            "description": "false — метка не записана: у аккаунта уже есть метка или подписка, или такой кампании нет",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tagged"
+        ],
+        "type": "object"
+      },
       "AddonCatalogEntry": {
         "additionalProperties": false,
         "properties": {
@@ -1343,6 +1413,21 @@
         },
         "required": [
           "window_days"
+        ],
+        "type": "object"
+      },
+      "AddonCurrentInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "user": {
+            "description": "id подписки этого аккаунта",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user"
         ],
         "type": "object"
       },
@@ -2860,6 +2945,21 @@
         },
         "required": [
           "manifest"
+        ],
+        "type": "object"
+      },
+      "AddonMenuInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "message_id": {
+            "description": "Сообщение, которое эта установка отправила в чат аккаунта",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "message_id"
         ],
         "type": "object"
       },
@@ -26946,6 +27046,120 @@
         "x-mikan-scope": "accounts:read"
       }
     },
+    "/api/v1/accounts/{account}/campaign": {
+      "post": {
+        "description": "Аккаунт пришёл по ссылке кампании. Остаётся первая метка и только у аккаунта без подписок.",
+        "operationId": "tag-account-campaign",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonCampaignInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonCampaignOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Метка кампании аккаунта",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:act"
+      }
+    },
+    "/api/v1/accounts/{account}/current": {
+      "put": {
+        "description": "Состояние экрана бота: без `Idempotency-Key` и без строки в журнале. Подписка не этого аккаунта — 404 `object_denied`.",
+        "operationId": "set-account-current",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonCurrentInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Сделать подписку текущей",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:act"
+      }
+    },
     "/api/v1/accounts/{account}/membership": {
       "get": {
         "description": "Состоит ли аккаунт в канале сервиса. Telegram отвечает не дольше 3 секунд, иначе `member` — `null`.",
@@ -27004,6 +27218,59 @@
         "x-mikan-addon-only": true,
         "x-mikan-interaction": "required",
         "x-mikan-scope": "accounts:read"
+      }
+    },
+    "/api/v1/accounts/{account}/menu": {
+      "put": {
+        "description": "Состояние экрана бота: без `Idempotency-Key` и без строки в журнале. Сообщение отправила не эта установка — 404 `object_denied`.",
+        "operationId": "set-account-menu",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonMenuInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Запомнить сообщение меню",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:act"
       }
     },
     "/api/v1/accounts/{account}/offers": {
@@ -27182,6 +27449,144 @@
         "x-mikan-addon-only": true,
         "x-mikan-interaction": "required",
         "x-mikan-scope": "accounts:read"
+      }
+    },
+    "/api/v1/accounts/{account}/users/{id}/devices/{device}/unbind": {
+      "post": {
+        "description": "В лимитах, которые админ задал подписчикам. Отвязка выключена или предел исчерпан — 409 `account_refused`.",
+        "operationId": "unbind-account-device",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          },
+          {
+            "description": "id подписки этого аккаунта",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id подписки этого аккаунта",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "id устройства этой подписки",
+            "in": "path",
+            "name": "device",
+            "required": true,
+            "schema": {
+              "description": "id устройства этой подписки",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonAccountUnbindOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Отвязать устройство по просьбе подписчика",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:act"
+      }
+    },
+    "/api/v1/accounts/{account}/users/{id}/reissue": {
+      "post": {
+        "description": "В лимитах, которые админ задал подписчикам. Новую ссылку владельцу шлёт панель, в ответе её нет. Перевыпуск выключен или предел исчерпан — 409 `account_refused`.",
+        "operationId": "reissue-account-user",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          },
+          {
+            "description": "id подписки этого аккаунта",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id подписки этого аккаунта",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonAccountReissueOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Перевыпустить ссылку по просьбе подписчика",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "accounts:act"
       }
     },
     "/api/v1/addon-alerts/unread": {

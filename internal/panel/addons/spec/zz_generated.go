@@ -1390,6 +1390,15 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"unlimited":       FieldPublic,
 		"volume_bytes":    FieldPublic,
 	},
+	"openapi.AddonAccountReissueOutputBody": {
+		"reissued": FieldPublic,
+		"user":     FieldPublic,
+	},
+	"openapi.AddonAccountUnbindOutputBody": {
+		"device":  FieldPublic,
+		"unbound": FieldPublic,
+		"user":    FieldPublic,
+	},
 	"openapi.AddonAckOutputBody": {
 		"upto": FieldPublic,
 	},
@@ -1445,6 +1454,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"traffic_90":  FieldPublic,
 		"traffic_end": FieldPublic,
 		"welcome":     FieldPublic,
+	},
+	"openapi.AddonCampaignOutputBody": {
+		"tagged": FieldPublic,
 	},
 	"openapi.AddonExtendOutputBody": {
 		"deadline_ms": FieldPublic,

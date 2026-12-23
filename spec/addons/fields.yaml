@@ -742,6 +742,19 @@ openapi.AccountTopup:
   amount: public
   details: public           # реквизиты для перевода: их видит каждый, кто пополняет баланс
 
+# Действия аккаунта (accounts:act): новой ссылки в ответе нет, её шлёт панель.
+openapi.AddonCampaignOutputBody:
+  tagged: public
+
+openapi.AddonAccountReissueOutputBody:
+  user: public
+  reissued: public
+
+openapi.AddonAccountUnbindOutputBody:
+  user: public
+  device: public
+  unbound: public
+
 # Состояния подписки для бота (users:read).
 openapi.GrantsLeft:
   main: public

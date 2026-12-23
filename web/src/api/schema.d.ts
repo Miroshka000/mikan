@@ -64,6 +64,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/accounts/{account}/campaign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Метка кампании аккаунта
+         * @description Аккаунт пришёл по ссылке кампании. Остаётся первая метка и только у аккаунта без подписок.
+         */
+        post: operations["tag-account-campaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Сделать подписку текущей
+         * @description Состояние экрана бота: без `Idempotency-Key` и без строки в журнале. Подписка не этого аккаунта — 404 `object_denied`.
+         */
+        put: operations["set-account-current"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{account}/membership": {
         parameters: {
             query?: never;
@@ -77,6 +117,26 @@ export interface paths {
          */
         get: operations["get-account-membership"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/menu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Запомнить сообщение меню
+         * @description Состояние экрана бота: без `Idempotency-Key` и без строки в журнале. Сообщение отправила не эта установка — 404 `object_denied`.
+         */
+        put: operations["set-account-menu"];
         post?: never;
         delete?: never;
         options?: never;
@@ -138,6 +198,46 @@ export interface paths {
         get: operations["get-account-topup-draft"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/users/{id}/devices/{device}/unbind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отвязать устройство по просьбе подписчика
+         * @description В лимитах, которые админ задал подписчикам. Отвязка выключена или предел исчерпан — 409 `account_refused`.
+         */
+        post: operations["unbind-account-device"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/users/{id}/reissue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Перевыпустить ссылку по просьбе подписчика
+         * @description В лимитах, которые админ задал подписчикам. Новую ссылку владельцу шлёт панель, в ответе её нет. Перевыпуск выключен или предел исчерпан — 409 `account_refused`.
+         */
+        post: operations["reissue-account-user"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6058,6 +6158,27 @@ export interface components {
             /** @description https://…/index.v3.json, https://…/mikan-addon.json, https://…/index.json или github.com/<владелец>/<репозиторий> (последний релиз). Панель с аддонами v3 сначала ищет index.v3.json рядом с этим файлом */
             url: string;
         };
+        AddonAccountReissueOutputBody: {
+            reissued: boolean;
+            /**
+             * Format: int64
+             * @description id подписки
+             */
+            user: number;
+        };
+        AddonAccountUnbindOutputBody: {
+            /**
+             * Format: int64
+             * @description id устройства
+             */
+            device: number;
+            unbound: boolean;
+            /**
+             * Format: int64
+             * @description id подписки
+             */
+            user: number;
+        };
         AddonAckInputBody: {
             /** @enum {string} */
             lane: "events";
@@ -6261,6 +6382,16 @@ export interface components {
             /** @description Сначала новые, не больше 32 */
             builds: components["schemas"]["AddonLocalBuild"][];
         };
+        AddonCampaignInputBody: {
+            /** @description Параметр /start как есть: c_ и код кампании */
+            campaign: string;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonCampaignOutputBody: {
+            /** @description false — метка не записана: у аккаунта уже есть метка или подписка, или такой кампании нет */
+            tagged: boolean;
+        };
         AddonCatalogEntry: {
             description: {
                 [key: string]: string;
@@ -6356,6 +6487,15 @@ export interface components {
              * @description Сколько дней после обращения человек остаётся контактом аддона
              */
             window_days: number;
+        };
+        AddonCurrentInputBody: {
+            /**
+             * Format: int64
+             * @description id подписки этого аккаунта
+             */
+            user: number;
+        } & {
+            [key: string]: unknown;
         };
         AddonDevModeInputBody: {
             /** @description Пароль админа */
@@ -6959,6 +7099,15 @@ export interface components {
             manifest: string;
             /** @description Файл mikan.addon.json.sig как есть. Без подписи ставится только local/<имя> без publisher */
             sig?: string;
+        };
+        AddonMenuInputBody: {
+            /**
+             * Format: int64
+             * @description Сообщение, которое эта установка отправила в чат аккаунта
+             */
+            message_id: number;
+        } & {
+            [key: string]: unknown;
         };
         AddonMenuPage: {
             iid: string;
@@ -16141,6 +16290,76 @@ export interface operations {
             };
         };
     };
+    "tag-account-campaign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonCampaignInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonCampaignOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-account-current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonCurrentInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-account-membership": {
         parameters: {
             query?: {
@@ -16164,6 +16383,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Membership"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-account-menu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonMenuInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -16264,6 +16517,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonTopupDraftOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "unbind-account-device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+                /** @description id подписки этого аккаунта */
+                id: number;
+                /** @description id устройства этой подписки */
+                device: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonAccountUnbindOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "reissue-account-user": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+                /** @description id подписки этого аккаунта */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonAccountReissueOutputBody"];
                 };
             };
             /** @description Error */
