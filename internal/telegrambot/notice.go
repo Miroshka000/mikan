@@ -18,6 +18,8 @@ import (
 const (
 	noticePaid       = "payment.paid"
 	noticeTraffic100 = "traffic.100"
+	noticeMoved      = "account.transfer.confirmed"
+	noticeKept       = "account.transfer.declined"
 )
 
 // form is how a type of notices is told.
@@ -41,16 +43,16 @@ const (
 
 // forms are the notices the bot tells. A type a later panel may have is passed over.
 var forms = map[string]form{
-	noticePaid:                   {write: paidNotice, menu: menuAfter},
-	"payment.refunded":           {write: refundedNotice, menu: menuAfter},
-	"trial.not_given":            {write: trialNotGivenNotice},
-	"user.expiring":              {write: reminderOf(TextExpiring), reminder: true},
-	"user.expired":               {write: reminderOf(TextExpired), reminder: true},
-	"traffic.90":                 {write: trafficNotice(TextTraffic90), reminder: true},
-	noticeTraffic100:             {write: trafficNotice(TextTrafficEnd), reminder: true},
-	"balance.topup":              {write: topupNotice, menu: menuUnder},
-	"account.transfer.confirmed": {write: movedNotice, menu: menuUnder},
-	"account.transfer.declined":  {write: keptNotice},
+	noticePaid:         {write: paidNotice, menu: menuAfter},
+	"payment.refunded": {write: refundedNotice, menu: menuAfter},
+	"trial.not_given":  {write: trialNotGivenNotice},
+	"user.expiring":    {write: reminderOf(TextExpiring), reminder: true},
+	"user.expired":     {write: reminderOf(TextExpired), reminder: true},
+	"traffic.90":       {write: trafficNotice(TextTraffic90), reminder: true},
+	noticeTraffic100:   {write: trafficNotice(TextTrafficEnd), reminder: true},
+	"balance.topup":    {write: topupNotice, menu: menuUnder},
+	noticeMoved:        {write: movedNotice, menu: menuUnder},
+	noticeKept:         {write: keptNotice},
 }
 
 // Notice writes out a notice of the panel and sends it. id is that of its item, the same in every
@@ -70,6 +72,10 @@ func (b *Bot) Notice(ctx context.Context, id string, n *bot.Notice) error {
 	acc := ""
 	if n.Interaction != nil && n.Account != nil {
 		acc = *n.Account
+	}
+	if ofUnlink(n) {
+		b.unlinked(ctx, id, acc, n)
+		return nil
 	}
 	if n.Type == noticePaid && acc != "" {
 		// The menu and the buttons are then about what was paid for. The word of the money goes
@@ -91,6 +97,21 @@ func (b *Bot) Notice(ctx context.Context, id string, n *bot.Notice) error {
 		b.Fresh(context.WithoutCancel(ctx), acc, n.TgID, cmdMenu, "")
 	}
 	return nil
+}
+
+// ofUnlink: the account answered whether its own subscription goes off it, which comes by the types of a
+// transfer. The notice has a state when the subscription is the account's after the answer.
+func ofUnlink(n *bot.Notice) bool {
+	return n.Type == noticeMoved && n.State == nil || n.Type == noticeKept && n.State != nil
+}
+
+// unlinked handles the answer n to an unlinking. The panel has written it in the place of its question,
+// so nothing is told twice; a subscription that has gone leaves the menu.
+func (b *Bot) unlinked(ctx context.Context, id, acc string, n *bot.Notice) {
+	b.told.add(id)
+	if n.Type == noticeMoved && acc != "" {
+		b.Fresh(context.WithoutCancel(ctx), acc, n.TgID, cmdMenu, "")
+	}
 }
 
 // tellNotice sends the message of n and returns once it is there or is not to be.

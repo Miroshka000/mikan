@@ -167,7 +167,7 @@ func TestNoticeOverMenu(t *testing.T) {
 	for _, c := range []struct{ name, body, file, step string }{
 		{"approved", `"type": "balance.topup", "vars": {"status": "approved", "amount": ` + money("75050") + `, "balance": ` + money("75050") + `}`, "balance", "the admin takes it"},
 		{"rejected", `"type": "balance.topup", "vars": {"status": "rejected", "amount": ` + money("50000") + `, "reason": "The picture is of another transfer <again>"}`, "balance", "the admin turns it down"},
-		{"let over", `"type": "account.transfer.confirmed", "user": 1, "vars": {"name": "Anna"}`, "transfer", "the owner allows"},
+		{"let over", `"type": "account.transfer.confirmed", "user": 1, "state": "active", "vars": {"name": "Anna"}`, "transfer", "the owner allows"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, _ := noticeStage(t)
@@ -182,6 +182,29 @@ func TestNoticeOverMenu(t *testing.T) {
 				t.Errorf("with it: %v, want the menu under\n%s", over, line)
 			}
 		})
+	}
+}
+
+// An unlinking comes by the types of a transfer. The panel has told the account of it, so the bot only
+// brings the menu without the subscription that has gone, once.
+func TestNoticeOfUnlink(t *testing.T) {
+	const gone, kept = `"type": "account.transfer.confirmed", "user": 2, "vars": {"name": "Vera"}`, `"type": "account.transfer.declined", "user": 1, "state": "active", "vars": {"name": "Anna"}`
+	s, _ := noticeStage(t)
+	old := s.menu()
+	from := s.tg.Count()
+	for i, body := range []string{gone, kept, opened + kept} {
+		if sent := s.tell(strconv.Itoa(i), body); len(sent) != 0 {
+			t.Errorf("%s: the messages are %v", body, sent)
+		}
+	}
+	if sent := s.tell("9", opened+gone); len(sent) != 1 || !strings.HasPrefix(sent[0].Str("text"), "Mikan VPN · Anna") {
+		t.Errorf("the messages are %v, want the menu alone", sent)
+	}
+	if again := s.tell("9", opened+gone); len(again) != 0 {
+		t.Errorf("the same notice again: %v", again)
+	}
+	if deleted := s.done(from, "deleteMessage", 1)[0].Int("message_id"); deleted != old {
+		t.Errorf("message %d is deleted, want the menu %d", deleted, old)
 	}
 }
 

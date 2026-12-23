@@ -129,8 +129,8 @@ func TestBotAsksBeforeUnlink(t *testing.T) {
 			settled := func(text, name string) goldenCall {
 				return goldenCall{Method: "editMessageText", Chat: "lev", Message: "pressed", Text: sameHTML(t, fmt.Sprintf(text, name))}
 			}
-			unlinked := golden(t, lang, "remove", "somebody else's", "editMessageText")
-			unlinked.Refused = ""
+			unlinked := golden(t, lang, "remove", "somebody else's", "editMessageText") // refused: the new menu has it all
+			next := goldenCall{Method: "sendMessage", Chat: "lev", Text: unlinked.Text, Keyboard: unlinked.Keyboard}
 			owns := func(want ...int64) {
 				t.Helper()
 				users, err := p.st.Q.ListTgLinksOf(p.ctx, p.account("lev").ID)
@@ -157,7 +157,8 @@ func TestBotAsksBeforeUnlink(t *testing.T) {
 			owns(10, 11)
 			play("the yes of the bot before asks again", goldenInput{Press: "rd:10"}, answered, question, refusedAsSame(asked))
 			owns(10, 11)
-			play("yes", goldenInput{Press: panelYes}, answered, settled(w.Removed, home))
+			play("yes, and the menu goes on without it", goldenInput{Press: panelYes}, answered, settled(w.Removed, home),
+				goldenCall{Method: "deleteMessage", Chat: "lev", Message: "menu"}, next)
 			owns(11)
 			play("somebody else's", goldenInput{Press: "rd:1"}, answered, unlinked)
 			owns(11)
