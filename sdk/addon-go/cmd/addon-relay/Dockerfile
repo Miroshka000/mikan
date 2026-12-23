@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.7
 # The relay for an addon without the SDK (spec 12.6), to be copied into the addon's own image:
 #   COPY --from=ghcr.io/getmikan/addon-relay:<version>@sha256:… /relay /relay
 # The context is the module, sdk/addon-go:
