@@ -4,7 +4,8 @@
 // type; its refusals stand under the fields they name.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, type FormEvent } from "react";
-import { qk, routingActions } from "../../../api/hooks";
+import { qk, routingActions, useSettings } from "../../../api/hooks";
+import { FingerprintSelect } from "../../../components/fingerprint-select";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { Refusals } from "../../../components/refusals";
 import { Select } from "../../../components/select";
@@ -12,7 +13,6 @@ import { SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { Field, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { FINGERPRINTS, fingerprintLabel } from "../../../lib/fingerprints";
 import { errorAt, looseErrors, onFormError } from "../../../lib/fields";
 import { openedOf, useDrawerForm } from "./drawer-form";
 import { EXT_TYPES, IP_VERSIONS, outboundBody, outboundForm, outboundReady, secretNeed, SS_CIPHERS, takesLogin, takesUDP, VLESS_FLOW, type ExtType, type IPVersion, type Outbound, type OutboundForm, type Security, type Transport } from "./model";
@@ -88,6 +88,7 @@ const SECURITIES: Record<"http" | "vless", Security[]> = { http: ["none", "tls"]
 /** TLS to the proxy, and for vless REALITY with its key and short id. */
 function TLSFields({ id, form, set, errors }: Props) {
   const kind = form.type === "vless" ? "vless" : "http";
+  const shared = useSettings().data?.client_fingerprint;
   const err = (k: string) => errorAt(errors, `config.${k}`);
   return (
     <>
@@ -98,14 +99,17 @@ function TLSFields({ id, form, set, errors }: Props) {
       {kind === "vless" && form.security !== "none" ? (
         <>
           <Field label={t("serverRouting.outbounds.fingerprint")} htmlFor={`${id}-fp`} error={err("fingerprint")}>
-            <Select id={`${id}-fp`} className="input" value={form.fingerprint} onChange={(e) => set({ fingerprint: e.target.value })}>
-              <option value="">{t("serverRouting.outbounds.fingerprintNone")}</option>
-              {FINGERPRINTS.map((fp) => (
-                <option key={fp} value={fp}>
-                  {fingerprintLabel(fp)}
-                </option>
-              ))}
-            </Select>
+            {/* The list only: the node's core takes no own value. An outdated pick goes back to the panel's shared one when it is recommended, else to Chrome. */}
+            <FingerprintSelect
+              id={`${id}-fp`}
+              className="input"
+              value={form.fingerprint}
+              onChange={(fingerprint) => set({ fingerprint })}
+              defaultLabel={t("serverRouting.outbounds.fingerprintNone")}
+              shared={shared}
+              own={false}
+              invalid={!!err("fingerprint")}
+            />
           </Field>
           <TextField id={`${id}-alpn`} label="ALPN" hint={t("serverRouting.outbounds.alpnHint")} value={form.alpn} onChange={(v) => set({ alpn: v })} error={err("alpn")} placeholder="h2, http/1.1" max={80} />
         </>

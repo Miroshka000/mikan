@@ -110,6 +110,7 @@ get-logs	ok	ok	ok	ok	ok	ok	ok	ok
 get-node-cascade	ok	ok	ok	ok	ok	ok	ok	ok
 get-node-routing	ok	ok	ok	ok	ok	ok	ok	ok
 get-node-warp	ok	ok	ok	ok	ok	ok	ok	ok
+get-outdated-fingerprints	ok	ok	ok	ok	ok	ok	ok	ok
 get-payment-settings	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-ready-sub-template	ok	ok	ok	ok	ok	ok	ok	ok
 get-routing-geo	ok	ok	ok	ok	ok	ok	ok	ok
@@ -249,6 +250,7 @@ rename-pool	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 renew-certificate	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 renew-node-certificate	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 renew-sub-certificate	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
+replace-outdated-fingerprints	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 request-update	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 reset-admin-path	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 reset-user-connections	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok

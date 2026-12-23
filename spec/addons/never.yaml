@@ -42,11 +42,13 @@
       - create-custom-field
       - delete-custom-field
       - get-app-report-settings
+      - get-outdated-fingerprints
       - get-security-preset
       - get-updates
       - order-custom-fields
       - plan-security-preset
       - put-app-report-settings
+      - replace-outdated-fingerprints
       - update-custom-field
       - update-lifecycle
   reason: server

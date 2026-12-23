@@ -5606,6 +5606,102 @@
         ],
         "type": "object"
       },
+      "FingerprintFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "Причина, как у формы подключения или внешнего прокси (например, нода не ответила на проверку)",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "inbound",
+              "outbound"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "code"
+        ],
+        "type": "object"
+      },
+      "FingerprintsReplaced": {
+        "additionalProperties": false,
+        "properties": {
+          "failed": {
+            "description": "Что заменить не вышло, с причиной; остальное заменено",
+            "items": {
+              "$ref": "#/components/schemas/FingerprintFailure"
+            },
+            "type": "array"
+          },
+          "left": {
+            "$ref": "#/components/schemas/FingerprintsView",
+            "description": "Что осталось устаревшим после замены"
+          },
+          "replaced": {
+            "description": "Сколько мест заменено, общий отпечаток тоже",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "replaced",
+          "failed",
+          "left"
+        ],
+        "type": "object"
+      },
+      "FingerprintsView": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "description": "Общий отпечаток (client_fingerprint): его получают подключения без своего",
+            "type": "string"
+          },
+          "default_outdated": {
+            "description": "Общий отпечаток устарел: замена поставит вместо него replacement",
+            "type": "boolean"
+          },
+          "inbounds": {
+            "description": "Подключения со своим устаревшим отпечатком: замена убирает его, и они получают общий",
+            "items": {
+              "$ref": "#/components/schemas/OutdatedInbound"
+            },
+            "type": "array"
+          },
+          "outbounds": {
+            "description": "Внешние прокси маршрутизации серверов (VLESS) с устаревшим отпечатком: замена ставит им replacement",
+            "items": {
+              "$ref": "#/components/schemas/OutdatedOutbound"
+            },
+            "type": "array"
+          },
+          "replacement": {
+            "description": "Что замена ставит внешним прокси и общему отпечатку, если он устарел: общий, если он из рекомендуемых (chrome, firefox, safari, random), иначе chrome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "default",
+          "default_outdated",
+          "replacement",
+          "inbounds",
+          "outbounds"
+        ],
+        "type": "object"
+      },
       "FolderView": {
         "additionalProperties": false,
         "properties": {
@@ -6851,7 +6947,8 @@
             "type": "boolean"
           },
           "fingerprint": {
-            "description": "Отпечаток TLS у клиентов, как fingerprint подключения; пусто — общий из настроек",
+            "deprecated": true,
+            "description": "Устарело и не используется: своего отпечатка у адреса нет, клиенты получают отпечаток подключения (fingerprint подключения), а без него общий из настроек",
             "maxLength": 32,
             "type": "string"
           },
@@ -6943,8 +7040,7 @@
           "address",
           "port",
           "sni",
-          "host",
-          "fingerprint"
+          "host"
         ],
         "type": "object"
       },
@@ -7108,11 +7204,12 @@
             "type": "boolean"
           },
           "default": {
-            "description": "Адрес по умолчанию: тот же, что client и fingerprint подключения; удаляется только с подключением",
+            "description": "Адрес по умолчанию: тот же, что client подключения; удаляется только с подключением",
             "type": "boolean"
           },
           "fingerprint": {
-            "description": "Отпечаток TLS (uTLS); пусто — общий из настроек",
+            "deprecated": true,
+            "description": "Устарело: своего отпечатка у адреса нет. Здесь отпечаток подключения (fingerprint подключения), одинаковый у всех его адресов; пусто — общий из настроек",
             "type": "string"
           },
           "fragment": {
@@ -7659,6 +7756,10 @@
           "fingerprint": {
             "description": "Отпечаток TLS (uTLS) у клиентов; пусто — общий из настроек",
             "type": "string"
+          },
+          "fingerprint_mlkem": {
+            "description": "REALITY пускает только клиентов с постквантовым обменом ключей (require-x25519mlkem768): Xray и sing-box получают chrome вместо другого отпечатка из списка",
+            "type": "boolean"
           },
           "has_custom_cert": {
             "description": "Установлен свой TLS-сертификат на подключение",
@@ -10456,6 +10557,59 @@
         },
         "required": [
           "ids"
+        ],
+        "type": "object"
+      },
+      "OutdatedInbound": {
+        "additionalProperties": false,
+        "properties": {
+          "fingerprint": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Имя подключения в панели",
+            "type": "string"
+          },
+          "node_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "node_name": {
+            "description": "Имя ноды; у своей ноды панели бывает пустым",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "node_id",
+          "node_name",
+          "fingerprint"
+        ],
+        "type": "object"
+      },
+      "OutdatedOutbound": {
+        "additionalProperties": false,
+        "properties": {
+          "fingerprint": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "fingerprint"
         ],
         "type": "object"
       },
@@ -31528,6 +31682,71 @@
           "settings"
         ],
         "x-mikan-never": "node_keys"
+      }
+    },
+    "/api/v1/settings/fingerprints": {
+      "get": {
+        "operationId": "get-outdated-fingerprints",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FingerprintsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Где задан устаревший отпечаток TLS: общий, у подключений, у внешних прокси",
+        "tags": [
+          "settings"
+        ],
+        "x-mikan-never": "server"
+      }
+    },
+    "/api/v1/settings/fingerprints/replace": {
+      "post": {
+        "operationId": "replace-outdated-fingerprints",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FingerprintsReplaced"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Заменить все устаревшие отпечатки: у подключений — на общий, у внешних прокси и общего — на replacement",
+        "tags": [
+          "settings"
+        ],
+        "x-mikan-never": "server",
+        "x-session-only": true
       }
     },
     "/api/v1/settings/former-domains/{name}": {

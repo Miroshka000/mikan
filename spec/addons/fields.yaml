@@ -878,6 +878,7 @@ openapi.InboundView:
   exit_node_id: public
   obfs: public
   fingerprint: public
+  fingerprint_mlkem: public # REALITY пускает только клиентов с ML-KEM: признак шаблона, как obfs
   listen: admin
   client: admin             # адрес, порт и SNI для клиентов
   client_formats: admin

@@ -18,23 +18,41 @@ import (
 // mihomo also knows chrome120, firefox120, safari16 and deprecated ones Xray refuses.
 var Fingerprints = []string{"chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized"}
 
+// RecommendedFingerprints are the ones of Fingerprints whose hello a browser of today sends
+// in every app, or one of those picked at random (random). The others are outdated
+// (OutdatedFingerprint): in Xray, sing-box and mihomo they send the hello of a browser of 2015
+// to 2022 that only proxies send now (Edge 85, iOS 14, OkHttp on Android 11, 360 Browser 7.5,
+// QQ Browser 11.1), or one of no browser at all (randomized). Citrus, the core of the Mikan
+// apps, sends Edge 157 and Safari on iOS 26 for edge and ios; the other apps do not.
+var RecommendedFingerprints = []string{"chrome", "firefox", "safari", "random"}
+
 // DefaultFingerprint is what clients get when neither the inbound nor the panel picks one.
 const DefaultFingerprint = "chrome"
 
 // KnownFingerprint says whether s is one of Fingerprints.
 func KnownFingerprint(s string) bool { return slices.Contains(Fingerprints, s) }
 
+// OutdatedFingerprint says whether s is one of Fingerprints that is not recommended
+// (RecommendedFingerprints). An own fingerprint is the admin's call and is not judged.
+func OutdatedFingerprint(s string) bool {
+	return KnownFingerprint(s) && !slices.Contains(RecommendedFingerprints, s)
+}
+
 // postQuantumFingerprint is the one of Fingerprints whose hello offers the post-quantum key
-// exchange (X25519MLKEM768) in Xray and sing-box: their chrome is Chrome 131 and later
-// (uTLS 1.7). firefox, safari and the others of the list offer none, a random one not always.
+// exchange (X25519MLKEM768) in every Xray and sing-box version a client may run: their chrome is
+// Chrome 131 and later (uTLS 1.7). firefox and safari offer it only in recent ones (Xray 26.9.9
+// sends Firefox 148 and Safari 26.3), older ones send Firefox 120 and Safari 16 without it, and
+// the panel cannot tell which an app runs; the others of the list offer none, a random one not
+// always.
 const postQuantumFingerprint = "chrome"
 
 // RealityFingerprint is the uTLS profile Xray and sing-box dial a REALITY server with, given
 // the client's own fp, and whether it replaces fp: fp, or DefaultFingerprint for none, as
 // REALITY dials with uTLS or not at all; for a server that lets in only the clients that offer
 // the post-quantum key exchange (mlkem: require-x25519mlkem768) chrome in place of another of
-// Fingerprints, whose hello the server would turn away. An own fingerprint stays, the admin's
-// call. mihomo is told to offer the exchange whatever its fingerprint.
+// Fingerprints, whose hello the server could turn away. An own fingerprint stays, the admin's
+// call. mihomo is told to offer the exchange whatever its fingerprint, and Citrus sends the
+// chrome hello itself for a fingerprint without it.
 func RealityFingerprint(fp string, mlkem bool) (string, bool) {
 	fp = cmp.Or(fp, DefaultFingerprint)
 	if mlkem && KnownFingerprint(fp) && fp != postQuantumFingerprint {

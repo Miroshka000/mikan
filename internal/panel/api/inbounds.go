@@ -57,6 +57,10 @@ type InboundView struct {
 	ClientSNI   bool           `json:"client_sni" doc:"Можно ли задать клиентам свой SNI: у REALITY имя задаёт сайт маскировки"`
 	ClientHost  bool           `json:"client_host" doc:"Можно ли задать клиентам свой HTTP Host: VLESS и Trojan по WebSocket и XHTTP"`
 	CDNPossible bool           `json:"cdn_possible" doc:"Можно ли поставить подключение за CDN: VLESS или Trojan на сертификате ноды по XHTTP, WebSocket или gRPC"`
+	// FingerprintMLKEM: a REALITY server that lets in only the clients that offer the
+	// post-quantum key exchange; Xray and sing-box dial it with chrome in place of another of
+	// the list (proto.RealityFingerprint).
+	FingerprintMLKEM bool `json:"fingerprint_mlkem,omitempty" doc:"REALITY пускает только клиентов с постквантовым обменом ключей (require-x25519mlkem768): Xray и sing-box получают chrome вместо другого отпечатка из списка"`
 	// SNI443: behind the node's SNI router, clients reach it on 443.
 	SNI443         bool `json:"sni443" doc:"Подключение делит порт 443 ноды с другими по имени TLS (SNI-роутер ноды); клиенты подключаются на 443"`
 	SNI443Possible bool `json:"sni443_possible" doc:"Можно ли поставить за SNI-роутер: VLESS, Trojan или AnyTLS по TCP с TLS или REALITY"`
@@ -308,6 +312,9 @@ func viewTemplate(ctx context.Context, v *InboundView, in db.Inbound, t proto.Te
 	if proto.UsesFingerprint(t) {
 		fp := c.Fingerprint
 		v.Fingerprint = &fp
+		if r, ok := proto.RealityOf(t); ok {
+			v.FingerprintMLKEM = r.RequireMLKEM
+		}
 	}
 	if t.Type() == "hysteria2" {
 		obfs := proto.Obfs(t)
