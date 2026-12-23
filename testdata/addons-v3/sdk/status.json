@@ -8,7 +8,7 @@
      {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_1", "lease": "l_1", "kind": "check", "deadline_ms": 30000, "body": {}, "lane": "control"}]}}},
      {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true, "result": {"status": "ok"}}}, "reply": {"status": 204}},
      {"expect": {"method": "POST", "path": "/api/v1/addon/status", "body": {"status": "degraded", "code": "partner_api_down", "message": {"ru": "Партнёр не отвечает", "en": "The partner is silent"}}}, "reply": {"status": 204}, "at_ms": [10000, 12000]},
-     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {}},
      {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"body": {"expires_in": 900, "addon": {"iid": "referrals", "ref": "acme/referrals", "version": "1.4.0", "epoch": 8}}}},
      {"expect": {"method": "POST", "path": "/api/v1/addon/status", "body": {"status": "degraded", "code": "partner_api_down", "message": {"ru": "Партнёр не отвечает", "en": "The partner is silent"}}}, "reply": {"status": 204}, "at_ms": [40000, 42000]},
      {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_2", "lease": "l_2", "kind": "check", "deadline_ms": 30000, "body": {}, "lane": "control"}]}}, "at_ms": [45000, 80000]},

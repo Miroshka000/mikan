@@ -16,7 +16,7 @@
      {"expect": {"method": "POST", "path": "/api/v1/accounts/acc_Q5TZ2M4K7W3C9R1B6N0D/invoices", "headers": {"Idempotency-Key": "evt:81:1", "Mikan-Interaction": "itx_1", "Mikan-Item": "81"}, "body": {"offer": "sekret"}}, "reply": {"status": 201, "body": {"payment_id": 1}}},
      {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 82}}, "reply": {"body": {"upto": 82}}, "id": "acked"},
      {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_1", "lease": "l_1", "kind": "grant.changed", "deadline_ms": 30000, "body": {"rev": 8}, "lane": "control"}]}}, "at_ms": [11000, 40000]},
-     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"status": 204}, "id": "first"},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {}, "id": "first"},
      {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"body": {"grant": {"rev": 8, "state": "active", "scopes": [{"scope": "bot:chats"}], "contacts": {"window_days": 180}, "denied_optional": [], "inactive": []}}}},
      {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true, "result": {}}}, "reply": {"status": 204}}]}
 ]}

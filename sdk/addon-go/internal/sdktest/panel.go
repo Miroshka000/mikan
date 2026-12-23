@@ -142,6 +142,9 @@ func (p *Panel) answer(ctx context.Context, r request) (Reply, error) {
 	}
 	p.mu.Lock()
 	i := p.match(r)
+	if i >= 0 {
+		p.served[i]++
+	}
 	p.mu.Unlock()
 	if i >= 0 {
 		return p.serve(ctx, i, r)
@@ -186,6 +189,7 @@ func (p *Panel) poll(ctx context.Context, r request) (Reply, error) {
 				early = time.Duration(step.AtMS[0])*time.Millisecond - time.Since(p.began)
 			}
 			if early <= 0 && (step.After == "" || p.ids[step.After]) {
+				p.served[i]++
 				p.mu.Unlock()
 				return p.serve(ctx, i, r)
 			}
@@ -267,10 +271,11 @@ func includes(got, want any) bool {
 	return true
 }
 
+// serve answers by step i, which the caller has counted in served while it held mu: two polls that
+// wait at once must not both get it.
 func (p *Panel) serve(ctx context.Context, i int, r request) (Reply, error) {
 	step := p.c.Steps[i]
 	p.mu.Lock()
-	p.served[i]++
 	if step.After != "" && !p.ids[step.After] {
 		p.failures = append(p.failures, fmt.Sprintf("step %d came before %s", i+1, step.After))
 	}
