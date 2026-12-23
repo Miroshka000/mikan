@@ -372,10 +372,11 @@ if mikan update nothing-there; then die 'there is no such image'; fi
 mv "$tmp/nft-taken" "$tmp/bin/nft"
 in_state '["bridge-subnet", "uid"]' host_features
 
-# nothing_left: of the bridge, the tables, the units and the containers. They went in this order: the
-# units, which put back what is gone, then all that runs, and only then what holds it.
+# nothing_left: of the bridge, the tables, the units and the containers. They went in this order: all that
+# runs, while the watch still put back what holds it, then the units, and only then the tables and the bridge.
 nothing_left() {
-  in_order '^systemctl disable --now .*mikan-addons-watch.service' '^docker stop -t 10 mikan-addon-'
+  in_order '^docker stop -t 10 mikan-addon-' '^systemctl disable --now .*mikan-addons-watch.service'
+  in_order '^systemctl disable --now .*mikan-addons-watch.service' '^nft: delete table'
   in_order '^docker .*mikan-addon-' '^nft: delete table'
   in_order "$1" '^nft: delete table'
   in_order '^nft: delete table' '^docker network rm mikan-addons-v3'

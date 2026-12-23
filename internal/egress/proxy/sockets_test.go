@@ -240,7 +240,7 @@ func TestStalledTunnelHoldsLittle(t *testing.T) {
 			return
 		}
 		defer conn.Close()
-		boundBuffers(conn, clientBuffer, clientBuffer)
+		boundBuffers(conn, usualBuffer)
 		counted := &tapped{Conn: conn}
 		far := tls.Server(counted, &tls.Config{Certificates: []tls.Certificate{cert}})
 		if err := far.Handshake(); err != nil {
@@ -258,7 +258,7 @@ func TestStalledTunnelHoldsLittle(t *testing.T) {
 	proxy, _, _ := startOnSockets(t, egress.Rule{Host: "api.acme.dev", Ports: []int{port}})
 
 	conn := dialProxy(t, proxy)
-	boundBuffers(conn, clientBuffer, clientBuffer)
+	boundBuffers(conn, usualBuffer)
 	if _, err := io.WriteString(conn, "CONNECT api.acme.dev:"+strconv.Itoa(port)+" HTTP/1.1\r\n\r\n"); err != nil {
 		t.Fatal(err)
 	}

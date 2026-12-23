@@ -15,13 +15,12 @@ import (
 //
 // The way from a host is the widest: it has the longest round trip and carries the downloads.
 const (
-	clientBuffer    = 16 << 10
-	hostReadBuffer  = 32 << 10
-	hostWriteBuffer = 16 << 10
+	usualBuffer    = 16 << 10
+	hostReadBuffer = 32 << 10
 )
 
 // tunnelMemory is the most the kernel holds for one tunnel.
-const tunnelMemory = 2 * (2*clientBuffer + hostReadBuffer + hostWriteBuffer)
+const tunnelMemory = 2 * (3*usualBuffer + hostReadBuffer)
 
 // allTunnelsMemory is what is left for the sockets of the container's 256 MiB beside Go's 96.
 const allTunnelsMemory = 160 << 20
@@ -35,11 +34,11 @@ type buffered interface {
 	SetWriteBuffer(bytes int) error
 }
 
-// boundBuffers holds conn's buffers to read and write bytes, from its first ones on: what is set does
-// not grow any more. It fails on a closed connection alone, which has none.
-func boundBuffers(conn net.Conn, read, write int) {
+// boundBuffers holds conn's buffers from its first bytes on, that of what it reads to read bytes: what is
+// set does not grow any more. It fails on a closed connection alone, which has none.
+func boundBuffers(conn net.Conn, read int) {
 	if c, ok := conn.(buffered); ok {
 		_ = c.SetReadBuffer(read)
-		_ = c.SetWriteBuffer(write)
+		_ = c.SetWriteBuffer(usualBuffer)
 	}
 }
