@@ -13,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/model"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
@@ -109,7 +110,7 @@ func (h *handlers) registerUserTemplates() {
 func userTemplateView(r db.UserTemplate) UserTemplateView {
 	return UserTemplateView{ID: r.ID, Name: r.Name, TariffID: r.TariffID, TrafficLimit: store.Int64Ptr(r.TrafficLimit), DeviceLimit: store.Int64Ptr(r.DeviceLimit),
 		IPLimit: store.Int64Ptr(r.IpLimit), SpeedLimit: store.Int64Ptr(r.SpeedLimit), TermDays: store.Int64Ptr(r.TermDays), StartsOnConnect: store.BoolPtr(r.StartsOnConnect),
-		FolderID: store.Int64Ptr(r.FolderID), GroupID: store.Int64Ptr(r.GroupID), Tags: domain.DecodeTags(r.Tags), Note: r.Note,
+		FolderID: store.Int64Ptr(r.FolderID), GroupID: store.Int64Ptr(r.GroupID), Tags: model.DecodeTags(r.Tags), Note: r.Note,
 		NamePattern: r.NamePattern, UpdatedAt: store.Time(r.UpdatedAt)}
 }
 

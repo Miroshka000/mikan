@@ -18,9 +18,13 @@ import (
 	"mikan/internal/pace"
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/panelapi"
+	"mikan/internal/panel/addons/uiserve"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3host"
+	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/api"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/autotune"
@@ -52,7 +56,10 @@ import (
 
 // Panel is the fully wired HTTP side of the panel, without the listener.
 type Panel struct {
-	Handler  http.Handler
+	// Handler is what the panel's own port serves and SubHandler what the subscriptions' port does, by
+	// the name a request comes to (byDomain).
+	Handler, SubHandler http.Handler
+
 	Settings *settings.Settings
 	// reload is what Run reads the paths and the language with every five seconds.
 	reload *settings.Settings
@@ -81,6 +88,22 @@ type Panel struct {
 	AddonHost   *v3store.HostTable
 	AddonTokens *v3auth.Tokens
 	AddonGrants *v3store.Grants
+	// AddonInbox is where the addons take their work and where what asks one of them waits for it
+	// (spec §12.3), AddonControl its control lane: the settings offered, a stop asked for, and what
+	// the panel tells an addon by itself. AddonHealths tells how the installations do (§12.4).
+	AddonInbox   *inbox.Dispatcher
+	AddonControl *inbox.Control
+	AddonHealths *inbox.Healths
+	// addonReader reads what the host of addons v3 says through its files and fills AddonHost; it has
+	// read nothing where addons v3 are off, so it tells of no feature of the host.
+	addonReader *v3host.Reader
+	// addonV3Host asks that host to act: to run what the grants approve and to stop an installation at
+	// once; nil where addons v3 are off, or without a data directory.
+	addonV3Host *v3host.Host
+	// AddonSecrets keeps what the admin enters as a secret of an addon, encrypted (spec §9.3).
+	AddonSecrets *v3secrets.Service
+	// addonV3Workers are what addons v3 do in the background: Run runs them, none where they are off.
+	addonV3Workers []func(context.Context)
 	// addonUI keeps the bundles of the addons' pages: the housekeeping sweeps their files; nil
 	// without a data directory.
 	addonUI *v3store.UIBundles
@@ -89,6 +112,7 @@ type Panel struct {
 	lists     *filters.Lists // the ingress filter's lists of scanners: Run downloads them
 	geoBases  *geo.Manager   // the routing's geo bases: Run downloads them; nil without DataDir
 	server    *server.Server
+	frames    *uiserve.Pages  // the addons' pages in the admin panel; nil without addons v3 or DataDir
 	subs      *subsrc.Handler // the subscriptions: Run keeps the version its apps wait on
 	address   *addressFollower
 	selfAddr  *selfaddr.Watcher
@@ -124,6 +148,9 @@ type Options struct {
 	// AddonsV3: the addons of protocol v3 are on, their listener runs (MIKAN_ADDONS_LISTEN).
 	// Without it nothing of theirs is set up (api.Deps.AddonsV3).
 	AddonsV3 bool
+	// AddonKeys encrypts the secrets of the addons of protocol v3 under the panel's master key; nil:
+	// the panel has none, and keeps and reads no secret.
+	AddonKeys *v3secrets.Keyring
 	// TLS picks the certificate of a node's protocols on TLS and the pin links carry for
 	// it; nil leaves links unpinned (tests).
 	TLS *NodeTLS
@@ -150,6 +177,9 @@ type Options struct {
 	// AddonsCerts is the addons' domain's certificate (acme.AddonsDomain); nil where the panel
 	// runs no server, and in development.
 	AddonsCerts *acme.Manager
+	// AddonsOrigins are the domains the addons' pages go by; nil is what the panel's TLS answers at
+	// (Options.addonsOrigins), tests set their own.
+	AddonsOrigins uiserve.Origins
 	// Formers keeps the names the panel answered at before working, Names serves the
 	// certificates by the name clients ask for. nil where the panel runs no server; Formers
 	// nil in development too.
@@ -222,9 +252,6 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	return w.p, nil
 }
 
-// SubOnly is what the subscription port serves: the subscription path alone.
-func (p *Panel) SubOnly() http.Handler { return p.server.SubOnly() }
-
 // loopSettingsTTL is how long the loops that read settings every few seconds (Run's reload,
 // the infrastructure alerts) keep a value: what this process writes is seen at once, what
 // the CLI writes within this.
@@ -282,6 +309,7 @@ func (p *Panel) Run(ctx context.Context) {
 	if p.selfAddr != nil {
 		workers = append(workers, p.selfAddr.Run)
 	}
+	workers = append(workers, p.addonV3Workers...)
 	workers = append(workers, p.address.Run, p.Gateway.Run, p.Telegram.Run, p.Billing.Run, p.AddonsAPI.Run, p.AddonsAPI.RunPush, p.Webhooks.Run, (&botAddon{p: p}).Run, p.Updates.Run, p.Alerts.Run, p.Backups.Run, p.Importer.Run,
 		p.subs.RunAppWatch,
 		func(ctx context.Context) {

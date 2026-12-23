@@ -25,6 +25,7 @@ import (
 	"mikan/internal/nodeapi"
 	"mikan/internal/nodetls"
 	"mikan/internal/panel/acme"
+	"mikan/internal/panel/addons/v3net"
 	"mikan/internal/panel/autotune"
 	"mikan/internal/panel/config"
 	"mikan/internal/panel/dnscheck"
@@ -50,6 +51,9 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	// The last lines of the log, secrets cut out, for the Diagnostics page.
 	logs := logbuf.New(logbuf.DefaultLines)
 	logger := slog.New(logs.Handler(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel})))
+	if limit := limitMemory(cgroupRoot); limit > 0 {
+		logger.Info("soft memory limit", "mib", limit>>20)
+	}
 	dsn, err := store.DatabaseURL()
 	if err != nil {
 		return err
@@ -91,6 +95,7 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	// Behind a proxy the client's address is read from X-Forwarded-For, of the proxies on
 	// this server and its private networks and of those named in MIKAN_TRUSTED_PROXIES.
 	server.SetTrustedProxies(cfg.TrustedProxies)
+	v3net.Set(cfg.AddonsSubnet) // never of the addons' bridge, nor does a webhook go there
 	if cfg.TrustProxy {
 		logger.Info("X-Forwarded-For is read from proxies on this server, on its private networks and in MIKAN_TRUSTED_PROXIES", "networks", len(cfg.TrustedProxies))
 	}
@@ -106,6 +111,9 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 		return fmt.Errorf("MIKAN_SUPPORT_BOT_URL: %w", err)
 	}
 	opts.SupportBot = bot
+	if opts.AddonsV3 {
+		opts.AddonKeys = loadAddonKeys(logger)
+	}
 	nodesDir := filepath.Join(tlsDir, "nodes")
 	nodeCerts := tlscert.NewNodeStore(filepath.Join(tlsDir, "custom-nodes"), time.Now)
 	opts.NodeCerts = nodeCerts
@@ -256,7 +264,7 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	if paths.Admin == "" {
 		logger.Warn("panel is not initialized yet: run `mikan admin bootstrap`")
 	}
-	subPort.SetHandler(p.SubOnly())
+	subPort.SetHandler(p.SubHandler)
 	if port, _, err := settings.Get[int](ctx, settings.New(st.Q), settings.KeySubPort); err == nil {
 		subPort.Start(port)
 	}
@@ -277,7 +285,7 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	}()
 	running.Go(func() { p.Run(workers) })
 	running.Go(func() {
-		if err := serveAddonListener(workers, cfg.AddonsListen, p.addonsAPI); err != nil {
+		if err := serveAddonListener(workers, cfg.AddonsListen, p.addonsAPI, logger, p.AddonInbox.Close); err != nil {
 			logger.Error("addon listener stopped", "err", err)
 		}
 	})
@@ -305,7 +313,7 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 		})
 	}
 
-	httpSrv := httpServer(subDomainRouter{names: names, sub: p.SubOnly(), all: p.Handler})
+	httpSrv := httpServer(p.Handler)
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err

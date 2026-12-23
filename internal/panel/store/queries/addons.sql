@@ -12,19 +12,27 @@ DELETE FROM addon_grants WHERE addon_id = $1;
 
 -- name: ListAddonKeys :many
 SELECT key, version, expires_at FROM addon_kv
-WHERE addon_id = $1 AND starts_with(key, sqlc.arg(prefix)::TEXT) AND key > sqlc.arg(after)::TEXT
+WHERE addon_id = $1 AND key >= sqlc.arg(prefix)::TEXT AND key < sqlc.arg(prefix)::TEXT || '{' AND key > sqlc.arg(after)::TEXT
   AND (expires_at IS NULL OR expires_at > sqlc.arg(now)::BIGINT)
 ORDER BY key LIMIT sqlc.arg(lim)::INT;
 
 -- name: PruneAddonKV :execrows
-DELETE FROM addon_kv WHERE expires_at IS NOT NULL AND expires_at <= sqlc.arg(now)::BIGINT;
+-- One batch of the sweep (v3store.Sweep): the values past their end of addons of every protocol.
+-- A row a write holds waits for the next round, so the sweep and a batch of an addon over the
+-- same keys never wait for each other.
+DELETE FROM addon_kv
+WHERE expires_at <= sqlc.arg(now)::BIGINT AND (addon_id, key) IN (
+  SELECT k.addon_id, k.key FROM addon_kv k
+  WHERE k.expires_at IS NOT NULL AND k.expires_at <= sqlc.arg(now)::BIGINT
+  LIMIT sqlc.arg(batch)::INT
+  FOR UPDATE SKIP LOCKED);
 
 -- name: LockAddonEvents :exec
 SELECT pg_advisory_xact_lock(sqlc.arg(key)::BIGINT);
 
 -- name: AddAddonEvent :exec
-INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at, subject_state)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (dedupe_key) DO NOTHING;
 
 -- name: ListAddonEvents :many
@@ -41,8 +49,14 @@ INSERT INTO addon_cursors (addon_id, last_id, updated_at)
 VALUES ($1, LEAST(sqlc.arg(last_id)::BIGINT, (SELECT COALESCE(max(id), 0) FROM addon_events)), $2)
 ON CONFLICT (addon_id) DO UPDATE SET last_id = GREATEST(addon_cursors.last_id, EXCLUDED.last_id), updated_at = EXCLUDED.updated_at;
 
--- name: PruneAddonEvents :execrows
-DELETE FROM addon_events WHERE created_at < sqlc.arg(before)::BIGINT;
+-- name: PruneAddonEvents :one
+-- Deletes the events written before that time and, in the same statement, moves the mark of how
+-- far the feed is pruned: no look of an addon at the feed finds the events gone and the mark
+-- where it was. It gives how many it deleted.
+WITH pruned AS (DELETE FROM addon_events WHERE created_at < sqlc.arg(before)::BIGINT RETURNING id),
+  marked AS (UPDATE addon_feed_state SET pruned_upto = GREATEST(pruned_upto, (SELECT max(id) FROM pruned))
+    WHERE EXISTS (SELECT 1 FROM pruned))
+SELECT count(*) FROM pruned;
 
 -- name: AddAddonUpdate :exec
 INSERT INTO addon_updates (update_id, body, created_at) VALUES ($1, $2, $3)

@@ -15,11 +15,11 @@ SELECT iid FROM addon_installs WHERE iid = $1 AND protocol = 3 FOR UPDATE;
 -- (v3store.Grants.putSlot).
 INSERT INTO addon_grants_v3 (iid, slot, rev, state, suspend_reason, suspended_at, suspended_by, digest, manifest_sha256,
   consent_sha256, permissions, segments, contacts_window_days, denied_optional, inactive, events, ui_bundle,
-  approved_by, approved_at, approved_epoch, dev_until)
+  payment_provider, approved_by, approved_at, approved_epoch, dev_until)
 SELECT i.iid, sqlc.arg(slot), sqlc.arg(rev), 'active', '', NULL, NULL, sqlc.arg(digest), m.sha256,
   sqlc.arg(consent_sha256), sqlc.arg(permissions)::TEXT::JSONB, sqlc.arg(segments)::TEXT::JSONB, sqlc.arg(contacts_window_days),
   sqlc.arg(denied_optional)::TEXT[], sqlc.arg(inactive)::TEXT::JSONB, sqlc.arg(events)::TEXT[], sqlc.arg(ui_bundle),
-  sqlc.narg(approved_by), sqlc.arg(approved_at), sqlc.arg(approved_epoch), sqlc.narg(dev_until)
+  sqlc.arg(payment_provider), sqlc.narg(approved_by), sqlc.arg(approved_at), sqlc.arg(approved_epoch), sqlc.narg(dev_until)
 FROM addon_installs i
 JOIN addon_manifests m ON m.sha256 = sqlc.arg(manifest_sha256) AND m.ref = i.ref
   AND (m.publisher_fp = i.publisher_fp OR m.publisher_fp = ANY(sqlc.arg(chain_fps)::TEXT[]))
@@ -29,7 +29,7 @@ ON CONFLICT (iid, slot) DO UPDATE SET rev = EXCLUDED.rev, state = 'active', susp
   consent_sha256 = EXCLUDED.consent_sha256, permissions = EXCLUDED.permissions, segments = EXCLUDED.segments,
   contacts_window_days = EXCLUDED.contacts_window_days, denied_optional = EXCLUDED.denied_optional,
   inactive = EXCLUDED.inactive, events = EXCLUDED.events, ui_bundle = EXCLUDED.ui_bundle,
-  approved_by = EXCLUDED.approved_by, approved_at = EXCLUDED.approved_at, approved_epoch = EXCLUDED.approved_epoch,
+  payment_provider = EXCLUDED.payment_provider, approved_by = EXCLUDED.approved_by, approved_at = EXCLUDED.approved_at, approved_epoch = EXCLUDED.approved_epoch,
   dev_until = EXCLUDED.dev_until;
 
 -- name: SetAddonGrantScopes :execrows
@@ -100,13 +100,20 @@ RETURNING i.version;
 
 -- name: DeleteAddonInstallData :exec
 -- What a removal deletes at once (§9.4) besides the tokens and the interactions: both
--- slots of the grant, the kept answers, the budgets spent, the contacts, the objects opened
--- and the runtime. The KV, the key of the handles and their refs stay with the row 30 days.
+-- slots of the grant, the secrets, the kept answers, the budgets spent, the contacts, the
+-- objects opened, the requests for scopes, the settings, the event cursor with the events
+-- delivered and the runtime. The KV, the key of the handles and their refs stay with the row 30
+-- days.
 WITH grants AS (DELETE FROM addon_grants_v3 g WHERE g.iid = sqlc.arg(iid)),
+  secrets AS (DELETE FROM addon_secrets s WHERE s.iid = sqlc.arg(iid)),
   answers AS (DELETE FROM addon_idempotency a WHERE a.iid = sqlc.arg(iid)),
   budgets AS (DELETE FROM addon_budget_use b WHERE b.iid = sqlc.arg(iid)),
   contacts AS (DELETE FROM addon_contacts c WHERE c.iid = sqlc.arg(iid)),
-  objects AS (DELETE FROM addon_object_access o WHERE o.iid = sqlc.arg(iid))
+  cursors AS (DELETE FROM addon_event_cursors e WHERE e.iid = sqlc.arg(iid)),
+  deliveries AS (DELETE FROM addon_event_deliveries d WHERE d.iid = sqlc.arg(iid)),
+  objects AS (DELETE FROM addon_object_access o WHERE o.iid = sqlc.arg(iid)),
+  requests AS (DELETE FROM addon_grant_requests n WHERE n.iid = sqlc.arg(iid)),
+  settings AS (DELETE FROM addon_settings_v3 v WHERE v.iid = sqlc.arg(iid))
 DELETE FROM addon_runtime r WHERE r.iid = sqlc.arg(iid);
 
 -- name: RemoveAddonInstall :exec
@@ -115,8 +122,18 @@ WHERE iid = sqlc.arg(iid);
 
 -- name: LockAddonInstallOfPair :one
 -- The installation of the pair, any protocol and state, its row locked until the transaction
--- ends: an installation of the pair takes it back or finds the pair installed.
-SELECT iid, state, removed_at FROM addon_installs WHERE ref = $1 AND publisher_fp = $2 FOR UPDATE;
+-- ends: an installation of the pair takes it back or finds the pair installed. An official addon
+-- (official) is getmikan's under any key (§2.4), so its installation of protocol 3 is the pair's
+-- whatever key it has: one that is not removed first, then that of the very key.
+SELECT iid, publisher_fp, state, removed_at FROM addon_installs
+WHERE ref = sqlc.arg(ref) AND (publisher_fp = sqlc.arg(publisher_fp) OR (sqlc.arg(official)::BOOLEAN AND protocol = 3))
+ORDER BY state = 'removed', publisher_fp <> sqlc.arg(publisher_fp), iid
+LIMIT 1 FOR UPDATE;
+
+-- name: MoveRemovedAddonPublisher :exec
+-- A removed installation of an official addon goes over to the key it is installed anew under.
+UPDATE addon_installs SET publisher_fp = sqlc.arg(publisher_fp), updated_at = sqlc.arg(at)::BIGINT
+WHERE iid = sqlc.arg(iid) AND state = 'removed';
 
 -- name: TakenAddonIIDs :many
 -- The candidates something holds already (§2.2): an installation of any pair, removed ones
