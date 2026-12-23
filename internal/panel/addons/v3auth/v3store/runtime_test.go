@@ -211,8 +211,9 @@ func (c *countingDB) ExecContext(ctx context.Context, query string, args ...any)
 	return c.DBTX.ExecContext(ctx, query, args...)
 }
 
-// grant.changed is due from the change of the grant until the addon knows the rev, at a
-// handshake or by its answer, and what it knows never goes back.
+// grant.changed is due from the change of the grant until the addon takes the item in, or another
+// process of it begins with the new grant; what it knows never goes back. A handshake of the same
+// process settles nothing: the addon makes one on the item itself, and may fail the item after it.
 func TestGrantIsDueUntilTheAddonKnowsIt(t *testing.T) {
 	st := openStore(t)
 	ctx := context.Background()
@@ -233,6 +234,10 @@ func TestGrantIsDueUntilTheAddonKnowsIt(t *testing.T) {
 	if due := dueOnly(t, s, "subs"); due.GrantRev != 9 {
 		t.Fatalf("with rev 8 seen %+v is due", due)
 	}
+	saveSession(t, st, "subs", v3auth.RuntimeSession{At: at(1), Epoch: 1, GrantRev: 9})
+	if due := dueOnly(t, s, "subs"); due.GrantRev != 9 {
+		t.Fatalf("after a handshake of the same process %+v is due, want the grant of rev 9", due)
+	}
 	if err := s.GrantSeen(ctx, "subs", 9); err != nil {
 		t.Fatal(err)
 	}
@@ -243,6 +248,11 @@ func TestGrantIsDueUntilTheAddonKnowsIt(t *testing.T) {
 	saveSession(t, st, "subs", v3auth.RuntimeSession{At: at(1), Epoch: 1, GrantRev: 7})
 	if due := dueOnly(t, s, "subs"); due.IID != "" {
 		t.Fatalf("with rev 9 seen %+v is due", due)
+	}
+	exec(t, st, `UPDATE addon_grants_v3 SET rev = 10`)
+	saveSession(t, st, "subs", v3auth.RuntimeSession{At: at(2), Epoch: 2, GrantRev: 10})
+	if due := dueOnly(t, s, "subs"); due.IID != "" {
+		t.Fatalf("after the first handshake of another process %+v is due", due)
 	}
 }
 
