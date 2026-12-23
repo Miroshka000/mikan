@@ -89,10 +89,10 @@ func TestConcurrentFreshPostgresMigrations(t *testing.T) {
 	}
 }
 
-func fixtureDSN(t *testing.T, s *Store) string {
+func fixtureDSN(ctx context.Context, t *testing.T, s *Store) string {
 	t.Helper()
 	var schema string
-	if err := s.DB.QueryRowContext(context.Background(), "SELECT current_schema()").Scan(&schema); err != nil {
+	if err := s.DB.QueryRowContext(ctx, "SELECT current_schema()").Scan(&schema); err != nil {
 		t.Fatal(err)
 	}
 	u, err := url.Parse(os.Getenv("MIKAN_TEST_DATABASE_URL"))
@@ -113,7 +113,7 @@ func TestRuntimeRefusesIncompleteOrLostMigration(t *testing.T) {
 	}
 	defer s.Close()
 	dir := t.TempDir()
-	dsn := fixtureDSN(t, s)
+	dsn := fixtureDSN(ctx, t, s)
 	if err := os.WriteFile(filepath.Join(dir, "mikan.db"), []byte("legacy"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestOpenWithoutLocalNode(t *testing.T) {
 	if _, err := s.DB.ExecContext(ctx, "DELETE FROM nodes WHERE id = $1", LocalNode); err != nil {
 		t.Fatal(err)
 	}
-	dir, dsn := t.TempDir(), fixtureDSN(t, s)
+	dir, dsn := t.TempDir(), fixtureDSN(ctx, t, s)
 	localRows := func() int {
 		t.Helper()
 		var n int

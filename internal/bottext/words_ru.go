@@ -1,3 +1,4 @@
+//nolint:dupl // One table in two languages: words_en.go has the same fields with its own words.
 package bottext
 
 var ru = WordTable{

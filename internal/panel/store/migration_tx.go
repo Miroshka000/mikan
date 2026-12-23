@@ -34,7 +34,14 @@ func inMigrationTx(ctx context.Context, conn *sql.DB, migrate func(db *sql.DB) e
 	if err := locker.SessionLock(ctx, c); err != nil {
 		return fmt.Errorf("PostgreSQL migrations: %w", err)
 	}
-	defer locker.SessionUnlock(context.WithoutCancel(ctx), c)
+	defer func() {
+		// A connection that keeps the lock is closed, and the lock goes with it: back in the pool it
+		// would hold up every later migration. The caller is not told, as the update may be in, and
+		// an error says it is not.
+		if locker.SessionUnlock(context.WithoutCancel(ctx), c) != nil {
+			_ = c.Raw(func(any) error { return driver.ErrBadConn })
+		}
+	}()
 	return c.Raw(func(raw any) error {
 		pc, ok := raw.(*stdlib.Conn)
 		if !ok {
@@ -52,7 +59,7 @@ func commitWhole(ctx context.Context, conn *stdlib.Conn, migrate func(db *sql.DB
 	}
 	// It says nothing after the commit, nor on a connection that is lost: the server undoes the
 	// transaction then.
-	defer tx.Rollback(context.WithoutCancel(ctx))
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	if err := watchClient(ctx, tx); err != nil {
 		return err
 	}

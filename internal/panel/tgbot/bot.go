@@ -232,7 +232,7 @@ func (b *Bot) link(ctx context.Context, w *bottext.WordTable, chat int64, name s
 	case res.Status == LinkLimit:
 		return fmt.Sprintf(w.LinkLimit, model.MaxLinks)
 	case res.Status == LinkTaken:
-		return b.askOwner(ctx, w, chat, name, res.User, res.Owner)
+		return b.askOwner(w, chat, name, res.User, res.Owner)
 	}
 	return fmt.Sprintf(w.Linked, res.User.Name)
 }
@@ -267,7 +267,7 @@ func refusedKey(userID, chat int64) string {
 }
 
 // askOwner sends the subscription's owner the question and tells the one who asked to wait.
-func (b *Bot) askOwner(ctx context.Context, w *bottext.WordTable, chat int64, name string, u model.User, owner int64) string {
+func (b *Bot) askOwner(w *bottext.WordTable, chat int64, name string, u model.User, owner int64) string {
 	now := b.d.Now()
 	b.mu.Lock()
 	t, open := b.transfers[u.ID]

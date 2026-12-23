@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -78,7 +79,7 @@ func htmlOf(e Entity) (before, behind string) {
 	case CustomEmoji:
 		return `<tg-emoji emoji-id="` + e.CustomEmojiID + `">`, "</tg-emoji>"
 	case DateTime:
-		return fmt.Sprintf(`<tg-time unix="%d" format="%s">`, e.UnixTime, e.DateTimeFormat), "</tg-time>"
+		return `<tg-time unix="` + strconv.FormatInt(e.UnixTime, 10) + `" format="` + html.EscapeString(e.DateTimeFormat) + `">`, "</tg-time>"
 	}
 	return "", ""
 }

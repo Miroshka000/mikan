@@ -147,24 +147,33 @@ func (r *Resolver) subscriber(ctx context.Context, tgID int64, list []Placeholde
 		}
 	}
 	for i, p := range list {
+		var value string
 		switch p.Name {
 		case subLink, subQR:
-			out[p] = base + "/" + of[i].SubToken
+			value = base + "/" + of[i].SubToken
 		case happLink:
-			out[p] = happLinks[of[i].SubToken]
+			value = happLinks[of[i].SubToken]
 		case appLink:
-			address, apps, err := r.Links.ImportAddress(ctx, of[i].SubToken, of[i].GroupID, p.Arg)
-			if err != nil {
+			if value, err = r.appLink(ctx, of[i], p); err != nil {
 				return err
 			}
-			if address == "" {
-				return noSuchApp(p, apps)
-			}
-			out[p] = address
 		}
-		if out[p] == "" {
+		if value == "" {
 			return fmt.Errorf("values: %s has no value", p)
 		}
+		out[p] = value
 	}
 	return nil
+}
+
+// appLink is the address that adds subscription s to the app p names.
+func (r *Resolver) appLink(ctx context.Context, s db.ListPlaceholderSubscriptionsRow, p Placeholder) (string, error) {
+	address, apps, err := r.Links.ImportAddress(ctx, s.SubToken, s.GroupID, p.Arg)
+	if err != nil {
+		return "", err
+	}
+	if address == "" {
+		return "", noSuchApp(p, apps)
+	}
+	return address, nil
 }

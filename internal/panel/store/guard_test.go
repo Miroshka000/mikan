@@ -22,7 +22,7 @@ func TestMigrateAndRestoreRefuseALivePanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	dsn := fixtureDSN(t, s)
+	dsn := fixtureDSN(ctx, t, s)
 	dir := t.TempDir()
 	release, err := LockPanel(ctx, dsn)
 	if err != nil {
@@ -74,12 +74,12 @@ func TestPanelWaitsForNoMigrate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if release, err := LockPanel(ctx, fixtureDSN(t, s)); err == nil {
+	if release, err := LockPanel(ctx, fixtureDSN(ctx, t, s)); err == nil {
 		release()
 		t.Fatal("the panel started during a migrate")
 	}
 	unlock()
-	release, err := LockPanel(ctx, fixtureDSN(t, s))
+	release, err := LockPanel(ctx, fixtureDSN(ctx, t, s))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestSessionSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	maintenance, err := connectPostgres(ctx, fixtureDSN(t, s), maintenanceSession)
+	maintenance, err := connectPostgres(ctx, fixtureDSN(ctx, t, s), maintenanceSession)
 	if err != nil {
 		t.Fatal(err)
 	}

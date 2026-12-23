@@ -50,52 +50,59 @@ func (b *Bot) balanceScreen(ctx context.Context, w *bottext.WordTable, chat int6
 		lines = append(lines, html.EscapeString(notice), "")
 	}
 	if t, ok := shop.TopupDraft(ctx, chat); ok && cmd != "bl" {
-		cancel := []tgapi.Button{{Text: w.Cancel, CallbackData: "bx"}}
-		if t.Amount == 0 {
-			lines = append(lines, "<b>"+html.EscapeString(w.TopupTitle)+"</b>", "", html.EscapeString(w.TopupAmountAsk))
-			if c.Min > 0 || c.Max > 0 {
-				lines = append(lines, html.EscapeString(topupBounds(w, c)))
-			}
-			var row []tgapi.Button
-			for _, step := range topupSteps {
-				amount := step * 100
-				if c.Min > 0 && amount < c.Min || c.Max > 0 && amount > c.Max {
-					continue
-				}
-				row = append(row, tgapi.Button{Text: w.Price(amount, c.Currency), CallbackData: "ba:" + strconv.FormatInt(amount, 10)})
-			}
-			rows := [][]tgapi.Button{}
-			if len(row) > 0 {
-				rows = append(rows, row)
-			}
-			return strings.Join(lines, "\n"), &tgapi.Keyboard{InlineKeyboard: append(rows, cancel)}
-		}
-		lines = append(lines, "<b>"+html.EscapeString(fmt.Sprintf(w.TopupPay, w.Price(t.Amount, t.Currency)))+"</b>", "",
-			html.EscapeString(c.Details), "", html.EscapeString(w.TopupShot))
-		return strings.Join(lines, "\n"), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{cancel}}
+		return topupScreen(w, c, t, lines)
 	}
 	n, _ := shop.BalanceOf(ctx, chat)
 	lines = append(lines, "<b>"+html.EscapeString(fmt.Sprintf(w.BalanceTitle, w.Price(n, c.Currency)))+"</b>")
 	if ops, err := shop.BalanceHistory(ctx, chat, 5); err == nil && len(ops) > 0 {
 		lines = append(lines, "")
 		for _, op := range ops {
-			sign := "+"
-			if op.Amount < 0 {
-				sign = "−"
-			}
-			amount := op.Amount
-			if amount < 0 {
-				amount = -amount
-			}
-			line := sign + w.Price(amount, c.Currency) + " · " + balanceOp(w, op.Kind)
-			if op.Note != "" {
-				line += " · " + op.Note
-			}
-			lines = append(lines, html.EscapeString(line))
+			lines = append(lines, html.EscapeString(balanceLine(w, op, c.Currency)))
 		}
 	}
 	lines = append(lines, "", html.EscapeString(w.BalanceHint))
 	return strings.Join(lines, "\n"), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: w.TopupButton, CallbackData: "bt"}}, home}}
+}
+
+// topupScreen asks for what the open top-up still lacks, under lines: its amount, then the
+// screenshot of the transfer.
+func topupScreen(w *bottext.WordTable, c model.BalanceConfig, t model.Topup, lines []string) (string, *tgapi.Keyboard) {
+	cancel := []tgapi.Button{{Text: w.Cancel, CallbackData: "bx"}}
+	if t.Amount != 0 {
+		lines = append(lines, "<b>"+html.EscapeString(fmt.Sprintf(w.TopupPay, w.Price(t.Amount, t.Currency)))+"</b>", "",
+			html.EscapeString(c.Details), "", html.EscapeString(w.TopupShot))
+		return strings.Join(lines, "\n"), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{cancel}}
+	}
+	lines = append(lines, "<b>"+html.EscapeString(w.TopupTitle)+"</b>", "", html.EscapeString(w.TopupAmountAsk))
+	if c.Min > 0 || c.Max > 0 {
+		lines = append(lines, html.EscapeString(topupBounds(w, c)))
+	}
+	var row []tgapi.Button
+	for _, step := range topupSteps {
+		amount := step * 100
+		if c.Min > 0 && amount < c.Min || c.Max > 0 && amount > c.Max {
+			continue
+		}
+		row = append(row, tgapi.Button{Text: w.Price(amount, c.Currency), CallbackData: "ba:" + strconv.FormatInt(amount, 10)})
+	}
+	rows := [][]tgapi.Button{}
+	if len(row) > 0 {
+		rows = append(rows, row)
+	}
+	return strings.Join(lines, "\n"), &tgapi.Keyboard{InlineKeyboard: append(rows, cancel)}
+}
+
+// balanceLine is one change of the balance as its screen lists it.
+func balanceLine(w *bottext.WordTable, op model.BalanceOp, currency string) string {
+	sign, amount := "+", op.Amount
+	if amount < 0 {
+		sign, amount = "−", -amount
+	}
+	line := sign + w.Price(amount, currency) + " · " + balanceOp(w, op.Kind)
+	if op.Note != "" {
+		line += " · " + op.Note
+	}
+	return line
 }
 
 // balanceAct does what bt, ba and bx change, before their screen is drawn.

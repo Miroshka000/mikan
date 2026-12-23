@@ -131,7 +131,9 @@ func readCall(method string, body io.ReadCloser, r *http.Request) (Call, error) 
 		}
 		call.form(values)
 	case "multipart/form-data":
-		return call, call.multipart(body, r)
+		// Read before call is copied for the return: the files and parameters go into it.
+		err := call.multipart(body, r)
+		return call, err
 	default:
 		if err := json.NewDecoder(body).Decode(&call.Body); err != nil && !errors.Is(err, io.EOF) {
 			return call, errBody

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,137 +37,200 @@ func (b *Bot) screen(ctx context.Context, cfg bottext.Config, chat int64, data, 
 		return b.gateScreen(ctx, cfg, w, notice)
 	}
 	list, u, ok := b.subs(ctx, chat)
-	// The balance is the account's, with or without a subscription.
-	switch cmd {
-	case "bl", "bt", "ba", "bx":
-		return b.balanceScreen(ctx, w, chat, cmd, notice)
-	}
-	// Buying a new subscription works with or without one.
-	if b.canBuyNew(ctx) {
-		home := []tgapi.Button{{Text: w.Back, CallbackData: "m"}}
-		switch cmd {
-		case "b":
-			return b.shopList(ctx, w, w.BuyTitle, "tn", notice, home)
-		case "tn":
-			return b.shopTariff(ctx, w, arg, "tn", "pn", nil, shopBack(w, "tn", arg, "b"))
-		case "pn":
-			id, _, _ := strings.Cut(arg, ":")
-			return b.shopInvoice(ctx, w, chat, 0, arg, []tgapi.Button{{Text: w.Back, CallbackData: "tn:" + id}})
-		}
-	}
-	switch cmd {
-	case "tr":
-		return b.takeTrial(ctx, w, chat)
-	case "tp":
-		return b.trialInvoice(ctx, w, chat, arg)
-	case "fp":
-		return b.takeFree(ctx, cfg, w, chat)
+	if text, kb, drawn := b.accountScreen(ctx, cfg, w, chat, cmd, arg, notice); drawn {
+		return text, kb
 	}
 	if !ok {
 		return b.welcome(ctx, cfg, w, chat, notice)
 	}
 	now := b.d.Now()
-	vars := b.vars(ctx, w, u, now)
-	back := []tgapi.Button{{Text: w.Back, CallbackData: "m"}}
-	withNotice := func(s string) string {
-		if notice != "" {
-			return html.EscapeString(notice) + "\n\n" + s
-		}
-		return s
+	v := &subView{cfg: cfg, w: w, chat: chat, list: list, u: u, notice: notice, now: now, vars: b.vars(ctx, w, u, now),
+		back: []tgapi.Button{{Text: w.Back, CallbackData: "m"}}}
+	return b.subScreen(ctx, v, cmd, arg)
+}
+
+// accountScreen draws the screens an account has with or without a subscription: the balance,
+// buying a new subscription, the trial and the free plan. drawn is false for any other.
+func (b *Bot) accountScreen(ctx context.Context, cfg bottext.Config, w *bottext.WordTable, chat int64, cmd, arg, notice string) (text string, kb *tgapi.Keyboard, drawn bool) {
+	switch cmd {
+	case "bl", "bt", "ba", "bx":
+		text, kb = b.balanceScreen(ctx, w, chat, cmd, notice)
+		return text, kb, true
 	}
+	if b.canBuyNew(ctx) {
+		switch cmd {
+		case "b":
+			text, kb = b.shopList(ctx, w, w.BuyTitle, "tn", notice, []tgapi.Button{{Text: w.Back, CallbackData: "m"}})
+			return text, kb, true
+		case "tn":
+			text, kb = b.shopTariff(ctx, w, arg, "tn", "pn", nil, shopBack(w, "tn", arg, "b"))
+			return text, kb, true
+		case "pn":
+			id, _, _ := strings.Cut(arg, ":")
+			text, kb = b.shopInvoice(ctx, w, chat, 0, arg, []tgapi.Button{{Text: w.Back, CallbackData: "tn:" + id}})
+			return text, kb, true
+		}
+	}
+	switch cmd {
+	case "tr":
+		text, kb = b.takeTrial(ctx, w, chat)
+	case "tp":
+		text, kb = b.trialInvoice(ctx, w, chat, arg)
+	case "fp":
+		text, kb = b.takeFree(ctx, cfg, w, chat)
+	default:
+		return "", nil, false
+	}
+	return text, kb, true
+}
+
+// subView is what the screens of the subscription the chat shows are drawn from.
+type subView struct {
+	cfg    bottext.Config
+	w      *bottext.WordTable
+	chat   int64
+	list   []model.User // the account's subscriptions
+	u      model.User   // the one shown
+	notice string
+	now    time.Time
+	vars   map[string]string
+	back   []tgapi.Button
+}
+
+// withNotice is the text of a screen with the notice on top.
+func (v *subView) withNotice(text string) string {
+	if v.notice != "" {
+		return html.EscapeString(v.notice) + "\n\n" + text
+	}
+	return text
+}
+
+// subScreen draws a screen of the subscription shown; the main menu when cmd is none of them.
+func (b *Bot) subScreen(ctx context.Context, v *subView, cmd, arg string) (string, *tgapi.Keyboard) {
+	w, u := v.w, v.u
 	switch cmd {
 	case "t":
 		return b.shopTariff(ctx, w, arg, "t", "py", &u, shopBack(w, "t", arg, "r"))
 	case "py":
 		id, _, _ := strings.Cut(arg, ":")
-		return b.shopInvoice(ctx, w, chat, u.ID, arg, []tgapi.Button{{Text: w.Back, CallbackData: "t:" + id}})
+		return b.shopInvoice(ctx, w, v.chat, u.ID, arg, []tgapi.Button{{Text: w.Back, CallbackData: "t:" + id}})
 	case "s":
-		lines := []string{"<b>" + html.EscapeString(fmt.Sprintf(w.SubTitle, u.Name)) + "</b>", html.EscapeString(vars["state"]), "",
-			"📅 " + html.EscapeString(vars["term"]), "📦 " + html.EscapeString(vars["traffic"])}
-		for _, p := range b.poolLines(ctx, w, u.ID) {
-			lines = append(lines, "📦 "+html.EscapeString(p))
-		}
-		if r := vars["reset"]; r != "" {
-			lines = append(lines, html.EscapeString(fmt.Sprintf(w.Resets, r)))
-		}
-		lines = append(lines, "📱 "+html.EscapeString(vars["devices"]))
-		newLink, linkLine := b.reissueRow(ctx, w, u)
-		if linkLine != "" {
-			lines = append(lines, linkLine)
-		}
-		rows := [][]tgapi.Button{}
-		if offers := b.packageOffers(ctx, u.ID); len(offers) > 0 {
-			rows = append(rows, []tgapi.Button{{Text: w.BuyTraffic, CallbackData: "x"}})
-		}
-		if _, _, ok := b.deviceOffer(ctx, u.ID); ok {
-			rows = append(rows, []tgapi.Button{{Text: w.BuyDevice, CallbackData: "e"}})
-		}
-		if newLink != nil {
-			rows = append(rows, []tgapi.Button{*newLink})
-		}
-		rows = append(rows, []tgapi.Button{{Text: w.RemoveSub, CallbackData: "rm"}})
-		return withNotice(strings.Join(lines, "\n")), &tgapi.Keyboard{InlineKeyboard: append(rows, back)}
+		return b.detailsScreen(ctx, v)
 	case "rm":
 		// The id goes with the button: a tap after switching subscriptions removes the
 		// one that was asked about, not the one shown now.
-		return withNotice(html.EscapeString(fmt.Sprintf(w.ConfirmRemove, u.Name))), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{
+		return v.withNotice(html.EscapeString(fmt.Sprintf(w.ConfirmRemove, u.Name))), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{
 			{{Text: w.YesRemove, CallbackData: "rd:" + strconv.FormatInt(u.ID, 10)}, {Text: w.Cancel, CallbackData: "s"}}}}
 	case "rl":
 		text, kb, ok := b.reissueConfirm(ctx, w, u)
 		if !ok {
 			// Stale button: the subscription screen says why there is none now.
-			return b.screen(ctx, cfg, chat, "s", text)
+			return b.screen(ctx, v.cfg, v.chat, "s", text)
 		}
-		return withNotice(text), kb
+		return v.withNotice(text), kb
 	case "x", "xk", "xp":
-		return b.trafficShop(ctx, w, chat, u, cmd, arg, notice)
+		return b.trafficShop(ctx, w, v.chat, u, cmd, arg, v.notice)
 	case "e", "ep":
-		return b.extraDevice(ctx, w, chat, u, cmd, arg, notice)
+		return b.extraDevice(ctx, w, v.chat, u, cmd, arg, v.notice)
 	case "d", "dc":
 		id, _ := strconv.ParseInt(arg, 10, 64)
-		return b.devices(ctx, w, u, cmd, id, notice, now)
+		return b.devices(ctx, w, u, cmd, id, v.notice, v.now)
 	case "c":
-		text := "<b>" + w.ConnectTitle + "</b>\n\n" + fmt.Sprintf(w.ConnectText, html.EscapeString(b.subURL(ctx, u)))
-		rows := [][]tgapi.Button{}
-		if btn, ok := b.pageButton(ctx, cfg, w, w.OpenPage); ok {
-			rows = append(rows, []tgapi.Button{btn})
-		}
-		return withNotice(text), &tgapi.Keyboard{InlineKeyboard: append(rows, back)}
+		return b.connectScreen(ctx, v)
 	case "r":
-		if offers, _ := b.offers(ctx); len(offers) > 0 {
-			text, kb := b.shopList(ctx, w, fmt.Sprintf(w.RenewTitle, u.Name), "t", notice, nil)
-			if sup := b.supportURL(ctx); sup != "" {
-				kb.InlineKeyboard = append(kb.InlineKeyboard, []tgapi.Button{{Text: cfg.LabelOf("support", w.Support), IconCustomEmojiID: cfg.IconOf("support"), URL: sup}})
-			}
-			kb.InlineKeyboard = append(kb.InlineKeyboard, back)
-			return text, kb
-		}
-		rows := [][]tgapi.Button{}
-		if sup := b.supportURL(ctx); sup != "" {
-			rows = append(rows, []tgapi.Button{{Text: cfg.LabelOf("support", w.Support), IconCustomEmojiID: cfg.IconOf("support"), URL: sup}})
-		}
-		return withNotice(bottext.Render(cfg.AllTexts().Renew, vars)), &tgapi.Keyboard{InlineKeyboard: append(rows, back)}
+		return b.renewScreen(ctx, v)
 	case "p":
-		for _, btn := range cfg.Buttons {
+		for _, btn := range v.cfg.Buttons {
 			if btn.Action == "page" && btn.ID == arg {
-				return withNotice(bottext.Render(btn.Text, vars)), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{back}}
+				return v.withNotice(bottext.Render(btn.Text, v.vars)), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{v.back}}
 			}
 		}
 	case "w":
-		rows := [][]tgapi.Button{}
-		for _, s := range list {
-			mark := ""
-			if s.ID == u.ID {
-				mark = "✓ "
-			}
-			rows = append(rows, []tgapi.Button{{Text: mark + s.Name, CallbackData: "u:" + strconv.FormatInt(s.ID, 10)}})
-		}
-		if len(list) < model.MaxLinks && b.canBuyNew(ctx) {
-			rows = append(rows, []tgapi.Button{{Text: w.BuyAnother, CallbackData: "b"}})
-		}
-		return w.SwitchTitle, &tgapi.Keyboard{InlineKeyboard: append(rows, back)}
+		return b.switchScreen(ctx, v)
 	}
-	return withNotice(bottext.Render(cfg.AllTexts().Main, vars)), b.menu(ctx, cfg, w, chat, len(list))
+	return v.withNotice(bottext.Render(v.cfg.AllTexts().Main, v.vars)), b.menu(ctx, v.cfg, w, v.chat, len(v.list))
+}
+
+// detailsScreen is "s": the subscription and what may be done with it.
+func (b *Bot) detailsScreen(ctx context.Context, v *subView) (string, *tgapi.Keyboard) {
+	w, u := v.w, v.u
+	lines := []string{"<b>" + html.EscapeString(fmt.Sprintf(w.SubTitle, u.Name)) + "</b>", html.EscapeString(v.vars["state"]), "",
+		"📅 " + html.EscapeString(v.vars["term"]), "📦 " + html.EscapeString(v.vars["traffic"])}
+	for _, p := range b.poolLines(ctx, w, u.ID) {
+		lines = append(lines, "📦 "+html.EscapeString(p))
+	}
+	if r := v.vars["reset"]; r != "" {
+		lines = append(lines, html.EscapeString(fmt.Sprintf(w.Resets, r)))
+	}
+	lines = append(lines, "📱 "+html.EscapeString(v.vars["devices"]))
+	newLink, linkLine := b.reissueRow(ctx, w, u)
+	if linkLine != "" {
+		lines = append(lines, linkLine)
+	}
+	rows := [][]tgapi.Button{}
+	if offers := b.packageOffers(ctx, u.ID); len(offers) > 0 {
+		rows = append(rows, []tgapi.Button{{Text: w.BuyTraffic, CallbackData: "x"}})
+	}
+	if _, _, ok := b.deviceOffer(ctx, u.ID); ok {
+		rows = append(rows, []tgapi.Button{{Text: w.BuyDevice, CallbackData: "e"}})
+	}
+	if newLink != nil {
+		rows = append(rows, []tgapi.Button{*newLink})
+	}
+	rows = append(rows, []tgapi.Button{{Text: w.RemoveSub, CallbackData: "rm"}})
+	return v.withNotice(strings.Join(lines, "\n")), &tgapi.Keyboard{InlineKeyboard: append(rows, v.back)}
+}
+
+// connectScreen is "c": the subscription's address and how to add it to an app.
+func (b *Bot) connectScreen(ctx context.Context, v *subView) (string, *tgapi.Keyboard) {
+	text := "<b>" + v.w.ConnectTitle + "</b>\n\n" + fmt.Sprintf(v.w.ConnectText, html.EscapeString(b.subURL(ctx, v.u)))
+	rows := [][]tgapi.Button{}
+	if btn, ok := b.pageButton(ctx, v.cfg, v.w.OpenPage); ok {
+		rows = append(rows, []tgapi.Button{btn})
+	}
+	return v.withNotice(text), &tgapi.Keyboard{InlineKeyboard: append(rows, v.back)}
+}
+
+// renewScreen is "r": the tariffs to renew with, or the admin's text while none is sold.
+func (b *Bot) renewScreen(ctx context.Context, v *subView) (string, *tgapi.Keyboard) {
+	if offers, _ := b.offers(ctx); len(offers) > 0 {
+		text, kb := b.shopList(ctx, v.w, fmt.Sprintf(v.w.RenewTitle, v.u.Name), "t", v.notice, nil)
+		if btn, ok := b.supportButton(ctx, v.cfg, v.w); ok {
+			kb.InlineKeyboard = append(kb.InlineKeyboard, []tgapi.Button{btn})
+		}
+		kb.InlineKeyboard = append(kb.InlineKeyboard, v.back)
+		return text, kb
+	}
+	rows := [][]tgapi.Button{}
+	if btn, ok := b.supportButton(ctx, v.cfg, v.w); ok {
+		rows = append(rows, []tgapi.Button{btn})
+	}
+	return v.withNotice(bottext.Render(v.cfg.AllTexts().Renew, v.vars)), &tgapi.Keyboard{InlineKeyboard: append(rows, v.back)}
+}
+
+// switchScreen is "w": the account's subscriptions to show another one of.
+func (b *Bot) switchScreen(ctx context.Context, v *subView) (string, *tgapi.Keyboard) {
+	rows := [][]tgapi.Button{}
+	for _, s := range v.list {
+		mark := ""
+		if s.ID == v.u.ID {
+			mark = "✓ "
+		}
+		rows = append(rows, []tgapi.Button{{Text: mark + s.Name, CallbackData: "u:" + strconv.FormatInt(s.ID, 10)}})
+	}
+	if len(v.list) < model.MaxLinks && b.canBuyNew(ctx) {
+		rows = append(rows, []tgapi.Button{{Text: v.w.BuyAnother, CallbackData: "b"}})
+	}
+	return v.w.SwitchTitle, &tgapi.Keyboard{InlineKeyboard: append(rows, v.back)}
+}
+
+// supportButton leads to the admin's support, when there is one.
+func (b *Bot) supportButton(ctx context.Context, cfg bottext.Config, w *bottext.WordTable) (tgapi.Button, bool) {
+	sup := b.supportURL(ctx)
+	if sup == "" {
+		return tgapi.Button{}, false
+	}
+	return tgapi.Button{Text: cfg.LabelOf("support", w.Support), IconCustomEmojiID: cfg.IconOf("support"), URL: sup}, true
 }
 
 func (b *Bot) welcome(ctx context.Context, cfg bottext.Config, w *bottext.WordTable, chat int64, notice string) (string, *tgapi.Keyboard) {
@@ -182,7 +246,7 @@ func (b *Bot) welcome(ctx context.Context, cfg bottext.Config, w *bottext.WordTa
 	} else if shop.TrialOpen(ctx, chat) {
 		rows = append(rows, []tgapi.Button{{Text: w.Trial, CallbackData: "tr"}})
 	}
-	if btn, ok := b.freeButton(ctx, cfg, w, chat); ok {
+	if btn, ok := b.freeButton(ctx, cfg, chat); ok {
 		rows = append(rows, []tgapi.Button{btn})
 	}
 	if b.canBuyNew(ctx) {
@@ -191,8 +255,8 @@ func (b *Bot) welcome(ctx context.Context, cfg bottext.Config, w *bottext.WordTa
 	if btn, ok := b.balanceButton(ctx, w, chat); ok {
 		rows = append(rows, []tgapi.Button{btn})
 	}
-	if sup := b.supportURL(ctx); sup != "" {
-		rows = append(rows, []tgapi.Button{{Text: cfg.LabelOf("support", w.Support), IconCustomEmojiID: cfg.IconOf("support"), URL: sup}})
+	if btn, ok := b.supportButton(ctx, cfg, w); ok {
+		rows = append(rows, []tgapi.Button{btn})
 	}
 	if rows == nil {
 		return text, nil
@@ -207,32 +271,8 @@ func (b *Bot) menu(ctx context.Context, cfg bottext.Config, w *bottext.WordTable
 		if !mb.On {
 			continue
 		}
-		var btn tgapi.Button
-		switch mb.Action {
-		case "sub":
-			btn = tgapi.Button{Text: mb.Label, CallbackData: "s"}
-		case "devices":
-			btn = tgapi.Button{Text: mb.Label, CallbackData: "d"}
-		case "connect":
-			btn = tgapi.Button{Text: mb.Label, CallbackData: "c"}
-		case "renew":
-			btn = tgapi.Button{Text: mb.Label, CallbackData: "r"}
-		case "support":
-			sup := b.supportURL(ctx)
-			if sup == "" {
-				continue
-			}
-			btn = tgapi.Button{Text: mb.Label, URL: sup}
-		case "app":
-			var ok bool
-			if btn, ok = b.pageButton(ctx, cfg, w, mb.Label); !ok {
-				continue
-			}
-		case "url":
-			btn = tgapi.Button{Text: mb.Label, URL: mb.URL}
-		case "page":
-			btn = tgapi.Button{Text: mb.Label, CallbackData: "p:" + mb.ID}
-		default:
+		btn, ok := b.menuButton(ctx, cfg, mb)
+		if !ok {
 			continue
 		}
 		btn.IconCustomEmojiID = mb.Icon
@@ -243,7 +283,7 @@ func (b *Bot) menu(ctx context.Context, cfg bottext.Config, w *bottext.WordTable
 		}
 	}
 	// The free plan comes back to the menu once the account's free subscription has ended.
-	if btn, ok := b.freeButton(ctx, cfg, w, chat); ok {
+	if btn, ok := b.freeButton(ctx, cfg, chat); ok {
 		rows = append(rows, []tgapi.Button{btn})
 	}
 	// The promo codes entry is the admin's to hide, and it opens the Mini App page's promo
@@ -262,9 +302,37 @@ func (b *Bot) menu(ctx context.Context, cfg bottext.Config, w *bottext.WordTable
 	return &tgapi.Keyboard{InlineKeyboard: rows}
 }
 
+// menuButton is a button of the admin's as Telegram takes it; ok is false for one that leads
+// nowhere now.
+func (b *Bot) menuButton(ctx context.Context, cfg bottext.Config, mb bottext.MenuButton) (btn tgapi.Button, ok bool) {
+	btn.Text = mb.Label
+	switch mb.Action {
+	case "sub":
+		btn.CallbackData = "s"
+	case "devices":
+		btn.CallbackData = "d"
+	case "connect":
+		btn.CallbackData = "c"
+	case "renew":
+		btn.CallbackData = "r"
+	case "support":
+		btn.URL = b.supportURL(ctx)
+		return btn, btn.URL != ""
+	case "app":
+		return b.pageButton(ctx, cfg, mb.Label)
+	case "url":
+		btn.URL = mb.URL
+	case "page":
+		btn.CallbackData = "p:" + mb.ID
+	default:
+		return tgapi.Button{}, false
+	}
+	return btn, true
+}
+
 // pageButton opens the subscription page: in the Mini App when Telegram can load it,
 // else in the browser.
-func (b *Bot) pageButton(ctx context.Context, cfg bottext.Config, w *bottext.WordTable, label string) (tgapi.Button, bool) {
+func (b *Bot) pageButton(ctx context.Context, cfg bottext.Config, label string) (tgapi.Button, bool) {
 	if url := b.miniAppURL(ctx, cfg); url != "" {
 		return tgapi.Button{Text: label, WebApp: &tgapi.WebApp{URL: url}}, true
 	}
@@ -290,7 +358,6 @@ func (b *Bot) devices(ctx context.Context, w *bottext.WordTable, u model.User, c
 	if err != nil {
 		used = map[int64]int64{}
 	}
-	name := func(d model.BoundDevice) string { return deviceName(w, d) }
 	rules, err := b.d.Backend.UnbindState(ctx, u.ID)
 	if err != nil {
 		b.d.Log.Warn("telegram: unbind rules", "err", err)
@@ -298,19 +365,8 @@ func (b *Bot) devices(ctx context.Context, w *bottext.WordTable, u model.User, c
 	// No unbind buttons while none is left, or when only the admin unbinds.
 	waiting := !rules.Next.IsZero() || rules.Rules.Off
 	if cmd == "dc" && !waiting {
-		for _, d := range devs {
-			if d.ID == id {
-				text := html.EscapeString(fmt.Sprintf(w.ConfirmUnbind, name(d)))
-				switch r := rules.Rules.ReturnHours; {
-				case d.Hwid == "":
-				case r == model.ReturnNever:
-					text += "\n\n" + html.EscapeString(w.ConfirmNever)
-				case r > 0:
-					text += "\n\n" + html.EscapeString(fmt.Sprintf(w.ConfirmReturn, w.Span(r)))
-				}
-				return text, &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{
-					{{Text: w.YesUnbind, CallbackData: "du:" + strconv.FormatInt(id, 10)}, {Text: w.Cancel, CallbackData: "d"}}}}
-			}
+		if i := slices.IndexFunc(devs, func(d model.BoundDevice) bool { return d.ID == id }); i >= 0 {
+			return confirmUnbind(w, devs[i], rules.Rules.ReturnHours)
 		}
 	}
 	lines := []string{head, ""}
@@ -326,44 +382,70 @@ func (b *Bot) devices(ctx context.Context, w *bottext.WordTable, u model.User, c
 		lines = append(lines, html.EscapeString(w.DevicesNone))
 	}
 	for i, d := range devs {
-		meta := []string{}
-		if d.Name != "" && d.Model != "" {
-			meta = append(meta, d.Model)
-		}
-		if d.Hwid != "" && d.Model != "" && d.Os != "" {
-			meta = append(meta, strings.TrimSpace(d.Os+" "+d.OsVersion))
-		}
-		if app, _, _ := strings.Cut(strings.TrimSpace(d.App), " "); app != "" {
-			meta = append(meta, strings.Replace(app, "/", " ", 1))
-		}
-		if n := used[d.ID]; n > 0 {
-			meta = append(meta, w.Bytes(n))
-		}
-		meta = append(meta, w.Ago(model.Time(d.LastSeen), now))
-		lines = append(lines, fmt.Sprintf("%d. %s — %s", i+1, html.EscapeString(name(d)), html.EscapeString(strings.Join(meta, " · "))))
+		name := deviceName(w, d)
+		lines = append(lines, fmt.Sprintf("%d. %s — %s", i+1, html.EscapeString(name), html.EscapeString(deviceDetails(w, d, used[d.ID], now))))
 		if !waiting {
-			rows = append(rows, []tgapi.Button{{Text: "❌ " + name(d), CallbackData: "dc:" + strconv.FormatInt(d.ID, 10)}})
+			rows = append(rows, []tgapi.Button{{Text: "❌ " + name, CallbackData: "dc:" + strconv.FormatInt(d.ID, 10)}})
 		}
 	}
 	if len(devs) > 0 {
-		note := []string{w.DevicesNote}
-		if !model.BindsDevices(u.DeviceMode) {
-			note = append(note, w.OnlineNote)
-		}
-		switch r := rules.Rules.ReturnHours; {
-		case rules.Rules.Off:
-			note = append(note, w.UnbindOff)
-		case r == model.ReturnNever:
-			note = append(note, w.ReturnNever)
-		case r > 0:
-			note = append(note, fmt.Sprintf(w.ReturnNote, w.Span(r)))
-		}
-		if left := rules.Left(); left >= 0 && !waiting {
-			note = append(note[:1], append([]string{fmt.Sprintf(w.UnbindLeft, left, rules.Rules.Limit, w.Period(rules.Rules.Days))}, note[1:]...)...)
-		}
-		lines = append(lines, "", html.EscapeString(strings.Join(note, " ")))
+		lines = append(lines, "", html.EscapeString(devicesNote(w, u, rules, waiting)))
 	}
 	return strings.Join(lines, "\n"), &tgapi.Keyboard{InlineKeyboard: append(rows, back)}
+}
+
+// confirmUnbind asks whether to unbind a device, and says when it may come back: after
+// returnHours, for one the panel knows again.
+func confirmUnbind(w *bottext.WordTable, d model.BoundDevice, returnHours int) (string, *tgapi.Keyboard) {
+	text := html.EscapeString(fmt.Sprintf(w.ConfirmUnbind, deviceName(w, d)))
+	switch {
+	case d.Hwid == "":
+	case returnHours == model.ReturnNever:
+		text += "\n\n" + html.EscapeString(w.ConfirmNever)
+	case returnHours > 0:
+		text += "\n\n" + html.EscapeString(fmt.Sprintf(w.ConfirmReturn, w.Span(returnHours)))
+	}
+	return text, &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{
+		{{Text: w.YesUnbind, CallbackData: "du:" + strconv.FormatInt(d.ID, 10)}, {Text: w.Cancel, CallbackData: "d"}}}}
+}
+
+// deviceDetails is what the list says of a device after its name: its model and system, the app,
+// the traffic used and when it was seen.
+func deviceDetails(w *bottext.WordTable, d model.BoundDevice, used int64, now time.Time) string {
+	var details []string
+	if d.Name != "" && d.Model != "" {
+		details = append(details, d.Model)
+	}
+	if d.Hwid != "" && d.Model != "" && d.Os != "" {
+		details = append(details, strings.TrimSpace(d.Os+" "+d.OsVersion))
+	}
+	if app, _, _ := strings.Cut(strings.TrimSpace(d.App), " "); app != "" {
+		details = append(details, strings.Replace(app, "/", " ", 1))
+	}
+	if used > 0 {
+		details = append(details, w.Bytes(used))
+	}
+	return strings.Join(append(details, w.Ago(model.Time(d.LastSeen), now)), " · ")
+}
+
+// devicesNote is what stands under the list: what an unbind does and what is left of them.
+func devicesNote(w *bottext.WordTable, u model.User, state model.UnbindState, waiting bool) string {
+	note := []string{w.DevicesNote}
+	if left := state.Left(); left >= 0 && !waiting {
+		note = append(note, fmt.Sprintf(w.UnbindLeft, left, state.Rules.Limit, w.Period(state.Rules.Days)))
+	}
+	if !model.BindsDevices(u.DeviceMode) {
+		note = append(note, w.OnlineNote)
+	}
+	switch r := state.Rules.ReturnHours; {
+	case state.Rules.Off:
+		note = append(note, w.UnbindOff)
+	case r == model.ReturnNever:
+		note = append(note, w.ReturnNever)
+	case r > 0:
+		note = append(note, fmt.Sprintf(w.ReturnNote, w.Span(r)))
+	}
+	return strings.Join(note, " ")
 }
 
 // deviceName: the device's own name (the admin's or the subscriber's, escaped where it is

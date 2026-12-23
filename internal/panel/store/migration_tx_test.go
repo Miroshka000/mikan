@@ -32,9 +32,9 @@ func TestUpdateMigratesWholeOrNotAtAll(t *testing.T) {
 	ctx := context.Background()
 	for _, from := range updatedFrom {
 		t.Run(fmt.Sprintf("from %04d", from), func(t *testing.T) {
-			s := serverOn(t, from)
-			before := databaseSnapshot(t, s.DB)
-			for _, f := range updateFaults(t, s.DB, from) {
+			s := serverOn(ctx, t, from)
+			before := databaseSnapshot(ctx, t, s.DB)
+			for _, f := range updateFaults(ctx, t, s.DB, from) {
 				err := migrateUp(ctx, s.DB, f.migrations)
 				if err == nil {
 					t.Fatalf("%s: no error", f.name)
@@ -42,9 +42,9 @@ func TestUpdateMigratesWholeOrNotAtAll(t *testing.T) {
 				if !strings.Contains(err.Error(), f.want) {
 					t.Errorf("%s: %v, want an error with %q", f.name, err, f.want)
 				}
-				assertSameSchema(t, f.name, databaseSnapshot(t, s.DB), before)
-				previousReleaseStarts(t, s.DB, from)
-				waitMigrationsFree(t, s.DB, f.name)
+				assertSameSchema(t, f.name, databaseSnapshot(ctx, t, s.DB), before)
+				previousReleaseStarts(ctx, t, s.DB, from)
+				waitMigrationsFree(ctx, t, s.DB, f.name)
 				if t.Failed() {
 					t.FailNow() // what follows would fail on what this one left
 				}
@@ -53,9 +53,11 @@ func TestUpdateMigratesWholeOrNotAtAll(t *testing.T) {
 			if err := migrateUp(ctx, s.DB, postgresFS); err != nil {
 				t.Fatal("the attempt after the failures:", err)
 			}
-			byOne := serverOn(t, from)
-			migrateOneByOne(t, byOne.DB)
-			assertSameSchema(t, "beside the migrations one by one", withoutClock(databaseSnapshot(t, s.DB)), withoutClock(databaseSnapshot(t, byOne.DB)))
+			byOne := serverOn(ctx, t, from)
+			if err := migrateEach(ctx, byOne.DB); err != nil {
+				t.Fatal(err)
+			}
+			assertSameSchema(t, "beside the migrations one by one", withoutClock(databaseSnapshot(ctx, t, s.DB)), withoutClock(databaseSnapshot(ctx, t, byOne.DB)))
 		})
 	}
 }
@@ -65,25 +67,25 @@ func TestUpdateMigratesWholeOrNotAtAll(t *testing.T) {
 func TestMigrateReportsTheWholeUpdate(t *testing.T) {
 	ctx := context.Background()
 	const from = 98
-	s := serverOn(t, from)
-	dsn, dir := fixtureDSN(t, s), t.TempDir()
+	s := serverOn(ctx, t, from)
+	dsn, dir := fixtureDSN(ctx, t, s), t.TempDir()
 	latest, err := LatestMigration(ctx, s.DB)
 	if err != nil {
 		t.Fatal(err)
 	}
-	execAll(t, s, "CREATE TABLE addon_manifests (id BIGINT)") // in the way of the last migration
+	execAll(ctx, t, s, "CREATE TABLE addon_manifests (id BIGINT)") // in the way of the last migration
 	if _, err := Migrate(ctx, dsn, dir); err == nil {
 		t.Fatal("migrated over a table in the way")
 	}
-	if v := schemaVersionOf(t, s.DB); v != from {
+	if v := schemaVersionOf(ctx, t, s.DB); v != from {
 		t.Fatalf("a failed update left the schema at %d, not at %d", v, from)
 	}
-	execAll(t, s, "DROP TABLE addon_manifests")
+	execAll(ctx, t, s, "DROP TABLE addon_manifests")
 	for _, want := range []MigrateResult{{Before: from, After: latest}, {Before: latest, After: latest}} {
 		if got, err := Migrate(ctx, dsn, dir); err != nil || got != want {
 			t.Fatalf("Migrate: %+v %v, want %+v", got, err, want)
 		}
-		if v := schemaVersionOf(t, s.DB); v != want.After {
+		if v := schemaVersionOf(ctx, t, s.DB); v != want.After {
 			t.Fatalf("reported %d, the schema is at %d", want.After, v)
 		}
 	}
@@ -93,7 +95,7 @@ func TestMigrateReportsTheWholeUpdate(t *testing.T) {
 // next process would find the schema of before and migrate it once more.
 func TestMigrationsKeepTheirLockUntilTheCommit(t *testing.T) {
 	ctx := context.Background()
-	s := openAtVersion(t, addonsV3Version-1)
+	s := openAtVersion(ctx, t, addonsV3Version-1)
 	err := inMigrationTx(ctx, s.DB, func(db *sql.DB) error {
 		p, err := newProvider(ctx, db, postgresFS)
 		if err != nil {
@@ -102,7 +104,7 @@ func TestMigrationsKeepTheirLockUntilTheCommit(t *testing.T) {
 		if _, err := p.Up(ctx); err != nil {
 			return err
 		}
-		if migrationsFree(t, s.DB) {
+		if migrationsFree(ctx, t, s.DB) {
 			t.Error("another process could migrate before the commit")
 		}
 		return nil
@@ -110,7 +112,7 @@ func TestMigrationsKeepTheirLockUntilTheCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !migrationsFree(t, s.DB) {
+	if !migrationsFree(ctx, t, s.DB) {
 		t.Error("the lock outlives the update")
 	}
 }
@@ -147,7 +149,7 @@ func TestMigrationsHaveOneConnection(t *testing.T) {
 			t.Error("a second connection beside the transaction's")
 		}
 		if tx, err := c.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable}); err == nil {
-			tx.Rollback()
+			_ = tx.Rollback()
 			t.Error("a migration got an isolation level the transaction does not have")
 		}
 		return nil
@@ -172,7 +174,7 @@ func TestCanceledUpdateIsUndone(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			defer tx.Rollback()
+			defer func() { _ = tx.Rollback() }()
 			if _, err := tx.ExecContext(ctx, halfway); err != nil {
 				return err
 			}
@@ -192,14 +194,15 @@ func TestCanceledUpdateIsUndone(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx := t.Context()
+			running, cancel := context.WithCancel(ctx)
 			defer cancel()
-			err := inMigrationTx(ctx, s.DB, func(db *sql.DB) error { return migrate(ctx, cancel, db) })
+			err := inMigrationTx(running, s.DB, func(db *sql.DB) error { return migrate(running, cancel, db) })
 			if !errors.Is(err, context.Canceled) {
 				t.Fatalf("a canceled update: %v", err)
 			}
-			waitMigrationsFree(t, s.DB, name)
-			if tableExists(t, s, "halfway") {
+			waitMigrationsFree(ctx, t, s.DB, name)
+			if tableExists(ctx, t, s, "halfway") {
 				t.Error("a canceled update left its table")
 			}
 		})
@@ -211,10 +214,10 @@ func TestCanceledUpdateIsUndone(t *testing.T) {
 // update: the release before, which waits for the migrations' lock, starts.
 func TestKilledUpdateIsUndoneSoon(t *testing.T) {
 	ctx := context.Background()
-	s := openAtVersion(t, addonsV3Version-1)
-	before := databaseSnapshot(t, s.DB)
-	process := newKillable(t, fixtureDSN(t, s))
-	schema := queryLines(t, s.DB, "SELECT current_schema()")[0]
+	s := openAtVersion(ctx, t, addonsV3Version-1)
+	before := databaseSnapshot(ctx, t, s.DB)
+	process := newKillable(t, fixtureDSN(ctx, t, s))
+	schema := queryLines(ctx, t, s.DB, "SELECT current_schema()")[0]
 	migrations := withLastStatement(t, addonsV3Migration, "SELECT pg_sleep(600) AS "+schema+";")
 	ended := make(chan error, 1)
 	go func() { ended <- migrateUp(ctx, process.db, migrations) }()
@@ -223,15 +226,15 @@ func TestKilledUpdateIsUndoneSoon(t *testing.T) {
 		case err := <-ended:
 			t.Fatal("ended before it was killed:", err)
 		default:
-			running = queryLines(t, s.DB, "SELECT count(*)::text FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep%"+schema+"%'")[0] == "1"
+			running = queryLines(ctx, t, s.DB, "SELECT count(*)::text FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep%"+schema+"%'")[0] == "1"
 		}
 	}
 	process.kill()
 	if err := <-ended; err == nil {
 		t.Fatal("a killed update reports no error")
 	}
-	waitMigrationsFree(t, s.DB, "the process killed")
-	assertSameSchema(t, "the process killed", databaseSnapshot(t, s.DB), before)
+	waitMigrationsFree(ctx, t, s.DB, "the process killed")
+	assertSameSchema(t, "the process killed", databaseSnapshot(ctx, t, s.DB), before)
 }
 
 // killable is a pool of connections that can go the way a killed process's do: closed without a
@@ -286,13 +289,13 @@ type updateFault struct {
 }
 
 // updateFaults are the failures of an update from version.
-func updateFaults(t *testing.T, conn *sql.DB, from int64) []updateFault {
+func updateFaults(ctx context.Context, t *testing.T, conn *sql.DB, from int64) []updateFault {
 	t.Helper()
 	const (
 		refused = "SELECT 1 / 0;"
 		broken  = "SELECT pg_terminate_backend(pg_backend_pid());"
 	)
-	files := migrationsAfter(t, conn, from)
+	files := migrationsAfter(ctx, t, conn, from)
 	last := files[len(files)-1]
 	var faults []updateFault
 	for _, m := range slices.Compact([]*goose.Source{files[0], files[len(files)/2], last}) {
@@ -324,41 +327,20 @@ DROP TRIGGER IF EXISTS nodes_conn ON nodes;`), "PostgreSQL connections' version"
 }
 
 // migrationsAfter are the migrations in SQL an update from version applies.
-func migrationsAfter(t *testing.T, conn *sql.DB, version int64) []*goose.Source {
+func migrationsAfter(ctx context.Context, t *testing.T, conn *sql.DB, version int64) []*goose.Source {
 	t.Helper()
-	p, err := postgresProvider(context.Background(), conn, postgresFS)
+	p, err := postgresProvider(ctx, conn, postgresFS)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return slices.DeleteFunc(p.ListSources(), func(m *goose.Source) bool { return m.Version <= version || m.Type != goose.TypeSQL })
 }
 
-// migrateOneByOne is the update with each migration committed on its own and the routines after
-// them.
-func migrateOneByOne(t *testing.T, conn *sql.DB) {
-	t.Helper()
-	ctx := context.Background()
-	p, err := postgresProvider(ctx, conn, postgresFS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for err == nil {
-		_, err = p.UpByOne(ctx)
-	}
-	if !errors.Is(err, goose.ErrNoNextVersion) {
-		t.Fatal(err)
-	}
-	if err := installRoutines(ctx, conn); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // previousReleaseStarts checks what a panel does first with its database, for the release whose
 // last migration is version: it refuses a schema newer than its migrations and applies the ones
 // that are missing.
-func previousReleaseStarts(t *testing.T, conn *sql.DB, version int64) {
+func previousReleaseStarts(ctx context.Context, t *testing.T, conn *sql.DB, version int64) {
 	t.Helper()
-	ctx := context.Background()
 	own := fstest.MapFS{}
 	for path, file := range migrationFiles(t) {
 		if path < fmt.Sprintf("%04d", version+1) {
@@ -386,9 +368,9 @@ func previousReleaseStarts(t *testing.T, conn *sql.DB, version int64) {
 
 // waitMigrationsFree waits for the migrations' lock to be free: at once after an update that
 // failed, as soon as the server is done with a connection that broke.
-func waitMigrationsFree(t *testing.T, conn *sql.DB, when string) {
+func waitMigrationsFree(ctx context.Context, t *testing.T, conn *sql.DB, when string) {
 	t.Helper()
-	for end := time.Now().Add(30 * time.Second); !migrationsFree(t, conn); time.Sleep(50 * time.Millisecond) {
+	for end := time.Now().Add(30 * time.Second); !migrationsFree(ctx, t, conn); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatalf("%s: the migrations' lock is still held", when)
 		}
@@ -396,9 +378,8 @@ func waitMigrationsFree(t *testing.T, conn *sql.DB, when string) {
 }
 
 // migrationsFree tells whether a process could take the migrations' lock now.
-func migrationsFree(t *testing.T, conn *sql.DB) bool {
+func migrationsFree(ctx context.Context, t *testing.T, conn *sql.DB) bool {
 	t.Helper()
-	ctx := context.Background()
 	_, id, err := schemaLock(ctx, conn, "goose")
 	if err != nil {
 		t.Fatal(err)
@@ -443,10 +424,9 @@ UPDATE inbound_hosts SET section_id = 1 WHERE inbound_id = 2;`},
 
 // serverOn is the database of a server that was installed on 0.5.0.4 and updated since, release
 // by release, up to the one whose last migration is version.
-func serverOn(t *testing.T, version int64) *Store {
+func serverOn(ctx context.Context, t *testing.T, version int64) *Store {
 	t.Helper()
-	ctx := context.Background()
-	s := openAtVersion(t, serverRows[0].version)
+	s := openAtVersion(ctx, t, serverRows[0].version)
 	p, err := postgresProvider(ctx, s.DB, postgresFS)
 	if err != nil {
 		t.Fatal(err)
@@ -458,43 +438,43 @@ func serverOn(t *testing.T, version int64) *Store {
 		if _, err := p.UpTo(ctx, at.version); err != nil {
 			t.Fatal(err)
 		}
-		execAll(t, s, at.rows)
+		execAll(ctx, t, s, at.rows)
 	}
 	if _, err := p.UpTo(ctx, version); err != nil {
 		t.Fatal(err)
 	}
-	releaseRoutines(t, s, version)
+	releaseRoutines(ctx, t, s, version)
 	return s
 }
 
 // releaseRoutines makes the functions and triggers the release of version had: none before
 // migration 0090, those that move the connections' version since, all of today's since 0100. A
 // comment in the functions tells that release's from this binary's.
-func releaseRoutines(t *testing.T, s *Store, version int64) {
+func releaseRoutines(ctx context.Context, t *testing.T, s *Store, version int64) {
 	t.Helper()
 	of0090 := []string{"sub_conn_move()", "sub_conn_bump()", "inbounds_conn_rows", "inbounds_conn", "inbound_hosts_conn", "nodes_conn_rows",
 		"nodes_conn", "user_group_hosts_conn", "settings_conn_new", "settings_conn", "settings_conn_gone"}
 	for _, r := range routines {
 		if version >= 100 || version >= 90 && slices.Contains(of0090, r.Name) {
-			execAll(t, s, strings.Replace(r.create, "$$\n", "$$\n-- of the release before\n", 1))
+			execAll(ctx, t, s, strings.Replace(r.create, "$$\n", "$$\n-- of the release before\n", 1))
 		}
 	}
 }
 
 // databaseSnapshot is all a panel has in its schema, a line each: the columns, indexes and
 // constraints (schemaSnapshot), the functions, the triggers and every row.
-func databaseSnapshot(t *testing.T, conn *sql.DB) []string {
+func databaseSnapshot(ctx context.Context, t *testing.T, conn *sql.DB) []string {
 	t.Helper()
-	lines := append(schemaSnapshot(t, conn), queryLines(t, conn, `
+	lines := append(schemaSnapshot(ctx, t, conn), queryLines(ctx, t, conn, `
 		SELECT 'function ' || pg_get_functiondef(oid) FROM pg_proc WHERE pronamespace = current_schema()::regnamespace
 		UNION ALL
 		SELECT 'trigger ' || pg_get_triggerdef(t.oid) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
 		WHERE c.relnamespace = current_schema()::regnamespace AND NOT t.tgisinternal
 		ORDER BY 1`)...)
-	for _, table := range queryLines(t, conn, "SELECT tablename FROM pg_tables WHERE schemaname = current_schema() ORDER BY 1") {
-		lines = append(lines, queryLines(t, conn, "SELECT 'row "+table+" ' || to_jsonb(r)::text FROM "+quote(table)+" AS r ORDER BY 1")...)
+	for _, table := range queryLines(ctx, t, conn, "SELECT tablename FROM pg_tables WHERE schemaname = current_schema() ORDER BY 1") {
+		lines = append(lines, queryLines(ctx, t, conn, "SELECT 'row "+table+" ' || to_jsonb(r)::text FROM "+quote(table)+" AS r ORDER BY 1")...)
 	}
-	schema := queryLines(t, conn, "SELECT current_schema()")[0]
+	schema := queryLines(ctx, t, conn, "SELECT current_schema()")[0]
 	for i, line := range lines {
 		lines[i] = strings.ReplaceAll(line, schema+".", "")
 	}

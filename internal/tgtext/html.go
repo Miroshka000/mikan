@@ -117,7 +117,7 @@ func (p *htmlReader) value(begin int) (string, error) {
 	}
 	p.i++
 	p.skipSpaces()
-	value := ""
+	var value string
 	switch first := p.at(0); first {
 	case 0:
 		return "", nil

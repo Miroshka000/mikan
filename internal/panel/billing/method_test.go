@@ -70,7 +70,6 @@ func (e *env) failing(query string, err error) (undo func()) {
 // A payment whose method is not there opens no invoice and fails with why.
 func TestInvoiceOfAMethodNotThere(t *testing.T) {
 	e, a, dir := stubEnv(t)
-	ctx := context.Background()
 	const broken = "setting addon.fake: unexpected end of JSON input"
 	for _, c := range []struct {
 		name, provider string
@@ -86,6 +85,7 @@ func TestInvoiceOfAMethodNotThere(t *testing.T) {
 		{"no name of an adapter", "addon:No Such", nil, "provider_off", "provider_off"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			ctx := t.Context()
 			p := e.row(c.provider, PaymentPending, "")
 			if c.break_ != nil {
 				defer c.break_()()
@@ -132,6 +132,7 @@ func TestRefundThroughAnAdapter(t *testing.T) {
 		{name: "no answer", answer: hangUp, asked: 1, want: "addon_unreachable: Post "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			ctx := t.Context()
 			a.answer("/v1/refund", c.answer)
 			if c.break_ != nil {
 				defer c.break_()()
@@ -316,7 +317,6 @@ func TestLatePromoRefundWithTheBotOff(t *testing.T) {
 // never gives money back is left to the admin. The last does not need the adapter's settings.
 func TestTrialRefundItsMethodDoesNotMake(t *testing.T) {
 	e, _, dir := adapterEnv(t, "fake")
-	ctx := context.Background()
 	a, without := newStub("fake"), newStub("without")
 	without.noRefund = true
 	runStubs(t, dir, a, without)
@@ -351,6 +351,7 @@ func TestTrialRefundItsMethodDoesNotMake(t *testing.T) {
 		{"no marketplace", "addon:fake", nil, e.noMarketplace, TrialRefundByHand, "", byHand},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			ctx := t.Context()
 			tg := int64(900 + i)
 			p, err := e.s.TrialInvoice(ctx, tg, c.provider)
 			must(t, err)

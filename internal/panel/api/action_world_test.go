@@ -134,7 +134,9 @@ type everyBaseSaysGermany struct{}
 
 func (everyBaseSaysGermany) RoundTrip(*http.Request) (*http.Response, error) {
 	rec := httptest.NewRecorder()
-	rec.WriteString(`{"country": "DE", "country_code": "DE", "country_code2": "DE", "countryCode": "DE", "location": {"country_code": "DE"}}`)
+	if _, err := rec.WriteString(`{"country": "DE", "country_code": "DE", "country_code2": "DE", "countryCode": "DE", "location": {"country_code": "DE"}}`); err != nil {
+		return nil, err
+	}
 	return rec.Result(), nil
 }
 

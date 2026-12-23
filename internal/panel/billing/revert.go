@@ -450,47 +450,23 @@ func rolledBack(cur sql.NullInt64, ri revertInfo, appliedAt, days, now int64) sq
 // money themselves, which the event tells.
 func (s *Service) refunded(ctx context.Context, id int64, byHand bool) (Reverted, error) {
 	var (
-		p          db.Payment
-		u          db.User
 		rv         Reverted
 		done, open bool
 	)
 	err := s.d.Store.Tx(ctx, func(q *db.Queries) error {
 		// A conflict runs this again: nothing from an attempt that rolled back may stay.
-		p, u, rv, done, open = db.Payment{}, db.User{}, Reverted{Action: "none"}, false, false
-		var err error
-		if p, err = q.GetPayment(ctx, id); err != nil {
+		rv, done, open = Reverted{Action: "none"}, false, false
+		p, err := q.GetPayment(ctx, id)
+		if err != nil {
 			return err
 		}
-		at := sql.NullInt64{Int64: s.d.Now().Unix(), Valid: true}
 		switch p.Status {
 		case PaymentApplied:
-			n, err := q.MarkPaymentRefunded(ctx, db.MarkPaymentRefundedParams{RefundedAt: at, ID: id})
-			if err != nil || n != 1 {
-				return err
-			}
-			done = true
-			if err := refundToBalance(ctx, q, p, at.Int64); err != nil {
-				return err
-			}
-			if rv, u, err = s.takeBack(ctx, q, p); err != nil {
-				return err
-			}
-			return emitRefunded(ctx, q, s.d.Now(), p, u.ID, rv.Action == "disabled", byHand)
+			rv, done, err = s.refundedApplied(ctx, q, p, byHand)
 		case PaymentPending, PaymentExpired, PaymentPaid, PaymentFailed:
-			// Refunded before it was applied: it never will be.
-			n, err := q.MarkLatePromoRefunded(ctx, db.MarkLatePromoRefundedParams{RefundedAt: at, ID: id})
-			open = n == 1
-			if err != nil || !open {
-				return err
-			}
-			if err := refundToBalance(ctx, q, p, at.Int64); err != nil {
-				return err
-			}
-			// Still a refund the addons count: told once, in the transaction of the change.
-			return emitRefunded(ctx, q, s.d.Now(), p, 0, false, byHand)
+			open, err = s.refundedOpen(ctx, q, p, byHand)
 		}
-		return nil
+		return err
 	})
 	if err != nil {
 		return Reverted{}, err
@@ -510,6 +486,39 @@ func (s *Service) refunded(ctx context.Context, id int64, byHand bool) (Reverted
 	s.d.Users.Changed()
 	s.d.Log.Info("billing: refunded", "payment", id, "action", rv.Action, "exact", rv.Exact)
 	return rv, nil
+}
+
+// refundedApplied is refunded for a payment that gave something, which is taken back. done is
+// false when the payment is refunded already.
+func (s *Service) refundedApplied(ctx context.Context, q *db.Queries, p db.Payment, byHand bool) (rv Reverted, done bool, err error) {
+	at := sql.NullInt64{Int64: s.d.Now().Unix(), Valid: true}
+	n, err := q.MarkPaymentRefunded(ctx, db.MarkPaymentRefundedParams{RefundedAt: at, ID: p.ID})
+	if err != nil || n != 1 {
+		return Reverted{Action: "none"}, false, err
+	}
+	if err := refundToBalance(ctx, q, p, at.Int64); err != nil {
+		return Reverted{}, false, err
+	}
+	rv, u, err := s.takeBack(ctx, q, p)
+	if err != nil {
+		return Reverted{}, false, err
+	}
+	return rv, true, emitRefunded(ctx, q, s.d.Now(), p, u.ID, rv.Action == "disabled", byHand)
+}
+
+// refundedOpen is refunded for a payment that was not applied: it never will be. open is false
+// when the payment is refunded already.
+func (s *Service) refundedOpen(ctx context.Context, q *db.Queries, p db.Payment, byHand bool) (open bool, err error) {
+	at := sql.NullInt64{Int64: s.d.Now().Unix(), Valid: true}
+	n, err := q.MarkLatePromoRefunded(ctx, db.MarkLatePromoRefundedParams{RefundedAt: at, ID: p.ID})
+	if err != nil || n != 1 {
+		return false, err
+	}
+	if err := refundToBalance(ctx, q, p, at.Int64); err != nil {
+		return false, err
+	}
+	// Still a refund the addons count: told once, in the transaction of the change.
+	return true, emitRefunded(ctx, q, s.d.Now(), p, 0, false, byHand)
 }
 
 // Refund returns a payment to the buyer and takes back what it gave (revert.go): Stars

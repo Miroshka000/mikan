@@ -86,9 +86,10 @@ func (r *Redactor) clean(ctx context.Context, iid string, known []Known, raw [][
 	}
 	w.find.judge, w.media = secrets, secrets.media
 	out := make([][]byte, len(raw))
-	for i, doc := range docs {
+	for i, b := range raw {
+		doc := docs[i]
 		w.document(doc, answer)
-		if out[i] = raw[i]; doc.dirty() {
+		if out[i] = b; doc.dirty() {
 			out[i] = doc.append(nil)
 		}
 	}
