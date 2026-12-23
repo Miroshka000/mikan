@@ -127,6 +127,11 @@ pub fn unix(t: SystemTime) -> i64 {
     }
 }
 
+/// Milliseconds since 1970 of a system time, as the files of addons v3 have every time; 0 before.
+pub fn unix_ms(t: SystemTime) -> u64 {
+    t.duration_since(UNIX_EPOCH).map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,5 +176,7 @@ mod tests {
             assert_eq!(parse_http_date(bad), None, "{bad:?}");
         }
         assert_eq!(unix(UNIX_EPOCH + std::time::Duration::from_secs(5)), 5);
+        assert_eq!(unix_ms(UNIX_EPOCH + std::time::Duration::from_micros(5_123_456)), 5123);
+        assert_eq!(unix_ms(UNIX_EPOCH - std::time::Duration::from_secs(5)), 0);
     }
 }

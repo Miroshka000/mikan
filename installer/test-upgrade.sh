@@ -502,5 +502,69 @@ cp "$tmp/config.json" /opt/mikan/config.json
 grep -qx '  node:' /opt/mikan/compose.yaml
 [ -d /opt/mikan/data/node ]
 grep -qx 'compose --project-directory /opt/mikan up -d' "$tmp/trace"
+
+# Without addons v3 an update leaves what it always did: the settings it had with the new image and
+# version, and no key of the addons' secrets.
+pg_fixture
+"$bin" update new-image >"$tmp/output" 2>&1
+printf '{\n  "MIKAN_IMAGE": "new-image",\n  "MIKAN_VERSION": "0.5.0.1",\n  "PANEL_PORT": "21355"\n}\n' | cmp - /opt/mikan/config.json
+[ "$(ls -A /opt/mikan/secrets)" = "$(printf 'database_url\npostgres_password')" ]
+
+# With addons v3 on the first update makes that key: 64 hex digits in a file for the panel's user
+# alone. However this update or one after it ends, the key stays the one it was: no other reads what
+# the panel wrote with it.
+pg_fixture
+echo 'MIKAN_ADDONS_V3=on' >>/opt/mikan/.env
+touch "$tmp/pg-fail-new"
+if "$bin" update new-image >"$tmp/output" 2>&1; then echo 'database fault must fail' >&2; exit 1; fi
+rm "$tmp/pg-fail-new"
+master=/opt/mikan/secrets/addon_master_key
+key=$(cat "$master")
+printf '%s\n' "$key" | grep -qx '[0-9a-f]\{64\}'
+# same_key AFTER: the key is still that one, and its file the panel's.
+same_key() {
+  if [ "$(cat "$master")" != "$key" ] || [ "$(stat -c '%a %u:%g' "$master")" != '400 65532:65532' ]; then
+    echo "$1: the master key of addons v3 is not what it was" >&2
+    exit 1
+  fi
+}
+same_key 'an update that could not be prepared'
+# The version it went back to reads .env, and so does the next update.
+grep -qx "MIKAN_ADDON_MASTER_KEY=$key" /opt/mikan/.env
+# failed FAULT: an update that ends with it, and its key.
+failed() {
+  touch "$tmp/$1"
+  if "$bin" update new-image >>"$tmp/output" 2>&1; then echo "$1: the update must fail" >&2; exit 1; fi
+  rm "$tmp/$1"
+  same_key "$1"
+}
+failed migrate-fail
+failed start-fail-new
+"$bin" update new-image >>"$tmp/output" 2>&1
+same_key 'an update'
+[ ! -e /opt/mikan/.env ]
+"$bin" update next-image >>"$tmp/output" 2>&1
+same_key 'the update after it'
+# Again, back to a version that reads config.json, and with a schema that keeps the new release.
+failed pg-fail-new
+failed migrate-fail
+failed start-fail-new
+[ ! -e /opt/mikan/.env ]
+grep -q '"MIKAN_IMAGE": "next-image"' /opt/mikan/config.json
+echo '1 -> 2' >"$tmp/schema"
+failed start-fail-new
+grep -q '"MIKAN_IMAGE": "new-image"' /opt/mikan/config.json
+rm "$tmp/schema"
+"$bin" update new-image >>"$tmp/output" 2>&1
+"$bin" post-update >>"$tmp/output" 2>&1
+"$bin" restart >>"$tmp/output" 2>&1
+same_key 'a restart'
+# Nobody is told the key: of all these updates said, asked of docker and wrote, its own file alone
+# has it.
+holders=$(grep -rl -- "$key" /opt/mikan "$tmp")
+if [ "$holders" != "$master" ]; then
+  echo "the master key of addons v3 is where it should not be: $holders" >&2
+  exit 1
+fi
 strict
-echo 'host updater: strict docker, provisioning rollback, kept database password, PostgreSQL image pulled first, final dump after the stop, PostgreSQL rollback on a failed migration and on an unchanged schema, a stop cut short in an update and in a restore, ways back that outlive a second Ctrl+C, the previous compose.yaml back after post-update, uncertain commit retry, preserved post-import writes and SQLite archive, startup failure and writer-stop order, restore without a dump left behind, restore without a database snapshot, database-only restore, SQLite restore, no SQLite move by 0.5.1.0, a panel alone updated, backed up, restored, restarted, given its node and alone again passed'
+echo 'host updater: strict docker, provisioning rollback, kept database password, PostgreSQL image pulled first, final dump after the stop, PostgreSQL rollback on a failed migration and on an unchanged schema, a stop cut short in an update and in a restore, ways back that outlive a second Ctrl+C, the previous compose.yaml back after post-update, uncertain commit retry, preserved post-import writes and SQLite archive, startup failure and writer-stop order, restore without a dump left behind, restore without a database snapshot, database-only restore, SQLite restore, no SQLite move by 0.5.1.0, a panel alone updated, backed up, restored, restarted, given its node and alone again, no master key without addons v3, one kept through every end of an update with them passed'

@@ -443,6 +443,7 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
 mod tests {
     use super::*;
     use crate::testdir::{file, tmpdir};
+    use std::collections::BTreeMap;
     use std::process::Command;
 
     // The secrets of the server are in the archive: nobody but root may see the file
@@ -525,6 +526,36 @@ mod tests {
         changed_kind(Kind::Panel, &with_node, &mut |l| said.push(l.to_owned()));
         assert!(said.is_empty(), "nothing changed, nothing said");
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    // The settings of addons v3 come back with an archive, and so does the master key: without it
+    // the addons' secrets in the restored database cannot be read. An archive of before them brings
+    // none and makes no file of an empty key.
+    #[test]
+    fn the_settings_and_the_master_key_of_addons_v3_come_back() {
+        let d = tmpdir("addons-v3");
+        let key = "5a".repeat(32);
+        let plain = [
+            (config::ADDONS_V3, "on"),
+            (config::ADDONS_SUBNET, "172.29.0.0/24"),
+            (config::ADDONS_PORT, "41990"),
+            (config::EGRESS_PORT, "41991"),
+        ];
+        file(&d, config::FILE, &serde_json::to_string(&BTreeMap::from(plain)).unwrap());
+        file(&d, "secrets/addon_master_key", &key);
+        let archived = archived_settings(&d).unwrap();
+        archived.save().unwrap();
+        let back = Config::load(&d).unwrap();
+        for (setting, value) in plain.into_iter().chain([(config::ADDON_MASTER_KEY, key.as_str())]) {
+            assert_eq!(back.get(setting), Some(value), "{setting}");
+        }
+        let before = tmpdir("before-addons-v3");
+        file(&before, config::FILE, r#"{"PANEL_PORT":"443"}"#);
+        archived_settings(&before).unwrap().save().unwrap();
+        assert!(!before.join("secrets/addon_master_key").exists());
+        for dir in [&d, &before] {
+            fs::remove_dir_all(dir).unwrap();
+        }
     }
 
     // A node's archive keeps this server's image: one it names would run outside the

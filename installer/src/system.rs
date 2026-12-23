@@ -5,8 +5,12 @@ use std::fs;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use anyhow::Context;
 
 use crate::config::Kind;
+use crate::docker;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Level {
@@ -63,11 +67,24 @@ pub fn output(cmd: &str, args: &[&str]) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// Runs a command, its program first, for up to limit and gives what it wrote to stdout; when it
+/// fails the error names it and says why, as run_quiet's does.
+pub fn ask(command: &[&str], limit: Duration) -> anyhow::Result<String> {
+    let [program, args @ ..] = command else { anyhow::bail!("no command to run") };
+    let mut cmd = Command::new(program);
+    cmd.args(args);
+    let out = docker::check(docker::output_within(cmd, limit)?).with_context(|| command.join(" "))?;
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
 pub fn is_root() -> bool {
-    fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|s| s.lines().find_map(|l| l.strip_prefix("Uid:").map(|r| r.split_whitespace().nth(1) == Some("0"))))
-        .unwrap_or(false)
+    process_uid(Path::new("/proc/self")) == Some(0)
+}
+
+/// The user a process acts as, by its directory in /proc; None once it is gone.
+pub fn process_uid(process: &Path) -> Option<u32> {
+    let status = fs::read_to_string(process.join("status")).ok()?;
+    status.lines().find_map(|line| line.strip_prefix("Uid:"))?.split_whitespace().nth(1)?.parse().ok()
 }
 
 pub struct Os {
@@ -454,6 +471,17 @@ mod tests {
         assert_eq!(last_line(" \n\t\n"), None);
         let err = run_quiet("sh", &["-c", "echo one >&2; echo 'two words' >&2; echo; exit 4"]).unwrap_err();
         assert_eq!(format!("{err}"), "sh -c echo one >&2; echo 'two words' >&2; echo; exit 4 failed: two words");
+    }
+
+    #[test]
+    fn a_command_answers_or_says_why_not() {
+        let limit = Duration::from_secs(10);
+        assert_eq!(ask(&["sh", "-c", "echo one; echo two; echo aside >&2"], limit).unwrap(), "one\ntwo\n");
+        let why = |command: &[&str], limit| format!("{:#}", ask(command, limit).unwrap_err());
+        assert_eq!(why(&["sh", "-c", "echo half; echo no >&2; exit 4"], limit), "sh -c echo half; echo no >&2; exit 4: no");
+        assert!(why(&["/nonexistent/nft", "list", "ruleset"], limit).starts_with("run /nonexistent/nft list ruleset: "));
+        assert!(why(&["sleep", "30"], Duration::from_millis(300)).contains("sleep 30 did not finish"));
+        assert_eq!(why(&[], limit), "no command to run");
     }
 
     #[test]
