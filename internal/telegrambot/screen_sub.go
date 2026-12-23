@@ -12,17 +12,6 @@ import (
 	"mikan/internal/tgapi"
 )
 
-// What a subscription may be bought more of (API.Offers).
-const (
-	moreTraffic = "package"
-	moreDevices = "device"
-)
-
-// menuBack leads to the main menu.
-func (t *Turn) menuBack() []tgapi.Button {
-	return []tgapi.Button{{Text: t.W.Back, CallbackData: cmdMenu}}
-}
-
 // owned is the account's subscription a button names, nil for one that is not the account's.
 func (t *Turn) owned(arg string) *api.AccountSubscription {
 	user, err := strconv.ParseInt(arg, 10, 64)
@@ -59,10 +48,10 @@ func (b *Bot) details(ctx context.Context, t *Turn, link *api.ReissueState) (Scr
 	lines = append(lines, "📱 "+safe(s.Vars["devices"]))
 
 	var rows [][]tgapi.Button
-	if b.sold(ctx, t, moreTraffic, s.User) {
+	if b.sold(ctx, t, offerPackage, s.User) {
 		rows = append(rows, []tgapi.Button{{Text: w.BuyTraffic, CallbackData: "x"}})
 	}
-	if b.sold(ctx, t, moreDevices, s.User) {
+	if b.sold(ctx, t, offerDevice, s.User) {
 		rows = append(rows, []tgapi.Button{{Text: w.BuyDevice, CallbackData: "e"}})
 	}
 	// Nothing about the link when only the admin gives a new one.
@@ -73,7 +62,7 @@ func (b *Bot) details(ctx context.Context, t *Turn, link *api.ReissueState) (Scr
 			rows = append(rows, []tgapi.Button{{Text: w.NewLink, CallbackData: "rl"}})
 		}
 	}
-	rows = append(rows, []tgapi.Button{{Text: w.RemoveSub, CallbackData: "rm"}}, t.menuBack())
+	rows = append(rows, []tgapi.Button{{Text: w.RemoveSub, CallbackData: "rm"}}, t.backRow(cmdMenu))
 	return Screen{HTML: t.WithNotice(strings.Join(lines, "\n")), Keyboard: &tgapi.Keyboard{InlineKeyboard: rows}}, nil
 }
 
@@ -108,5 +97,5 @@ func pageScreen(ctx context.Context, b *Bot, t *Turn, arg string) (Screen, error
 	if page == "" {
 		return b.Home(ctx, t)
 	}
-	return Screen{HTML: t.WithNotice(page), Keyboard: &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{t.menuBack()}}}, nil
+	return Screen{HTML: t.WithNotice(page), Keyboard: &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{t.backRow(cmdMenu)}}}, nil
 }

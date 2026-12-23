@@ -22,7 +22,7 @@ func switchScreen(_ context.Context, _ *Bot, t *Turn, _ string) (Screen, error) 
 	if t.CanBuyNew() {
 		rows = append(rows, []tgapi.Button{{Text: t.W.BuyAnother, CallbackData: "b"}})
 	}
-	return Screen{HTML: t.WithNotice(t.W.SwitchTitle), Keyboard: &tgapi.Keyboard{InlineKeyboard: append(rows, t.menuBack())}}, nil
+	return Screen{HTML: t.WithNotice(t.W.SwitchTitle), Keyboard: &tgapi.Keyboard{InlineKeyboard: append(rows, t.backRow(cmdMenu))}}, nil
 }
 
 // switchSubscription is "u:<user>": that subscription is the one shown.

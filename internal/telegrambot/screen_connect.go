@@ -17,5 +17,5 @@ func connectScreen(_ context.Context, _ *Bot, t *Turn, _ string) (Screen, error)
 	if t.Cfg.MiniApp {
 		rows = append(rows, []tgapi.Button{{Text: t.W.OpenPage, WebApp: &tgapi.WebApp{URL: miniAppURL}}})
 	}
-	return Screen{HTML: t.WithNotice(text), Keyboard: &tgapi.Keyboard{InlineKeyboard: append(rows, t.menuBack())}}, nil
+	return Screen{HTML: t.WithNotice(text), Keyboard: &tgapi.Keyboard{InlineKeyboard: append(rows, t.backRow(cmdMenu))}}, nil
 }

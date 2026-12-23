@@ -16,7 +16,7 @@ func freePlanScreen(ctx context.Context, b *Bot, t *Turn, _ string) (Screen, err
 	if err == nil {
 		return t.given(t.W.FreeDone, given), nil
 	}
-	switch refusalReason(err) {
+	switch refusedFor(err) {
 	case "free_channel":
 		return Screen{HTML: safe(t.W.FreeChannel),
 			Keyboard: &tgapi.Keyboard{InlineKeyboard: append(t.channelRows(cmdFreePlan), t.backRow(cmdMenu))}}, nil

@@ -34,7 +34,7 @@ func (b *Bot) takeTrial(ctx context.Context, t *Turn) Screen {
 	if err == nil {
 		return t.given(t.W.TrialDone, given)
 	}
-	switch refusalReason(err) {
+	switch refusedFor(err) {
 	case "trial_used":
 		return t.said(t.W.TrialUsed, cmdMenu)
 	case "trial_off":

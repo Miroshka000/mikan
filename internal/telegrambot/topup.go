@@ -132,7 +132,7 @@ func cancelTopup(ctx context.Context, b *Bot, t *Turn, _ string) (next, notice s
 		return cmdBalance, "", err
 	}
 	if draft != nil {
-		if err := b.d.API.CancelTopup(ctx, t.Acc, draft.Topup); err != nil && refusalReason(err) != "topup_none" {
+		if err := b.d.API.CancelTopup(ctx, t.Acc, draft.Topup); err != nil && refusedFor(err) != "topup_none" {
 			return topupRefused(t, cmdBalance, err)
 		}
 	}
@@ -165,7 +165,7 @@ func topupMessage(ctx context.Context, b *Bot, t *Turn, m *tgapi.Message) (next,
 	}
 	// The panel finds the picture by the message it came with.
 	if _, err := b.d.API.SubmitTopup(ctx, t.Acc, draft.Topup, m.MessageID); err != nil {
-		if refusalReason(err) == "photo_used" {
+		if refusedFor(err) == "photo_used" {
 			return cmdTopup, t.W.TopupPhotoUsed, nil // the top-up waits for another one
 		}
 		return topupRefused(t, cmdBalance, err)
@@ -226,7 +226,7 @@ func parseAmount(text string) (minor int64, ok bool) {
 // topupRefused is the outcome of a step of a top-up that err stopped: the screen next with the
 // panel's reason in the bot's words. An err that is no refusal goes on to the journal.
 func topupRefused(t *Turn, next string, err error) (string, string, error) {
-	switch refusalReason(err) {
+	switch refusedFor(err) {
 	case "topup_amount":
 		return next, t.W.TopupBad, nil
 	case "topup_many":

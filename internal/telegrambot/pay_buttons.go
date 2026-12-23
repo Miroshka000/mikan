@@ -3,13 +3,11 @@ package telegrambot
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf16"
 
-	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/Miroshka000/mikan/sdk/addon-go/api"
 
 	"mikan/internal/bottext"
@@ -148,14 +146,14 @@ const invoicePaid = "paid"
 // payRefusal is what the buyer is told for a refusal of a purchase. A reason without words of its
 // own, a new one too, is "unavailable", and so is a payment provider that did not answer.
 func (t *Turn) payRefusal(err error) string {
-	switch refusalReason(err) {
+	switch refusedFor(err) {
 	case "not_for_sale", "new_off":
 		return t.W.NotForSale
 	case "too_many_invoices":
 		return t.W.TooManyInvoices
 	case "too_many_subs", "link_limit":
 		return fmt.Sprintf(t.W.LinkLimit, t.Service.SubscriptionsMax)
-	case "not_yours":
+	case refusedNotYours:
 		return t.W.NoSub
 	case "balance_low":
 		return t.W.BalanceLow
@@ -167,16 +165,6 @@ func (t *Turn) payRefusal(err error) string {
 		return t.W.TrialOff
 	}
 	return t.W.PayUnavailable
-}
-
-// refusalReason is why the panel refused the subscriber (account_refused), "" for any other error.
-func refusalReason(err error) string {
-	var refused *api.Error
-	if !errors.As(err, &refused) || refused.Code != string(addonauth.CodeAccountRefused) || len(refused.Errors) == 0 {
-		return ""
-	}
-	reason, _ := refused.Errors[0].Value.(string)
-	return reason
 }
 
 // said is a screen of one sentence, words of the bot's own, with the way back to the screen of data.
