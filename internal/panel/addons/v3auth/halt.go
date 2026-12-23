@@ -34,7 +34,7 @@ type HostHalt struct {
 
 // FailedStart is a build of an installation that the host was to run and did not bring up (§11.5).
 type FailedStart struct {
-	// Rev and ManifestSHA256 name the build by the slot that approved it.
+	// Rev and ManifestSHA256 name the build by the slot that approved it (GrantRecord.AskedRev).
 	Rev            int64
 	ManifestSHA256 string
 	// Refused: the host would not start it. Otherwise it made no handshake in time.

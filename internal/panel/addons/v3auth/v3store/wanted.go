@@ -12,7 +12,7 @@ import (
 
 // Build is a build of an installation as a slot of its grant approves it (§11.5).
 type Build struct {
-	// Rev is the slot's.
+	// Rev is the one the host is asked for the build under (v3auth.GrantRecord.AskedRev).
 	Rev int64
 	// Version is that of the manifest.
 	Version        string
@@ -93,7 +93,7 @@ func wantedOf(rows []db.ListAddonsWantedRow) (Wanted, bool) {
 		case v3auth.SlotNext:
 			slots.next = grant
 		}
-		builds[slot] = Build{Rev: row.Rev.Int64, Version: row.Version.String, Digest: row.Digest.String,
+		builds[slot] = Build{Rev: row.AskedRev, Version: row.Version.String, Digest: row.Digest.String,
 			ManifestSHA256: row.ManifestSha256.String, Holder: row.Holder}
 	}
 	toRun := slots.toRun()

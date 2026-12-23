@@ -77,6 +77,51 @@ func TestSuspendRepeatLeavesTheUpdateOfAStoppedOne(t *testing.T) {
 	}
 }
 
+// While the host brings up the update that Start asked it for, the scanner's next pass over the version
+// it revoked before is no news (§2.7): the state, the journal and the host stay as they are, and the
+// update takes over. A verdict on the update itself ends the start,
+// as the build in force is suspended still and nothing is left to come up.
+func TestVerdictWhileTheUpdateStarts(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		verdict v3auth.Verdict
+		news    bool
+	}{
+		{"the same", verdictOn(v3auth.SuspendRevoked, "1.4.0"), false},
+		{"on the update", verdictOn(v3auth.SuspendOutdated, "1.5.0"), true},
+		{"on both", verdictOn(v3auth.SuspendRevoked, "1.4.0", "1.5.0"), true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newGrantWorld(t)
+			w.stop()
+			w.judge(verdictOn(v3auth.SuspendRevoked, "1.4.0"))
+			w.approve(v3auth.SlotNext, "sha256:next", addManifest(t, w.st, worldRef, "1.5.0"), readAll())
+			if _, err := w.start(); err != nil {
+				t.Fatal(err)
+			}
+			lines := countRows(t, w.st, `SELECT count(*) FROM audit_log`)
+			done := w.judge(c.verdict)
+			state, reason := w.state()
+			if c.news {
+				if !done.Changed || !done.InForce || state != v3auth.InstallRevoked || reason != "revoked" {
+					t.Errorf("it did %+v, and the installation is %s (%s)", done, state, reason)
+				}
+				return
+			}
+			if done != (v3auth.Suspension{}) || state != v3auth.InstallInstalling {
+				t.Errorf("it did %+v, and the installation is %s (%s)", done, state, reason)
+			}
+			if n := countRows(t, w.st, `SELECT count(*) FROM audit_log`); n != lines {
+				t.Errorf("%d lines of the journal, want %d", n, lines)
+			}
+			w.run(2, "sha256:next")
+			if s := w.session(2); s.Principal.Version != "1.5.0" {
+				t.Errorf("session %+v", s.Principal)
+			}
+		})
+	}
+}
+
 // A verdict the scanner read before an update took over changes nothing after it (§2.7): the
 // version it judged runs no more, and the build in force keeps its grant, its tokens and the
 // installation its state.

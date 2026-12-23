@@ -132,6 +132,7 @@ type AddonGrantsV3 struct {
 	Iid                string
 	Slot               string
 	Rev                int64
+	AskedRev           sql.NullInt64
 	State              string
 	SuspendReason      string
 	SuspendedAt        sql.NullInt64

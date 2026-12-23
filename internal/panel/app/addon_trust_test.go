@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ func newTrustLab(t *testing.T, with ...func(*Options)) *trustLab {
 	l := &trustLab{harness: newHarness(t, append(with, func(o *Options) { o.AddonsV3 = true })...)}
 	l.setNow(l.now.Truncate(time.Second)) // the database keeps seconds
 	l.scanner = &addonTrust{st: l.st, grants: l.p.AddonGrants, log: l.p.log, now: l.clock,
-		snapshot: func(context.Context, ...string) ([]*v3trust.Index, error) {
+		atHand: func(context.Context) ([]*v3trust.Index, error) {
 			return []*v3trust.Index{l.catalog.Index(t, l.now), l.registry.Index(t, l.now)}, nil
 		},
 		tellSuspended: func(_ context.Context, n addonSuspension) { l.suspended = append(l.suspended, n) },
@@ -89,7 +90,7 @@ func (l *trustLab) approve(kind v3auth.SourceKind, iid, ref, version string, key
 
 func (l *trustLab) scan() {
 	l.t.Helper()
-	if err := l.scanner.scan(context.Background()); err != nil {
+	if _, err := l.scanner.scan(context.Background()); err != nil {
 		l.t.Fatal(err)
 	}
 }
@@ -205,8 +206,45 @@ func TestAddonTrustJudgesEachBuild(t *testing.T) {
 	}
 }
 
+// The admin hears of the build a scan suspended, not of the one he heard of before: here of the update
+// that was revoked, or fell below min_safe_version, after the version it was to replace.
+func TestAddonTrustTellsOfTheUpdateRevokedLater(t *testing.T) {
+	l := newTrustLab(t)
+	beta := v3trusttest.Key("beta")
+	for _, c := range []struct {
+		name, current string
+		change        func(notes *v3trusttest.Addon)
+		reason        v3auth.SuspendReason
+		note          string
+	}{
+		{"revoked", "2.0.0-rc.2", func(notes *v3trusttest.Addon) {
+			notes.Revoked = append(notes.Revoked, v3trusttest.Revoked{What: "2.0.0", Reason: "breaks the bot"})
+		}, v3auth.SuspendRevoked, "breaks the bot"},
+		{"outdated", "1.9.0", func(notes *v3trusttest.Addon) { notes.MinSafe = "2.0.1" }, v3auth.SuspendOutdated, ""},
+	} {
+		l.exec(`DELETE FROM addon_installs`)
+		l.publish()
+		l.suspended = nil
+		l.approve(v3auth.SourceRegistry, "notes", v3trusttest.Notes, c.current, beta, v3auth.SlotCurrent)
+		l.scan()
+		if len(l.suspended) != 1 || l.suspended[0].build.version != c.current || !l.suspended[0].inForce {
+			t.Fatalf("%s: told of the version in force %+v", c.name, l.suspended)
+		}
+		l.approve(v3auth.SourceRegistry, "notes", v3trusttest.Notes, "2.0.0", beta, v3auth.SlotNext)
+		c.change(addonOf(&l.registry, v3trusttest.Notes))
+		l.suspended = nil
+		l.scan()
+		if len(l.suspended) != 1 {
+			t.Fatalf("%s: told %+v", c.name, l.suspended)
+		}
+		if n := l.suspended[0]; n.build.version != "2.0.0" || n.inForce || n.build.decision.Reason != c.reason || n.build.decision.Note != c.note {
+			t.Errorf("%s: told %+v", c.name, n)
+		}
+	}
+}
+
 // An installation follows its publisher over every rotation at once and keeps its grant; it stays where
-// it is when a key on the way is revoked, or when the ref is installed under the new key beside it.
+// it is when a key on the way or the last one is revoked, or when the ref is installed under the new key beside it.
 func TestAddonTrustFollowsThePublisher(t *testing.T) {
 	first, last := v3trusttest.Fingerprint(v3trusttest.Key("acme")), v3trusttest.Fingerprint(v3trusttest.Key("acme 3"))
 	l := newTrustLab(t)
@@ -218,6 +256,9 @@ func TestAddonTrustFollowsThePublisher(t *testing.T) {
 		{"two rotations", func() {}, last},
 		{"a revoked key on the way", func() {
 			l.registry.RevokedKeys = []v3trusttest.Revoked{{What: v3trusttest.Fingerprint(v3trusttest.Key("acme 2")), Reason: "leaked"}}
+		}, first},
+		{"a revoked key at the end", func() {
+			l.registry.RevokedKeys = []v3trusttest.Revoked{{What: last, Reason: "stolen"}}
 		}, first},
 		{"both installed", func() {
 			l.approve(v3auth.SourceRegistry, "other", v3trusttest.Referrals, "1.4.0", v3trusttest.Key("acme 3"), v3auth.SlotCurrent)
@@ -251,6 +292,52 @@ func TestAddonTrustFollowsThePublisher(t *testing.T) {
 			t.Errorf("%s: %s lines in the journal, told %+v", c.name, n, l.rotated)
 		}
 	}
+}
+
+// A source that does not answer holds up nothing that is known without it: what is at hand is judged
+// before any read, and what each other place brings as it comes.
+func TestAddonTrustDoesNotWaitForASlowSource(t *testing.T) {
+	l := newTrustLab(t)
+	beta := v3trusttest.Key("beta")
+	l.approve(v3auth.SourceRegistry, "at-hand", v3trusttest.Notes, "2.0.0-rc.2", beta, v3auth.SlotCurrent)
+	l.approve(v3auth.SourceCatalog, "brought", v3trusttest.Telegram, "3.0.0", v3trusttest.Key("getmikan"), v3auth.SlotCurrent)
+	registry, all := []*v3trust.Index{l.registry.Index(t, l.now)}, []*v3trust.Index{l.registry.Index(t, l.now), l.catalog.Index(t, l.now)}
+	var brought atomic.Bool
+	told, answer := make(chan string, 2), make(chan struct{})
+	l.scanner.wake, l.scanner.came = make(chan struct{}, 1), make(chan struct{}, 1)
+	l.scanner.tellSuspended = func(_ context.Context, n addonSuspension) { told <- n.iid }
+	l.scanner.atHand = func(context.Context) ([]*v3trust.Index, error) {
+		if brought.Load() {
+			return all, nil
+		}
+		return registry, nil
+	}
+	l.scanner.read = func(ctx context.Context, came func(), _ ...string) error {
+		<-answer
+		brought.Store(true)
+		came()
+		<-ctx.Done() // the source never answers
+		return nil
+	}
+	wait := func(want string) {
+		t.Helper()
+		select {
+		case got := <-told:
+			if got != want {
+				t.Fatalf("%s is suspended, want %s", got, want)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s waits for the source", want)
+		}
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	over := make(chan struct{})
+	go func() { defer close(over); l.scanner.Run(ctx) }()
+	defer func() { stop(); <-over }()
+	l.scanner.Wake()
+	wait("at-hand")
+	close(answer)
+	wait("brought")
 }
 
 // queueNotices has the panel send its notices to a Telegram that does not answer: they wait in the

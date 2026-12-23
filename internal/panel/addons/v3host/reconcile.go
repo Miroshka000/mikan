@@ -220,8 +220,7 @@ func (r *Reconciler) takeCrashloop(ctx context.Context, w v3store.Wanted, mark S
 			}
 		}
 		halted, err := r.grants.HostHalted(ctx, q, w.IID, v3auth.HostHalt{State: v3auth.InstallCrashloop, Mark: mark.ID})
-		return v3auth.Suspension{Changed: given.Changed || halted.Changed, InForce: given.InForce || halted.InForce,
-			Tokens: given.Tokens + halted.Tokens}, err
+		return given.And(halted), err
 	})
 }
 
@@ -287,8 +286,8 @@ func (r *Reconciler) follow(ctx context.Context, changes []change) {
 	all.Wait()
 }
 
-// failedStart is the build of w as the host tells that it did not bring it up, by the rev of its slot and
-// its manifest; false when it tells of another one, or that this one came up. Two refusals are none of a
+// failedStart is the build of w as the host tells that it did not bring it up, by the rev it was asked
+// under and its manifest; false when it tells of another one, or that this one came up. Two refusals are none of a
 // start: that of the build in force while it runs on, as the host would not start it anew with what
 // changed of its grant, and that of an entry it cannot read of an installation that is not to run, which
 // it looks at anew in each want.json.

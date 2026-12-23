@@ -364,9 +364,9 @@ pub struct WantInstall {
     pub digest: String,
     /// the approved manifest, a file of v3/manifests
     pub manifest_sha256: String,
-    /// rev of the grant's slot the build runs under. A build whose last outcome is failed or
-    /// refused is not tried again under the same manifest_sha256 and rev, unless want.json asked in
-    /// between not to run it
+    /// rev the grant's slot was approved with: an edit of its scopes since asks for nothing new. A
+    /// build whose last outcome is failed or refused is not tried again under the same
+    /// manifest_sha256 and rev, unless want.json asked in between not to run it
     pub rev: u64,
     /// the grant has bot:holder: the build gets the bot token and MIKAN_BOT_API
     pub holder: bool,

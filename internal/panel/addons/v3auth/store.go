@@ -131,9 +131,12 @@ func (inst Install) WithHostPart(read Install) Install {
 
 // GrantRecord is a row of addon_grants_v3: one slot of an installation's grant.
 type GrantRecord struct {
-	Slot  GrantSlot
-	Rev   int64
-	State GrantState
+	Slot GrantSlot
+	Rev  int64
+	// AskedRev is the rev the host is asked to run the build under (want_install.rev of host.yaml): that
+	// of the approval, which an edit of the scopes since has left behind.
+	AskedRev int64
+	State    GrantState
 	// Reason and SuspendedAt are the suspension's: "" and zero for an active grant.
 	Reason      SuspendReason
 	SuspendedAt time.Time

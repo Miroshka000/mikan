@@ -72,7 +72,7 @@ INSERT INTO addon_grants_v3 (iid, slot, rev, state, suspend_reason, suspended_at
   payment_provider, approved_by, approved_at, approved_epoch, dev_until)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, sqlc.arg(permissions)::TEXT::JSONB, sqlc.arg(segments)::TEXT::JSONB, $11, $12,
   sqlc.arg(inactive)::TEXT::JSONB, $13, $14, $15, $16, $17, $18, $19)
-ON CONFLICT (iid, slot) DO UPDATE SET rev = EXCLUDED.rev, state = EXCLUDED.state, suspend_reason = EXCLUDED.suspend_reason,
+ON CONFLICT (iid, slot) DO UPDATE SET rev = EXCLUDED.rev, asked_rev = NULL, state = EXCLUDED.state, suspend_reason = EXCLUDED.suspend_reason,
   suspended_at = EXCLUDED.suspended_at, suspended_by = EXCLUDED.suspended_by, digest = EXCLUDED.digest,
   manifest_sha256 = EXCLUDED.manifest_sha256, consent_sha256 = EXCLUDED.consent_sha256, permissions = EXCLUDED.permissions,
   segments = EXCLUDED.segments, contacts_window_days = EXCLUDED.contacts_window_days, denied_optional = EXCLUDED.denied_optional,
