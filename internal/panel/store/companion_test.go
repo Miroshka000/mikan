@@ -56,9 +56,9 @@ func put(ctx context.Context, q *db.Queries, key, value string) error {
 }
 
 // kept is what is kept under key, "" when nothing is.
-func kept(t *testing.T, st *store.Store, key string) string {
+func kept(ctx context.Context, t *testing.T, st *store.Store, key string) string {
 	t.Helper()
-	v, err := st.Q.GetSetting(context.Background(), key)
+	v, err := st.Q.GetSetting(ctx, key)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func companionCommitsWithTheAction(t *testing.T, st *store.Store) {
 				t.Fatalf("the refusal came back as %v", err)
 			}
 			told(t, c, 1, 0)
-			if kept(t, st, "action "+name) != "" || kept(t, st, "companion "+name) != "" {
+			if kept(ctx, t, st, "action "+name) != "" || kept(ctx, t, st, "companion "+name) != "" {
 				t.Fatal("a refused action left something behind")
 			}
 
@@ -91,7 +91,7 @@ func companionCommitsWithTheAction(t *testing.T, st *store.Store) {
 				t.Fatal(err)
 			}
 			told(t, c, 2, 1)
-			if kept(t, st, "action "+name) == "" || kept(t, st, "companion "+name) == "" {
+			if kept(ctx, t, st, "action "+name) == "" || kept(ctx, t, st, "companion "+name) == "" {
 				t.Fatal("the action or its companion is not kept")
 			}
 		})
@@ -163,8 +163,8 @@ func companionIsLeftToTheAction(t *testing.T, st *store.Store) {
 // One transaction at a time has the companion: one opened inside another's callback commits
 // first and must not pass for the action.
 func companionStaysWithTheOuterTransaction(t *testing.T, st *store.Store) {
-	c := &storetest.Companion{OnCommit: func(context.Context, *db.Queries) error {
-		if kept(t, st, "inner") == "" {
+	c := &storetest.Companion{OnCommit: func(ctx context.Context, _ *db.Queries) error {
+		if kept(ctx, t, st, "inner") == "" {
 			t.Error("the companion went with the inner transaction")
 		}
 		return nil
@@ -197,7 +197,7 @@ func companionIsNotToldOfAFailedCommit(t *testing.T, st *store.Store) {
 		t.Fatalf("got %v", err)
 	}
 	told(t, c, 1, 0)
-	if kept(t, st, "action") != "" || kept(t, st, "companion") != "" {
+	if kept(context.Background(), t, st, "action") != "" || kept(context.Background(), t, st, "companion") != "" {
 		t.Fatal("a transaction that did not commit left something behind")
 	}
 }
@@ -252,7 +252,7 @@ func companionStartsOverOnAConflict(t *testing.T, st *store.Store) {
 		t.Fatalf("the companions began %d times over %d conflicts", begins, conflicts)
 	}
 	for i, key := range []string{"a", "b"} {
-		if spent := kept(t, st, "spent "+key); companions[i].Commits != 1 || spent != "10" {
+		if spent := kept(context.Background(), t, st, "spent "+key); companions[i].Commits != 1 || spent != "10" {
 			t.Errorf("a call told of %d commits spent %s days, want one and 10", companions[i].Commits, spent)
 		}
 	}

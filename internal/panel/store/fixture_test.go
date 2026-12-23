@@ -21,10 +21,8 @@ func OpenTest(ctx context.Context, _ string) (*Store, error) {
 	var token [12]byte
 	rand.Read(token[:])
 	name := "mikan_test_" + hex.EncodeToString(token[:])
-	exec := func(ctx context.Context, sql string) error {
-		return withConn(ctx, dsn, func(c *pgx.Conn) error { _, err := c.Exec(ctx, sql); return err })
-	}
-	if err := exec(ctx, "CREATE SCHEMA "+quote(name)); err != nil {
+	err := withConn(ctx, dsn, func(c *pgx.Conn) error { _, err := c.Exec(ctx, "CREATE SCHEMA "+quote(name)); return err })
+	if err != nil {
 		return nil, err
 	}
 	u, err := url.Parse(dsn)
@@ -35,6 +33,6 @@ func OpenTest(ctx context.Context, _ string) (*Store, error) {
 	query.Set("search_path", name)
 	u.RawQuery = query.Encode()
 	return OpenMigrated(ctx, u.String(), func() error {
-		return exec(context.Background(), "DROP SCHEMA IF EXISTS "+quote(name)+" CASCADE")
+		return DropSchema(context.Background(), dsn, name)
 	})
 }

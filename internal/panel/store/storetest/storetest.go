@@ -55,7 +55,7 @@ func openSchema(ctx context.Context, dsn, schema string) (*store.Store, error) {
 		return nil, err
 	}
 	return store.OpenMigrated(ctx, withSearchPath(dsn, schema), func() error {
-		return exec(context.Background(), dsn, "DROP SCHEMA IF EXISTS "+quoted+" CASCADE")
+		return store.DropSchema(context.Background(), dsn, schema)
 	})
 }
 

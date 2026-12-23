@@ -103,25 +103,6 @@ func OpenPostgres(ctx context.Context, dataDir, dsn string, o Options) (*Store, 
 	return openRuntime(ctx, dsn, nil)
 }
 
-// OpenMigrated brings dsn's schema to this binary's version and opens it, without the
-// SQLite check of OpenPostgres: for test fixtures (storetest), each in a schema
-// of its own. cleanup runs after the store closes.
-func OpenMigrated(ctx context.Context, dsn string, cleanup func() error) (*Store, error) {
-	conn, err := connectPostgres(ctx, dsn, maintenanceSession)
-	if err != nil {
-		return nil, err
-	}
-	err = migrateUp(ctx, conn, postgresFS)
-	if err == nil {
-		err = ensureLocalNode(ctx, conn)
-	}
-	conn.Close()
-	if err != nil {
-		return nil, err
-	}
-	return openRuntime(ctx, dsn, cleanup)
-}
-
 // prepareSchema checks and migrates on maintenance connections: a migration may run
 // longer than a runtime statement may.
 func prepareSchema(ctx context.Context, dataDir, dsn string, o Options) error {
