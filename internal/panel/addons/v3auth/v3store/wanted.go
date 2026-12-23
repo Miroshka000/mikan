@@ -28,6 +28,8 @@ type Wanted struct {
 	Ref        string
 	Tier       addonauth.Tier
 	SourceKind v3auth.SourceKind
+	// SourceID is the source it came from, 0 for any other origin.
+	SourceID int64
 	// State is the installation's.
 	State v3auth.InstallState
 	// Removed: the admin removed it, and the host is to take away all it keeps of it. The rest is of
@@ -75,7 +77,7 @@ func (s *Installs) Wanted(ctx context.Context) ([]Wanted, error) {
 func wantedOf(rows []db.ListAddonsWantedRow) (Wanted, bool) {
 	first := rows[0]
 	w := Wanted{IID: first.Iid, Ref: first.Ref, Tier: addonauth.Tier(first.Tier), SourceKind: v3auth.SourceKind(first.SourceKind),
-		State: v3auth.InstallState(first.State), StopSeen: first.HostStopSeen}
+		SourceID: first.SourceID, State: v3auth.InstallState(first.State), StopSeen: first.HostStopSeen}
 	if w.State == v3auth.InstallRemoved {
 		w.Removed = true
 		return w, true

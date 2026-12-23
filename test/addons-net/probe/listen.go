@@ -38,6 +38,7 @@ func listen(ctx context.Context, args []string, out *printer) error {
 	fs.Var(&tcp, "tcp", "an address to take connections on; may be given again")
 	fs.Var(&udp, "udp", "an address to take datagrams on, IPv4 and IPv6 both when it is a port alone; may be given again")
 	fs.Var(&groups, "group", "a multicast group to join on every -udp; may be given again")
+	stubborn := fs.Bool("stubborn", false, "go on when it is asked to end (SIGTERM), as a program that hangs does")
 	if _, err := parseFlags(fs, args, 0, 0); err != nil {
 		return err
 	}
@@ -60,8 +61,13 @@ func listen(ctx context.Context, args []string, out *printer) error {
 		joined = append(joined, addr)
 	}
 
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	if *stubborn {
+		signal.Ignore(os.Interrupt, syscall.SIGTERM)
+	} else {
+		var stop context.CancelFunc
+		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
+	}
 	if os.Getpid() == 1 {
 		go reap(ctx)
 	}

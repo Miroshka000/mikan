@@ -242,6 +242,9 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked
+      # Addons v3 on a stand-in Docker, nftables and systemd (installer/test-lib/fakes.sh). Before the
+      # updater's, which leaves units of mikan's in the runner's own systemd.
+      - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-addons.sh
       # The updater takes its lock in /run, as on a server: the stand runs as root.
       - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-upgrade.sh
       # The one-line install against a stand-in GitHub: the release index and its fallback.
@@ -287,8 +290,49 @@ jobs:
           name: mikan-${{ matrix.arch }}
           path: dist/mikan-${{ matrix.arch }}
 
-  publish:
+  # The addons' network (test/addons-net) with what is to be published: the image by its digest and
+  # the installer of this run. The passes are ci.yml's.
+  addons-net:
     needs: [image, installer]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mikan-x86_64
+          path: dist
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: The programs of the stand
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          sh test/addons-net/run.sh --build "$RUNNER_TEMP/netstand"
+          cp dist/mikan-x86_64 "$RUNNER_TEMP/netstand/mikan"
+          sudo apt-get update && sudo apt-get install -y nftables ufw jq
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mikan@$DIGEST"
+          docker pull "$image"
+          docker tag "$image" mikan:release
+      - name: The network of the addons
+        run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:release
+      - name: The same under ufw that lets nothing in
+        run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:release --ufw
+
+  publish:
+    needs: [image, installer, addons-net]
     runs-on: ubuntu-24.04
     # The job that signs: the release key is the environment's secret (see the top).
     environment: release

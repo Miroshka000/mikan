@@ -43,7 +43,7 @@ pub struct Secret {
 }
 
 /// The containers' user (compose.yaml) and PostgreSQL's in its Alpine image.
-const APP_UID: u32 = 65532;
+pub const APP_UID: u32 = 65532;
 const POSTGRES_UID: u32 = 70;
 
 pub const SECRET_KEYS: [Secret; 4] = [

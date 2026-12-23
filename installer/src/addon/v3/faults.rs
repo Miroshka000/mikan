@@ -8,9 +8,15 @@ use anyhow::{Result, bail};
 pub(super) struct Faults(Vec<String>);
 
 impl Faults {
-    /// What a step gave; the error of one that failed is kept.
+    /// What a step gave; the error of one that failed is kept, and told once when several fail of it.
     pub(super) fn take<T>(&mut self, step: Result<T>) -> Option<T> {
-        step.map_err(|e| self.0.push(format!("{e:#}"))).ok()
+        step.map_err(|e| self.keep(format!("{e:#}"))).ok()
+    }
+
+    fn keep(&mut self, fault: String) {
+        if !self.0.contains(&fault) {
+            self.0.push(fault);
+        }
     }
 
     /// The errors of all of them as one.

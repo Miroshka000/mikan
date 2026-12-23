@@ -16,10 +16,11 @@
 //	probe fork    [-max N]
 //	probe system
 //	probe stat    PATH…
-//	probe listen  [-tcp ADDR]… [-udp ADDR]… [-group IP]…
+//	probe listen  [-tcp ADDR]… [-udp ADDR]… [-group IP]… [-stubborn]
 //
 // probe CHECK -h names a check's flags. What a check prints and the status it ends with are
-// package report's; listen runs until SIGTERM, the rest until they have their answer.
+// package report's; listen runs until SIGTERM, with -stubborn until it is killed, and the rest until
+// they have their answer.
 //
 // The addon's image holds nothing but this binary, so it is linked statically, and with the C
 // library in it: one of the ways of dns is getaddrinfo.

@@ -1,0 +1,505 @@
+//! The switch of addons v3 on a server (MIKAN_ADDONS_V3), and all that comes and goes with it. Both
+//! ways are made of steps that find what is there already, so either may be run again: after an
+//! error, or to put back what is gone.
+//!
+//!   on    this server has all it takes, else nothing is changed
+//!         the settings: the subnet, two ports, the key of the addons' secrets
+//!         the tables of nftables, then the bridge they are for, then ufw's doors
+//!         config.json and compose.yaml, which has the egress proxy from now on
+//!         the panel and the proxy, where the panel runs; a server that is stopped stays so
+//!         the units, last: they run commands that go by all of this
+//!
+//!   off   the units first: the watch and the health check put back what is gone
+//!         the containers, then the proxy: nothing runs without the tables that hold it
+//!         the tables, the bridge, the doors
+//!         config.json and compose.yaml, and the panel
+//!
+//! The subnet, the ports and the key stay in the settings, and the marks of the stops where they
+//! are: switched on again, the server is the one it was.
+
+use std::path::Path;
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+
+use super::engine::cli::Docker;
+use super::faults::Faults;
+use super::nft::{self, Tables};
+use super::stops::Marks;
+use super::{Net, Subnet, bridge, resume, support};
+use crate::DIR;
+use crate::addon::firewall::{Door, sync_doors};
+use crate::addon::r#gen::{BRIDGE_NAME, BRIDGE_SUBNET};
+use crate::config::{ADDONS_PORT, ADDONS_SUBNET, ADDONS_V3, Config, EGRESS_PORT, Kind};
+use crate::docker::{self, EGRESS_SERVICE, Service};
+use crate::host::{self, addon_units};
+use crate::lock::{self, Wait};
+use crate::nft::Nft;
+use crate::{setup, signals};
+
+/// The panel's service in compose.yaml.
+const PANEL_SERVICE: &str = "panel";
+
+/// How long the panel may take to answer after its container is made anew.
+const PANEL_START: Duration = Duration::from_secs(90);
+
+/// How long Docker may take to end the egress proxy, which writes its journal first.
+const PROXY_STOP: Duration = Duration::from_secs(60);
+
+/// `mikan addon v3 on`.
+pub fn switch_on(say: &mut dyn FnMut(&str)) -> Result<()> {
+    let _lock = lock::acquire(Wait::Block, say)?;
+    let mut config = current()?;
+    let _critical = signals::critical();
+    enable(&mut config, None, say)?;
+    crate::addon::touch(say);
+    say("Addons of protocol 3 are on.");
+    Ok(())
+}
+
+/// `mikan addon v3 off`.
+pub fn switch_off(say: &mut dyn FnMut(&str)) -> Result<()> {
+    let _lock = lock::acquire(Wait::Block, say)?;
+    let mut config = current()?;
+    let _critical = signals::critical();
+    let off = disable(&mut config, say);
+    crate::addon::touch(say);
+    off?;
+    say("Addons of protocol 3 are off.");
+    Ok(())
+}
+
+/// The settings of this server, read under the lock. Those of an older mikan are its update's to
+/// move: until then .env is what counts, and this release's compose.yaml is not for its database.
+fn current() -> Result<Config> {
+    let config = Config::load(DIR)?;
+    if config.legacy() || (config.kind() != Kind::Node && config.get("MIKAN_DATABASE_URL").is_none()) {
+        bail!("this server still has the settings of an older mikan: run mikan update first");
+    }
+    Ok(config)
+}
+
+/// Switches addons v3 on in config and on this server. config is the caller's, who has read it under
+/// the shared lock and holds that: nothing is read from the disk, and what is chosen here is in
+/// config as well. port_hint is the port the panel's listener gets if it is free, one that programs of
+/// the admin's know from before. What this host can do is told the panel by addon::touch, afterwards.
+pub fn enable(config: &mut Config, port_hint: Option<u16>, say: &mut dyn FnMut(&str)) -> Result<()> {
+    enable_on(&mut Here, config, port_hint, say)
+}
+
+/// Switches addons v3 off, whether they are on or were switched on in part. What cannot be taken away
+/// is in the error; the switch is off all the same, unless something may still run.
+pub fn disable(config: &mut Config, say: &mut dyn FnMut(&str)) -> Result<()> {
+    disable_on(&mut Here, config, say)
+}
+
+/// What is changed on a server, a step each; a test has a server of its own.
+trait Site {
+    /// Fails, with the reason, where addons v3 cannot run.
+    fn check(&mut self) -> Result<()>;
+    fn free_port(&mut self) -> u16;
+    fn is_free(&mut self, port: u16) -> bool;
+    fn choose_subnet(&mut self, wanted: Subnet, say: &mut dyn FnMut(&str)) -> Result<Subnet>;
+
+    fn put_tables(&mut self, net: &Net) -> Result<()>;
+    fn put_bridge(&mut self, net: &Net) -> Result<()>;
+    fn put_units(&mut self) -> Result<()>;
+
+    fn remove_units(&mut self) -> Result<()>;
+    fn remove_containers(&mut self) -> Result<()>;
+    fn remove_proxy(&mut self) -> Result<()>;
+    fn remove_tables(&mut self) -> Result<()>;
+    fn remove_bridge(&mut self) -> Result<()>;
+
+    fn set_doors(&mut self, doors: &[Door], say: &mut dyn FnMut(&str));
+    /// Writes the settings, and the compose.yaml that is made of them.
+    fn write(&mut self, config: &Config) -> Result<()>;
+    /// Has the services that run and read those settings run by them.
+    fn restart(&mut self, proxy: bool) -> Result<()>;
+}
+
+fn enable_on(site: &mut dyn Site, config: &mut Config, port_hint: Option<u16>, say: &mut dyn FnMut(&str)) -> Result<()> {
+    need_panel(config)?;
+    site.check()?;
+    config.set(ADDONS_V3, "on")?;
+    choose_ports(site, config, port_hint)?;
+    let wanted = Subnet::parse(config.get(ADDONS_SUBNET).unwrap_or(BRIDGE_SUBNET))?;
+    config.set(ADDONS_SUBNET, &site.choose_subnet(wanted, say)?.to_string())?;
+    setup::addon_master_key_env(config)?;
+    let net = Net::from_config(config)?;
+
+    site.put_tables(&net)?;
+    site.put_bridge(&net)?;
+    if has_ufw(config) {
+        site.set_doors(&net.doors(), say);
+    }
+    site.write(config)?;
+    site.restart(true)?;
+    site.put_units().context("the units of addons v3")
+}
+
+fn disable_on(site: &mut dyn Site, config: &mut Config, say: &mut dyn FnMut(&str)) -> Result<()> {
+    need_panel(config)?;
+    // Each of these holds the next, and the tables hold what runs: after an error all the rest stays.
+    site.remove_units().context("the units of addons v3")?;
+    site.remove_containers()?;
+    site.remove_proxy().context("the egress proxy")?;
+
+    let mut faults = Faults::default();
+    faults.take(site.remove_tables());
+    faults.take(site.remove_bridge());
+    if has_ufw(config) {
+        site.set_doors(&[], say);
+    }
+    config.remove(ADDONS_V3);
+    if faults.take(site.write(config)).is_some() {
+        faults.take(site.restart(false));
+    }
+    faults.settle()
+}
+
+fn need_panel(config: &Config) -> Result<()> {
+    if config.kind() == Kind::Node {
+        bail!("this server is a node: addons run on the server of its panel");
+    }
+    Ok(())
+}
+
+/// Whether ufw is mikan's to change, as ops::Install::ufw.
+fn has_ufw(config: &Config) -> bool {
+    config.get("MIKAN_UFW") != Some("0")
+}
+
+/// Gives the listener and the proxy a port each, where the settings have none yet: those that are
+/// there are known to the addons that run.
+fn choose_ports(site: &mut dyn Site, config: &mut Config, hint: Option<u16>) -> Result<()> {
+    if config.get(ADDONS_PORT).is_none() {
+        let hinted = hint.filter(|port| !is_ours(config, *port) && site.is_free(*port));
+        let port = hinted.unwrap_or_else(|| draw_port(site, config));
+        config.set(ADDONS_PORT, &port.to_string())?;
+    }
+    if config.get(EGRESS_PORT).is_none() {
+        let port = draw_port(site, config);
+        config.set(EGRESS_PORT, &port.to_string())?;
+    }
+    Ok(())
+}
+
+fn draw_port(site: &mut dyn Site, config: &Config) -> u16 {
+    loop {
+        let port = site.free_port();
+        if !is_ours(config, port) {
+            return port;
+        }
+    }
+}
+
+/// Whether the settings give the port to something, which may not listen at the moment: the panel is
+/// stopped while it is updated.
+fn is_ours(config: &Config, port: u16) -> bool {
+    let port = port.to_string();
+    ["PANEL_PORT", ADDONS_PORT, EGRESS_PORT].iter().any(|key| config.get(key) == Some(port.as_str()))
+}
+
+/// The services to bring up on new settings: the panel, and the proxy beside it, where the panel
+/// runs; without a panel the proxy alone, where that runs. Nothing that is stopped is started.
+fn to_restart(services: &[Service], proxy: bool) -> Vec<&'static str> {
+    let runs =
+        |name: &str| services.iter().any(|service| service.name == name && matches!(service.state.as_str(), "running" | "restarting"));
+    let panel = runs(PANEL_SERVICE);
+    let mut names = Vec::new();
+    if panel {
+        names.push(PANEL_SERVICE);
+    }
+    if proxy && (panel || runs(EGRESS_SERVICE)) {
+        names.push(EGRESS_SERVICE);
+    }
+    names
+}
+
+/// This server.
+struct Here;
+
+impl Site for Here {
+    fn check(&mut self) -> Result<()> {
+        let missing: Vec<String> = addon_units::commands().into_iter().filter(|command| !crate::takes_command(command)).collect();
+        if !missing.is_empty() {
+            bail!("this mikan does not run addons v3 yet, it has no command {}", missing.join(", "));
+        }
+        host::need_systemd().context("addons v3 are watched over by units of systemd")?;
+        support::nftables(&mut Nft)?;
+        if !support::seccomp(&support::security_options()?)? {
+            bail!("Docker runs containers without seccomp here: nothing would limit what an addon asks of the kernel (mikan doctor)");
+        }
+        Ok(())
+    }
+
+    fn free_port(&mut self) -> u16 {
+        setup::free_port()
+    }
+
+    fn is_free(&mut self, port: u16) -> bool {
+        crate::addon::port_ok(&port.to_string()) && crate::system::free_tcp_port([port]).is_some()
+    }
+
+    fn choose_subnet(&mut self, wanted: Subnet, say: &mut dyn FnMut(&str)) -> Result<Subnet> {
+        bridge::choose_subnet(wanted, say)
+    }
+
+    /// All of them anew: those that are there may be of other settings, or of the mikan before.
+    fn put_tables(&mut self, net: &Net) -> Result<()> {
+        Tables::here(net).ensure(&mut Marks::here(&mut Nft))
+    }
+
+    fn put_bridge(&mut self, net: &Net) -> Result<()> {
+        bridge::ensure(net)
+    }
+
+    fn put_units(&mut self) -> Result<()> {
+        host::install_v3_units()
+    }
+
+    fn remove_units(&mut self) -> Result<()> {
+        host::remove_v3_units()
+    }
+
+    fn remove_containers(&mut self) -> Result<()> {
+        resume::take_down(&Docker::default())
+    }
+
+    fn remove_proxy(&mut self) -> Result<()> {
+        docker::remove_service(EGRESS_SERVICE, PROXY_STOP)
+    }
+
+    fn remove_tables(&mut self) -> Result<()> {
+        nft::remove(&mut Marks::here(&mut Nft))
+    }
+
+    fn remove_bridge(&mut self) -> Result<()> {
+        bridge::remove()
+    }
+
+    fn set_doors(&mut self, doors: &[Door], say: &mut dyn FnMut(&str)) {
+        sync_doors(BRIDGE_NAME, doors, say);
+    }
+
+    fn write(&mut self, config: &Config) -> Result<()> {
+        docker::ensure_compose(Path::new(DIR), config).map(drop)
+    }
+
+    fn restart(&mut self, proxy: bool) -> Result<()> {
+        let names = to_restart(&docker::services()?, proxy);
+        if names.is_empty() {
+            return Ok(());
+        }
+        docker::compose_run(&[&["up", "-d", "--no-deps"][..], &names].concat())?;
+        if names.contains(&PANEL_SERVICE) {
+            setup::wait_ready(None, PANEL_START)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+
+    use anyhow::anyhow;
+
+    use super::*;
+    use crate::config::ADDON_MASTER_KEY;
+
+    /// A server that notes the steps and does none; the one called fails says so.
+    #[derive(Default)]
+    struct Noting {
+        steps: Vec<String>,
+        fails: Option<&'static str>,
+        /// The ports free_port gives, one after another.
+        ports: VecDeque<u16>,
+        /// The only port is_free finds free.
+        free: Option<u16>,
+        /// The subnet that is free, when the one wanted is not.
+        subnet: Option<&'static str>,
+        /// The settings that were written last.
+        written: Option<String>,
+    }
+
+    impl Noting {
+        fn new() -> Self {
+            Self { ports: [2053, 41990, 41990, 41991].into(), ..Self::default() }
+        }
+
+        fn step(&mut self, step: impl Into<String>) -> Result<()> {
+            let step = step.into();
+            let fails = self.fails.is_some_and(|name| step.starts_with(name));
+            self.steps.push(step);
+            if fails { Err(anyhow!("it failed")) } else { Ok(()) }
+        }
+
+        fn taken(&mut self) -> Vec<String> {
+            std::mem::take(&mut self.steps)
+        }
+    }
+
+    impl Site for Noting {
+        fn check(&mut self) -> Result<()> {
+            self.step("check")
+        }
+        fn free_port(&mut self) -> u16 {
+            self.ports.pop_front().expect("a port")
+        }
+        fn is_free(&mut self, port: u16) -> bool {
+            self.free == Some(port)
+        }
+        fn choose_subnet(&mut self, wanted: Subnet, _: &mut dyn FnMut(&str)) -> Result<Subnet> {
+            self.subnet.map_or(Ok(wanted), Subnet::parse)
+        }
+        fn put_tables(&mut self, net: &Net) -> Result<()> {
+            self.step(format!("tables {}", net.subnet))
+        }
+        fn put_bridge(&mut self, net: &Net) -> Result<()> {
+            self.step(format!("bridge {}", net.subnet))
+        }
+        fn put_units(&mut self) -> Result<()> {
+            self.step("units")
+        }
+        fn remove_units(&mut self) -> Result<()> {
+            self.step("no units")
+        }
+        fn remove_containers(&mut self) -> Result<()> {
+            self.step("no containers")
+        }
+        fn remove_proxy(&mut self) -> Result<()> {
+            self.step("no proxy")
+        }
+        fn remove_tables(&mut self) -> Result<()> {
+            self.step("no tables")
+        }
+        fn remove_bridge(&mut self) -> Result<()> {
+            self.step("no bridge")
+        }
+        fn set_doors(&mut self, doors: &[Door], _: &mut dyn FnMut(&str)) {
+            let ports: Vec<String> = doors.iter().map(|door| door.port.to_string()).collect();
+            self.steps.push(format!("doors {}", ports.join(" ")));
+        }
+        fn write(&mut self, config: &Config) -> Result<()> {
+            self.written = Some(config.to_env_text()?);
+            self.step(format!("write {}", config.get(ADDONS_V3).unwrap_or("off")))
+        }
+        fn restart(&mut self, proxy: bool) -> Result<()> {
+            self.step(if proxy { "restart with the proxy" } else { "restart" })
+        }
+    }
+
+    fn panel(more: &str) -> Config {
+        Config::from_env_text("unused", &format!("PANEL_PORT=2053\n{more}")).unwrap()
+    }
+
+    fn on(site: &mut Noting, config: &mut Config) -> Result<()> {
+        enable_on(site, config, None, &mut |_| {})
+    }
+
+    const ON: [&str; 8] =
+        ["check", "tables 172.30.0.0/24", "bridge 172.30.0.0/24", "doors 41990 41991", "write on", "restart with the proxy", "units", ""];
+
+    // The bridge is never there without its tables, the settings are whole when they are written, and
+    // the units come when all they go by is there. A second run changes no setting.
+    #[test]
+    fn the_switch_goes_on_in_order_and_again_with_the_same_settings() {
+        let (mut site, mut config) = (Noting::new(), panel(""));
+        on(&mut site, &mut config).unwrap();
+        assert_eq!(site.taken(), ON[..7]);
+        assert_eq!((config.get(ADDONS_PORT), config.get(EGRESS_PORT)), (Some("41990"), Some("41991")), "not the panel's, and two");
+        assert_eq!((config.get(ADDONS_SUBNET), config.get(ADDON_MASTER_KEY).map(str::len)), (Some("172.30.0.0/24"), Some(64)));
+        let settings = config.to_env_text().unwrap();
+        assert_eq!(site.written.as_ref(), Some(&settings));
+        on(&mut site, &mut config).unwrap();
+        assert_eq!(site.taken(), ON[..7]);
+        assert_eq!(config.to_env_text().unwrap(), settings);
+    }
+
+    // Whatever step fails, none after it is made, and the next run makes them all.
+    #[test]
+    fn a_switch_that_failed_half_way_goes_on_the_next_time() {
+        for (at, fails) in ON.iter().enumerate().take(7).filter(|(_, step)| !step.starts_with("doors")) {
+            let (mut site, mut config) = (Noting::new(), panel(""));
+            site.fails = Some(fails);
+            assert!(on(&mut site, &mut config).is_err(), "{fails}");
+            assert_eq!(site.taken(), ON[..=at], "{fails}");
+            site.fails = None;
+            // The next command reads what was written, or the settings of before.
+            let mut config = panel(&site.written.clone().unwrap_or_default());
+            site.ports = Noting::new().ports;
+            on(&mut site, &mut config).unwrap();
+            assert_eq!(site.taken(), ON[..7], "{fails}");
+        }
+        let (mut site, mut node) = (Noting::new(), panel("MIKAN_MODE=node\n"));
+        assert!(on(&mut site, &mut node).is_err() && disable_on(&mut site, &mut node, &mut |_| {}).is_err());
+        assert!(site.steps.is_empty(), "a node has no addons: {:?}", site.steps);
+    }
+
+    #[test]
+    fn the_listener_keeps_a_port_that_is_known_and_the_bridge_goes_where_there_is_room() {
+        for (hint, free, port) in [(45000, 45000, "45000"), (45000, 1, "41990"), (2053, 2053, "41990")] {
+            let mut site = Noting { free: Some(free), subnet: Some("10.9.0.0/24"), ..Noting::new() };
+            let mut config = panel("");
+            enable_on(&mut site, &mut config, Some(hint), &mut |_| {}).unwrap();
+            assert_eq!(config.get(ADDONS_PORT), Some(port), "{hint}");
+            assert_eq!(config.get(ADDONS_SUBNET), Some("10.9.0.0/24"));
+            assert!(site.steps.contains(&"tables 10.9.0.0/24".to_owned()));
+        }
+    }
+
+    // The containers go before the tables that hold them, the watch before what it would put back. It
+    // does the same where the switch went on in part or never did, and keeps the key for the next time.
+    #[test]
+    fn the_switch_goes_off_in_order_whatever_was_on() {
+        let off = ["no units", "no containers", "no proxy", "no tables", "no bridge", "doors ", "write off", "restart"];
+        let mut site = Noting::new();
+        let mut config = panel("");
+        on(&mut site, &mut config).unwrap();
+        site.taken();
+        for _ in 0..2 {
+            disable_on(&mut site, &mut config, &mut |_| {}).unwrap();
+            assert_eq!(site.taken(), off);
+            assert!(config.get(ADDONS_V3).is_none() && config.get(ADDON_MASTER_KEY).is_some());
+        }
+        // While something may run it stays held and watched for by whoever switches again.
+        for (at, fails) in off.iter().enumerate().take(3) {
+            site.fails = Some(fails);
+            config.set(ADDONS_V3, "on").unwrap();
+            assert!(disable_on(&mut site, &mut config, &mut |_| {}).is_err());
+            assert_eq!(site.taken(), off[..=at]);
+            assert_eq!(config.get(ADDONS_V3), Some("on"), "{fails}");
+        }
+        // A table or a bridge that does not go is told, and the switch is off.
+        for fails in ["no tables", "no bridge"] {
+            site.fails = Some(fails);
+            assert!(disable_on(&mut site, &mut config, &mut |_| {}).is_err());
+            assert_eq!(site.taken(), off);
+        }
+    }
+
+    #[test]
+    fn ufw_that_is_not_mikans_is_left_alone() {
+        let (mut site, mut config) = (Noting::new(), panel("MIKAN_UFW=0\n"));
+        on(&mut site, &mut config).unwrap();
+        disable_on(&mut site, &mut config, &mut |_| {}).unwrap();
+        assert!(!site.steps.iter().any(|step| step.starts_with("doors")), "{:?}", site.steps);
+    }
+
+    #[test]
+    fn nothing_that_is_stopped_is_started() {
+        let of = |states: &[(&str, &str)], proxy| {
+            let service = |(name, state): &(&str, &str)| Service { name: (*name).into(), state: (*state).into(), ..Service::default() };
+            to_restart(&states.iter().map(service).collect::<Vec<_>>(), proxy)
+        };
+        let running = [("node", "running"), ("panel", "running"), ("postgres", "running")];
+        assert_eq!(of(&running, true), ["panel", "egress"]);
+        assert_eq!(of(&running, false), ["panel"]);
+        assert_eq!(of(&[("panel", "exited"), ("egress", "running")], true), ["egress"], "a stand without a panel");
+        for stopped in [&[][..], &[("node", "running"), ("panel", "exited"), ("egress", "exited")]] {
+            assert!(of(stopped, true).is_empty(), "{stopped:?}");
+        }
+    }
+}

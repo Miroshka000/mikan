@@ -9,18 +9,33 @@
 //! What the parts share:
 //!
 //!   enabled         the switch
+//!   enable          the switch turned on and off, with all that is made for addons v3
 //!   Net, Subnet     the bridge: its subnet, the gateway, the two ports on it, from the settings
 //!   bridge          the same in Docker: made once, and held to what mikan makes at every use
 //!   state           the installations this host keeps, with the other keys of v3 in state.json
 //!   alloc           the address, the user and the epoch of an installation
 //!   creds           its tokens, and the files it reads them from
 //!   want            what the panel wants this host to run
+//!   build           what a build is run by, from its manifest
 //!   image           the image of a container: its size, the room for it, its VOLUMEs
 //!   compose         the compose file of the containers
 //!   engine          Docker, as far as the containers need it
+//!   runner          the steps of a start and of a stop, in their order
+//!   handshake       the panel's word that a build is up
+//!   failure         why a build does not run, as the panel is told it
+//!   apply           want.json made true: starts and their handshakes, the way back, stops, removals
+//!   resume          every container taken down, and brought up again as it was
+//!   rotate, list    mikan addon rotate, and what mikan addon list shows
 //!   nft             the nftables tables that isolate the bridge
 //!   stops           the installations held stopped: their marks, and the drops of the marks
-//!   health          what the host's own check of every minute found, for the panel and mikan doctor
+//!   stop            the emergency stop, which waits for nothing: the panel's, the admin's and the
+//!                   host's own
+//!   guard           the tables put back when they are gone, or no container running
+//!   watch           the guard at work on every change of the ruleset
+//!   health          the host's own check of every minute: the tables, the crashes, health.json
+//!   boot            mikan addon net up: the tables, the bridge and the containers after a boot
+//!   report          the files this host writes for the panel
+//!   features        what this host was seen to do, for the panel (host_features)
 //!   support         what a server has to have for addons v3
 //!   trust           the signed documents
 //!
@@ -28,40 +43,44 @@
 //! narrow one, stops::LOCK. A build is started under the shared one, on the bridge that has just
 //! been held to what mikan makes, and the state is written before the container is: the panel must
 //! know the epoch and the credentials by the first handshake.
-//!
-//!   let net = Net::from_config(&config)?;
-//!   bridge::ensure(&net)?;
-//!   let mut host = state::load(Path::new(DIR), &net)?;
-//!   let place = alloc::assign(&mut host, iid)?;
-//!   let epoch = alloc::next_epoch(&mut host, iid);
-//!   let tokens = Tokens::draw(holder)?;
-//!   let staged = Files::here().stage(iid, &tokens, place.uid)?;
-//!   host.v3.installs.insert(iid.to_owned(), StateInstall { addr: place.addr.to_string(), .. });
-//!   state::save(&mut host)?;
-//!   staged.publish()?;
 
 use crate::config::{ADDONS_V3, Config, Kind};
 
 mod addresses;
 pub mod alloc;
+pub mod apply;
+pub mod boot;
 pub mod bridge;
+mod build;
 pub mod compose;
 pub mod creds;
+pub mod enable;
 pub mod engine;
+mod failure;
 mod faults;
+pub mod features;
 #[cfg(test)]
 pub mod fixture;
+mod guard;
+mod handshake;
 pub mod health;
 pub mod image;
+pub mod list;
 mod net;
 pub mod nft;
+mod report;
+pub mod resume;
+pub mod rotate;
+mod runner;
 mod sound;
 pub mod state;
+pub mod stop;
 pub mod stops;
 mod subnet;
 pub mod support;
 mod trust;
 pub mod want;
+pub mod watch;
 
 pub use addresses::Addresses;
 pub use net::Net;

@@ -134,6 +134,8 @@ pub struct HostFeature {
     pub phase: u8,
     /// The protocol version that defined it.
     pub since: &'static str,
+    /// The names of those without which it means nothing.
+    pub requires: &'static [&'static str],
 }
 
 /// The bounds of a runtime limit in the manifest; ` + "`default`" + ` is what an unset field means.
@@ -162,7 +164,8 @@ func writeRustFeatures(b *bytes.Buffer, f addonspec.HostFeaturesFile) error {
 		}
 		fmt.Fprintf(b, "\n/// %s (%s).\n", feature.Title["en"], strings.Join(feature.Spec, ", "))
 		b.WriteString(rustItems("pub const "+ident+": HostFeature =", "HostFeature {", "}", true,
-			fmt.Sprintf("name: %q", name), fmt.Sprintf("phase: %d", feature.Phase), fmt.Sprintf("since: %q", feature.Since)))
+			fmt.Sprintf("name: %q", name), fmt.Sprintf("phase: %d", feature.Phase), fmt.Sprintf("since: %q", feature.Since),
+			"requires: "+rustStrings(feature.Requires)))
 		idents = append(idents, ident)
 	}
 	if len(idents) == 0 {
@@ -171,6 +174,15 @@ func writeRustFeatures(b *bytes.Buffer, f addonspec.HostFeaturesFile) error {
 	b.WriteString("\n/// Every host feature of the contract.\n")
 	b.WriteString(rustItems("pub const HOST_FEATURES: &[HostFeature] =", "&[", "]", false, idents...))
 	return nil
+}
+
+// rustStrings is a slice of string literals; the names in the contract need no escape of Rust's own.
+func rustStrings(items []string) string {
+	quoted := make([]string, len(items))
+	for i, item := range items {
+		quoted[i] = strconv.Quote(item)
+	}
+	return "&[" + strings.Join(quoted, ", ") + "]"
 }
 
 // rustItems is a constant whose value lists items, laid out as rustfmt does, so cargo fmt

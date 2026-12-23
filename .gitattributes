@@ -13,3 +13,5 @@ sdk/addon-go/uibundle/testdata/** binary
 testdata/addons-v3/chains/** -text
 # Snapshots of the bot's screens (botpanel, TestScreens): -update writes them with LF.
 testdata/addons-v3/bot-golden/** text eol=lf
+# The verdicts on their chains, compared with what the test writes.
+testdata/addons-v3/chains.json text eol=lf

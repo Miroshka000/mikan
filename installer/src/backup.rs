@@ -56,6 +56,17 @@ fn dump_postgres(panel: &Dir) -> Result<()> {
 /// and the node. Anything else in an archive is not a mikan backup.
 const TOP: [&str; 4] = [config::FILE, config::SECRETS, config::LEGACY, "compose.yaml"];
 
+/// What of addons v3 is of the moment, below the panel's directory of addons: the emergency stops
+/// that are asked for, the marks and the health this host tells the panel of, and the handshakes of
+/// the epochs of before. No archive has them, and none that has brings them back.
+const ADDONS_MOMENT: [&str; 5] = [
+    "data/panel/addons/stop",
+    "data/panel/addons/stop.tmp",
+    "data/panel/addons/v3/stops.json",
+    "data/panel/addons/v3/health.json",
+    "data/panel/addons/v3/handshakes",
+];
+
 fn exists(root: &Path, rel: &str) -> bool {
     fs::symlink_metadata(root.join(rel)).is_ok()
 }

@@ -15,10 +15,9 @@
 //!
 //!   let mut nft = Nft;
 //!   let mut marks = Marks::here(&mut nft);
-//!   let stopped = marks.mark_all(&requests);           // docker stop comes next, whatever it says
+//!   let cut_off = marks.cut_off(&requests);            // docker stop comes next, whatever it says
+//!   let told = marks.publish();                        // and does not wait for the disk
 //!   if marks.lift(iid, &want.lift, want_gen)? { .. }   // compose up, and is_stopped after it
-
-#![expect(dead_code, reason = "stops are made and taken off by later parts of step 6 (§19)")]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv4Addr;
@@ -29,14 +28,12 @@ use anyhow::{Context, Result, bail};
 
 use super::faults::Faults;
 use super::nft::{self, Drops};
-use super::state;
-use crate::addon::PANEL_DIR;
+use super::{report, state};
 use crate::addon::r#gen::{FILE_FORMAT, STOPS_FILE, STOPS_MAX_BYTES, Stop, Stops};
 use crate::addon::validate::valid_id;
 use crate::config;
 use crate::lock::{Narrow, acquire_narrow};
 use crate::nft::Firewall;
-use crate::panelfs::Dir;
 
 mod mark;
 mod request;
@@ -78,11 +75,17 @@ impl<'a> Marks<'a> {
         Self { root, lock, fw, changed: BTreeSet::new() }
     }
 
+    /// Where these marks are: the directory of the server.
+    pub fn root(&self) -> &'a Path {
+        self.root
+    }
+
     /// Makes the marks of requests and, with one script, the drops of all of them. Each step is done
     /// whatever became of the others, and the error tells of all that failed: the containers are to
     /// be stopped either way. An installation the state has no address of the bridge for, an
-    /// external one or one this host does not know, gets the mark alone.
-    pub fn mark_all(&mut self, requests: &[Request]) -> Result<()> {
+    /// external one or one this host does not know, gets the mark alone. The marks are there for every
+    /// command, and publish has them on the disk and tells the panel.
+    pub fn cut_off(&mut self, requests: &[Request]) -> Result<()> {
         let mut faults = Faults::default();
         let _held = faults.take(acquire_narrow(self.lock, STOP_WAIT));
         let addresses = faults.take(state::addresses(self.root)).unwrap_or_default();
@@ -97,6 +100,14 @@ impl<'a> Marks<'a> {
                 faults.take(self.note_drops(&addresses));
             }
         }
+        faults.settle()
+    }
+
+    /// cut_off and publish, for who tests what comes after a stop.
+    #[cfg(test)]
+    pub fn mark_all(&mut self, requests: &[Request]) -> Result<()> {
+        let mut faults = Faults::default();
+        faults.take(self.cut_off(requests));
         faults.take(self.publish());
         faults.settle()
     }
@@ -112,6 +123,13 @@ impl<'a> Marks<'a> {
         }
         faults.take(self.publish());
         faults.settle()
+    }
+
+    /// The stops whose marks do not say that the container has stopped: Docker did not do it in time,
+    /// or the command was cut short. That of an external process is always one of them.
+    pub fn unfinished(&self) -> Result<Vec<Request>> {
+        let marks = self.all()?;
+        Ok(marks.iter().filter(|(_, mark)| !mark.container).map(|(iid, mark)| Request::of_mark(iid, mark)).collect())
     }
 
     /// Takes the mark called id off iid for a start that want.json asks for, and says whether
@@ -155,12 +173,12 @@ impl<'a> Marks<'a> {
 
     /// Whether a mark holds iid. It takes no lock. One that does not read holds as any other.
     pub fn is_stopped(&self, iid: &str) -> bool {
-        self.file(iid).map_or(true, |file| mark::read(&file).is_some())
+        held(self.root, iid)
     }
 
-    /// The addresses of the installations that have a mark.
-    pub fn stopped_ips(&self) -> Result<BTreeSet<Ipv4Addr>> {
-        self.dropped(&state::addresses(self.root)?, None)
+    /// The mark that holds iid, for who asks which it is. It takes no lock either.
+    pub fn mark(&self, iid: &str) -> Option<Stop> {
+        mark::read(&self.file(iid).ok()?)
     }
 
     /// Makes the drops what the marks say, in a new table when there is none, and tells the panel
@@ -261,26 +279,27 @@ impl<'a> Marks<'a> {
     }
 
     fn file(&self, iid: &str) -> Result<PathBuf> {
-        if !valid_id(iid) {
-            bail!("{iid:?} is no addon's id");
-        }
-        Ok(self.root.join(MARKS).join(format!("{iid}.json")))
+        file_of(self.root, iid)
     }
 
     /// Writes the marks where the panel reads them, unless they are there already.
     fn show(&self, marks: &BTreeMap<String, Stop>) -> Result<()> {
         let stops = Stops { format: FILE_FORMAT, stops: marks.clone() };
-        let text = serde_json::to_vec_pretty(&stops)?;
-        let (parent, name) = STOPS_FILE.rsplit_once('/').context("stops.json has no directory")?;
-        let absent = "the panel's directory for the addons is not there";
-        Dir::open(self.root, PANEL_DIR, true)?.context(absent)?;
-        let dir = Dir::open(self.root, &format!("{PANEL_DIR}/{parent}"), true)?.context(absent)?;
-        // Whatever lies there instead of the file is the panel's doing, and is written over.
-        if dir.read(name, STOPS_MAX_BYTES).is_ok_and(|there| there.as_ref() == Some(&text)) {
-            return Ok(());
-        }
-        dir.write(name, &text, 0o600)
+        report::write(self.root, STOPS_FILE, STOPS_MAX_BYTES, &serde_json::to_vec_pretty(&stops)?)
     }
+}
+
+/// Marks::is_stopped for the server at root, for who has no Marks: a thread that waits for Docker.
+pub fn held(root: &Path, iid: &str) -> bool {
+    file_of(root, iid).map_or(true, |file| mark::read(&file).is_some())
+}
+
+/// The file of iid's mark on the server at root.
+fn file_of(root: &Path, iid: &str) -> Result<PathBuf> {
+    if !valid_id(iid) {
+        bail!("{iid:?} is no addon's id");
+    }
+    Ok(root.join(MARKS).join(format!("{iid}.json")))
 }
 
 #[cfg(test)]
@@ -292,9 +311,9 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::addon::ROOT_STATE;
     use crate::addon::r#gen::{StopRequest, StoppedBy};
     use crate::addon::v3::fixture;
+    use crate::addon::{PANEL_DIR, ROOT_STATE};
     use crate::nft::fake::Kernel;
     use crate::testdir::file;
 
@@ -384,7 +403,6 @@ mod tests {
         assert_eq!((bot.by, bot.id.len(), bot.req.as_str(), bot.req_at, bot.nft), (StoppedBy::Cli, 32, "", 0, false));
         server.marks(|marks| {
             assert!(marks.is_stopped("crm") && marks.is_stopped("own-bot") && marks.is_stopped("nobody") && !marks.is_stopped("mailer"));
-            assert_eq!(marks.stopped_ips().unwrap(), [Ipv4Addr::new(172, 30, 0, 4), Ipv4Addr::new(172, 30, 0, 9)].into());
         });
         // a stop of an external one alone asks nft for nothing
         server.stop(&[Request::of_admin("own-bot").unwrap()]).unwrap();
@@ -455,6 +473,31 @@ mod tests {
         server.stop(&[asked("crm", "r4", 4000)]).unwrap();
         server.marks(|marks| marks.note_stopped(&[asked("crm", "r1", 1000)])).unwrap();
         assert!(!server.stops()["crm"].container);
+    }
+
+    // What the marks do not know to be over is there to be done again, by whatever stop made the mark;
+    // it is noted by that then, unless a later one has made the mark its own.
+    #[test]
+    fn a_stop_is_unfinished_until_its_container_is_noted() {
+        let server = Server::new("unfinished");
+        let unfinished = || server.marks(|marks| marks.unfinished()).unwrap();
+        assert!(unfinished().is_empty(), "no mark is no stop");
+        let admins = Request::of_admin("mailer").unwrap();
+        server.stop(&[asked("crm", "r1", 1000), admins.clone(), Request::of_admin("own-bot").unwrap()]).unwrap();
+        server.stop(&[asked("crm", "r2", 2000)]).unwrap();
+        let named = |requests: &[Request]| requests.iter().map(|request| request.iid().to_owned()).collect::<Vec<_>>();
+        assert_eq!(named(&unfinished()), ["crm", "mailer", "own-bot"]);
+        let again = unfinished();
+        server.stop(&[Request::of_admin("mailer").unwrap()]).unwrap();
+        server.marks(|marks| marks.note_stopped(&again[..2])).unwrap();
+        assert_eq!(named(&unfinished()), ["mailer", "own-bot"], "mailer has another stop since");
+        server.marks(|marks| marks.note_stopped(&marks.unfinished().unwrap()[..1])).unwrap();
+        assert_eq!(named(&unfinished()), ["own-bot"]);
+        // a mark that does not read is that of a stop nobody knows the end of
+        file(&server.root, &format!("{MARKS}/future.json"), "{");
+        assert_eq!(named(&unfinished()), ["future", "own-bot"]);
+        server.marks(|marks| marks.note_stopped(&marks.unfinished().unwrap())).unwrap();
+        assert!(server.stops()["future"].container);
     }
 
     // Without nft, or with a state that does not read, the marks are made all the same, and the

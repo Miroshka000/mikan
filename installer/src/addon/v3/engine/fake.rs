@@ -19,9 +19,11 @@ pub struct FakeEngine {
     images: Mutex<BTreeMap<String, Vec<String>>>,
     /// What disk_free answers, one after another; the last answer stays.
     disk: Mutex<VecDeque<u64>>,
-    /// The error of the calls that fail, by the method's name.
+    /// The error of the calls that fail, by the method's name or by the whole line in calls.
     failures: BTreeMap<&'static str, &'static str>,
     calls: Mutex<Vec<String>>,
+    /// What goes on while a call is made, by its line in calls.
+    during: Box<dyn Fn(&str) + Send + Sync>,
 }
 
 impl Default for FakeEngine {
@@ -33,6 +35,7 @@ impl Default for FakeEngine {
             disk: Mutex::new([1 << 40].into()),
             failures: BTreeMap::new(),
             calls: Mutex::default(),
+            during: Box::new(|_| {}),
         }
     }
 }
@@ -48,9 +51,15 @@ impl FakeEngine {
         self
     }
 
+    /// call is a method, or one on a container: "stop crm".
     pub fn failing(mut self, call: &'static str, error: &'static str) -> Self {
         self.failures.insert(call, error);
         self
+    }
+
+    /// Has the test look at its server in the middle of every call, or keep Docker at it.
+    pub fn during(self, look: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        Self { during: Box::new(look), ..self }
     }
 
     /// Every image of the registry is here already.
@@ -64,8 +73,11 @@ impl FakeEngine {
     }
 
     fn call(&self, method: &'static str, of: &dyn std::fmt::Display) -> Result<()> {
-        self.calls.lock().unwrap().push(format!("{method} {of}").trim_end().to_owned());
-        self.failures.get(method).map_or(Ok(()), |error| Err(anyhow!(*error)))
+        let call = format!("{method} {of}").trim_end().to_owned();
+        self.calls.lock().unwrap().push(call.clone());
+        (self.during)(&call);
+        let failure = self.failures.get(method).or_else(|| self.failures.get(call.as_str()));
+        failure.map_or(Ok(()), |error| Err(anyhow!(*error)))
     }
 }
 
