@@ -35,7 +35,7 @@ type BulkFilter struct {
 	Query  string `json:"q,omitempty" maxLength:"100" doc:"Оператору поддержки без показа подписчиков закрыт: 403 support_denied"`
 	Folder string `json:"folder,omitempty" maxLength:"20" default:"all" doc:"all — любая; none — вне папок; число — id папки"`
 	Group  string `json:"group,omitempty" maxLength:"20" default:"all" doc:"all — любая; none — ни в какой группе; число — id группы (своей или тарифа)"`
-	Source string `json:"source,omitempty" enum:"all,admin,bot,web,trial,free,import" default:"all"`
+	Source string `json:"source,omitempty" enum:"all,admin,bot,web,trial,free,addon,import" default:"all"`
 	Hidden string `json:"hidden,omitempty" enum:"hide,show,only" default:"show" doc:"Как у списка: по умолчанию вместе со скрытыми"`
 }
 

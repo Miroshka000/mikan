@@ -48,6 +48,8 @@ func (h *handlers) readTexts(ctx context.Context, v *SettingsView) error {
 	get(settings.KeySubTitle, &v.SubTitle)
 	get(settings.KeyAnnounce, &v.Announce)
 	get(settings.KeyAnnounceURL, &v.AnnounceURL)
+	get(settings.KeySubMoveHost, &v.SubMoveHost)
+	get(settings.KeySubFallbackHost, &v.SubFallbackHost)
 	get(settings.KeyBrandAccent, &v.BrandAccent)
 	get(settings.KeyBrandLogo, &v.BrandLogoURL)
 	get(settings.KeyHappRouting, &v.HappRouting)
@@ -222,6 +224,7 @@ func (h *handlers) readCertificates(ctx context.Context, v *SettingsView) error 
 		st := h.d.AddonsCert()
 		v.AddonsCertificate = &st
 	}
+	v.AddonsDomainReady = h.d.AddonsDomainReady != nil && h.d.AddonsDomainReady()
 	var err error
 	if v.ACMECA, err = acme.ChosenCA(ctx, h.d.Settings); err != nil {
 		return err

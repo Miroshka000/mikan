@@ -42,7 +42,7 @@ func TestMaintainCutsWhatOnlyGrows(t *testing.T) {
 		}
 	}
 	for _, age := range []time.Duration{200 * 24 * time.Hour, 181 * 24 * time.Hour, 179 * 24 * time.Hour, time.Hour} {
-		if err := h.st.Q.InsertAudit(ctx, db.InsertAuditParams{Ts: h.now.Add(-age).Unix(), Action: "test"}); err != nil {
+		if _, err := h.st.Q.InsertAudit(ctx, db.InsertAuditParams{Ts: h.now.Add(-age).Unix(), Action: "test"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -76,8 +76,8 @@ func TestMaintainSweepsAddonsV3(t *testing.T) {
 	}
 	exec(`INSERT INTO addon_manifests (sha256, body, ref, version, created_at)
 		VALUES (encode(sha256('{}'::bytea), 'hex'), '{}', 'local/inst1', '1.0.0', 1)`)
-	exec(`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, manifest_sha256, source_kind, state, epoch, created_at, updated_at)
-		VALUES ('inst1', 'local/inst1', 'local', 3, '1.0.0', 'sha256:build', encode(sha256('{}'::bytea), 'hex'), 'local', 'running', 2, 1, 1)`)
+	exec(`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
+		VALUES ('inst1', 'local/inst1', 'local', 3, '1.0.0', 'sha256:build', encode(sha256('{}'::bytea), 'hex'), 'local', 'running', 1, 1)`)
 	// Each row carries its label in a text column: the key, the scope, the digest, the account,
 	// the object.
 	const (
@@ -128,6 +128,37 @@ func TestMaintainSweepsAddonsV3(t *testing.T) {
 		if (n == 1) != r.stays {
 			t.Errorf("%s: %d rows after the housekeeping, want it to stay: %v", r.label, n, r.stays)
 		}
+	}
+}
+
+// The housekeeping forgets what addons leave whatever protocol they speak: values past their term,
+// updates of the bot no addon took for a day, events older than a week; and it marks how far
+// the feed is gone, for the addons of v3 that fell behind.
+func TestMaintainForgetsWhatAddonsLeave(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := h.st.DB.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	day := 24 * time.Hour
+	exec(`INSERT INTO addon_kv (addon_id, key, value, version, updated_at, expires_at)
+		VALUES ('a', 'past', '', 1, 1, $1), ('a', 'live', '', 1, 1, $1 + 1), ('a', 'kept', '', 1, 1, NULL)`, h.now.Unix())
+	exec(`INSERT INTO addon_updates (update_id, body, created_at) VALUES (1, '{}', $1), (2, '{}', $2)`, h.now.Add(-25*time.Hour).Unix(), h.now.Add(-23*time.Hour).Unix())
+	exec(`INSERT INTO addon_events (type, data, created_at) VALUES ('node.up', '{}', $1), ('node.up', '{}', $2)`, h.now.Add(-8*day).Unix(), h.now.Add(-6*day).Unix())
+
+	h.p.maintain(ctx)
+
+	var got string
+	if err := h.st.DB.QueryRowContext(ctx, `SELECT concat_ws(' ', (SELECT string_agg(key, ',' ORDER BY key) FROM addon_kv),
+		(SELECT string_agg(update_id::TEXT, ',') FROM addon_updates), (SELECT count(*) FROM addon_events),
+		(SELECT min(id) FROM addon_events) - (SELECT pruned_upto FROM addon_feed_state))`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "kept,live 2 1 1"; got != want {
+		t.Errorf("the housekeeping leaves %q, want %q: the values, the updates, the events, and how far past the mark they begin", got, want)
 	}
 }
 
@@ -186,7 +217,7 @@ func TestMaintainMovesTheLifecycleOn(t *testing.T) {
 func TestAuditJournalOverHTTP(t *testing.T) {
 	k := newKeyHarness(t)
 	for i := 0; i < 5; i++ {
-		if err := k.st.Q.InsertAudit(context.Background(), db.InsertAuditParams{Ts: k.now.Unix() + int64(i), Action: "test." + strconv.Itoa(i)}); err != nil {
+		if _, err := k.st.Q.InsertAudit(context.Background(), db.InsertAuditParams{Ts: k.now.Unix() + int64(i), Action: "test." + strconv.Itoa(i)}); err != nil {
 			t.Fatal(err)
 		}
 	}

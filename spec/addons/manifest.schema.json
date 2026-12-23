@@ -3,7 +3,7 @@
   "$id": "https://getmikan.dev/spec/addons/3/manifest.schema.json",
   "title": "Mikan addon manifest v3",
   "description": "mikan.addon.json (§3). Signed as a detached mikan.addon.json.sig: Ed25519 over the file bytes as they are, prefixed by the context line \"mikan addon manifest v3\\n\", with the key in publisher.key (§2.3). The signature is not a field of the manifest: the bytes it covers must not change after signing. At most 64 KiB; strict parse: unknown fields, repeated keys and text after the JSON are rejected.",
-  "$comment": "Rules JSON Schema cannot hold and the panel checks in code: ref's ns equals publisher.ns; reserved ns (getmikan, mikan, core, local, legacy, x) by tier; source required for verified; why required for sens and crit grants (danger from scopes.yaml); '*.' egress masks and ov-only scopes by tier; secret hosts within egress or a setting with x-mikan-egress; x-mikan-egress and x-mikan-links only on a string field of format url or host or on an array whose items are such; scope, selector, fields and limits against scopes.yaml and budgets.yaml; one permission a scope (a repeated scope is refused); unknown contributes key without optional -> 409 panel_outdated (§3.4). publisher and the signature are required of every manifest but an unsigned local one, whose ref is local/<name> (§2.5); a signed local manifest is verified like any other and its ns is not reserved. engines.addon-api is a conjunction of comparisons over 3.N or 3.N.P: a lower bound above the panel's addon-api -> 409 panel_outdated, an upper bound other than <4 -> 422 manifest_invalid on any panel (§14.2). A known point or scope of a phase the panel has not opened is not refused: it goes to the grant's inactive list with reason phase (§3.4).",
+  "$comment": "Rules JSON Schema cannot hold and the panel checks in code: ref's ns equals publisher.ns; reserved ns (getmikan, mikan, core, local, legacy, x) by tier; source required for verified; why required of a permission that is sens or crit (danger from scopes.yaml, its selector and fields counted); '*.' egress masks and ov-only scopes and contributions by tier; hosts by egress.yaml: how many a tier has, no name of Telegram in egress, api_hosts and secrets, no mask over a public suffix; ports and x-mikan-egress-ports name none of hosts.closed_ports of egress.yaml; secret hosts within egress, api_hosts of a payment adapter or a setting with x-mikan-egress, never the panel's own names; a secret by ref has hosts and inject or neither, inject.url needs hosts; inject.header is none of fetch.denied_headers and denied_header_prefixes of egress.yaml, its format has no control or invisible character, a constant basic.user has neither these nor a colon; the image of an official addon is in ghcr.io/getmikan/, of a verified and a community one in a public registry, runtime external is of local; bot.holder needs the scope bot:holder; a scope with requires in scopes.yaml comes with each scope it names, and is optional where one of those is; events.subscribe names types of events.yaml with the scope of their group in permissions, or x.<ns>.<name>.<type> and x.<ns>.<name>.* with <ns>/<name> in the refs of events.x:read; a text the schema requires shows something in ru or en once control, format and invisible characters are gone; x-mikan-egress and x-mikan-links only on a string field of format url or host or on an array whose items are such; a settingRef names a field of settings, for a host one with x-mikan-egress and for a user, a region or a key id a string, an integer or an enum; in settings a pattern compiles, all of them together to at most 20000 instructions, and has at most 20 groups, (?:…) not counted, and reading them all takes at most 1000000 characters, where \\p and \\P count for 3000 each and, under (?i), a range that ends beyond ASCII for the code of its end, at most 131071; an array names its items, a minimum is at most its maximum, required names fields, enum and default fit their field, and matching the defaults with the patterns visits at most 5000000 instructions, those of the pattern once a character; no id repeats in its list (commands by command, deeplinks by prefix, publish by type, hooks by point) and a slot names a page of ui.pages; scope, selector, fields and limits against scopes.yaml and budgets.yaml: a limit is at most the scope's max, a size only for a budget in bytes, and no allowlist or range is asked, the admin picks it; refs of events.x:read and of no other scope; one permission a scope (a repeated scope is refused); an unknown scope is refused, with optional: true it goes to the grant's inactive list with reason unsupported; unknown contributes key without optional -> 409 panel_outdated (§3.4). The signature is required of every manifest but an unsigned local one, whose ref is local/<name> and which has no publisher (§2.5): the if and else after properties ask publisher of the rest; a signed local manifest is verified like any other and its ns is not reserved. engines.addon-api is a conjunction of comparisons over 3.N or 3.N.P, ^3.N being >=3.N <4: a lower bound above the panel's addon-api -> 409 panel_outdated, an upper bound other than <4 -> 422 manifest_invalid on any panel (§14.2). A known point or scope of a phase the panel has not opened is not refused: it goes to the grant's inactive list with reason phase (§3.4).",
   "type": "object",
   "additionalProperties": false,
   "required": ["manifest", "ref", "version", "name", "description", "engines", "runtime"],
@@ -85,6 +85,8 @@
     "settings": {"$ref": "#/$defs/settingsSchema"},
     "contributes": {"$ref": "#/$defs/contributes"}
   },
+  "if": {"properties": {"ref": {"pattern": "^local/"}}},
+  "else": {"required": ["publisher"]},
 
   "$defs": {
     "semver": {
@@ -107,6 +109,13 @@
       "pattern": "^(\\*\\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$",
       "maxLength": 253,
       "description": "exact name; a leading '*.' only for official and verified (§3.2). With the mask the base name is at most 251 characters, as any name it matches is at most 253"
+    },
+    "ports": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {"type": "integer", "minimum": 1, "maximum": 65535}
     },
     "httpsUrl": {"type": "string", "pattern": "^https://[^\\s]+$", "maxLength": 2048},
     "sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
@@ -220,14 +229,7 @@
       "required": ["host"],
       "properties": {
         "host": {"$ref": "#/$defs/hostnameOrMask"},
-        "ports": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 8,
-          "uniqueItems": true,
-          "items": {"type": "integer", "minimum": 1, "maximum": 65535},
-          "default": [443]
-        }
+        "ports": {"$ref": "#/$defs/ports", "default": [443]}
       }
     },
 
@@ -243,7 +245,7 @@
           "minItems": 1,
           "maxItems": 16,
           "items": {"oneOf": [{"$ref": "#/$defs/hostname"}, {"$ref": "#/$defs/settingRef"}]},
-          "description": "where the secret may be sent: hosts of egress or a settings field with x-mikan-egress; never Telegram or the panel (§9.3)"
+          "description": "where the secret may be sent: hosts of egress, api_hosts of a payment adapter or a settings field with x-mikan-egress; never Telegram or the panel (§9.3)"
         },
         "inject": {"$ref": "#/$defs/inject"},
         "delivery": {
@@ -387,7 +389,7 @@
         "maxLength": {"type": "integer", "minimum": 0, "description": "string: most characters"},
         "minItems": {"type": "integer", "minimum": 0, "description": "array: fewest items"},
         "maxItems": {"type": "integer", "minimum": 0, "description": "array: most items"},
-        "pattern": {"type": "string", "maxLength": 512, "description": "RE2 syntax (Go regexp): a pattern that does not compile refuses the manifest with manifest_invalid"},
+        "pattern": {"type": "string", "maxLength": 512, "description": "RE2 syntax (Go regexp): a pattern that does not compile refuses the manifest with manifest_invalid. Only the server matches it: a browser reads it otherwise or takes minutes over it, so the panel does not give it to one"},
         "format": {"enum": ["url", "email", "host"]},
         "items": {"$ref": "#/$defs/settingField"},
         "properties": {
@@ -405,12 +407,19 @@
           "type": "boolean",
           "description": "the host of this url or host field, or of each item of an array of url or host strings, joins egress after the admin's consent; on any other field the panel refuses the manifest"
         },
+        "x-mikan-egress-ports": {
+          "$ref": "#/$defs/ports",
+          "default": [443],
+          "description": "the ports the hosts of x-mikan-egress are open on, TLS on each; only beside x-mikan-egress: true. A url saved in the field with another port gets the field problem port"
+        },
         "x-mikan-links": {
           "type": "boolean",
           "description": "the host of this url or host field, or of each item of an array of url or host strings, joins the bot's message link hosts after consent (§8.3); an add-on page cannot add a host itself, the admin enters it in such a settings field"
         }
       },
-      "anyOf": [{"required": ["type"]}, {"required": ["enum"]}]
+      "anyOf": [{"required": ["type"]}, {"required": ["enum"]}],
+      "if": {"required": ["x-mikan-egress-ports"]},
+      "then": {"required": ["x-mikan-egress"], "properties": {"x-mikan-egress": {"const": true}}}
     },
 
     "eventField": {
@@ -800,6 +809,10 @@
               "uniqueItems": true,
               "items": {"$ref": "#/$defs/hostname"},
               "description": "hosts a pay_url may point to (Р2)"
+            },
+            "help": {
+              "$ref": "#/$defs/i18n",
+              "description": "where the admin finds the keys and enters the address of notifications, shown on the method's card"
             }
           }
         }

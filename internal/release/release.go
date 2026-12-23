@@ -40,6 +40,22 @@ const (
 	CommunityKey = "BKCw8Uf/qo3xSrYL+jwWyEThn/PXxHh0FiJvLDowmdc="
 )
 
+// CatalogSeqFloor is the lowest seq of a root of the catalog of protocol 3 this build takes: that
+// of the root the catalog had when the build was made. The panel keeps the newest root it has
+// seen, and a new server has seen none: without the floor it would take an old root, signed all
+// the same, with what has been revoked since. Each release of mikan raises it; it goes down only
+// with a new CatalogKey, whose roots count anew. 0 until the catalog publishes its first root.
+const CatalogSeqFloor = 0
+
+// GetmikanKey is the public key of the publisher getmikan, which signs the manifests of the
+// official addons of protocol 3 beside the catalog's own signature, in the form a manifest writes
+// publisher.key (ed25519: and the base64 of its SubjectPublicKeyInfo): whoever takes the
+// catalog's key lists no addon getmikan did not sign. It is the whole key and not a fingerprint:
+// a later key takes its place by a rotation this one signs, which only the key itself can check.
+// Empty until the owner makes the key, and with an empty one no official addon of protocol 3
+// verifies (internal/panel/addons/v3trust).
+const GetmikanKey = ""
+
 // TrustedKeys are ReleaseKeys decoded.
 func TrustedKeys() []ed25519.PublicKey {
 	out := make([]ed25519.PublicKey, 0, len(ReleaseKeys))

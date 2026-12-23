@@ -51,13 +51,14 @@ func (p *Pool) Stats(ctx context.Context) (PoolStats, error) {
 }
 
 // Refill adds n free slots in one statement. READ COMMITTED is enough: the numbers come
-// from the slot counter's row, which concurrent refills take in turns.
+// from the slot counter's row, which concurrent refills take in turns. It is never the action
+// of the call that ran out of slots (store.Companion): the user or the device is.
 func (p *Pool) Refill(ctx context.Context, n int) error {
 	if n <= 0 {
 		return nil
 	}
 	now := p.now().Unix()
-	return p.st.TxRC(ctx, func(q *db.Queries) error {
+	return p.st.TxRC(store.WithoutCompanion(ctx), func(q *db.Queries) error {
 		// Names go on from the last number ever handed out: the largest id alone gives a
 		// name back once the slots at the top are purged, and the new slot would inherit the
 		// old one's counters on the nodes.

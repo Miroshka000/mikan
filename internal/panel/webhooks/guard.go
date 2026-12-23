@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"mikan/internal/netaddr"
+	"mikan/internal/panel/addons/v3net"
 	"mikan/internal/panel/safefetch"
 )
 
@@ -27,7 +28,7 @@ var (
 	ErrLocalAddress = errors.New("webhooks: a local address")
 	// ErrBlockedAddress is one a delivery never goes to, whatever the endpoint allows: the
 	// link-local range that holds the cloud's metadata service, the other known metadata
-	// addresses, and what no unicast connection reaches.
+	// addresses, the addons' bridge, and what no unicast connection reaches.
 	ErrBlockedAddress = errors.New("webhooks: an address deliveries never go to")
 )
 
@@ -35,9 +36,10 @@ var (
 // this server or its network only with allowLocal, anything else never; nor a cloud's
 // metadata service outside the link-local range (netaddr.Metadata): the panel's server may sit
 // in a cloud, and an address of its own network an endpoint with allow_local reaches must not
-// be one of these.
+// be one of these. Nor the addons' bridge (v3net): an addon gets the events its grant opens to
+// it, not the whole feed the admin points at its address.
 func checkAddr(a netip.Addr, allowLocal bool) error {
-	if netaddr.Metadata(a) {
+	if netaddr.Metadata(a) || v3net.Contains(a) {
 		return ErrBlockedAddress
 	}
 	switch netaddr.Classify(a) {

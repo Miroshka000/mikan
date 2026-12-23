@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -617,5 +619,51 @@ func TestAdminURLResetPathAndDisable2FA(t *testing.T) {
 	}
 	if _, _, err := disable(); err == nil || err.Error() != "there are several admins: pass --username" {
 		t.Fatalf("disable-2fa with two admins: %v", err)
+	}
+}
+
+// disable-2fa ends the admin's developer mode of addons in its transaction and suspends the grants
+// approved in it (addons v3, §2.8), another admin's mode aside, and says so; the line of the
+// journal is the console's.
+func TestDisable2FAEndsTheDevMode(t *testing.T) {
+	ctx := context.Background()
+	st, err := storetest.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := time.Now().Unix()
+	for _, q := range []string{
+		`INSERT INTO admins (id, username, password_hash, totp_secret, created_at) VALUES (1, 'owner', 'x', 'secret', 1), (2, 'second', 'x', 'secret', 1)`,
+		`INSERT INTO addon_manifests (sha256, body, ref, version, created_at) VALUES (encode(sha256('{}'::bytea), 'hex'), '{}', 'local/a', '1.0.0', 1)`,
+		`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
+			SELECT iid, 'local/' || iid, 'local', 3, '1.0.0', 'sha256:b', sha256, 'local', 'running', 1, 1 FROM addon_manifests, (VALUES ('a'), ('b')) AS i(iid)`,
+		fmt.Sprintf(`INSERT INTO addon_dev_mode (admin_id, enabled_at, until) VALUES (1, %d, %d), (2, %d, %d)`, now, now+3600, now, now+3600),
+		fmt.Sprintf(`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, approved_by, approved_at, dev_until)
+			SELECT iid, 'current', 1, 'active', 'sha256:b', sha256, repeat('c', 64), by, 1, %d FROM addon_manifests, (VALUES ('a', 1), ('b', 2)) AS g(iid, by)`, now+3600),
+	} {
+		if _, err := st.DB.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	var out, errOut bytes.Buffer
+	if err := disable2FA(ctx, st, []string{"--username", "owner"}, &out, &errOut); err != nil || errOut.String() != "" {
+		t.Fatalf("disable-2fa: %v, stderr %q", err, errOut.String())
+	}
+	if want := "2FA is off for owner.\nThe developer mode of addons ended with it, and the rights approved in it are suspended: a.\n"; out.String() != want {
+		t.Fatalf("stdout %q, want %q", out.String(), want)
+	}
+	var modes, suspended string
+	if err := st.DB.QueryRowContext(ctx, `SELECT (SELECT string_agg(admin_id::text, ',') FROM addon_dev_mode),
+		(SELECT string_agg(iid || ' ' || suspend_reason, ',') FROM addon_grants_v3 WHERE state = 'suspended')`).Scan(&modes, &suspended); err != nil {
+		t.Fatal(err)
+	}
+	if modes != "2" || suspended != "a dev_mode" {
+		t.Fatalf("modes of admins %q, suspended %q", modes, suspended)
+	}
+	rows, err := st.Q.ListAudit(ctx, db.ListAuditParams{BeforeID: math.MaxInt64, Lim: 10})
+	if err != nil || len(rows) != 2 || rows[0].Action != "cli.disable_2fa" || rows[1].Action != "addon.dev_mode_off" || rows[1].AdminID.Valid ||
+		!strings.Contains(rows[1].Details.String, `"totp_off":true`) {
+		t.Fatalf("activity log %+v, %v", rows, err)
 	}
 }

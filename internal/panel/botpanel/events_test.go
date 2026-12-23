@@ -1,14 +1,18 @@
 package botpanel
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/events"
+	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/tgate"
 )
 
 // event is what the addon pulls from the panel's feed: the payment or the notice, as JSON.
@@ -204,8 +208,52 @@ func TestHandleEventNotices(t *testing.T) {
 	if e.tg.count() != n {
 		t.Fatal("a notice for nobody was sent")
 	}
-	// A subscription that cannot be read is an error: the event is not acknowledged.
-	if err := e.bot.HandleEvent(e.ctx, event(t, events.UserExpiring, 999999, anna, events.Notice{Days: 3})); err == nil {
-		t.Fatal("an event about a missing subscription is acknowledged")
+	// A subscription deleted since has nothing to be told of: its event is done with, or it would
+	// hold back all that come after it.
+	if err := e.bot.HandleEvent(e.ctx, event(t, events.UserExpiring, 999999, anna, events.Notice{Days: 3})); err != nil {
+		t.Fatalf("an event about a missing subscription: %v", err)
+	}
+	// One that cannot be read now is an error: the event comes again.
+	stopped, stop := context.WithCancel(e.ctx)
+	stop()
+	if err := e.bot.HandleEvent(stopped, event(t, events.UserExpiring, u.ID, anna, events.Notice{Days: 3})); err == nil {
+		t.Fatal("an event about a subscription that was not read is acknowledged")
+	}
+}
+
+// The panel tells of every notice; the bot sends the kinds the admin has on.
+func TestNoticesFollowTheAdminsSwitches(t *testing.T) {
+	const anna = 555
+	kinds := []struct {
+		typ  string
+		days int
+		on   func(*bottext.Notify) *bool
+	}{
+		{events.UserExpiring, 3, func(n *bottext.Notify) *bool { return &n.Expire3d }},
+		{events.UserExpiring, 1, func(n *bottext.Notify) *bool { return &n.Expire1d }},
+		{events.UserExpired, 0, func(n *bottext.Notify) *bool { return &n.Expired }},
+		{events.Traffic90, 0, func(n *bottext.Notify) *bool { return &n.Traffic90 }},
+		{events.Traffic100, 0, func(n *bottext.Notify) *bool { return &n.Traffic100 }},
+	}
+	e := setup(t)
+	e.link(anna)
+	for _, only := range kinds {
+		cfg := bottext.Default("ru")
+		cfg.Notify = bottext.Notify{}
+		*only.on(&cfg.Notify) = true
+		if err := settings.Set(e.ctx, e.set, tgate.KeyConfig, cfg); err != nil {
+			t.Fatal(err)
+		}
+		n := e.tg.count()
+		for _, k := range kinds {
+			if err := e.bot.HandleEvent(e.ctx, event(t, k.typ, e.user.ID, anna, events.Notice{Days: k.days})); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e.tg.wait(t, n, "sendMessage")
+		time.Sleep(50 * time.Millisecond)
+		if got := e.sendsTo(anna, n); got != 1 {
+			t.Errorf("%s %d alone is on: %d messages", only.typ, only.days, got)
+		}
 	}
 }

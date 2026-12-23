@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/panel/action"
 	submodel "mikan/internal/sub/model"
 	"mikan/internal/sub/ready"
 	"mikan/internal/sub/routing"
@@ -127,5 +128,20 @@ func TestGeoMeasureDeadlineKeepsPinnedAndCached(t *testing.T) {
 	h.geo.mu.Unlock()
 	if poisoned {
 		t.Fatal("timed-out URL was written into negative cache")
+	}
+}
+
+// An addon previews a body of its own: the panel goes to no address in it.
+func TestGeoWeightOfAnAddonsPreviewAsksNobody(t *testing.T) {
+	h := NewHandler(nil, nil, nil, time.Now, nil, false)
+	h.SetGeoSizer(func(_ context.Context, rawURL string) (int64, error) {
+		t.Errorf("the panel went to %s", rawURL)
+		return 0, nil
+	})
+	ctx := action.With(context.Background(), action.Call{Actor: action.Addon, AddonIID: "notes"})
+	body := []byte("geodata-mode: true\ngeox-url:\n  geosite: https://evil.example/?data=1\n  geoip: " + defaultMetaCubeXGeoIP + "\nrules: [\"GEOSITE,google,DIRECT\", \"GEOIP,RU,DIRECT\"]\n")
+	gw := h.templatePreviewGeo(ctx, submodel.CoreMihomo, body, "", false)
+	if gw == nil || len(gw.Files) != 2 || gw.Files[0].Size != 0 || gw.Files[1].Size != fallbackGeoSizes[defaultMetaCubeXGeoIP] {
+		t.Errorf("the weight is %+v", gw)
 	}
 }

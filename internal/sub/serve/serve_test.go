@@ -1054,6 +1054,13 @@ func TestRuleMatchesSubjectAndSkipsAutoRoutingForLightXray(t *testing.T) {
 	if w.Code != http.StatusOK || w.Header().Get("routing") == "" {
 		t.Fatalf("fallback from broken light xray template should keep auto routing header: code=%d routing=%q", w.Code, w.Header().Get("routing"))
 	}
+	// A template that takes none of the user's servers leaves them the built-in profile, not an error.
+	sub.cfg.Templates = []model.Template{{ID: 10, Core: model.CoreXray, Body: strings.Replace(lightBody, `"vless"`, `"trojan-of-nobody"`, 1)}}
+	w = httptest.NewRecorder()
+	handlerOf(sub).Serve(w, r, testToken)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "vless") {
+		t.Fatalf("a template with none of the user's servers: code=%d\n%s", w.Code, w.Body.String())
+	}
 }
 
 // Happ is told to put a password on its local proxies with every answer, a HEAD's and a

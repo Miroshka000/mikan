@@ -31,7 +31,7 @@ func botToken() string {
 }
 
 // nodeKey is a join key of a node (nodetls.Key) and the pin of its certificate.
-func nodeKey(t *testing.T) (key, pin string) {
+func nodeKey(t testing.TB) (key, pin string) {
 	t.Helper()
 	cert, err := nodetls.Generate("api.lan", x509.ExtKeyUsageServerAuth, time.Now())
 	if err != nil {

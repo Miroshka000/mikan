@@ -1,0 +1,471 @@
+{
+  "about": "Buying a new subscription from the welcome to the refund",
+  "steps": [
+    {
+      "name": "the welcome",
+      "in": {"from": "guest", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "This is the Mikan VPN bot.\n\nTo manage your subscription, open its page and tap “Open in Telegram”, or send the subscription link here.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Buy a subscription"}
+            ],
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the tariffs",
+      "in": {"from": "guest", "press": "b"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Pick a plan</b>\n\n• <b>Standard</b> — 30 days – 365 days · 150 GB · devices: 3\n   Premium &amp; fast: not included\n   WL: 50 GB of its own\n   Gift: 20 GB · WL · until the period ends\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n• <b>Unlimited &lt;online&gt;</b> — 30 days · unlimited traffic · devices at once: 5 · up to 100 Mbit/s\n   Premium &amp; fast: unlimited\n   WL: included\n• <b>By the calendar</b> — 1 month – no end date · 1.5 GB · devices: 1\n   Premium &amp; fast: included\n   WL: included",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2", "text": "Standard · from 199 ₽"}
+            ],
+            [
+              {"callback_data": "tn:3", "text": "Unlimited <online> · 399.50 ₽"}
+            ],
+            [
+              {"callback_data": "tn:4", "text": "By the calendar · from 99 ₽"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a tariff",
+      "in": {"from": "guest", "press": "tn:2"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Standard</b>\n150 GB · devices: 3\n   Premium &amp; fast: not included\n   WL: 50 GB of its own\n   Gift: 20 GB · WL · until the period ends\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n\nFor how long?",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "30 days · 199 ₽"}
+            ],
+            [
+              {"callback_data": "tn:2.90", "text": "90 days · 499 ₽"}
+            ],
+            [
+              {"callback_data": "tn:2.365", "text": "365 days · ⭐ 1500"}
+            ],
+            [
+              {"callback_data": "b", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a term",
+      "in": {"from": "guest", "press": "tn:2.365"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Standard</b>\n365 days · 150 GB · devices: 3\n   Premium &amp; fast: not included\n   WL: 50 GB of its own\n   Gift: 20 GB · WL · until the period ends\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n\nHow would you like to pay?",
+          "keyboard": [
+            [
+              {"callback_data": "pn:2.365:s", "text": "⭐ Telegram Stars — ⭐ 1500"}
+            ],
+            [
+              {"callback_data": "tn:2", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an invoice in Stars",
+      "in": {"from": "guest", "press": "pn:2.365:s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "createInvoiceLink",
+          "other": {
+            "currency": "XTR",
+            "description": "365 days · 150 GB · devices: 3",
+            "prices": [
+              {"amount": 1500, "label": "Standard"}
+            ],
+            "title": "Standard"
+          }
+        },
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Invoice: “Standard · 365 days” — ⭐ 1500.\n\nPay with the button below: the subscription is ready as soon as it is paid, and the bot will message you.",
+          "keyboard": [
+            [
+              {
+                "text": "Pay ⭐ 1500",
+                "url": "{{pay_url:stars}}"
+              }
+            ],
+            [
+              {"callback_data": "tn:2.365", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paid",
+      "in": {"from": "guest", "pay": true},
+      "events": [
+        "payment.paid"
+      ],
+      "calls": [
+        {
+          "method": "answerPreCheckoutQuery",
+          "other": {"ok": true}
+        },
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Mikan VPN · @guest\n\n✅ Working\n📅 until January 15, 2028 — 365 days left\n📦 0 B of 150 GB\n📱 Devices: 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "✅ Payment received — subscription “@guest” is ready (plan “Standard”).\n\nAdd the link to your app:\n<code>{{mikan:sub_link:14}}</code>"
+        }
+      ]
+    },
+    {
+      "name": "another one is bought from the list",
+      "in": {"from": "guest", "press": "w"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Which subscription to show?",
+          "keyboard": [
+            [
+              {"callback_data": "u:14", "text": "✓ @guest"}
+            ],
+            [
+              {"callback_data": "b", "text": "➕ Another subscription"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the tariffs for one more",
+      "in": {"from": "guest", "press": "b"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Pick a plan</b>\n\n• <b>Standard</b> — 30 days – 365 days · 150 GB · devices: 3\n   Premium &amp; fast: not included\n   WL: 50 GB of its own\n   Gift: 20 GB · WL · until the period ends\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n• <b>Unlimited &lt;online&gt;</b> — 30 days · unlimited traffic · devices at once: 5 · up to 100 Mbit/s\n   Premium &amp; fast: unlimited\n   WL: included\n• <b>By the calendar</b> — 1 month – no end date · 1.5 GB · devices: 1\n   Premium &amp; fast: included\n   WL: included",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2", "text": "Standard · from 199 ₽"}
+            ],
+            [
+              {"callback_data": "tn:3", "text": "Unlimited <online> · 399.50 ₽"}
+            ],
+            [
+              {"callback_data": "tn:4", "text": "By the calendar · from 99 ₽"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "one term",
+      "in": {"from": "guest", "press": "tn:3"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Unlimited &lt;online&gt;</b>\n30 days · unlimited traffic · devices at once: 5 · up to 100 Mbit/s\n   Premium &amp; fast: unlimited\n   WL: included\n\nHow would you like to pay?",
+          "keyboard": [
+            [
+              {"callback_data": "pn:3:s", "text": "⭐ Telegram Stars — ⭐ 300"}
+            ],
+            [
+              {"callback_data": "pn:3:y", "text": "💳 Card or SBP — 399.50 ₽"}
+            ],
+            [
+              {"callback_data": "pn:3:c", "text": "🪙 Crypto — 399.50 ₽"}
+            ],
+            [
+              {"callback_data": "pn:3:a-platega", "text": "💳 Platega — 399.50 ₽"}
+            ],
+            [
+              {"callback_data": "b", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "its invoice",
+      "in": {"from": "guest", "press": "pn:3:s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "createInvoiceLink",
+          "other": {
+            "currency": "XTR",
+            "description": "30 days · unlimited traffic · devices at once: 5 · up to 100 Mbit/s",
+            "prices": [
+              {"amount": 300, "label": "Unlimited <online>"}
+            ],
+            "title": "Unlimited <online>"
+          }
+        },
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Invoice: “Unlimited &lt;online&gt;” — ⭐ 300.\n\nPay with the button below: the subscription is ready as soon as it is paid, and the bot will message you.",
+          "keyboard": [
+            [
+              {
+                "text": "Pay ⭐ 300",
+                "url": "{{pay_url:stars}}"
+              }
+            ],
+            [
+              {"callback_data": "tn:3", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paid too",
+      "in": {"from": "guest", "pay": true},
+      "events": [
+        "payment.paid"
+      ],
+      "calls": [
+        {
+          "method": "answerPreCheckoutQuery",
+          "other": {"ok": true}
+        },
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Mikan VPN · @guest\n\n✅ Working\n📅 until February 14, 2027 — 30 days left\n📦 0 B, unlimited\n📱 Devices: up to 5 at once",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (2)"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "✅ Payment received — subscription “@guest” is ready (plan “Unlimited &lt;online&gt;”).\n\nAdd the link to your app:\n<code>{{mikan:sub_link:15}}</code>"
+        }
+      ]
+    },
+    {
+      "name": "Telegram gives the Stars back: it is switched off",
+      "in": {"from": "guest", "refund": "telegram"},
+      "events": [
+        "payment.refunded"
+      ],
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Mikan VPN · @guest\n\n⏸ Access is paused\n📅 until January 15, 2027 — 0 days left\n📦 0 B, unlimited\n📱 Devices: up to 5 at once",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (2)"}
+            ]
+          ]
+        },
+        {"method": "sendMessage", "chat": "guest", "text": "↩️ The payment for plan “Unlimited &lt;online&gt;” is refunded. Subscription “@guest” is turned off."}
+      ]
+    },
+    {
+      "name": "a tariff off sale",
+      "in": {"from": "guest", "press": "tn:6", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "This plan is no longer sold.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an old button of the first term",
+      "in": {"from": "guest", "press": "pn:2:y", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Invoice: “Standard” — 199 ₽.\n\nPay with the button below: the subscription is ready as soon as it is paid, and the bot will message you.",
+          "keyboard": [
+            [
+              {
+                "text": "Pay 199 ₽",
+                "url": "{{pay_url:yookassa}}"
+              }
+            ],
+            [
+              {"callback_data": "tn:2", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "descriptions too long for one message",
+      "given": {
+        "describe": {"2": "A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. ", "3": "A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. A long description of the tariff, a line of it. "}
+      },
+      "in": {"from": "guest", "press": "b", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Pick a plan</b>\n\n• <b>Standard</b> — 30 days – 365 days · 150 GB · devices: 3\n• <b>Unlimited &lt;online&gt;</b> — 30 days · unlimited traffic · devices at once: 5 · up to 100 Mbit/s\n• <b>By the calendar</b> — 1 month – no end date · 1.5 GB · devices: 1",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2", "text": "Standard · from 199 ₽"}
+            ],
+            [
+              {"callback_data": "tn:3", "text": "Unlimited <online> · 399.50 ₽"}
+            ],
+            [
+              {"callback_data": "tn:4", "text": "By the calendar · from 99 ₽"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

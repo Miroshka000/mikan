@@ -48,9 +48,9 @@ func TestOffsetIsSavedAndPaymentsAreRetried(t *testing.T) {
 	})
 	pay := tgapi.Update{Message: &tgapi.Message{MessageID: 9, From: &tgapi.User{ID: 555}, Chat: tgapi.Chat{ID: 555, Type: "private"},
 		SuccessfulPayment: &tgapi.SuccessfulPayment{Currency: "XTR", TotalAmount: 10, InvoicePayload: "p", ChargeID: "ch1"}}}
-	e.tg.push(pay)
+	e.tg.push(t, pay)
 	e.say(555, "привет") // comes after the payment and waits for it
-	n := e.tg.count()
+	n := e.tg.Count()
 	until(t, "the payment is applied on the third try", func() bool { return tries.Load() == 3 })
 	e.tg.wait(t, n, "sendMessage") // the chat message is handled after it
 	if tries.Load() != 3 {
@@ -64,18 +64,10 @@ func TestOffsetIsSavedAndPaymentsAreRetried(t *testing.T) {
 	})
 
 	// A restart goes on from there, not from the beginning.
-	e.tg.mu.Lock()
-	before := len(e.tg.offsets)
-	e.tg.mu.Unlock()
+	before := len(e.tg.Offsets())
 	e.gate.Reload()
-	until(t, "the restarted bot polls", func() bool {
-		e.tg.mu.Lock()
-		defer e.tg.mu.Unlock()
-		return len(e.tg.offsets) > before+1
-	})
-	e.tg.mu.Lock()
-	first := e.tg.offsets[before:]
-	e.tg.mu.Unlock()
+	until(t, "the restarted bot polls", func() bool { return len(e.tg.Offsets()) > before+1 })
+	first := e.tg.Offsets()[before:]
 	for _, o := range first {
 		if o < rec.Offset {
 			t.Fatalf("a restarted bot asked from %d, the saved offset is %d: %v", o, rec.Offset, first)
@@ -95,9 +87,9 @@ func TestPoisonUpdateDoesNotStopTheBot(t *testing.T) {
 			return errors.New("always")
 		}
 	})
-	e.tg.push(tgapi.Update{Message: &tgapi.Message{MessageID: 9, From: &tgapi.User{ID: 555}, Chat: tgapi.Chat{ID: 555, Type: "private"},
+	e.tg.push(t, tgapi.Update{Message: &tgapi.Message{MessageID: 9, From: &tgapi.User{ID: 555}, Chat: tgapi.Chat{ID: 555, Type: "private"},
 		SuccessfulPayment: &tgapi.SuccessfulPayment{Currency: "XTR", TotalAmount: 10, InvoicePayload: "p", ChargeID: "ch1"}}})
-	n := e.tg.count()
+	n := e.tg.Count()
 	e.say(555, "привет")
 	e.tg.wait(t, n, "sendMessage")
 	if got := tries.Load(); got != maxPaymentTries {
@@ -117,9 +109,9 @@ func TestRecordedPaymentIsNotRetried(t *testing.T) {
 			return fmt.Errorf("%w: apply failed", billing.ErrRecorded)
 		}
 	})
-	e.tg.push(tgapi.Update{Message: &tgapi.Message{MessageID: 9, From: &tgapi.User{ID: 555}, Chat: tgapi.Chat{ID: 555, Type: "private"},
+	e.tg.push(t, tgapi.Update{Message: &tgapi.Message{MessageID: 9, From: &tgapi.User{ID: 555}, Chat: tgapi.Chat{ID: 555, Type: "private"},
 		SuccessfulPayment: &tgapi.SuccessfulPayment{Currency: "XTR", TotalAmount: 10, InvoicePayload: "p", ChargeID: "ch1"}}})
-	n := e.tg.count()
+	n := e.tg.Count()
 	e.say(555, "привет")
 	e.tg.wait(t, n, "sendMessage")
 	if got := tries.Load(); got != 1 {
@@ -138,9 +130,9 @@ func TestPaymentWithoutInvoiceIsNotRetried(t *testing.T) {
 			return billing.ErrBadPayment
 		}
 	})
-	e.tg.push(tgapi.Update{Message: &tgapi.Message{MessageID: 9, From: &tgapi.User{ID: 555}, Chat: tgapi.Chat{ID: 555, Type: "private"},
+	e.tg.push(t, tgapi.Update{Message: &tgapi.Message{MessageID: 9, From: &tgapi.User{ID: 555}, Chat: tgapi.Chat{ID: 555, Type: "private"},
 		SuccessfulPayment: &tgapi.SuccessfulPayment{Currency: "XTR", TotalAmount: 10, InvoicePayload: "p", ChargeID: "ch1"}}})
-	n := e.tg.count()
+	n := e.tg.Count()
 	e.say(555, "привет")
 	e.tg.wait(t, n, "sendMessage")
 	if tries.Load() != 1 {

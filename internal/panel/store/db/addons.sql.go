@@ -30,7 +30,7 @@ func (q *Queries) AckAddonEvents(ctx context.Context, arg AckAddonEventsParams) 
 }
 
 const ackAddonUpdates = `-- name: AckAddonUpdates :exec
-DELETE FROM addon_updates WHERE update_id < $1::BIGINT
+DELETE FROM addon_updates WHERE holder_iid IS NULL AND update_id < $1::BIGINT
 `
 
 func (q *Queries) AckAddonUpdates(ctx context.Context, below int64) error {
@@ -39,20 +39,23 @@ func (q *Queries) AckAddonUpdates(ctx context.Context, below int64) error {
 }
 
 const addAddonEvent = `-- name: AddAddonEvent :exec
-INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at, subject_state, iid)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (dedupe_key) DO NOTHING
 `
 
 type AddAddonEventParams struct {
-	Type      string
-	UserID    sql.NullInt64
-	TgID      sql.NullInt64
-	Data      string
-	DedupeKey sql.NullString
-	CreatedAt int64
+	Type         string
+	UserID       sql.NullInt64
+	TgID         sql.NullInt64
+	Data         string
+	DedupeKey    sql.NullString
+	CreatedAt    int64
+	SubjectState sql.NullString
+	Iid          sql.NullString
 }
 
+// iid is the one installation the event is for, NULL for every reader.
 func (q *Queries) AddAddonEvent(ctx context.Context, arg AddAddonEventParams) error {
 	_, err := q.db.ExecContext(ctx, addAddonEvent,
 		arg.Type,
@@ -61,6 +64,43 @@ func (q *Queries) AddAddonEvent(ctx context.Context, arg AddAddonEventParams) er
 		arg.Data,
 		arg.DedupeKey,
 		arg.CreatedAt,
+		arg.SubjectState,
+		arg.Iid,
+	)
+	return err
+}
+
+const addAddonEvents = `-- name: AddAddonEvents :exec
+INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at, subject_state)
+SELECT t.type, NULLIF(t.user_id, 0), NULLIF(t.tg_id, 0), t.data, NULLIF(t.dedupe_key, ''), $1::BIGINT, NULLIF(t.subject_state, '')::JSONB
+FROM (SELECT generate_series(1, cardinality($2::TEXT[])) AS n, unnest($2::TEXT[]) AS type,
+  unnest($3::BIGINT[]) AS user_id, unnest($4::BIGINT[]) AS tg_id, unnest($5::TEXT[]) AS data,
+  unnest($6::TEXT[]) AS dedupe_key, unnest($7::TEXT[]) AS subject_state) AS t
+ORDER BY t.n
+ON CONFLICT (dedupe_key) DO NOTHING
+`
+
+type AddAddonEventsParams struct {
+	CreatedAt     int64
+	Types         []string
+	UserIds       []int64
+	TgIds         []int64
+	Data          []string
+	DedupeKeys    []string
+	SubjectStates []string
+}
+
+// Several events in one statement, in the order of the arrays, which are of one length; 0 and an
+// empty text stand for NULL.
+func (q *Queries) AddAddonEvents(ctx context.Context, arg AddAddonEventsParams) error {
+	_, err := q.db.ExecContext(ctx, addAddonEvents,
+		arg.CreatedAt,
+		pq.Array(arg.Types),
+		pq.Array(arg.UserIds),
+		pq.Array(arg.TgIds),
+		pq.Array(arg.Data),
+		pq.Array(arg.DedupeKeys),
+		pq.Array(arg.SubjectStates),
 	)
 	return err
 }
@@ -68,7 +108,7 @@ func (q *Queries) AddAddonEvent(ctx context.Context, arg AddAddonEventParams) er
 const addAddonSource = `-- name: AddAddonSource :one
 INSERT INTO addon_sources (url, key, title, added_by, added_at, fetched_at, error)
 VALUES ($1, $2, $3, $4, $5, $6, '')
-RETURNING id, url, key, title, added_by, added_at, fetched_at, error
+RETURNING id, url, key, title, added_by, added_at, fetched_at, error, format, key_v3, seq
 `
 
 type AddAddonSourceParams struct {
@@ -99,6 +139,9 @@ func (q *Queries) AddAddonSource(ctx context.Context, arg AddAddonSourceParams) 
 		&i.AddedAt,
 		&i.FetchedAt,
 		&i.Error,
+		&i.Format,
+		&i.KeyV3,
+		&i.Seq,
 	)
 	return i, err
 }
@@ -173,9 +216,11 @@ func (q *Queries) CountAddonSources(ctx context.Context) (int64, error) {
 }
 
 const countAddonUpdates = `-- name: CountAddonUpdates :one
-SELECT count(*) FROM addon_updates
+SELECT count(*) FROM addon_updates WHERE holder_iid IS NULL
 `
 
+// The updates kept for an addon of protocol 2, as the three after it: those an installation of
+// protocol 3 holds are its own (addons_v3_holder.sql).
 func (q *Queries) CountAddonUpdates(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countAddonUpdates)
 	var count int64
@@ -306,7 +351,7 @@ func (q *Queries) GetAddonGrantKey(ctx context.Context, arg GetAddonGrantKeyPara
 }
 
 const getAddonSource = `-- name: GetAddonSource :one
-SELECT id, url, key, title, added_by, added_at, fetched_at, error FROM addon_sources WHERE id = $1
+SELECT id, url, key, title, added_by, added_at, fetched_at, error, format, key_v3, seq FROM addon_sources WHERE id = $1
 `
 
 func (q *Queries) GetAddonSource(ctx context.Context, id int64) (AddonSource, error) {
@@ -321,6 +366,9 @@ func (q *Queries) GetAddonSource(ctx context.Context, id int64) (AddonSource, er
 		&i.AddedAt,
 		&i.FetchedAt,
 		&i.Error,
+		&i.Format,
+		&i.KeyV3,
+		&i.Seq,
 	)
 	return i, err
 }
@@ -380,8 +428,8 @@ func (q *Queries) ListAddonCommunity(ctx context.Context) ([]AddonCommunity, err
 }
 
 const listAddonEvents = `-- name: ListAddonEvents :many
-SELECT id, type, user_id, tg_id, data, dedupe_key, created_at FROM addon_events
-WHERE id > $1::BIGINT
+SELECT id, type, user_id, tg_id, data, dedupe_key, created_at, subject_state, iid FROM addon_events
+WHERE id > $1::BIGINT AND iid IS NULL
   AND (COALESCE(cardinality($2::TEXT[]), 0) = 0 OR type = ANY($2::TEXT[]))
 ORDER BY id LIMIT $3::INT
 `
@@ -392,6 +440,8 @@ type ListAddonEventsParams struct {
 	Lim   int32
 }
 
+// The feed as the addons of protocol 2 and the webhooks read it: without what is for one
+// installation of protocol 3 alone.
 func (q *Queries) ListAddonEvents(ctx context.Context, arg ListAddonEventsParams) ([]AddonEvent, error) {
 	rows, err := q.db.QueryContext(ctx, listAddonEvents, arg.After, pq.Array(arg.Types), arg.Lim)
 	if err != nil {
@@ -409,6 +459,8 @@ func (q *Queries) ListAddonEvents(ctx context.Context, arg ListAddonEventsParams
 			&i.Data,
 			&i.DedupeKey,
 			&i.CreatedAt,
+			&i.SubjectState,
+			&i.Iid,
 		); err != nil {
 			return nil, err
 		}
@@ -425,7 +477,7 @@ func (q *Queries) ListAddonEvents(ctx context.Context, arg ListAddonEventsParams
 
 const listAddonKeys = `-- name: ListAddonKeys :many
 SELECT key, version, expires_at FROM addon_kv
-WHERE addon_id = $1 AND starts_with(key, $2::TEXT) AND key > $3::TEXT
+WHERE addon_id = $1 AND key >= $2::TEXT AND key < $2::TEXT || '{' AND key > $3::TEXT
   AND (expires_at IS NULL OR expires_at > $4::BIGINT)
 ORDER BY key LIMIT $5::INT
 `
@@ -501,7 +553,7 @@ func (q *Queries) ListAddonOrigins(ctx context.Context) ([]AddonOrigin, error) {
 }
 
 const listAddonSources = `-- name: ListAddonSources :many
-SELECT id, url, key, title, added_by, added_at, fetched_at, error FROM addon_sources ORDER BY id
+SELECT id, url, key, title, added_by, added_at, fetched_at, error, format, key_v3, seq FROM addon_sources ORDER BY id
 `
 
 func (q *Queries) ListAddonSources(ctx context.Context) ([]AddonSource, error) {
@@ -522,6 +574,9 @@ func (q *Queries) ListAddonSources(ctx context.Context) ([]AddonSource, error) {
 			&i.AddedAt,
 			&i.FetchedAt,
 			&i.Error,
+			&i.Format,
+			&i.KeyV3,
+			&i.Seq,
 		); err != nil {
 			return nil, err
 		}
@@ -537,7 +592,7 @@ func (q *Queries) ListAddonSources(ctx context.Context) ([]AddonSource, error) {
 }
 
 const listAddonUpdates = `-- name: ListAddonUpdates :many
-SELECT update_id, body FROM addon_updates WHERE update_id >= $1::BIGINT
+SELECT update_id, body FROM addon_updates WHERE holder_iid IS NULL AND update_id >= $1::BIGINT
 ORDER BY update_id LIMIT $2::INT
 `
 
@@ -592,24 +647,42 @@ func (q *Queries) LockAddonSources(ctx context.Context) error {
 	return err
 }
 
-const pruneAddonEvents = `-- name: PruneAddonEvents :execrows
-DELETE FROM addon_events WHERE created_at < $1::BIGINT
+const pruneAddonEvents = `-- name: PruneAddonEvents :one
+WITH pruned AS (DELETE FROM addon_events WHERE created_at < $1::BIGINT RETURNING id),
+  marked AS (UPDATE addon_feed_state SET pruned_upto = GREATEST(pruned_upto, (SELECT max(id) FROM pruned))
+    WHERE EXISTS (SELECT 1 FROM pruned))
+SELECT count(*) FROM pruned
 `
 
+// Deletes the events written before that time and, in the same statement, moves the mark of how
+// far the feed is pruned: no look of an addon at the feed finds the events gone and the mark
+// where it was. It gives how many it deleted.
 func (q *Queries) PruneAddonEvents(ctx context.Context, before int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, pruneAddonEvents, before)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	row := q.db.QueryRowContext(ctx, pruneAddonEvents, before)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const pruneAddonKV = `-- name: PruneAddonKV :execrows
-DELETE FROM addon_kv WHERE expires_at IS NOT NULL AND expires_at <= $1::BIGINT
+DELETE FROM addon_kv
+WHERE expires_at <= $1::BIGINT AND (addon_id, key) IN (
+  SELECT k.addon_id, k.key FROM addon_kv k
+  WHERE k.expires_at IS NOT NULL AND k.expires_at <= $1::BIGINT
+  LIMIT $2::INT
+  FOR UPDATE SKIP LOCKED)
 `
 
-func (q *Queries) PruneAddonKV(ctx context.Context, now int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, pruneAddonKV, now)
+type PruneAddonKVParams struct {
+	Now   int64
+	Batch int32
+}
+
+// One batch of the sweep (v3store.Sweep): the values past their end of addons of every protocol.
+// A row a write holds waits for the next round, so the sweep and a batch of an addon over the
+// same keys never wait for each other.
+func (q *Queries) PruneAddonKV(ctx context.Context, arg PruneAddonKVParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneAddonKV, arg.Now, arg.Batch)
 	if err != nil {
 		return 0, err
 	}
@@ -620,6 +693,7 @@ const pruneAddonUpdates = `-- name: PruneAddonUpdates :execrows
 DELETE FROM addon_updates WHERE created_at < $1::BIGINT
 `
 
+// Whoever holds them.
 func (q *Queries) PruneAddonUpdates(ctx context.Context, before int64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, pruneAddonUpdates, before)
 	if err != nil {

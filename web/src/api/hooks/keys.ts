@@ -20,6 +20,8 @@ export const qk = {
   inbounds: ["inbounds"] as const,
   // Under the inbounds: a change of any of them (or of their addresses) moves the list.
   serverOrder: ["inbounds", "order"] as const,
+  // Where an outdated TLS fingerprint is set: a change of a protocol moves it too.
+  fingerprints: ["inbounds", "fingerprints"] as const,
   // The sections of servers: their names and order; which server is in one is the servers' own.
   sections: ["sections"] as const,
   presets: ["presets"] as const,
@@ -39,12 +41,32 @@ export const qk = {
   apiKeys: ["api-keys"] as const,
   payments: ["payments"] as const,
   paymentSettings: ["payment-settings"] as const,
+  paymentMethods: ["payment-methods"] as const,
   addons: ["addons"] as const,
   marketplace: ["marketplace"] as const,
   addonSources: ["addon-sources"] as const,
   botSlot: ["bot-slot"] as const,
+  // Under the slot: whatever moves it moves the holder.
+  botHolder: ["bot-slot", "holder"] as const,
   addonStorage: ["addon-storage"] as const,
   addonPage: (id: string) => ["addon-page", id] as const,
+  // The catalog of addons v3, and each of its addons opened, under it.
+  addonCatalog: ["addon-catalog"] as const,
+  addonCatalogOf: (ref: string | undefined) => (ref === undefined ? (["addon-catalog", "all"] as const) : (["addon-catalog", "one", ref] as const)),
+  addonConsent: (target: object, choices: object, lang: string) => ["addon-consent", target, choices, lang] as const,
+  // The installations of protocol v3, their list and all that is read of each.
+  addonInstalls: ["addon-installs"] as const,
+  addonBuilds: ["addon-builds"] as const,
+  // An installation of protocol v3; what is read of it lies under it.
+  addonInstall: (iid: string) => ["addon-installs", iid] as const,
+  addonActivity: (iid: string, days: number) => ["addon-installs", iid, "activity", days] as const,
+  addonChanges: (iid: string, days: number, from: number) => ["addon-installs", iid, "activity", days, "changes", from] as const,
+  addonSettings: (iid: string) => ["addon-installs", iid, "settings"] as const,
+  addonChats: (iid: string) => ["addon-installs", iid, "chats"] as const,
+  addonAlerts: (iid: string) => ["addon-installs", iid, "alerts"] as const,
+  addonAlertsUnread: ["addon-alerts-unread"] as const,
+  addonPages: (iid: string) => ["addon-pages", iid] as const,
+  addonMenu: ["addon-menu"] as const,
   telegramBackup: ["telegram-backup"] as const,
   warp: (node: number) => ["warp", node] as const,
   cascade: (node: number) => ["cascade", node] as const,

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"mikan/internal/panel/addons/account"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/model"
@@ -309,20 +310,22 @@ func (h *Handler) shopOffers(ctx context.Context, w http.ResponseWriter, tgID, u
 		Providers: map[string]bool{billing.Stars: av.Stars}}
 	if web == nil {
 		if fo, ok := h.shop.FreeOffer(ctx, tgID); ok {
-			out.Free = &freeOffer{Name: fo.Tariff.Name, Description: model.Describe(model.Tariff(fo.Tariff), fo.Tariff.DurationDays, cfg.Lang), Channel: fo.Channel}
+			text := account.TariffText(fo.Tariff, fo.Tariff.DurationDays, cfg.Lang)
+			out.Free = &freeOffer{Name: text.Title, Description: text.Summary, Channel: fo.Channel}
 		}
 		if to, _, ok := h.shop.TrialOffer(ctx, tgID); ok {
-			out.Trial = &offer{ID: to.Tariff.ID, Name: to.Tariff.Name, Description: model.Describe(model.Tariff(to.Tariff), to.Tariff.DurationDays, cfg.Lang), Note: to.Tariff.Description, Stars: to.Stars, Rub: to.Rub, Terms: []term{}}
+			text := account.TariffText(to.Tariff, to.Tariff.DurationDays, cfg.Lang)
+			out.Trial = &offer{ID: to.Tariff.ID, Name: text.Title, Description: text.Summary, Note: text.Description, Stars: to.Stars, Rub: to.Rub, Terms: []term{}}
 		}
 		if userID != 0 {
 			if do, _, ok, _ := h.shop.DeviceOfferFor(ctx, userID); ok {
-				out.Device = &offer{ID: userID, Name: model.DescribeDevice(cfg.Lang), Description: model.DescribeDeviceOffer(do.Model(), cfg.Lang), Stars: do.Stars, Rub: do.Rub, Terms: []term{}}
+				text := account.DeviceText(do, cfg.Lang)
+				out.Device = &offer{ID: userID, Name: text.Title, Description: text.Summary, Stars: do.Stars, Rub: do.Rub, Terms: []term{}}
 			}
 		}
 	}
-	for _, id := range av.Addons {
-		name, receiptEmail := h.shop.AddonCheckoutInfo(ctx, id, cfg.Lang)
-		out.Addons = append(out.Addons, addon{Provider: billing.AddonPrefix + id, Name: name, ReceiptEmail: web != nil && receiptEmail})
+	for _, a := range h.shop.AddonCheckouts(ctx, av.Addons, cfg.Lang) {
+		out.Addons = append(out.Addons, addon{Provider: billing.AddonPrefix + a.ID, Name: a.Name, ReceiptEmail: web != nil && a.ReceiptEmail})
 	}
 	for _, o := range offers {
 		mo := o.Model()
@@ -333,7 +336,7 @@ func (h *Handler) shopOffers(ctx context.Context, w http.ResponseWriter, tgID, u
 		}
 		for _, t := range mo.Terms {
 			v.Terms = append(v.Terms, term{Days: t.Days, Label: model.TermLabel(mo.Tariff, t.Days, cfg.Lang),
-				Description: model.Describe(mo.Tariff, t.Days, cfg.Lang), Stars: t.Stars, Rub: t.Rub})
+				Description: account.TariffText(o.Tariff, t.Days, cfg.Lang).Summary, Stars: t.Stars, Rub: t.Rub})
 		}
 		out.Offers = append(out.Offers, v)
 	}

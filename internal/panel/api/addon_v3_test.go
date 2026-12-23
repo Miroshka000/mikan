@@ -13,6 +13,7 @@ import (
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/auth"
+	"mikan/internal/panel/store/db"
 )
 
 // readUsers is users:read over every subscription, with the classes asked for.
@@ -47,21 +48,33 @@ func TestAddonV3TokenBoundToAddressAndEpoch(t *testing.T) {
 }
 
 // A suspension holds from the next request, and the tokens it drops stay dropped when the
-// grant comes back (§4.9, §5.2 p. 4).
+// grant comes back (§4.9, §5.2 p. 4). The handshake names the reason (§12.2).
 func TestAddonV3SuspensionDropsTokens(t *testing.T) {
 	w := newV3World(t)
 	w.grant(readUsers(), nil)
 	path := fmt.Sprintf("/api/v1/users/%d", w.addUser("a"))
 	expect(t, "active", w.addon(http.MethodGet, path, ""), http.StatusOK, "")
-	w.exec(`UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = 'admin', suspended_at = 1 WHERE iid = $1`, v3IID)
-	dropped, err := w.tokens.RevokeInstall(context.Background(), v3IID)
-	if err != nil || dropped != 1 {
-		t.Fatalf("revoke: %d tokens, %v", dropped, err)
+	var done v3auth.Suspension
+	err := w.st.Tx(context.Background(), func(q *db.Queries) error {
+		var err error
+		done, err = w.grants.Suspend(context.Background(), q, v3IID, v3auth.SuspendEmergencyStop, 0)
+		return err
+	})
+	if err != nil || done.Tokens != 1 || !done.Changed {
+		t.Fatalf("suspend: %+v, %v", done, err)
 	}
 	expect(t, "suspended", w.addon(http.MethodGet, path, ""), http.StatusUnauthorized, "unauthorized")
-	expect(t, "handshake while suspended", call(w.via(v3Peer, true), http.MethodPost, sessionPath, sessionBody,
-		"Authorization", v3auth.BootstrapScheme+v3Bootstrap(1)), http.StatusForbidden, "grant_suspended")
-	w.exec(`UPDATE addon_grants_v3 SET state = 'active', suspend_reason = '', suspended_at = NULL WHERE iid = $1`, v3IID)
+	handshake := call(w.via(v3Peer, true), http.MethodPost, sessionPath, sessionBody, "Authorization", v3auth.BootstrapScheme+v3Bootstrap(1))
+	expect(t, "handshake while suspended", handshake, http.StatusForbidden, "grant_suspended")
+	if !strings.Contains(handshake.body, `"value":"emergency_stop"`) || !strings.Contains(handshake.body, "grant (emergency_stop)") {
+		t.Errorf("the handshake does not name the reason: %s", handshake.body)
+	}
+	if err := w.st.Tx(context.Background(), func(q *db.Queries) error {
+		_, err := w.grants.Resume(context.Background(), q, v3IID, 0)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	expect(t, "dropped token after resuming", w.addon(http.MethodGet, path, ""), http.StatusUnauthorized, "unauthorized")
 }
 
@@ -129,6 +142,14 @@ func TestAddonV3Budget(t *testing.T) {
 		t.Errorf("exhausted: value %q, Retry-After %q", got.value, got.retryAfter)
 	}
 
+	// No window opens a budget the admin gave none of: 403, and nothing to wait for.
+	w.grant(writeUsers(0), nil)
+	got = w.addon(http.MethodPatch, path, `{"name":"d"}`)
+	expect(t, "none given", got, http.StatusForbidden, "budget_exhausted")
+	if got.value != "changes_per_day" || got.retryAfter != "" {
+		t.Errorf("none given: value %q, Retry-After %q", got.value, got.retryAfter)
+	}
+
 	w.grant(writeUsers(3), nil) // one unit left, two calls race for it
 	var wg sync.WaitGroup
 	answers := make([]addonAnswer, 2)
@@ -143,15 +164,15 @@ func TestAddonV3Budget(t *testing.T) {
 	}
 }
 
-// A refusal is not kept under its key: nothing happened, and huma's 422 of the schema comes
-// back with the whole value sent, a MiB of it here. The key stays free, so the same key with
+// A refusal is not kept under its key: nothing happened, and huma's 422 of the schema quotes
+// what was sent. The key stays free, so the same key with
 // a valid body runs the action and keeps that answer (§6.7).
 func TestAddonV3RefusalIsNotKept(t *testing.T) {
 	w := newV3World(t)
-	w.grant(map[string]v3store.StoredPermission{"campaigns:write": {Objects: []addonauth.Selector{addonauth.SelectorOwn}}}, nil)
+	w.grant(map[string]v3store.StoredPermission{"campaigns:write": over(addonauth.SelectorOwn, fiveChanges)}, nil)
 	key := []string{idempotencyHeader, "evt:not-an-event:0"}
 	huge := w.addon(http.MethodPost, "/api/v1/campaigns", `{"name":"`+strings.Repeat("x", 1_000_000)+`"}`, key...)
-	if huge.status != http.StatusUnprocessableEntity || len(huge.body) < 1_000_000 {
+	if huge.status != http.StatusUnprocessableEntity {
 		t.Fatalf("a name of a MiB: %d, %d bytes", huge.status, len(huge.body))
 	}
 	if n := w.count(`SELECT count(*) FROM addon_idempotency`); n != 0 {
@@ -254,17 +275,6 @@ func TestAddonV3ProjectionOfTheAnswer(t *testing.T) {
 	}
 }
 
-// A list under a selector that opens only some objects is closed until handlers filter by
-// ListFilter; all opens it (§4.7).
-func TestAddonV3ListNeedsAll(t *testing.T) {
-	w := newV3World(t)
-	w.addUser("a")
-	w.grant(map[string]v3store.StoredPermission{"users:read": {Objects: []addonauth.Selector{addonauth.SelectorOwn}}}, nil)
-	expect(t, "own", w.addon(http.MethodGet, "/api/v1/users", ""), http.StatusForbidden, "object_denied")
-	w.grant(readUsers(), nil)
-	expect(t, "all", w.addon(http.MethodGet, "/api/v1/users", ""), http.StatusOK, "")
-}
-
 // createUsers is users:create with users_per_day 10 and the tariffs listed; none: no list.
 func createUsers(tariffs ...int64) map[string]v3store.StoredPermission {
 	p := v3store.StoredPermission{Limits: map[string]int64{"users_per_day": 10}}
@@ -338,24 +348,6 @@ func TestAddonV3RefusalGivesTheBudgetBack(t *testing.T) {
 		http.StatusTooManyRequests, "budget_exhausted")
 	if used := w.count(`SELECT coalesce(sum(used), 0) FROM addon_budget_use WHERE scope = 'users:create'`); used != 1 {
 		t.Fatalf("users_per_day used = %d, want 1", used)
-	}
-}
-
-// A traffic reset gives back the whole volume used: until the panel spends bytes_per_day on
-// it, the operation is closed to an addon whatever its limits, and spends nothing (§4.6).
-func TestAddonV3ResetTrafficClosed(t *testing.T) {
-	w := newV3World(t)
-	id := w.addUser("a")
-	w.exec(`UPDATE users SET used_up = 1000, used_down = 2000 WHERE id = $1`, id)
-	w.grant(map[string]v3store.StoredPermission{"users:grant": {Objects: []addonauth.Selector{addonauth.SelectorAll},
-		Limits: map[string]int64{"days_per_day": 30, "bytes_per_day": 1 << 40, "switches_per_day": 5}}}, nil)
-	got := w.addon(http.MethodPost, fmt.Sprintf("/api/v1/users/%d/reset-traffic", id), "")
-	expect(t, "reset", got, http.StatusForbidden, "scope_denied")
-	if used := w.count(`SELECT used_up + used_down FROM users WHERE id = $1`, id); used != 3000 {
-		t.Errorf("traffic after the refused reset: %d", used)
-	}
-	if n := w.count(`SELECT count(*) FROM addon_budget_use`); n != 0 {
-		t.Errorf("the refused reset spent %d budget rows", n)
 	}
 }
 

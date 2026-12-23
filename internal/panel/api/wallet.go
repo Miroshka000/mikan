@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
@@ -22,6 +23,7 @@ import (
 type TopupView struct {
 	ID         int64      `json:"id"`
 	TgID       int64      `json:"tg_id"`
+	Account    string     `json:"account,omitempty" doc:"Только аддонам: ручка acc_… Telegram-аккаунта, своя у каждой установки"`
 	TgUsername string     `json:"tg_username,omitempty"`
 	Amount     int64      `json:"amount" doc:"В копейках (сотых) валюты"`
 	Currency   string     `json:"currency"`
@@ -64,13 +66,15 @@ type BalanceView struct {
 type listTopupsInput struct {
 	Status string `query:"status" enum:"pending,approved,rejected,"`
 	Before int64  `query:"before" minimum:"0" doc:"Следующая страница: заявки старше этой (id последней показанной)"`
-	Limit  int32  `query:"limit" minimum:"1" maximum:"200" default:"50"`
+	Limit  int32  `query:"limit" minimum:"1" maximum:"500" default:"50"`
+	Cursor string `query:"cursor" maxLength:"200" doc:"Только аддонам: next_cursor прошлой страницы"`
 }
 
 type topupsOutput struct {
 	Body struct {
-		Items   []TopupView `json:"items"`
-		Pending int64       `json:"pending"`
+		Items      []TopupView `json:"items"`
+		NextCursor *string     `json:"next_cursor,omitempty" doc:"cursor следующей страницы, только аддонам; нет поля — страница последняя"`
+		Pending    int64       `json:"pending" doc:"Сколько заявок ждёт решения; аддону — только при охвате all, иначе 0"`
 	}
 }
 
@@ -120,15 +124,39 @@ func topupView(t db.Topup, username string, balance int64) TopupView {
 		Reason: t.Reason, CreatedAt: store.Time(t.CreatedAt), DecidedAt: store.TimePtr(t.DecidedAt), Balance: balance}
 }
 
-func (h *handlers) listTopups(ctx context.Context, in *listTopupsInput) (*topupsOutput, error) {
+// topupsPage reads the page: every top-up for the admin, for an addon those its grant opens.
+func (h *handlers) topupsPage(ctx context.Context, in *listTopupsInput) (topupsPage, error) {
+	if opens, ok := v3auth.ListFilterOf(ctx); ok {
+		return h.openTopups(ctx, in, opens)
+	}
+	if err := adminPage(in.Cursor); err != nil {
+		return topupsPage{}, err
+	}
 	rows, err := h.d.Store.Q.ListTopups(ctx, db.ListTopupsParams{Status: in.Status, Before: in.Before, Lim: in.Limit})
+	return topupsPage{rows: rows}, err
+}
+
+func (h *handlers) listTopups(ctx context.Context, in *listTopupsInput) (*topupsOutput, error) {
+	page, err := h.topupsPage(ctx, in)
 	if err != nil {
 		return nil, err
 	}
 	out := &topupsOutput{}
-	out.Body.Items = make([]TopupView, 0, len(rows))
-	for _, r := range rows {
+	out.Body.Items, out.Body.NextCursor = make([]TopupView, 0, len(page.rows)), page.next
+	tgIDs := make([]int64, 0, len(page.rows))
+	for _, r := range page.rows {
 		out.Body.Items = append(out.Body.Items, topupView(r.Topup, r.TgUsername, r.Balance))
+		tgIDs = append(tgIDs, r.Topup.TgID)
+	}
+	accounts, err := h.accountHandles(ctx, tgIDs)
+	if err != nil {
+		return nil, err
+	}
+	for i, v := range out.Body.Items {
+		out.Body.Items[i].Account = accounts[v.TgID]
+	}
+	if !seesWholeList(ctx) {
+		return out, nil
 	}
 	if out.Body.Pending, err = h.d.Store.Q.CountPendingTopups(ctx); err != nil {
 		return nil, err

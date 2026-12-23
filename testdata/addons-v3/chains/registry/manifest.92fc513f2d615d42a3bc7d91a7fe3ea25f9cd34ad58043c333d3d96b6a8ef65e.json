@@ -1,0 +1,23 @@
+{
+  "description": {
+    "en": "For the tests"
+  },
+  "engines": {
+    "addon-api": "\u003e=3.0 \u003c4"
+  },
+  "manifest": 3,
+  "name": {
+    "en": "Addon notes"
+  },
+  "publisher": {
+    "key": "ed25519:MCowBQYDK2VwAyEA5OWx63q4Z1DHwW6OADuTThqHlcwDn+1+PTP/sEU+rDA=",
+    "ns": "beta"
+  },
+  "ref": "beta/notes",
+  "runtime": {
+    "digest": "sha256:679d116991af290b3769fdaf068077d08f6346ce1e67e370e112776da28c7c2b",
+    "image": "ghcr.io/beta/notes",
+    "type": "container"
+  },
+  "version": "1.9.0"
+}

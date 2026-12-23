@@ -46,6 +46,12 @@ UPDATE traffic_grants SET expires_at = CAST(sqlc.arg(now) AS BIGINT)
 WHERE user_id = sqlc.arg(user_id) AND lifetime = 'period' AND remaining > 0
   AND (expires_at IS NULL OR expires_at > CAST(sqlc.arg(now) AS BIGINT));
 
+-- name: HasPeriodGrants :one
+-- Whether a new traffic period would end grants of the user (EndPeriodGrants).
+SELECT EXISTS (SELECT 1 FROM traffic_grants
+  WHERE user_id = sqlc.arg(user_id) AND lifetime = 'period' AND remaining > 0
+    AND (expires_at IS NULL OR expires_at > CAST(sqlc.arg(now) AS BIGINT)));
+
 -- name: GetUserPool :one
 SELECT * FROM user_pools WHERE user_id = $1 AND pool_id = $2;
 

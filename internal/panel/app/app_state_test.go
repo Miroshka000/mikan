@@ -5,17 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
-	"mikan/internal/panel/addons"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
@@ -261,40 +257,11 @@ func TestAppStateRenewAndBalance(t *testing.T) {
 	}))
 	t.Cleanup(bot.Close)
 	// A payment adapter that takes rubles: the web checkout sells through adapters only.
-	adapter := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Header.Get("Authorization") != "Bearer tok":
-			w.WriteHeader(http.StatusUnauthorized)
-		case r.URL.Path == "/v1/info":
-			_, _ = io.WriteString(w, `{"id":"fake","protocol":1,"version":"1.0.0","name":{"en":"Fake"},"currencies":["RUB"],"settings":[]}`)
-		case r.URL.Path == "/v1/check":
-			_, _ = io.WriteString(w, `{}`)
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	t.Cleanup(adapter.Close)
-	dir := t.TempDir()
-	host, _ := json.Marshal(addons.State{Adapters: map[string]addons.Installed{"fake": {Version: "1.0.0", Digest: "sha256:" + strings.Repeat("c", 64), Status: "running",
-		Listen: strings.TrimPrefix(adapter.URL, "http://"), Token: "tok"}}})
-	if err := os.MkdirAll(filepath.Join(dir, "addons"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "addons", "state.json"), host, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	h := newHarness(t, func(o *Options) { o.DataDir, o.TelegramAPI = dir, bot.URL })
+	w, _ := newTill(t, func(o *Options) { o.TelegramAPI = bot.URL })
+	w.enable()
+	h, set := w.harness, w.p.Settings
 	ctx := t.Context()
-	if err := domain.Seed(ctx, h.st, h.now); err != nil {
-		t.Fatal(err)
-	}
-	set := settings.New(h.st.Q)
-	for k, v := range map[string]any{settings.KeyPublicHost: "203.0.113.10", settings.KeyPanelPort: 21355, tgate.KeyEnabled: true, tgate.KeyToken: tgToken} {
-		if err := settings.Set(ctx, set, k, v); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := h.p.Billing.SetAddonConfig(ctx, "fake", true, addons.Settings{}); err != nil {
+	if err := settings.Set(ctx, set, tgate.KeyEnabled, true); err != nil {
 		t.Fatal(err)
 	}
 	running, stop := context.WithCancel(context.Background())

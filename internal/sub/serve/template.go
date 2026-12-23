@@ -88,5 +88,12 @@ func (h *Handler) render(ex *exchange, t model.Template, of func(model.Template)
 		ex.trace.fellBack()
 		return of(model.Template{})
 	}
+	if errors.Is(err, model.ErrNoProxies) && t.Body != "" {
+		// The template's own choice of servers may leave none of this user's.
+		if whole, err := of(model.Template{}); err == nil {
+			ex.trace.fellBack()
+			return whole, nil
+		}
+	}
 	return body, err
 }

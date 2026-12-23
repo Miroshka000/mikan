@@ -43,7 +43,8 @@ const (
 // in Telegram, a broadcast to every subscriber, and the bot itself: its token, its route and
 // the admin's chat for notices. The admin learns of an operator's entry and of a terminal
 // only through that chat, and the bot token carries the subscribers' conversations and the
-// Stars, so an operator who could mute, redirect or swap them would work unseen.
+// Stars, so an operator who could mute, redirect or swap them would work unseen. What an addon of
+// v3 may do is the admin's own word as well: no operator gives or takes any of it (spec §4.8).
 //
 // supportSessionOps are the operations only a session may call (sessionOnly: an API key
 // cannot) that an operator still reaches at its level without the extended mode: restarts, a
@@ -54,11 +55,21 @@ const (
 // and the balances, the bot, an addon from outside mikan's catalog, the page every subscriber
 // opens): the extended mode only. A new sessionOnly operation stays closed until it is named
 // here. Inside an operation let through, requireSession keeps the same line field by field:
-// a node's address and domain, an addon's settings, another author's code.
+// a node's address and domain, an addon's settings, another author's code. An addon of v3 answers
+// its pages by its own grant, so their handlers open them to an operator only while that grant is
+// no wider than his level (supportOpensPages).
 var (
 	supportDeniedTags = sessionOnlyTags // the tags no API key reaches either
 	supportDeniedOps  = []string{"list-audit", "reset-admin-path", "get-telegram-backup", "update-telegram-backup", "send-telegram-backup", "telegram-broadcast",
-		"update-telegram", "telegram-infrastructure-connect", "telegram-infrastructure-disconnect"}
+		"update-telegram", "telegram-infrastructure-connect", "telegram-infrastructure-disconnect",
+		"enable-addon-dev-mode", "disable-addon-dev-mode", "answer-addon-grant-request",
+		"update-addon-install-settings", "check-addon-install", "update-payment-method",
+		"update-addon-grant", "suspend-addon-install", "resume-addon-install", "stop-addon-install", "start-addon-install", "remove-addon-install",
+		"preview-addon-consent", "install-addon-version",
+		"preview-local-addon", "install-local-addon", "list-addon-builds",
+		"mark-addon-install-alerts-seen", "set-addon-install-alerts-out",
+		"check-addon-install-chat", "grant-addon-install-chat", "revoke-addon-install-chat",
+		"get-addon-activity", "set-addon-egress-limit", "take-bot-holder"}
 	supportSessionOps = []string{
 		"restart-server", "restart-node",
 		"update-node", "update-node-cascade", "register-node-warp", "order-nodes", "delete-node",
@@ -70,6 +81,13 @@ var (
 		"list-addon-sources", "delete-addon-source",
 		"get-addon-storage", "set-addon-storage", "get-addon-page", "call-addon-page",
 		"get-bot-addon", "get-payment-settings",
+		"list-addon-grant-requests",
+		"get-addon-install-settings", "list-payment-methods",
+		"list-addon-installs", "get-addon-install",
+		"list-addon-catalog", "get-addon-consent",
+		"count-addon-alerts", "list-addon-install-alerts",
+		"list-addon-install-chats", "get-bot-holder",
+		"list-addon-menu", "get-addon-pages", "call-addon-page-rpc", "report-addon-page-left",
 	}
 )
 
@@ -139,7 +157,8 @@ func hidesLinks(ctx context.Context) bool {
 	return ok && !g.ShowPeople
 }
 
-// hidesPeople: a support operator the admin did not let see the subscribers. What would
+// hidesPeople: a support operator the admin did not let see the subscribers, or an addon under a
+// scope that does not show them (addonHidesPeople). What would
 // answer a question about a person by its count or its order (a search) is closed to it.
 func hidesPeople(ctx context.Context) bool {
 	if p, ok := v3auth.PrincipalOf(ctx); ok {
@@ -346,7 +365,9 @@ type supportGrantsOutput struct {
 	Body struct {
 		Off     string            `json:"off" enum:",env,setting" doc:"Выключен ли доступ для поддержки: пусто — включён, env — MIKAN_SUPPORT_ACCESS=off в .env сервера, setting — настройкой support_access"`
 		Grant   *SupportGrantView `json:"grant" doc:"Последний выданный доступ, активный или нет; null: ещё не выдавался"`
-		Actions []AuditEntry      `json:"actions" doc:"Что делал оператор и что было с доступом, от новых к старым"`
+		Actions []AuditEntry      `json:"actions" doc:"Что делал оператор и что было с доступом, от новых к старым; вызовы со страниц аддонов — в page_calls"`
+		// PageCalls are apart from Actions: a page calls by itself, as often as its author likes.
+		PageCalls []AddonPageCalls `json:"page_calls" doc:"Что вызывали страницы аддонов, открытые оператором, от последних вызовов к давним"`
 	}
 }
 
@@ -518,7 +539,7 @@ func (h *handlers) listSupportGrants(ctx context.Context, _ *struct{}) (*support
 		return nil, err
 	}
 	out := &supportGrantsOutput{}
-	out.Body.Actions = []AuditEntry{}
+	out.Body.Actions, out.Body.PageCalls = []AuditEntry{}, []AddonPageCalls{}
 	off, err := h.d.Support.Off(ctx)
 	if err != nil {
 		return nil, err
@@ -539,6 +560,9 @@ func (h *handlers) listSupportGrants(ctx context.Context, _ *struct{}) (*support
 	}
 	for _, r := range rows {
 		out.Body.Actions = append(out.Body.Actions, auditEntry(r))
+	}
+	if out.Body.PageCalls, err = h.supportPageCalls(ctx, g.ID); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

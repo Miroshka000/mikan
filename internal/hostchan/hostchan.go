@@ -8,6 +8,9 @@
 //	                    the checks and writes doctor/report.json, the report of
 //	                    `mikan doctor --json` with the same "id"
 //	restart/request     the same: `mikan restart --requested` restarts the containers
+//	update/request      {"at": "<RFC 3339>", "do": "addons"}: what the panel asks of the addons
+//	                    waits for the host (addons.go); without "do" it is an update
+//	                    (internal/panel/updates)
 //	apilock/request     a node's: the firewall rule for its API port (apilock.go)
 //
 // The host's side is not trusted with more than it is: what it writes is a small regular
@@ -94,11 +97,15 @@ func body(id string, at time.Time) []byte {
 }
 
 func (c *Channel) put(sub string, data []byte) error {
+	return c.putBy(fsutil.WriteFileAtomic, sub, data)
+}
+
+func (c *Channel) putBy(write func(path string, data []byte, perm os.FileMode) error, sub string, data []byte) error {
 	dir := filepath.Join(c.dir, sub)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return fsutil.WriteFileAtomic(filepath.Join(dir, request), data, 0o644)
+	return write(filepath.Join(dir, request), data, 0o644)
 }
 
 // Doctor asks the host for `mikan doctor` and waits up to wait for its report. One question

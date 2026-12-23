@@ -186,6 +186,16 @@ operations:
     path: /api/v1/settings
     never: admin_paths
     note: есть поля session=true (api/settings_fields.go); §4.3 относит весь /settings к never.yaml
+  - op: get-outdated-fingerprints
+    method: GET
+    path: /api/v1/settings/fingerprints
+    never: server
+    note: "сводка для админа: общий отпечаток панели, протоколы с нодами и внешние прокси, где задан устаревший; часть /settings (§4.3)"
+  - op: replace-outdated-fingerprints
+    method: POST
+    path: /api/v1/settings/fingerprints/replace
+    never: server
+    note: только сессия (requireSession); меняет общий отпечаток, протоколы на всех нодах и внешние прокси разом
   - op: get-app-report-settings
     method: GET
     path: /api/v1/settings/app-reports

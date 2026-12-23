@@ -34,13 +34,14 @@ type objWorld struct {
 	segment  map[ObjectKey]bool
 	events   map[string]map[string]DeliveredEvent // by iid
 	chats    map[string]map[int64]bool            // by iid
+	handles  map[string]map[string]int64          // by iid: acc_… → tg_id
 	failWith error
 	calls    int
 	seenSeg  []Segment
 }
 
 func (w *objWorld) stores() ObjectStores {
-	return ObjectStores{Access: w, Subscriptions: w, Events: w, Chats: w}
+	return ObjectStores{Access: w, Subscriptions: w, Events: w, Chats: w, Handles: w}
 }
 
 func (w *objWorld) call() error {
@@ -55,7 +56,17 @@ func (w *objWorld) Sources(_ context.Context, iid, kind, objectID string, _ time
 	return w.access[iid][ObjectKey{Kind: kind, ID: objectID}], nil
 }
 
-func (w *objWorld) RecordOwn(context.Context, *db.Queries, string, string, string) error {
+func (w *objWorld) Account(_ context.Context, iid, handle string) (int64, error) {
+	if err := w.call(); err != nil {
+		return 0, err
+	}
+	if tgID, ok := w.handles[iid][handle]; ok {
+		return tgID, nil
+	}
+	return 0, ErrNotFound
+}
+
+func (w *objWorld) RecordOwn(context.Context, *db.Queries, string, []ObjectKey) error {
 	return errors.New("not used")
 }
 
@@ -78,12 +89,26 @@ func (w *objWorld) OwnerOf(_ context.Context, userID int64) (int64, error) {
 	return tg, nil
 }
 
-func (w *objWorld) InSegment(_ context.Context, kind string, id int64, seg Segment) (bool, error) {
+func (w *objWorld) InSegment(_ context.Context, iid, kind string, id int64, seg Segment) (bool, error) {
 	if err := w.call(); err != nil {
 		return false, err
 	}
+	if iid != objIID {
+		return false, nil
+	}
 	w.seenSeg = append(w.seenSeg, seg)
 	return w.segment[ObjectKey{Kind: kind, ID: strconv.FormatInt(id, 10)}], nil
+}
+
+// ReportUser: report 7 is of subscription 7, 8 of 8; there is no other.
+func (w *objWorld) ReportUser(_ context.Context, reportID int64) (int64, error) {
+	if err := w.call(); err != nil {
+		return 0, err
+	}
+	if reportID != 7 && reportID != 8 {
+		return 0, ErrNotFound
+	}
+	return reportID, nil
 }
 
 func (w *objWorld) DeliveredEvent(_ context.Context, iid, eventID string, _ time.Time) (DeliveredEvent, error) {
@@ -123,7 +148,7 @@ func newObjWorld() *objWorld {
 			objOtherIID: {"ev-2": {Scope: "events.users:read", Objects: []ObjectKey{out(ResourceUser)}}},
 		},
 	}
-	for _, kind := range []string{ResourceUser, ResourceNode, ResourceTariff, ResourcePackage, ResourcePromocode, ResourceCampaign, ResourceAppReport} {
+	for _, kind := range []string{ResourceUser, ResourceNode, ResourceTariff, ResourcePackage, ResourcePromocode, ResourceCampaign} {
 		w.access[objIID][in(kind)] = []AccessSource{AccessOwn}
 		w.access[objOtherIID][out(kind)] = []AccessSource{AccessOwn}
 	}
@@ -166,7 +191,7 @@ func TestMatchSelectorsByResource(t *testing.T) {
 		{addonauth.SelectorSubject, ResourceAccount, true},
 		{addonauth.SelectorSubject, ResourceTariff, false},
 		{addonauth.SelectorSubject, ResourceNode, false},
-		{addonauth.SelectorSubject, ResourceAppReport, false},
+		{addonauth.SelectorSubject, ResourceAppReport, true},
 		{addonauth.SelectorOwn, ResourceUser, true},
 		{addonauth.SelectorOwn, ResourceTariff, true},
 		{addonauth.SelectorOwn, ResourcePackage, true},
@@ -176,10 +201,11 @@ func TestMatchSelectorsByResource(t *testing.T) {
 		{addonauth.SelectorContacts, ResourceUser, true},
 		{addonauth.SelectorContacts, ResourceAccount, true},
 		{addonauth.SelectorContacts, ResourcePromocode, false},
+		{addonauth.SelectorContacts, ResourceAppReport, true},
 		{addonauth.SelectorSegment, ResourceUser, true},
 		{addonauth.SelectorSegment, ResourceAccount, true},
 		{addonauth.SelectorSegment, ResourceNode, false},
-		{addonauth.SelectorSegment, ResourceAppReport, false},
+		{addonauth.SelectorSegment, ResourceAppReport, true},
 		{addonauth.SelectorEvent, ResourceUser, true},
 		{addonauth.SelectorEvent, ResourceAccount, true},
 		{addonauth.SelectorEvent, ResourceTariff, false},
@@ -292,13 +318,32 @@ func TestMatchSegment(t *testing.T) {
 			t.Fatalf("got %v", got)
 		}
 	})
-	t.Run("annotations the panel cannot check", func(t *testing.T) {
+	t.Run("annotations alone go to SQL", func(t *testing.T) {
 		w, p := newObjWorld(), objPrincipal("users:read", addonauth.SelectorSegment)
 		p.Segments["users:read"] = Segment{Annotations: map[string]string{"x.acme.vip": "1"}}
-		if got := objMatch(t, w, p, q); len(got) != 0 || len(w.seenSeg) != 0 {
+		if got := objMatch(t, w, p, q); len(got) != 1 || len(w.seenSeg) != 1 || w.seenSeg[0].Annotations["x.acme.vip"] != "1" {
 			t.Fatalf("got %v with predicates %v", got, w.seenSeg)
 		}
 	})
+	// A list left empty narrows nothing, so an empty predicate would hold for every
+	// subscription in SQL: it never gets there.
+	for name, seg := range emptySegments {
+		t.Run(name, func(t *testing.T) {
+			w, p := newObjWorld(), objPrincipal("users:read", addonauth.SelectorSegment)
+			p.Segments["users:read"] = seg
+			if got := objMatch(t, w, p, q); len(got) != 0 || len(w.seenSeg) != 0 {
+				t.Fatalf("got %v with predicates %v", got, w.seenSeg)
+			}
+		})
+	}
+}
+
+// emptySegments are the predicates without a list that holds something (§4.1).
+var emptySegments = map[string]Segment{
+	"{}":                {},
+	`{"tariffs": []}`:   {Tariffs: []int64{}},
+	"every list empty":  {Tariffs: []int64{}, Groups: []int64{}, Folders: []int64{}, Tags: []string{}, States: []string{}},
+	"empty annotations": {Annotations: map[string]string{}},
 }
 
 func TestMatchEvent(t *testing.T) {
@@ -390,6 +435,22 @@ func TestMatchRefusesWhatIsNotAnObject(t *testing.T) {
 	}
 }
 
+// An operation that takes a handle finds the account by the one this installation was given, and
+// checks its selectors on that account; nothing else names it there, its tg_id included (§4.7).
+func TestMatchAccountByHandle(t *testing.T) {
+	w := newObjWorld()
+	w.handles = map[string]map[string]int64{objIID: {"acc_in": objInTgID, "acc_out": objOutTgID}, objOtherIID: {"acc_theirs": objInTgID}}
+	for _, sel := range []addonauth.Selector{addonauth.SelectorSubject, addonauth.SelectorContacts, addonauth.SelectorSegment, addonauth.SelectorEvent} {
+		for id, want := range map[string]int{"acc_in": 1, "acc_out": 0, "acc_theirs": 0, "acc_unknown": 0, "tg:100": 0, strconv.Itoa(objInTgID): 0} {
+			q := objQuery("balance:credit", ResourceAccount, id)
+			q.Ref.Name = AccountHandleParam
+			if got := objMatch(t, w, objPrincipal("balance:credit", sel), q); len(got) != want {
+				t.Errorf("%s by %s: got %v, want %d selectors", id, sel, got, want)
+			}
+		}
+	}
+}
+
 func TestMatchCanonicalID(t *testing.T) {
 	if got := objMatch(t, newObjWorld(), objPrincipal("catalog:write", addonauth.SelectorOwn), objQuery("catalog:write", ResourceTariff, "007")); len(got) != 1 {
 		t.Fatalf("007 is tariff 7: got %v", got)
@@ -474,7 +535,7 @@ func TestListFilter(t *testing.T) {
 	}{
 		{"all", grant(addonauth.SelectorOwn, addonauth.SelectorAll), ListFilter{All: true}},
 		{"own, contacts and segment", grant(addonauth.SelectorOwn, addonauth.SelectorContacts, addonauth.SelectorSegment),
-			ListFilter{OwnIID: objIID, ContactsIID: objIID, ContactsSince: objNow.Add(-objWindow), Segment: &objSegment}},
+			ListFilter{OwnIID: objIID, ContactsIID: objIID, ContactsSince: objNow.Add(-objWindow), Segment: &objSegment, SegmentIID: objIID}},
 		{"subject and event show nothing", grant(addonauth.SelectorSubject, addonauth.SelectorEvent), ListFilter{}},
 		{"no grant of the scope", Principal{IID: objIID}, ListFilter{}},
 	}
@@ -486,15 +547,34 @@ func TestListFilter(t *testing.T) {
 			}
 		})
 	}
-	t.Run("no objWindow, no predicate, annotations", func(t *testing.T) {
+	t.Run("a selector the scope allows no longer", func(t *testing.T) {
+		const scope = "traffic.detail:read"
+		p := Principal{IID: objIID, ContactsWindow: objWindow, Segments: map[string]Segment{scope: objSegment},
+			Grant: addonauth.Grant{scope: {Objects: []addonauth.Selector{addonauth.SelectorContacts, addonauth.SelectorSegment}}}}
+		got, err := r.ListFilter(context.Background(), p, scope)
+		if err != nil || got.ContactsIID != "" || got.Segment == nil {
+			t.Fatalf("got %+v, %v; want the segment alone", got, err)
+		}
+	})
+	t.Run("no objWindow, annotations alone", func(t *testing.T) {
 		p := grant(addonauth.SelectorContacts, addonauth.SelectorSegment)
 		p.ContactsWindow = 0
 		p.Segments["users:read"] = Segment{Annotations: map[string]string{"x.acme.vip": "1"}}
 		got, err := r.ListFilter(context.Background(), p, "users:read")
-		if err != nil || !sameFilter(got, ListFilter{}) {
-			t.Fatalf("got %+v, %v; want nothing", got, err)
+		if err != nil || got.ContactsIID != "" || got.Segment == nil || got.Segment.Annotations["x.acme.vip"] != "1" {
+			t.Fatalf("got %+v, %v; want the segment alone", got, err)
 		}
 	})
+	for name, seg := range emptySegments {
+		t.Run(name, func(t *testing.T) {
+			p := grant(addonauth.SelectorSegment)
+			p.Segments["users:read"] = seg
+			got, err := r.ListFilter(context.Background(), p, "users:read")
+			if err != nil || got.Segment != nil || !sameFilter(got, ListFilter{}) {
+				t.Fatalf("got %+v, %v; want nothing", got, err)
+			}
+		})
+	}
 }
 
 func sameFilter(a, b ListFilter) bool {
@@ -504,5 +584,5 @@ func sameFilter(a, b ListFilter) bool {
 	if a.Segment != nil && (len(a.Segment.Tags) != len(b.Segment.Tags) || len(a.Segment.Tariffs) != len(b.Segment.Tariffs)) {
 		return false
 	}
-	return a.All == b.All && a.OwnIID == b.OwnIID && a.ContactsIID == b.ContactsIID && a.ContactsSince.Equal(b.ContactsSince)
+	return a.All == b.All && a.OwnIID == b.OwnIID && a.ContactsIID == b.ContactsIID && a.SegmentIID == b.SegmentIID && a.ContactsSince.Equal(b.ContactsSince)
 }

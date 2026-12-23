@@ -4,28 +4,36 @@
 format: 1
 
 # Ed25519 over the context line and then the file's bytes as they are (§2.3). Verification is
-# strict: a key or an R of small order and a non-canonical encoding are refused, as the host's
-# verify_strict does.
+# strict, as the host's verify_strict: a key or an R that is no point of the curve, is of small
+# order or is not encoded canonically, and an S not below L, are refused; a key of mixed order
+# is taken. A .sig file may end in spaces, tabs, CR and LF; a signature in a document's field,
+# manifest_sig and rotations[].sig, is the base64 alone. testdata/addons-v3/signatures.json
+# holds the cases the panel and the host both run.
 signature:
   suffix: ".sig"                 # <file>.sig next to the file: base64 of the 64 bytes and a newline
   key_prefix: "ed25519:"         # + base64 (std, padded) of the 44-byte SubjectPublicKeyInfo DER
   key_spki_prefix: "302a300506032b6570032100"   # hex of the DER before the 32 raw key bytes
   fingerprint_prefix: "SHA256:"  # + base64 without padding of sha256 over the 32 raw key bytes
   note:
-    ru: "Подпись — Ed25519 над строкой контекста с переводом строки и затем байтами файла как есть, без канонизации. Файл подписи <файл>.sig — base64 от 64 байт подписи и перевод строки; пробелы в конце отбрасываются. Ключ — ed25519: и base64 от 44 байт SubjectPublicKeyInfo DER, любая другая форма DER отвергается. Отпечаток ключа — SHA256: и base64 без = от sha256 по 32 байтам ключа; так он показан админу и записан в отзывах. Ключи малого порядка и неканонические кодировки отвергаются"
-    en: "A signature is Ed25519 over the context line with its newline and then the file's bytes as they are, with no canonical form. The signature file <file>.sig is base64 of the 64 signature bytes and a newline; trailing spaces are dropped. A key is ed25519: and base64 of the 44-byte SubjectPublicKeyInfo DER; any other DER form is refused. A key's fingerprint is SHA256: and base64 without = of sha256 over the 32 key bytes; that is how the admin sees it and how revocations name it. Keys of small order and non-canonical encodings are refused"
+    ru: "Подпись — Ed25519 над строкой контекста с переводом строки и затем байтами файла как есть, без канонизации. Файл подписи <файл>.sig — base64 от 64 байт подписи и перевод строки; пробелы, табуляции, CR и LF в конце отбрасываются, другой текст после base64 отвергается. В поле документа (manifest_sig, rotations[].sig) подпись — только base64, без перевода строки. Ключ — ed25519: и base64 от 44 байт SubjectPublicKeyInfo DER, любая другая форма DER отвергается. Отпечаток ключа — SHA256: и base64 без = от sha256 по 32 байтам ключа; так он показан админу и записан в отзывах. Проверка как у verify_strict: ключ и R подписи — канонические кодировки точек кривой не малого порядка, S меньше порядка группы; ключ смешанного порядка принимается"
+    en: "A signature is Ed25519 over the context line with its newline and then the file's bytes as they are, with no canonical form. The signature file <file>.sig is base64 of the 64 signature bytes and a newline; spaces, tabs, CR and LF at its end are dropped, other text after the base64 is refused. In a document's field (manifest_sig, rotations[].sig) a signature is the base64 alone, with no newline. A key is ed25519: and base64 of the 44-byte SubjectPublicKeyInfo DER; any other DER form is refused. A key's fingerprint is SHA256: and base64 without = of sha256 over the 32 key bytes; that is how the admin sees it and how revocations name it. Verification is verify_strict's: the key and a signature's R are canonical encodings of curve points not of small order, and S is below the group's order; a key of mixed order is taken"
 
 # Every signed document is parsed strictly before anything reads it (§2.3): at most its
-# max_bytes, UTF-8 without BOM, one JSON value and nothing after it, no repeated key and no key
-# repeated in another case, field names byte for byte, no unknown field, integers without a
-# fraction or an exponent. A root or an index whose addons repeat a ref, or in the catalog an
-# iid, is refused whole: the panel in Go and the host in Rust must not pick different entries.
-# A new shape comes only with a new format and a new file.
+# max_bytes, UTF-8 without BOM, one JSON value with only space, tab, CR and LF around it,
+# nesting at most 64 deep, no lone UTF-16 surrogate in an escape, no repeated key and no key
+# repeated in another case of the ASCII letters A-Z, field names byte for byte once escapes
+# are read, no unknown field, integers without a fraction, an exponent or -0.
+# testdata/addons-v3/strict-json.json holds the cases the panel and the host both run. A root
+# or an index whose addons repeat a ref, or in the catalog an iid, is refused whole: the panel
+# in Go and the host in Rust must not pick different entries. So is a document with a time the
+# calendar has not. The rules no schema can hold are in the $comment of each. A new shape comes
+# only with a new format and a new file.
 strict_json:
-  ru: "Разбор строгий: не больше предела размера, UTF-8 без BOM, одно значение JSON и ничего после него, ни одного повтора ключа, в том числе в другом регистре, имена полей совпадают побайтно, неизвестных полей нет, целые без дробной части и экспоненты. Корень или индекс, где ref в addons повторяется, а у каталога и iid, отвергается целиком. Новая форма приходит только новым format и новым файлом"
-  en: "Parsing is strict: within the size limit, UTF-8 without BOM, one JSON value and nothing after it, no repeated key, also in another case, field names match byte for byte, no unknown fields, integers without a fraction or an exponent. A root or an index whose addons repeat a ref, or in the catalog an iid, is refused whole. A new shape comes only with a new format and a new file"
+  ru: "Разбор строгий: не больше предела размера, UTF-8 без BOM, одно значение JSON и вокруг него только пробел, табуляция, CR и LF, вложенность не глубже 64 уровней, без одиночных суррогатов UTF-16 в экранировании. Ключ в объекте не повторяется, в том числе в другом регистре; регистр сравнивается только у латинских букв от A до Z, остальные символы — как есть. Имена полей совпадают побайтно после разбора экранирования, неизвестных полей нет, целые без дробной части, экспоненты и -0. Корень или индекс, где ref в addons повторяется, а у каталога и iid, отвергается целиком. Время — дата, которая есть в календаре: документ с 31 ноября отвергается целиком. Новая форма приходит только новым format и новым файлом"
+  en: "Parsing is strict: within the size limit, UTF-8 without BOM, one JSON value with only space, tab, CR and LF around it, nesting at most 64 deep, no lone UTF-16 surrogate in an escape. No key repeats in an object, also in another case; case is compared for the ASCII letters A to Z only, other characters as they are. Field names match byte for byte once escapes are read, no unknown fields, integers without a fraction, an exponent or -0. A root or an index whose addons repeat a ref, or in the catalog an iid, is refused whole. A time is one the calendar has: a document with 31 November in it is refused whole. A new shape comes only with a new format and a new file"
 
-# The tolerance for the server's clock when a document's expires or at is checked.
+# The tolerance for the server's clock when a document's expires or at, or the seq of the
+# catalog's freshness, is checked.
 clock_skew_s: 3600
 
 # Document fields:
@@ -68,8 +76,8 @@ documents:
     signer: timestamp
     title: {ru: "Свежесть каталога", en: "Catalog freshness"}
     note:
-      ru: "Онлайн-ключ из timestamp_keys корня подписывает её каждый день. Она указывает на корень по seq и sha256: утёкший онлайн-ключ может только заморозить каталог, и не дольше срока корня"
-      en: "An online key of the root's timestamp_keys signs it daily. It points at the root by seq and sha256: a leaked online key can only freeze the catalog, and no longer than the root's term"
+      ru: "Онлайн-ключ из timestamp_keys корня подписывает её каждый день. Она указывает на корень по seq и sha256: утёкший онлайн-ключ может только заморозить каталог, и не дольше срока корня. Её seq — время подписи, секунды unix: свежесть с seq позже часов сервера больше чем на их допуск отвергается, поэтому утёкший ключ не займёт номера на годы вперёд"
+      en: "An online key of the root's timestamp_keys signs it daily. It points at the root by seq and sha256: a leaked online key can only freeze the catalog, and no longer than the root's term. Its seq is when it was signed, in unix seconds: a freshness with a seq ahead of the server's clock by more than its tolerance is refused, so a leaked key cannot use up the numbers for years ahead"
   community_index:
     context: "mikan community index v3\n"
     file: "index.v3.json"
@@ -100,8 +108,8 @@ documents:
     signer: ""
     title: {ru: "Документ аддона", en: "Addon doc"}
     note:
-      ru: "Своей подписи нет: целостность держит doc_sha256 записи корня. Версии с sha256 и подписью манифестов, digest образа, min_safe_version и отозванные версии. Версия, подписанная до ротации прежним ключом издателя, проверяется этим ключом, пока его не отозвали: откат на неё работает"
-      en: "No signature of its own: doc_sha256 of the root's entry holds it. The versions with the sha256 and signature of their manifests, the image digest, min_safe_version and revoked versions. A version signed before a rotation by the publisher's former key verifies with that key while it is not revoked: a rollback to it works"
+      ru: "Своей подписи нет: целостность держит doc_sha256 записи корня. Версии с sha256 и подписью манифестов, digest образа, min_safe_version и отозванные версии. Версия, подписанная до ротации прежним ключом издателя, проверяется этим ключом, пока его не отозвали: на неё откатывается установка, которая сама была под этим ключом"
+      en: "No signature of its own: doc_sha256 of the root's entry holds it. The versions with the sha256 and signature of their manifests, the image digest, min_safe_version and revoked versions. A version signed before a rotation by the publisher's former key verifies with that key while it is not revoked: an installation that was under that key itself rolls back to it"
   publisher_doc:
     context: ""
     file: "publisher.<ns>.json"
@@ -110,8 +118,8 @@ documents:
     signer: ""
     title: {ru: "Документ издателя", en: "Publisher doc"}
     note:
-      ru: "Своей подписи нет: целостность держит publisher.doc_sha256 документа аддона. Текущий ключ ns и цепочка документов ротации от первого ключа, каждый подписан ключом перед ним"
-      en: "No signature of its own: publisher.doc_sha256 of the addon doc holds it. The ns's current key and the chain of rotation documents from the first key, each signed by the key before it"
+      ru: "Своей подписи нет: целостность держит publisher.doc_sha256 документа аддона. Текущий ключ ns и цепочка документов ротации от первого ключа, каждый подписан ключом перед ним. Ключ в цепочке не повторяется: на прежний ключ издатель не возвращается"
+      en: "No signature of its own: publisher.doc_sha256 of the addon doc holds it. The ns's current key and the chain of rotation documents from the first key, each signed by the key before it. No key comes twice in the chain: a publisher does not go back to a key it left"
   publisher_rotate:
     context: "mikan publisher rotate v3\n"
     file: "mikan.publisher.rotate.json"

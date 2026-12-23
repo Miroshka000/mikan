@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/model"
 )
 
@@ -19,7 +20,7 @@ import (
 type Backend interface {
 	// Config is the admin's setup of the bot, or the default one in the panel's language
 	// (GET /settings).
-	Config(ctx context.Context) Config
+	Config(ctx context.Context) bottext.Config
 	// Brand and SupportURL are the panel's settings as saved: "" when not set.
 	Brand(ctx context.Context) string
 	SupportURL(ctx context.Context) string

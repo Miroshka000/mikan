@@ -215,6 +215,9 @@ func TestBundleRules(t *testing.T) {
 	if !slices.Equal(b.SegmentsDenied, []string{".", ".."}) {
 		t.Errorf("segments_denied %v", b.SegmentsDenied)
 	}
+	if !slices.Equal(b.SegmentPrefixesDenied, []string{"._"}) {
+		t.Errorf("segment_prefixes_denied %v", b.SegmentPrefixesDenied)
+	}
 	entryExt := b.Entry[strings.LastIndex(b.Entry, ".")+1:]
 	if _, ok := b.Types.Get(entryExt); !ok {
 		t.Errorf("types have no %s for the entry", entryExt)
@@ -259,7 +262,8 @@ func TestBundleInvalidNamesTheLimits(t *testing.T) {
 }
 
 // bundlePathTaken applies the rules of one path the way the panel reads a tar: a directory's
-// name loses one dir_suffix, then the length, the pattern and the denied segments.
+// name loses one dir_suffix, then the length, the pattern, the denied segments and the
+// prefixes no segment starts with.
 func bundlePathTaken(b *BundleRules, name *regexp.Regexp, path string, dir bool) bool {
 	if dir {
 		path = strings.TrimSuffix(path, b.DirSuffix)
@@ -268,7 +272,8 @@ func bundlePathTaken(b *BundleRules, name *regexp.Regexp, path string, dir bool)
 		return false
 	}
 	for _, seg := range strings.Split(path, "/") {
-		if slices.Contains(b.SegmentsDenied, seg) {
+		denied := func(prefix string) bool { return strings.HasPrefix(seg, prefix) }
+		if slices.Contains(b.SegmentsDenied, seg) || slices.ContainsFunc(b.SegmentPrefixesDenied, denied) {
 			return false
 		}
 	}
@@ -276,7 +281,9 @@ func bundlePathTaken(b *BundleRules, name *regexp.Regexp, path string, dir bool)
 }
 
 // tar writes a directory as assets/, so a directory's name is checked without that slash: a
-// plain tar of index.html and assets passes, while a file's name never ends with it.
+// plain tar of index.html and assets passes, while a file's name never ends with it. No
+// segment ends with a dot, which Windows drops: js./app.js would unpack over js/app.js there.
+// No segment starts with ._, which bsdtar on macOS takes for the metadata of the next entry.
 func TestBundleDirectoryNames(t *testing.T) {
 	b := bundleRules(t, load(t))
 	name := regexp.MustCompile(b.Name)
@@ -298,6 +305,14 @@ func TestBundleDirectoryNames(t *testing.T) {
 		{"/index.html", false, false},
 		{strings.Repeat("a", b.PathMax) + "/", true, true},
 		{strings.Repeat("a", b.PathMax+1), false, false},
+		{"js./app.js", false, false},
+		{"assets./", true, false},
+		{"app.js.", false, false},
+		{"v1.2/.well-known/a..b.js", false, true},
+		{"._app.js", false, false},
+		{"assets/._app.js", false, false},
+		{"._assets/", true, false},
+		{"a._b.js", false, true},
 	} {
 		if got := bundlePathTaken(b, name, tc.path, tc.dir); got != tc.want {
 			t.Errorf("%q (directory %t): taken %t, want %t", tc.path, tc.dir, got, tc.want)

@@ -1,6 +1,7 @@
-/* The front page builder: an editor over the whole window, three columns under a bar. */
+/* The front page builder: an editor over the whole window, below the strips across
+   the top (--bar-h, app.css), three columns under a bar. */
 @layer components {
-  .sb { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--bg, var(--surface)); color: var(--ink-900); }
+  .sb { position: fixed; inset: var(--bar-h, 0px) 0 0; z-index: 40; display: flex; flex-direction: column; background: var(--bg, var(--surface)); color: var(--ink-900); }
   .sb-top { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 56px; padding: 8px 16px; border-bottom: 1px solid var(--hairline); background: var(--surface); }
   .sb-main { display: grid; min-height: 0; flex: 1; grid-template-columns: 300px minmax(0, 1fr) 340px; }
   .sb[data-preview] .sb-main { grid-template-columns: minmax(0, 1fr); }

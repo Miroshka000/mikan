@@ -13,204 +13,146 @@ import (
 	"time"
 )
 
-// botAPI calls the Telegram-compatible proxy of the panel, /bot<n>:mbt_…/<method>
-// on the addons listener (the addons-v3/bot docs). Telegram itself is closed to addons by egress
-// (the addons-v3/proxy docs), and the proxy is what enforces bot_methods.yaml.
-type botAPI struct {
-	base string // MIKAN_API + "/bot" + token: never log it
+const (
+	pollSeconds   = 25
+	callTimeout   = 40 * time.Second // over a poll, with room for the answer
+	answerMax     = 16 << 20
+	shortWaitMax  = 10 * time.Second // a longer wait after a 429 is left to the caller
+	callbackBytes = 64               // the most Telegram takes in callback_data
+	connections   = 32               // the panel closes those past 128 of one address, the calls of the API among them
+)
+
+// telegram calls the Bot API through the panel, which checks every call. A framework for Telegram
+// takes the same address and token; the example has none, to stay without dependencies.
+type telegram struct {
+	base string // with the token in it: it goes into no journal
 	http *http.Client
 }
 
-func newBotAPI(apiBase, token string, client *http.Client) *botAPI {
-	return &botAPI{base: apiBase + "/bot" + token + "/", http: client}
+// newTelegram takes what App.BotAPI gives: both are "" when the addon does not hold the bot.
+func newTelegram(base, token string) *telegram {
+	// The panel is reached directly: the proxy of the environment leads outside.
+	t := &telegram{http: &http.Client{Timeout: callTimeout, Transport: &http.Transport{MaxConnsPerHost: connections, MaxIdleConnsPerHost: connections}}}
+	if token != "" {
+		t.base = base + "/bot" + token + "/"
+	}
+	return t
 }
 
-// botReply is the Bot API envelope. Refusals of the proxy come in it too (the
-// addons-v3/bot docs): error_code is the HTTP status, description starts with the
-// panel's error code and a colon, a 429 carries parameters.retry_after.
-type botReply struct {
-	OK          bool            `json:"ok"`
-	Result      json.RawMessage `json:"result"`
-	ErrorCode   int             `json:"error_code"`
-	Description string          `json:"description"`
-	Parameters  struct {
-		RetryAfter int `json:"retry_after"`
-	} `json:"parameters"`
-}
-
-// panelCodePrefix matches the panel's code at the start of a description, such as
-// "chat_denied: …". Telegram's own descriptions start with a capital ("Forbidden: …").
-var panelCodePrefix = regexp.MustCompile(`^([a-z][a-z0-9_]*):`)
-
-type botError struct {
+// telegramError is a refusal in the form of the Bot API, of Telegram or of the panel.
+type telegramError struct {
 	method      string
-	code        int    // HTTP status
-	panelCode   string // empty for Telegram's own errors
+	status      int
+	panelCode   string // "" for a refusal of Telegram itself
 	description string
 	retryAfter  time.Duration
 }
 
-func (e *botError) Error() string {
-	return fmt.Sprintf("bot %s: %d %s", e.method, e.code, e.description)
+func (e *telegramError) Error() string {
+	return fmt.Sprintf("%s: %d %s", e.method, e.status, e.description)
 }
 
-func (e *botError) retryable() bool {
-	return e.code == http.StatusTooManyRequests || e.code >= http.StatusInternalServerError
+// final tells that the same call would be refused again.
+func (e *telegramError) final() bool {
+	return e.status != http.StatusTooManyRequests && e.status < http.StatusInternalServerError
 }
 
-func (e *botError) fatal() bool { return fatalCodes[e.panelCode] }
+// codeAhead is the code of the panel at the start of a description, as in "chat_denied: …". The
+// descriptions of Telegram start with a capital.
+var codeAhead = regexp.MustCompile(`^([a-z][a-z0-9_]*):`)
 
-func newBotError(method string, reply botReply) *botError {
-	e := &botError{
-		method:      method,
-		code:        reply.ErrorCode,
-		description: reply.Description,
-		retryAfter:  time.Duration(reply.Parameters.RetryAfter) * time.Second,
-	}
-	if m := panelCodePrefix.FindStringSubmatch(reply.Description); m != nil {
-		e.panelCode = m[1]
-	}
-	return e
-}
-
-func (b *botAPI) call(ctx context.Context, method string, params, out any) error {
+func (t *telegram) call(ctx context.Context, method string, params, out any) error {
 	raw, err := json.Marshal(params)
 	if err != nil {
-		return fmt.Errorf("bot %s: encode: %w", method, err)
+		return fmt.Errorf("%s: %w", method, err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.base+method, bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.base+method, bytes.NewReader(raw))
 	if err != nil {
-		return fmt.Errorf("bot %s: %w", method, stripURL(err))
+		return fmt.Errorf("%s: %w", method, withoutURL(err))
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := b.http.Do(req)
+	resp, err := t.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("bot %s: %w", method, stripURL(err))
+		return fmt.Errorf("%s: %w", method, withoutURL(err))
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
-	if err != nil {
-		return fmt.Errorf("bot %s: read: %w", method, err)
+	defer func() { _ = resp.Body.Close() }()
+	var reply struct {
+		OK          bool            `json:"ok"`
+		Result      json.RawMessage `json:"result"`
+		Description string          `json:"description"`
+		Parameters  struct {
+			RetryAfter int `json:"retry_after"`
+		} `json:"parameters"`
 	}
-	return decodeBotReply(method, resp, body, out)
-}
-
-func decodeBotReply(method string, resp *http.Response, body []byte, out any) error {
-	var reply botReply
-	if err := json.Unmarshal(body, &reply); err != nil {
-		return fmt.Errorf("bot %s: HTTP %d, body is not a Bot API reply: %w", method, resp.StatusCode, err)
+	if err := json.NewDecoder(io.LimitReader(resp.Body, answerMax)).Decode(&reply); err != nil {
+		return fmt.Errorf("%s: HTTP %d without an answer of the Bot API: %w", method, resp.StatusCode, err)
 	}
 	if !reply.OK {
-		return newBotError(method, reply)
+		refused := &telegramError{method: method, status: resp.StatusCode, description: reply.Description,
+			retryAfter: time.Duration(reply.Parameters.RetryAfter) * time.Second}
+		if m := codeAhead.FindStringSubmatch(reply.Description); m != nil {
+			refused.panelCode = m[1]
+		}
+		return refused
 	}
 	if out == nil {
 		return nil
 	}
-	if err := json.Unmarshal(reply.Result, out); err != nil {
-		return fmt.Errorf("bot %s: decode result: %w", method, err)
-	}
-	return nil
+	return json.Unmarshal(reply.Result, out)
 }
 
-// stripURL drops the request URL from transport errors: it carries the bot
-// token, and the SDK's logs never contain tokens (the addons-v3/examples docs).
-func stripURL(err error) error {
-	var urlErr *url.Error
-	if errors.As(err, &urlErr) {
-		return fmt.Errorf("%s: %w", urlErr.Op, urlErr.Err)
+// withoutURL is an error of the transport without the address, which has the token in it.
+func withoutURL(err error) error {
+	var at *url.Error
+	if errors.As(err, &at) {
+		return at.Err
 	}
 	return err
 }
 
-// Telegram types: only the fields the example reads or sends.
-
-type update struct {
-	UpdateID      int64       `json:"update_id"`
-	Message       *tgMessage  `json:"message"`
-	CallbackQuery *tgCallback `json:"callback_query"`
-	// Mikan is added by the panel to every private update (the addons-v3/bot docs); Telegram
-	// frameworks skip unknown fields, an SDK reads it.
-	Mikan *mikanField `json:"mikan"`
+type message struct {
+	ChatID   int64     `json:"chat_id"`
+	ThreadID int64     `json:"message_thread_id,omitempty"`
+	Text     string    `json:"text"`
+	Keyboard *keyboard `json:"reply_markup,omitempty"`
 }
 
-type mikanField struct {
-	Account     string      `json:"account"`
-	Interaction string      `json:"interaction"`
-	Link        *linkResult `json:"link"`
-}
-
-// linkResult is the outcome of a link code or a subscription address that the
-// panel intercepted; the text the holder sees is a plain /start (the addons-v3/bot docs).
-type linkResult struct {
-	Result string `json:"result"` // linked, already, expired, invalid, limit, asked
-	User   int64  `json:"user"`
-}
-
-type tgChat struct {
-	ID int64 `json:"id"`
-}
-
-type tgMessage struct {
-	MessageID int64  `json:"message_id"`
-	Chat      tgChat `json:"chat"`
-	Text      string `json:"text"`
-}
-
-type tgCallback struct {
-	ID      string     `json:"id"`
-	Data    string     `json:"data"`
-	Message *tgMessage `json:"message"`
-}
-
-type outgoing struct {
-	ChatID      int64           `json:"chat_id"`
-	ThreadID    int64           `json:"message_thread_id,omitempty"`
-	Text        string          `json:"text"`
-	ReplyMarkup *inlineKeyboard `json:"reply_markup,omitempty"`
-}
-
-type inlineKeyboard struct {
+type keyboard struct {
 	Rows [][]button `json:"inline_keyboard"`
 }
 
 type button struct {
-	Text         string    `json:"text"`
-	CallbackData string    `json:"callback_data,omitempty"`
-	URL          string    `json:"url,omitempty"`
-	CopyText     *copyText `json:"copy_text,omitempty"`
+	Text     string    `json:"text"`
+	Callback string    `json:"callback_data,omitempty"`
+	URL      string    `json:"url,omitempty"`
+	Copy     *copyText `json:"copy_text,omitempty"`
 }
 
 type copyText struct {
 	Text string `json:"text"`
 }
 
-// send retries once after a short 429: the message was not sent, so repeating it is safe.
-// A longer wait (a spent daily budget) is returned to the caller.
-func (b *botAPI) send(ctx context.Context, msg outgoing) error {
-	err := b.call(ctx, "sendMessage", msg, nil)
-	var tgErr *botError
-	if !errors.As(err, &tgErr) || tgErr.code != http.StatusTooManyRequests || tgErr.retryAfter > maxRetryWait {
+// send tries once more after a short 429: the message has not gone out then. After any other
+// failure it may have, and a repeat would show it twice.
+func (t *telegram) send(ctx context.Context, m message) error {
+	err := t.call(ctx, "sendMessage", m, nil)
+	var refused *telegramError
+	if !errors.As(err, &refused) || refused.status != http.StatusTooManyRequests || refused.retryAfter > shortWaitMax {
 		return err
 	}
-	if err := sleepCtx(ctx, tgErr.retryAfter); err != nil {
+	if err := sleep(ctx, refused.retryAfter); err != nil {
 		return err
 	}
-	return b.call(ctx, "sendMessage", msg, nil)
+	return t.call(ctx, "sendMessage", m, nil)
 }
 
-func (b *botAPI) answerCallback(ctx context.Context, id string) error {
-	return b.call(ctx, "answerCallbackQuery", map[string]string{"callback_query_id": id}, nil)
-}
-
-// getUpdates long-polls the holder's buffer. Only private updates of the holder
-// arrive; Stars payments, live link codes and «~» buttons stay with the panel.
-func (b *botAPI) getUpdates(ctx context.Context, offset int64, timeoutSec int) ([]update, error) {
-	var updates []update
-	params := map[string]any{
-		"offset":          offset,
-		"timeout":         timeoutSec,
-		"allowed_updates": []string{"message", "callback_query"},
+func sleep(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
 	}
-	err := b.call(ctx, "getUpdates", params, &updates)
-	return updates, err
 }

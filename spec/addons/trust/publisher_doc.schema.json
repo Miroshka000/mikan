@@ -3,7 +3,7 @@
   "$id": "https://getmikan.dev/spec/addons/3/trust/publisher_doc.schema.json",
   "title": "Mikan publisher doc v3",
   "description": "publisher.<ns>.json of the catalog, the registry or a source (§2.6): the publisher's current key and the chain of its rotations. No signature of its own: publisher.doc_sha256 of the addon doc holds it. At most 64 KiB (trust.yaml). Parsed strictly.",
-  "$comment": "Rules in code: every rotation is a publisher_rotate document whose signature verifies with the key before it in the context \"mikan publisher rotate v3\\n\"; the chain starts at a key the panel has pinned, its seq grows, its ns is this ns, a rotation from a revoked key is refused, and the last new_key is key. Rotations come oldest first. An addon doc names this file by publisher.doc only for this ns, with key as its publisher.key. Every key of the chain (the first one by old_fp) stays the publisher's while no revoked_keys names it: a version signed by it keeps verifying (§2.6).",
+  "$comment": "Rules in code: every rotation is a publisher_rotate document whose signature verifies with the key before it in the context \"mikan publisher rotate v3\\n\"; the chain starts at a key the panel has pinned, its seq grows, its ns is this ns, no key comes twice in it, the first one by old_fp included, a rotation from a revoked key is refused, and the last new_key is key. Rotations come oldest first. An addon doc names this file by publisher.doc only for this ns, with key as its publisher.key. Every key of the chain (the first one by old_fp) stays the publisher's while no revoked_keys names it: a version signed by it keeps verifying (§2.6). A publisher doc that breaks a rule takes nothing along from the addon doc that names it: the versions that one revokes stay revoked, and only an install and what needs a former key of the chain wait.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "ns", "key", "rotations"],
@@ -37,10 +37,10 @@
     {
       "format": 3,
       "ns": "acme",
-      "key": "ed25519:MCowBQYDK2VwAyEAU6jwZHjyLEV9myV9dbv+KebBzdXyDC+r+/c/UYa7bTs=",
+      "key": "ed25519:MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=",
       "rotations": [
-        {"doc": "eyJmb3JtYXQiOiAzLCAibnMiOiAiYWNtZSIsICJvbGRfZnAiOiAiU0hBMjU2OlBxT1Zmem9GbmtFNEhwc1Y1bW8yTFpqMUVBdTU3MExjeTdhekFFUTBGcVEiLCAibmV3X2tleSI6ICJlZDI1NTE5Ok1Db3dCUVlESzJWd0F5RUFVNmp3WkhqeUxFVjlteVY5ZGJ2K0tlYkJ6ZFh5REMrcisvYy9VWWE3YlRzPSIsICJzZXEiOiAxLCAiYXQiOiAiMjAyNy0wMy0wMVQxMDowMDowMFoifQ==",
-         "sig": "LdMSrvSxjWlZ+TVLGkogeXz0ppKw3RElBDmytfOj9XORWXoms9JOptIiiCxcjw2LM27WXR/fUdghZar4ed4n+A=="}
+        {"doc": "eyJmb3JtYXQiOiAzLCAibnMiOiAiYWNtZSIsICJvbGRfZnAiOiAiU0hBMjU2OklmNHgzNkZVb21GaWEvaFVCRy9TSnh0NzdVdHF2a1dxV0lkKzlIK1hJYmsiLCAibmV3X2tleSI6ICJlZDI1NTE5Ok1Db3dCUVlESzJWd0F5RUFQVUFYdytoRGlWcVN0d3FuVFJ0K3ZKeVlMTTh1eEphTXdNMVY4U3IwWmd3PSIsICJzZXEiOiAxLCAiYXQiOiAiMjAyNy0wMy0wMVQxMDowMDowMFoifQ==",
+         "sig": "WQQfqNkVeYdNcPN+P99RH+ahoC538wV7/CJ+pQhvavsYrmh7WyLJbLJvnPYQrsiFw7z+yMdiXFpXmv5NigyRDw=="}
       ],
       "owner_id": 91234567
     }

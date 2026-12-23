@@ -1,0 +1,22 @@
+# Операции части API «addon_devmode» (аддоны v3: режим разработчика владельца и просьбы прав).
+# Правила: спецификация аддонов v3, §2.8, §4.8, §6.3.
+format: 1
+area: addon_devmode
+operations:
+  - op: enable-addon-dev-mode
+    method: PUT
+    path: /api/v1/addon-dev-mode
+    never: platform
+  - op: disable-addon-dev-mode
+    method: DELETE
+    path: /api/v1/addon-dev-mode
+    never: platform
+  - op: list-addon-grant-requests
+    method: GET
+    path: /api/v1/addon-installs/{iid}/grant-requests
+    never: platform
+  - op: answer-addon-grant-request
+    method: POST
+    path: /api/v1/addon-installs/{iid}/grant-requests
+    never: platform
+    note: ответ админа на просьбу аддона; сам аддон просит через POST /api/v1/addon/grant/requests (addon_api.yaml)

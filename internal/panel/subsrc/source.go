@@ -385,7 +385,7 @@ func Inbound(in db.Inbound, hosts []db.InboundHost) submodel.Inbound {
 		out.PinSHA256, out.CertSNI, out.CertNames = customCertMeta(in.CertPem)
 	}
 	for _, h := range hosts {
-		out.Hosts = append(out.Hosts, submodel.Host{ID: h.ID, Order: h.Sort, Address: h.Address, Port: int(h.Port), SNI: h.Sni, Host: h.Host, Fingerprint: h.Fingerprint,
+		out.Hosts = append(out.Hosts, submodel.Host{ID: h.ID, Order: h.Sort, Address: h.Address, Port: int(h.Port), SNI: h.Sni, Host: h.Host,
 			ALPN: h.Alpn, IPVersion: h.IpVersion, Mux: h.Mux, MuxProtocol: h.MuxProtocol, MuxPadding: h.MuxPadding, CDN: h.Cdn, Fragment: h.Fragment, Name: h.Name, Addresses: h.Addresses, SNIs: h.Snis,
 			Section: h.SectionID.Int64})
 	}

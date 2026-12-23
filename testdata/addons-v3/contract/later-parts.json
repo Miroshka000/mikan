@@ -1,0 +1,16 @@
+{
+  "_comment": "An addon of a later minor that works on 3.0: a contribution and a scope the panel does not know are optional, and its jobs and bot:send wait for their phase.",
+  "manifest": 3,
+  "name": {"en": "Parts"},
+  "description": {"en": "Has parts of a later minor"},
+  "engines": {"addon-api": ">=3.0 <4"},
+  "permissions": [
+    {"scope": "users:read", "objects": "all", "why": {"en": "Count them"}},
+    {"scope": "holograms:project", "optional": true, "why": {"en": "Project them"}},
+    {"scope": "bot:send", "objects": "contacts", "limits": {"messages_per_day": 10}, "why": {"en": "Tell them"}}
+  ],
+  "contributes": {
+    "holograms": {"optional": true, "projectors": 2},
+    "jobs": [{"id": "sync", "every": "15m"}]
+  }
+}

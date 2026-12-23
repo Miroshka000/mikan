@@ -129,12 +129,21 @@ func (s *Service) freeHeld(ctx context.Context, q *db.Queries, tgID int64, prev 
 // whether the account is a client: the two conflict, and the one run again finds the
 // other's subscription.
 func (s *Service) FreePlan(ctx context.Context, tgID int64) (db.User, error) {
+	return s.FreePlanBy(ctx, tgID, nil)
+}
+
+// MemberCheck says whether an account is in the bot's channel, as Telegram.Subscribed does.
+type MemberCheck func(ctx context.Context, tgID int64) (bool, error)
+
+// FreePlanBy is FreePlan for a caller that bounds how often Telegram is asked: inChannel stands for
+// Telegram.Subscribed, unless it is nil.
+func (s *Service) FreePlanBy(ctx context.Context, tgID int64, inChannel MemberCheck) (db.User, error) {
 	t, ok := s.FreeTariff(ctx)
 	if !ok {
 		return db.User{}, ErrFreeOff
 	}
 	if s.Config(ctx).FreeCondition == FreeChannel {
-		if err := s.freeMember(ctx, tgID); err != nil {
+		if err := s.freeMember(ctx, tgID, inChannel); err != nil {
 			return db.User{}, err
 		}
 	}
@@ -182,7 +191,7 @@ func (s *Service) FreePlan(ctx context.Context, tgID int64) (db.User, error) {
 // bot cannot ask about (it is not the channel's admin, Telegram does not answer) lets the
 // account through, as the bot's own gate does: the admin's Telegram page says what is
 // wrong, and nobody is refused for the panel's trouble.
-func (s *Service) freeMember(ctx context.Context, tgID int64) error {
+func (s *Service) freeMember(ctx context.Context, tgID int64, inChannel MemberCheck) error {
 	tg := s.telegram()
 	if tg == nil {
 		return ErrFreeOff
@@ -190,7 +199,10 @@ func (s *Service) freeMember(ctx context.Context, tgID int64) error {
 	if _, ok := tg.Channel(ctx); !ok {
 		return ErrFreeOff
 	}
-	member, err := tg.Subscribed(ctx, tgID)
+	if inChannel == nil {
+		inChannel = tg.Subscribed
+	}
+	member, err := inChannel(ctx, tgID)
 	switch {
 	case err != nil:
 		s.d.Log.Warn("billing: the channel of the free plan cannot be checked, the account is let through", "tg", tgID, "err", err)

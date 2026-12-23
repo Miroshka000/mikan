@@ -203,7 +203,8 @@ var devicePath = regexp.MustCompile(`^devices/([0-9]{1,18})/(unbind|name)$`)
 // prefix, the admin's images
 // ("/brand/<name>") and instructions ("/<token>/docs/<id>": for subscribers only, not for
 // whoever counts ids). It only routes: the Mini App is miniApp, the endpoints of mikan's own
-// apps ("/<token>/app/<name>", the reports of their servers among them) are serveApp, a
+// apps ("/<token>/app/<name>", the reports of their servers among them) are serveApp, the page
+// that opens an app with the subscription ("/<token>?import=<app>") is importApp, a
 // subscription is serve.Handler.Serve.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
@@ -244,6 +245,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(token) != 24 {
 		server.NotFound(w)
+		return
+	}
+	if rest == "" && isImport(r) {
+		h.importApp(w, r, token)
 		return
 	}
 	if rest == "" {

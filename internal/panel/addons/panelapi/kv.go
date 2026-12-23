@@ -1,7 +1,6 @@
 package panelapi
 
 import (
-	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -165,13 +164,6 @@ func (s *Server) kvList(w http.ResponseWriter, r *http.Request) {
 		out.Keys = append(out.Keys, k)
 	}
 	Write(w, http.StatusOK, out)
-}
-
-// pruneKV drops what has expired; reads already skip it.
-func (s *Server) pruneKV(ctx context.Context) {
-	if _, err := s.kv.Prune(ctx); err != nil && ctx.Err() == nil {
-		s.d.Log.Warn("addons api: prune kv", "err", err)
-	}
 }
 
 func (s *Server) internal(w http.ResponseWriter, what string, err error) {

@@ -25,7 +25,7 @@ type devicesOutput struct{ Body []DeviceView }
 type BoundDeviceView struct {
 	ID          int64     `json:"id"`
 	Name        string    `json:"name" doc:"Своё имя устройства от админа или подписчика; пусто — имя от приложения (модель, система)"`
-	HWID        string    `json:"hwid" doc:"ID устройства от приложения; пусто — общее место приложений без ID"`
+	HWID        string    `json:"hwid" doc:"ID устройства от приложения; пусто — общее место приложений без ID. Аддонам — ручка hwid_…, своя у каждой установки: у одного устройства она всегда одна"`
 	OS          string    `json:"os"`
 	OSVersion   string    `json:"os_version"`
 	Model       string    `json:"model"`
@@ -69,10 +69,18 @@ func (h *handlers) boundDevices(ctx context.Context, in *userIDInput) (*boundDev
 	for _, t := range used {
 		traffic[t.DeviceID] = t
 	}
+	hwids := make([]string, len(devs))
+	for i, d := range devs {
+		hwids[i] = d.Hwid
+	}
+	shown, err := h.shownHWIDs(ctx, hwids)
+	if err != nil {
+		return nil, err
+	}
 	env := userEnv{online: h.online()}
 	out := &boundDevicesOutput{Body: []BoundDeviceView{}}
 	for _, d := range devs {
-		out.Body = append(out.Body, BoundDeviceView{ID: d.ID, Name: d.Name, HWID: d.Hwid, OS: d.Os, OSVersion: d.OsVersion, Model: d.Model, App: d.App, LastIP: d.LastIp,
+		out.Body = append(out.Body, BoundDeviceView{ID: d.ID, Name: d.Name, HWID: shown[d.Hwid], OS: d.Os, OSVersion: d.OsVersion, Model: d.Model, App: d.App, LastIP: d.LastIp,
 			Online: len(env.liveIPs([]string{name[d.ID]})) > 0, CreatedAt: store.Time(d.CreatedAt), LastSeen: store.Time(d.LastSeen),
 			TrafficUp: traffic[d.ID].Up, TrafficDown: traffic[d.ID].Down})
 	}
@@ -102,6 +110,9 @@ type renameDeviceOutput struct {
 }
 
 func (h *handlers) renameDevice(ctx context.Context, in *renameDeviceInput) (*renameDeviceOutput, error) {
+	if err := addonShownName(ctx, "name", in.Body.Name, ""); err != nil {
+		return nil, err
+	}
 	name, err := h.d.Devices.Rename(ctx, in.ID, in.Device, in.Body.Name)
 	if err != nil {
 		return nil, mapDomainErr(err)
@@ -115,7 +126,7 @@ func (h *handlers) renameDevice(ctx context.Context, in *renameDeviceInput) (*re
 // DeviceBanView is a device banned from a subscription.
 type DeviceBanView struct {
 	ID       int64     `json:"id"`
-	HWID     string    `json:"hwid" doc:"ID устройства, которому закрыта привязка"`
+	HWID     string    `json:"hwid" doc:"ID устройства, которому закрыта привязка. Аддонам — ручка hwid_…, своя у каждой установки: у одного устройства она всегда одна"`
 	Label    string    `json:"label" doc:"Как устройство называлось, когда его заблокировали; пусто — приложение ничего о себе не сообщило"`
 	Admin    string    `json:"admin" doc:"Кто заблокировал; пусто — ключ API или удалённый админ"`
 	BannedAt time.Time `json:"banned_at"`
@@ -141,7 +152,11 @@ func (h *handlers) banDevice(ctx context.Context, in *unbindInput) (*deviceBanOu
 		return nil, mapDomainErr(err)
 	}
 	h.audit(ctx, admin, "user.ban_device", "user", strconv.FormatInt(in.ID, 10), map[string]any{"device": in.Device, "ban": b.ID, "label": b.Label})
-	v := DeviceBanView{ID: b.ID, HWID: b.Hwid, Label: b.Label, BannedAt: store.Time(b.BannedAt)}
+	shown, err := h.shownHWIDs(ctx, []string{b.Hwid})
+	if err != nil {
+		return nil, err
+	}
+	v := DeviceBanView{ID: b.ID, HWID: shown[b.Hwid], Label: b.Label, BannedAt: store.Time(b.BannedAt)}
 	if b.AdminID.Valid {
 		if a, err := h.d.Store.Q.GetAdmin(ctx, b.AdminID.Int64); err == nil {
 			v.Admin = a.Username
@@ -158,9 +173,17 @@ func (h *handlers) deviceBans(ctx context.Context, in *userIDInput) (*deviceBans
 	if err != nil {
 		return nil, err
 	}
+	hwids := make([]string, len(rows))
+	for i, r := range rows {
+		hwids[i] = r.Hwid
+	}
+	shown, err := h.shownHWIDs(ctx, hwids)
+	if err != nil {
+		return nil, err
+	}
 	out := &deviceBansOutput{Body: make([]DeviceBanView, 0, len(rows))}
 	for _, r := range rows {
-		v := DeviceBanView{ID: r.ID, HWID: r.Hwid, Label: r.Label, Admin: r.AdminName, BannedAt: store.Time(r.BannedAt)}
+		v := DeviceBanView{ID: r.ID, HWID: shown[r.Hwid], Label: r.Label, Admin: r.AdminName, BannedAt: store.Time(r.BannedAt)}
 		if r.Until.Valid {
 			t := store.Time(r.Until.Int64)
 			if domain.Forever(t) {

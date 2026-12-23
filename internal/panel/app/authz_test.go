@@ -137,6 +137,8 @@ func TestFullKeyCannotTakeOverThePanel(t *testing.T) {
 		"sub_rules": {"sub_rules": "DOMAIN,evil.example,DIRECT"}, "support_url": {"support_url": "https://evil.example"},
 		// What every subscriber's app shows.
 		"sub_announce": {"sub_announce": "Pay here"}, "sub_announce_url": {"sub_announce_url": "https://evil.example"},
+		// Where every subscriber's app moves its link to, for good.
+		"sub_move_host": {"sub_move_host": "attacker.example"}, "sub_fallback_host": {"sub_fallback_host": "attacker.example"},
 		"app_branding": {"app_branding": true}, "brand_accent": {"brand_accent": "#000000"}, "brand_logo_url": {"brand_logo_url": "https://evil.example/l.png"},
 		// Where every client's traffic goes.
 		"sub_routing": {"sub_routing": "blocked"}, "sub_routes": {"sub_routes": map[string]any{"services": map[string]any{"youtube": "direct"}}},

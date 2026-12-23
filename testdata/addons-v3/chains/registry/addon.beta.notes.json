@@ -1,0 +1,54 @@
+{
+  "format": 3,
+  "min_safe_version": "2.0.0-rc.1",
+  "owner_id": 91234567,
+  "publisher": {
+    "key": "ed25519:MCowBQYDK2VwAyEA5OWx63q4Z1DHwW6OADuTThqHlcwDn+1+PTP/sEU+rDA=",
+    "ns": "beta"
+  },
+  "ref": "beta/notes",
+  "repo": "github.com/beta/notes",
+  "repo_id": 812345678,
+  "revoked": [
+    {
+      "at": "2026-06-01T10:00:00Z",
+      "reason": "lost data",
+      "version": "2.0.0-rc.2"
+    }
+  ],
+  "versions": [
+    {
+      "digest": "sha256:679d116991af290b3769fdaf068077d08f6346ce1e67e370e112776da28c7c2b",
+      "manifest_sha256": "92fc513f2d615d42a3bc7d91a7fe3ea25f9cd34ad58043c333d3d96b6a8ef65e",
+      "manifest_sig": "mxRWFgxhai6nPYoQgLy98TW+yviBFXrg2L/Pv1vat7HXOGRt959nnPxYQI2u2lQBi3O22blaRkh0DKfR2+GwCg==",
+      "published_at": "2026-06-01T10:00:00Z",
+      "source": {
+        "commit": "1a6dd5498345582e6d9a6d94b4e308661886fcad",
+        "repo": "github.com/beta/notes"
+      },
+      "version": "1.9.0"
+    },
+    {
+      "digest": "sha256:174297651a5bc3859c9d2d34264630b77021eb7e35cdd65d2304ba2e4bc80ae1",
+      "manifest_sha256": "9c3eed89230fb2b69957731db152302f8b0d3d25ae707f2416e034766e6a22dd",
+      "manifest_sig": "gm692vLXA0mUwt2NUJYL8xZ6H4YdMMMit08XRlKHtMkwEv7SuiUN1VyxU9h+dHtQSx30nwsS7FxsfKl1IAsNAQ==",
+      "published_at": "2026-06-01T10:00:00Z",
+      "source": {
+        "commit": "64a2ddcba155a08ffb7ecb9d747d104c7f85ff68",
+        "repo": "github.com/beta/notes"
+      },
+      "version": "2.0.0-rc.2"
+    },
+    {
+      "digest": "sha256:03706ecfdd266d38da65eec19ac8f11941c3dba421b72400b722009d95dd871c",
+      "manifest_sha256": "2418070a6b71b7ce805d86777905f175ea5597f199de23ee2fd165874fec1fc7",
+      "manifest_sig": "QdLm+KjI5wIefsvXMcuXg5DUZxMJKR/VwqkWD3Ab+GC8hRF/rHj2LBUBf0sva1Y3Ae56NS7UeVLh7uW+1pBNAA==",
+      "published_at": "2026-06-01T10:00:00Z",
+      "source": {
+        "commit": "abd983131b7f4779f8a586a66b0bace472ad178a",
+        "repo": "github.com/beta/notes"
+      },
+      "version": "2.0.0"
+    }
+  ]
+}

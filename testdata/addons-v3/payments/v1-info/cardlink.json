@@ -1,0 +1,66 @@
+{
+  "id": "cardlink",
+  "protocol": 1,
+  "version": "1.0.3",
+  "name": {
+    "en": "Cardlink",
+    "ru": "Cardlink"
+  },
+  "currencies": [
+    "RUB",
+    "USD",
+    "EUR"
+  ],
+  "capabilities": [
+    "webhook"
+  ],
+  "settings": [
+    {
+      "key": "api_token",
+      "label": {
+        "en": "API token",
+        "ru": "Токен API"
+      },
+      "type": "string",
+      "secret": true,
+      "required": true,
+      "pattern": "^[!-~]{1,200}$"
+    },
+    {
+      "key": "shop_id",
+      "label": {
+        "en": "Shop ID",
+        "ru": "ID магазина"
+      },
+      "type": "string",
+      "secret": false,
+      "required": true,
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    {
+      "key": "method",
+      "label": {
+        "en": "Payment method (empty: the payer picks)",
+        "ru": "Способ оплаты (пусто: выбирает плательщик)"
+      },
+      "type": "string",
+      "secret": false,
+      "required": false,
+      "pattern": "^(BANK_CARD|SBP)?$"
+    },
+    {
+      "key": "payer_pays_commission",
+      "label": {
+        "en": "The payer pays the fee",
+        "ru": "Комиссию платит плательщик"
+      },
+      "type": "bool",
+      "secret": false,
+      "required": false
+    }
+  ],
+  "help": {
+    "en": "The API token is in the Cardlink dashboard → API integration, the shop ID in the list of shops. Enter the panel's notification URL as the shop's Result URL. Payment method: BANK_CARD cards, SBP; empty lets the payer choose. If the dashboard has an IP allowlist, add the panel server's address to it.",
+    "ru": "Токен API — в личном кабинете Cardlink → API интеграция, ID магазина — в списке магазинов. В настройках магазина в поле Result URL укажите адрес уведомлений из панели. Способ оплаты: BANK_CARD карты, SBP СБП; пусто — плательщик выберет сам. Если в кабинете включён белый список IP, добавьте в него адрес сервера панели."
+  }
+}

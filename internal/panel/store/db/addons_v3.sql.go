@@ -12,23 +12,6 @@ import (
 	"github.com/lib/pq"
 )
 
-const addAddonOwnObject = `-- name: AddAddonOwnObject :exec
-INSERT INTO addon_object_access (iid, kind, object_id, source, expires_at)
-VALUES ($1, $2, $3, 'own', NULL)
-ON CONFLICT DO NOTHING
-`
-
-type AddAddonOwnObjectParams struct {
-	Iid      string
-	Kind     string
-	ObjectID string
-}
-
-func (q *Queries) AddAddonOwnObject(ctx context.Context, arg AddAddonOwnObjectParams) error {
-	_, err := q.db.ExecContext(ctx, addAddonOwnObject, arg.Iid, arg.Kind, arg.ObjectID)
-	return err
-}
-
 const addonObjectInSegment = `-- name: AddonObjectInSegment :one
 SELECT EXISTS (
   SELECT 1 FROM users u
@@ -50,6 +33,10 @@ SELECT EXISTS (
           AND g.remaining > 0 AND (g.expires_at IS NULL OR g.expires_at > $8::BIGINT)), 0) <= 0 THEN 'limited'
       WHEN u.expires_at IS NOT NULL AND u.expires_at - $8::BIGINT <= $9::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY($7::TEXT[]))
+    AND (cardinality($10::TEXT[]) = 0 OR $10::TEXT[] <@ ARRAY(
+      SELECT a.iid || ':x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+      WHERE a.user_id = u.id AND i.state <> 'removed'))
 ) AS in_segment
 `
 
@@ -63,12 +50,14 @@ type AddonObjectInSegmentParams struct {
 	States         []string
 	Now            int64
 	ExpiringWithin int64
+	Annotations    []string
 }
 
 // Whether a subscription (kind user), or an account (kind account) with at least one
 // subscription, is in the admin's segment (§4.1): every non-empty list must hold. The group
 // is the subscription's own or its tariff's; the state is domain.State's as CountUserStates
-// works it out (keep the three alike).
+// works it out (keep the three alike). annotations are <iid>:x.<ns>.<key>=<value>, of which the subscription
+// must carry each, put by the installation iid, which is not removed: the segment's own (v3store.carriedOf).
 func (q *Queries) AddonObjectInSegment(ctx context.Context, arg AddonObjectInSegmentParams) (bool, error) {
 	row := q.db.QueryRowContext(ctx, addonObjectInSegment,
 		arg.Kind,
@@ -80,19 +69,25 @@ func (q *Queries) AddonObjectInSegment(ctx context.Context, arg AddonObjectInSeg
 		pq.Array(arg.States),
 		arg.Now,
 		arg.ExpiringWithin,
+		pq.Array(arg.Annotations),
 	)
 	var in_segment bool
 	err := row.Scan(&in_segment)
 	return in_segment, err
 }
 
-const deleteAddonInteractions = `-- name: DeleteAddonInteractions :exec
-DELETE FROM addon_interactions WHERE iid = $1
+const deleteAddonInteractions = `-- name: DeleteAddonInteractions :execrows
+WITH questions AS (DELETE FROM addon_questions q WHERE q.iid = $1::TEXT)
+DELETE FROM addon_interactions i WHERE i.iid = $1
 `
 
-func (q *Queries) DeleteAddonInteractions(ctx context.Context, iid string) error {
-	_, err := q.db.ExecContext(ctx, deleteAddonInteractions, iid)
-	return err
+// What iid asked the subscribers goes with them: an answer to it counts no more.
+func (q *Queries) DeleteAddonInteractions(ctx context.Context, iid string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAddonInteractions, iid)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteAddonTokens = `-- name: DeleteAddonTokens :execrows
@@ -134,11 +129,12 @@ func (q *Queries) GetAddonIdempotency(ctx context.Context, arg GetAddonIdempoten
 
 const getAddonInstallV3 = `-- name: GetAddonInstallV3 :many
 SELECT i.iid, i.ref, i.version, i.tier, i.state, i.state_reason, i.source_kind, i.source_id, i.manifest_sha256,
-  g.slot, g.rev AS grant_rev, g.state AS grant_state, g.suspend_reason, g.suspended_at, g.digest AS grant_digest,
+  EXISTS (SELECT 1 FROM addon_chat_grants h WHERE h.iid = i.iid AND h.revoked_at IS NULL AND h.username <> '') AS public_chats,
+  g.slot, g.rev AS grant_rev, COALESCE(g.asked_rev, g.rev, 0)::BIGINT AS asked_rev, g.state AS grant_state, g.suspend_reason, g.suspended_at, g.digest AS grant_digest,
   g.manifest_sha256 AS grant_manifest_sha256, g.consent_sha256,
   COALESCE(g.permissions::TEXT, '{}')::TEXT AS permissions,
   COALESCE(g.segments::TEXT, '{}')::TEXT AS segments, g.contacts_window_days, g.denied_optional,
-  COALESCE(g.inactive::TEXT, '[]')::TEXT AS inactive, g.events, g.ui_bundle, g.approved_by, g.dev_until
+  COALESCE(g.inactive::TEXT, '[]')::TEXT AS inactive, g.events, g.ui_bundle, g.payment_provider, g.approved_by, g.approved_epoch, g.dev_until
 FROM addon_installs i
 LEFT JOIN addon_grants_v3 g ON g.iid = i.iid
 WHERE i.iid = $1 AND i.protocol = 3
@@ -154,8 +150,10 @@ type GetAddonInstallV3Row struct {
 	SourceKind          string
 	SourceID            sql.NullInt64
 	ManifestSha256      sql.NullString
+	PublicChats         bool
 	Slot                sql.NullString
 	GrantRev            sql.NullInt64
+	AskedRev            int64
 	GrantState          sql.NullString
 	SuspendReason       sql.NullString
 	SuspendedAt         sql.NullInt64
@@ -169,7 +167,9 @@ type GetAddonInstallV3Row struct {
 	Inactive            string
 	Events              []string
 	UiBundle            sql.NullString
+	PaymentProvider     sql.NullBool
 	ApprovedBy          sql.NullInt64
+	ApprovedEpoch       sql.NullInt64
 	DevUntil            sql.NullInt64
 }
 
@@ -195,8 +195,10 @@ func (q *Queries) GetAddonInstallV3(ctx context.Context, iid string) ([]GetAddon
 			&i.SourceKind,
 			&i.SourceID,
 			&i.ManifestSha256,
+			&i.PublicChats,
 			&i.Slot,
 			&i.GrantRev,
+			&i.AskedRev,
 			&i.GrantState,
 			&i.SuspendReason,
 			&i.SuspendedAt,
@@ -210,7 +212,9 @@ func (q *Queries) GetAddonInstallV3(ctx context.Context, iid string) ([]GetAddon
 			&i.Inactive,
 			pq.Array(&i.Events),
 			&i.UiBundle,
+			&i.PaymentProvider,
 			&i.ApprovedBy,
+			&i.ApprovedEpoch,
 			&i.DevUntil,
 		); err != nil {
 			return nil, err
@@ -404,7 +408,7 @@ type PruneAddonIdempotencyParams struct {
 
 // One batch of the sweep (v3store.Sweep) by the table's index on the time, as the four after
 // it. The outer condition repeats the inner one: the outer scan goes by the index too, and a
-// row renewed meanwhile (a Save over an expired answer, a new end of an interaction or of
+// row renewed meanwhile (a key taken again past its term, a new end of an interaction or of
 // what it opened) is not deleted.
 func (q *Queries) PruneAddonIdempotency(ctx context.Context, arg PruneAddonIdempotencyParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, pruneAddonIdempotency, arg.Now, arg.Batch)
@@ -583,43 +587,6 @@ func (q *Queries) RefundAddonBudget(ctx context.Context, arg RefundAddonBudgetPa
 		arg.WindowStart,
 	)
 	return err
-}
-
-const saveAddonIdempotency = `-- name: SaveAddonIdempotency :execrows
-INSERT INTO addon_idempotency (iid, key, request_sha256, status, body, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT (iid, key) DO UPDATE SET request_sha256 = EXCLUDED.request_sha256,
-  status = EXCLUDED.status, body = EXCLUDED.body, created_at = EXCLUDED.created_at,
-  expires_at = EXCLUDED.expires_at
-WHERE addon_idempotency.expires_at <= EXCLUDED.created_at
-`
-
-type SaveAddonIdempotencyParams struct {
-	Iid           string
-	Key           string
-	RequestSha256 string
-	Status        int32
-	Body          []byte
-	CreatedAt     int64
-	ExpiresAt     int64
-}
-
-// Takes the place of an expired answer only: a live one is never overwritten, so a repeat of
-// the key with another request cannot change what the first one got.
-func (q *Queries) SaveAddonIdempotency(ctx context.Context, arg SaveAddonIdempotencyParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, saveAddonIdempotency,
-		arg.Iid,
-		arg.Key,
-		arg.RequestSha256,
-		arg.Status,
-		arg.Body,
-		arg.CreatedAt,
-		arg.ExpiresAt,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const spendAddonBudget = `-- name: SpendAddonBudget :execrows

@@ -199,6 +199,8 @@ export default defineConfig({
 								{ slug: 'addons-v3/reference/budgets' },
 								{ slug: 'addons-v3/reference/bot-methods' },
 								{ slug: 'addons-v3/reference/inbox' },
+								{ slug: 'addons-v3/reference/bridge' },
+								{ slug: 'addons-v3/reference/egress' },
 								{ slug: 'addons-v3/reference/features' },
 								{ slug: 'addons-v3/reference/trust' },
 							],

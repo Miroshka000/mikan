@@ -5,7 +5,7 @@
 import { useMutation, useQueryClient, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowUpCircle, ArrowUpDown, Layers, Pencil, Plus, TriangleAlert } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import { api, ApiError, errorText, unwrap, type Inbound, type Schemas } from "../../api/client";
 import { qk, useInbounds, useLocalNode, useNodes } from "../../api/hooks";
 import { Confirm } from "../../components/overlay";
@@ -483,23 +483,43 @@ function NodeQuestions({ open, close, onRekeyed, update }: { open: NodeOpen | nu
     onSettled: () => refreshNodes(qc),
     onError: (e) => toast.error(errorText(e)),
   });
+  // What of the server's routing still names a node being removed, once the server said so,
+  // with the node it was said of: the question for that node then offers to take it out of the
+  // routing (#475). Each question has a turn, over once it is shut: an answer that comes after
+  // that is the answer to no question on screen, and neither fills nor shuts the one there.
+  const [inRouting, setInRouting] = useState<{ id: number; names: string[] } | null>(null);
+  const turn = useRef(0);
+  const closeRemove = () => {
+    turn.current += 1;
+    setInRouting(null);
+    close();
+  };
   const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/nodes/{id}", { params: { path: { id } } })),
-    onSuccess: () => {
+    mutationFn: ({ id, detach }: { id: number; detach: boolean; turn: number }) =>
+      unwrap(api.DELETE("/api/v1/nodes/{id}", { params: { path: { id }, query: detach ? { detach } : undefined } })),
+    onSuccess: (_, asked) => {
       toast.ok(t("nodes.deleted"));
-      close();
+      if (asked.turn === turn.current) closeRemove();
     },
     onSettled: () => {
       refreshNodes(qc);
       // The server moved the routes through the removed node: every cached cascade may name it.
       void qc.invalidateQueries({ queryKey: CASCADES });
+      // And it may have taken the node out of the routing's rules and groups.
+      void qc.invalidateQueries({ queryKey: qk.routing });
     },
-    // A node still in use names what goes through it: all of it, not just the first.
-    onError: (e) =>
-      toast.error(e instanceof ApiError && e.status === 409 && e.detail === "node_in_use" ? `${t("errors.api.node_in_use")} ${e.messages.join("; ")}` : errorText(e)),
+    onError: (e, asked) => {
+      if (e instanceof ApiError && e.status === 409 && e.detail === "routing_in_use") {
+        if (asked.turn === turn.current) setInRouting({ id: asked.id, names: e.messages });
+        return;
+      }
+      // A node still in use names what goes through it: all of it, not just the first.
+      toast.error(e instanceof ApiError && e.status === 409 && e.detail === "node_in_use" ? `${t("errors.api.node_in_use")} ${e.messages.join("; ")}` : errorText(e));
+    },
   });
   const rekeying = open?.kind === "rekey" ? open.node : null;
   const removing = open?.kind === "remove" ? open.node : null;
+  const routingNames = removing && inRouting?.id === removing.id ? inRouting.names : null;
   const asking = update.asking;
   return (
     <>
@@ -523,14 +543,29 @@ function NodeQuestions({ open, close, onRekeyed, update }: { open: NodeOpen | nu
       />
       <Confirm
         open={!!removing}
-        onOpenChange={(v) => !v && close()}
+        onOpenChange={(v) => !v && closeRemove()}
         title={t("nodes.deleteTitle", { name: removing ? nodeLabel(removing) : "" })}
         text={t("nodes.deleteText")}
-        confirm={t("common.delete")}
+        confirm={routingNames ? t("nodes.detachConfirm") : t("common.delete")}
         danger
         loading={remove.isPending}
-        onConfirm={() => removing && remove.mutate(removing.id)}
-      />
+        onConfirm={() => removing && remove.mutate({ id: removing.id, detach: routingNames !== null, turn: turn.current })}
+      >
+        {routingNames ? (
+          <div className="banner warn mt-4" role="alert">
+            <TriangleAlert size={16} className="shrink-0" aria-hidden />
+            <div className="min-w-0">
+              <p>{t("nodes.detachNamed")}</p>
+              <ul className="mt-1 list-disc pl-5">
+                {routingNames.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+              <p className="mt-2">{t("nodes.detachText")}</p>
+            </div>
+          </div>
+        ) : null}
+      </Confirm>
     </>
   );
 }

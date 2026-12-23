@@ -6,13 +6,15 @@ SELECT * FROM custom_fields WHERE id = $1;
 
 -- name: CreateCustomField :one
 -- A new field goes last among its scope's.
-INSERT INTO custom_fields (scope, key, label, kind, sort, created_at)
-VALUES (sqlc.arg(scope), sqlc.arg(key), sqlc.arg(label), sqlc.arg(kind),
+INSERT INTO custom_fields (scope, key, label, kind, class, sort, created_at)
+VALUES (sqlc.arg(scope), sqlc.arg(key), sqlc.arg(label), sqlc.arg(kind), sqlc.arg(class),
         (SELECT COALESCE(MAX(sort), 0) + 1 FROM custom_fields WHERE scope = sqlc.arg(scope)), sqlc.arg(created_at))
 RETURNING *;
 
--- name: RenameCustomField :one
-UPDATE custom_fields SET label = $1 WHERE id = $2 RETURNING *;
+-- name: UpdateCustomField :one
+-- Without a class the field keeps its own.
+UPDATE custom_fields SET label = sqlc.arg(label), class = COALESCE(sqlc.narg(class)::TEXT, class)
+WHERE id = sqlc.arg(id) RETURNING *;
 
 -- name: SetCustomFieldSort :exec
 UPDATE custom_fields SET sort = $1 WHERE id = $2;
@@ -30,9 +32,9 @@ SELECT field_id, count(*) AS n FROM (
 ) v GROUP BY field_id;
 
 -- name: UserFieldValues :many
--- The values of the users of ids.
-SELECT v.user_id, f.key, v.value FROM user_field_values v JOIN custom_fields f ON f.id = v.field_id
-WHERE v.user_id = ANY(sqlc.arg(ids)::bigint[]);
+-- The values the users of ids have in the fields of classes.
+SELECT v.user_id, f.key, f.class, v.value FROM user_field_values v JOIN custom_fields f ON f.id = v.field_id
+WHERE v.user_id = ANY(sqlc.arg(ids)::bigint[]) AND f.class = ANY(sqlc.arg(classes)::text[]);
 
 -- name: NodeFieldValues :many
 SELECT v.node_id, f.key, v.value FROM node_field_values v JOIN custom_fields f ON f.id = v.field_id;

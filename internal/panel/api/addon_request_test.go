@@ -1,9 +1,12 @@
 package api
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -19,6 +22,8 @@ import (
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/store/db"
 )
@@ -34,14 +39,26 @@ const (
 	testAccount     = "acc_subject"
 )
 
-type fakeTokens struct{ peers []netip.Addr }
+type fakeTokens struct {
+	peers []netip.Addr
+	// grant, if set, is the installation's in place of testPrincipal's.
+	grant addonauth.Grant
+	err   error // what every check of a token fails with, if set
+}
 
 func (f *fakeTokens) Authenticate(_ context.Context, token string, peer netip.Addr) (v3auth.Principal, error) {
 	f.peers = append(f.peers, peer)
+	if f.err != nil {
+		return v3auth.Principal{}, f.err
+	}
 	if token != testAccess {
 		return v3auth.Principal{}, v3auth.NewProblem(addonauth.CodeUnauthorized, spec.LangEn)
 	}
-	return testPrincipal(), nil
+	p := testPrincipal()
+	if f.grant != nil {
+		p.Grant = f.grant
+	}
+	return p, nil
 }
 
 func (f *fakeTokens) Interaction(_ context.Context, _ v3auth.Principal, token string) (v3auth.Interaction, error) {
@@ -58,11 +75,13 @@ func (f *fakeTokens) Exchange(context.Context, string, netip.Addr) (v3auth.Sessi
 	return v3auth.Session{}, errNoCall
 }
 
+func (f *fakeTokens) Refuse(context.Context, string, netip.Addr, addonauth.Code) error {
+	return errNoCall
+}
+
 func (f *fakeTokens) AuthenticateBot(context.Context, string, netip.Addr) (v3auth.Principal, error) {
 	return v3auth.Principal{}, errNoCall
 }
-
-func (f *fakeTokens) RevokeInstall(context.Context, string) (int64, error) { return 0, errNoCall }
 
 type fakeLimits struct{ deny bool }
 
@@ -73,15 +92,31 @@ func (f *fakeLimits) Allow(string, int64, bool, time.Time) (string, time.Duratio
 	return "", 0
 }
 
+func (f *fakeLimits) AllowHolder(string, int64, time.Time) (string, time.Duration) {
+	return f.Allow("", 0, false, time.Time{})
+}
+
+func (f *fakeLimits) AllowUngiven(string, int64, time.Time) (string, time.Duration) {
+	return f.Allow("", 0, false, time.Time{})
+}
+
+func (f *fakeLimits) AllowLocal(int, bool, time.Time) (string, time.Duration) {
+	return f.Allow("", 0, false, time.Time{})
+}
+
 func (f *fakeLimits) AllowSession(string, time.Time) (string, time.Duration) { return "", 0 }
 
-// fakeObjects: the user "7" is the installation's own, any other matches nothing.
-type fakeObjects struct{ calls int }
+// fakeObjects: the user "7" is the installation's own, or opened by the selector by; any other
+// matches nothing.
+type fakeObjects struct {
+	calls int
+	by    addonauth.Selector
+}
 
 func (f *fakeObjects) Match(_ context.Context, _ v3auth.Principal, q v3auth.ObjectQuery) (addonauth.ObjectMatch, error) {
 	f.calls++
 	if q.ID == "7" {
-		return addonauth.ObjectMatch{Selectors: []addonauth.Selector{addonauth.SelectorOwn}}, nil
+		return addonauth.ObjectMatch{Selectors: []addonauth.Selector{cmp.Or(f.by, addonauth.SelectorOwn)}}, nil
 	}
 	return addonauth.ObjectMatch{}, nil
 }
@@ -99,10 +134,37 @@ func (f *fakeIdempotency) Stored(_ context.Context, _ *db.Queries, iid, key stri
 	return rec, ok, nil
 }
 
-func (f *fakeIdempotency) Save(_ context.Context, _ *db.Queries, rec v3auth.IdempotencyRecord) error {
+func (f *fakeIdempotency) Reserve(_ context.Context, _ *db.Queries, rec v3auth.IdempotencyRecord) (bool, error) {
+	if _, taken := f.kept[rec.IID+rec.Key]; taken {
+		return false, nil
+	}
 	f.kept[rec.IID+rec.Key] = rec
+	return true, nil
+}
+
+func (f *fakeIdempotency) Finish(_ context.Context, _ *db.Queries, iid, key string, status int, body []byte) error {
+	rec := f.kept[iid+key]
+	rec.Status, rec.Body = status, bytes.Clone(body)
+	f.kept[iid+key] = rec
 	return nil
 }
+
+func (f *fakeIdempotency) Release(_ context.Context, _ *db.Queries, iid, key string) error {
+	delete(f.kept, iid+key)
+	return nil
+}
+
+func (f *fakeIdempotency) KeptBytes(context.Context, string) (int64, error) { return 0, nil }
+
+// fakeJournal counts the lines of the actions.
+type fakeJournal struct{ opened int }
+
+func (f *fakeJournal) Open(context.Context, *db.Queries, time.Time, audit.Entry) (int64, error) {
+	f.opened++
+	return int64(f.opened), nil
+}
+
+func (f *fakeJournal) Fill(context.Context, *db.Queries, int64, audit.Entry) error { return nil }
 
 // fakeBudgets counts by scope and budget, as addon_budget_use does.
 type fakeBudgets struct{ used map[string]int64 }
@@ -133,16 +195,20 @@ func testPrincipal() v3auth.Principal {
 }
 
 type addonWorld struct {
+	h           *handlers
 	addon, main http.Handler
 	gate        *AddonGate
 	tokens      *fakeTokens
 	limits      *fakeLimits
 	objects     *fakeObjects
 	budgets     *fakeBudgets
-	runs        int // actions the handlers ran
+	logs        bytes.Buffer // what the panel logs, down to the debug lines
+	runs        int          // actions the handlers ran
 	// updateUser, if set, is what update-user does before it answers: a refusal it returns
 	// is the handler's.
 	updateUser func(ctx context.Context) error
+	// extendUser is the same of extend-user, an operation of a body budget.
+	extendUser func(ctx context.Context) error
 }
 
 type userPathInput struct {
@@ -169,11 +235,14 @@ type okOutput struct {
 func newAddonWorld(t *testing.T) *addonWorld {
 	t.Helper()
 	w := &addonWorld{tokens: &fakeTokens{}, limits: &fakeLimits{}, objects: &fakeObjects{}, budgets: &fakeBudgets{used: map[string]int64{}}}
-	w.gate = &AddonGate{Tokens: w.tokens, Limits: w.limits, Objects: w.objects, Idempotency: &fakeIdempotency{kept: map[string]v3auth.IdempotencyRecord{}},
-		Budgets: w.budgets, Tx: func(_ context.Context, fn func(q *db.Queries) error) error { return fn(nil) }}
+	host := v3store.NewHostTable()
+	host.Run("inst1", v3store.HostRuntime{Epoch: 1, Addr: testPeer}, "", "")
+	w.gate = &AddonGate{Peers: host, Tokens: w.tokens, Limits: w.limits, Objects: w.objects, Idempotency: &fakeIdempotency{kept: map[string]v3auth.IdempotencyRecord{}},
+		Budgets: w.budgets, Journal: &fakeJournal{}, Tx: func(_ context.Context, fn func(q *db.Queries) error) error { return fn(nil) }}
 	mux := http.NewServeMux()
 	api := newMarkedAPI(mux, Config("test"))
-	h := &handlers{d: Deps{AddonGate: w.gate, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return time.Unix(1_800_000_000, 0) }}, api: api}
+	log := slog.New(slog.NewTextHandler(&w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	h := &handlers{d: Deps{AddonGate: w.gate, Log: log, Now: func() time.Time { return time.Unix(1_800_000_000, 0) }}, api: api}
 	api.UseMiddleware(h.middleware)
 	ok := func() *okOutput {
 		w.runs++
@@ -195,10 +264,17 @@ func newAddonWorld(t *testing.T) *addonWorld {
 			return ok(), nil
 		})
 	huma.Register(api, huma.Operation{OperationID: "extend-user", Method: http.MethodPost, Path: "/api/v1/users/{id}/extend"},
-		func(context.Context, *userPathInput) (*okOutput, error) { return ok(), nil })
+		func(ctx context.Context, _ *userPathInput) (*okOutput, error) {
+			if w.extendUser != nil {
+				if err := w.extendUser(ctx); err != nil {
+					return nil, err
+				}
+			}
+			return ok(), nil
+		})
 	huma.Register(api, huma.Operation{OperationID: "get-account", Method: http.MethodGet, Path: "/api/v1/accounts/{account}"},
 		func(context.Context, *accountInput) (*okOutput, error) { return ok(), nil })
-	w.main = mux
+	w.h, w.main = h, mux
 	w.addon = http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		mux.ServeHTTP(rw, r.WithContext(v3auth.WithAddonListener(r.Context())))
 	})
@@ -219,10 +295,15 @@ var unfilledHint = regexp.MustCompile(`(?:^|[^{])\{[a-z_]+\}`)
 
 // call sends a request; headers go in pairs of name and value.
 func call(h http.Handler, method, path, body string, headers ...string) addonAnswer {
-	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	if body != "" {
-		r.Header.Set("Content-Type", "application/json")
+		headers = append([]string{"Content-Type", "application/json"}, headers...)
 	}
+	return send(h, method, path, strings.NewReader(body), headers...)
+}
+
+// send is call with a body of any reader, one that is still being written too.
+func send(h http.Handler, method, path string, body io.Reader, headers ...string) addonAnswer {
+	r := httptest.NewRequest(method, path, body)
 	for i := 0; i+1 < len(headers); i += 2 {
 		r.Header.Set(headers[i], headers[i+1])
 	}
@@ -280,6 +361,22 @@ func TestAddonListenerCredentials(t *testing.T) {
 	}
 }
 
+// A request its client hung up on while the token was read is no fault of the panel's: whoever
+// reaches the listener could fill the log with errors otherwise, without a token at all.
+func TestAddonThatHangsUpIsNoErrorOfThePanel(t *testing.T) {
+	for level, err := range map[string]error{
+		"DEBUG": fmt.Errorf("read the token: %w", context.Canceled),
+		"ERROR": errors.New("connection refused"),
+	} {
+		w := newAddonWorld(t)
+		w.tokens.err = err
+		got := call(w.addon, http.MethodGet, "/api/v1/users/7", "", "Authorization", bearerAccess+testAccess)
+		if logs := w.logs.String(); got.status != http.StatusInternalServerError || strings.Count(logs, "level=") != 1 || !strings.Contains(logs, "level="+level) {
+			t.Errorf("%v: %d, logged %q, want one line of %s", err, got.status, logs, level)
+		}
+	}
+}
+
 // Without a gate no addon gets in at all.
 func TestAddonListenerWithoutGate(t *testing.T) {
 	mux := http.NewServeMux()
@@ -319,6 +416,10 @@ func TestAddonMarkDecides(t *testing.T) {
 	}
 	expect(t, "own user", call(w.addon, http.MethodGet, "/api/v1/users/7", "", authz...), http.StatusOK, "")
 	expect(t, "someone else's user", call(w.addon, http.MethodGet, "/api/v1/users/8", "", authz...), http.StatusNotFound, "object_denied")
+	// An operation whose handlers do not tell what they spend of a body budget is closed (addonReckons).
+	was := reckonedOps["extend-user"]
+	delete(reckonedOps, "extend-user")
+	t.Cleanup(func() { reckonedOps["extend-user"] = was })
 	expect(t, "body budget", call(w.addon, http.MethodPost, "/api/v1/users/7/extend", "{}", append(authz, idempotencyHeader, "k")...), http.StatusForbidden, "scope_denied")
 	if w.runs != 1 {
 		t.Fatalf("handlers ran %d times, want 1", w.runs)
@@ -378,8 +479,13 @@ func TestAddonIdempotencyAndBudget(t *testing.T) {
 	expect(t, "in flight", call(w.addon, http.MethodPatch, path, `{"name":"a"}`, append(authz, idempotencyHeader, "k2")...), http.StatusConflict, "idempotency_in_progress")
 	w.gate.release("inst1", "k2")
 	expect(t, "second", call(w.addon, http.MethodPatch, path, `{"name":"a"}`, append(authz, idempotencyHeader, "k2")...), http.StatusOK, "")
+	var exhausted []v3auth.BudgetSpend
+	w.gate.Exhausted = func(_ context.Context, s v3auth.BudgetSpend) { exhausted = append(exhausted, s) }
 	got := call(w.addon, http.MethodPatch, path, `{"name":"a"}`, append(authz, idempotencyHeader, "k3")...)
 	expect(t, "budget", got, http.StatusTooManyRequests, "budget_exhausted")
+	if len(exhausted) != 1 || exhausted[0].IID != "inst1" || exhausted[0].Scope != "users:write" || exhausted[0].Budget != "changes_per_day" {
+		t.Errorf("told of the used-up budgets %+v", exhausted)
+	}
 	if used := w.budgets.used["users:write changes_per_day"]; got.value != "changes_per_day" || got.retryAfter == "" || w.runs != 2 || used != 2 {
 		t.Errorf("budget: value %q, Retry-After %q, runs %d, used %d", got.value, got.retryAfter, w.runs, used)
 	}

@@ -23,7 +23,7 @@ envelope:
     type: {type: string, class: public}
     v: {type: int, class: public}           # shape version of data for this type
     at: {type: time, class: public}
-    subject:
+    subject:                                # {} for an event of no subscriber (nodes)
       user: {type: int64, class: public}    # subscription id; absent when the event has none
       account: {type: handle, class: public}
       tg_id: {type: int64, class: pii}      # only with fields: [pii]
@@ -34,7 +34,7 @@ envelope:
     v: 1
     at: "2026-12-13T19:40:07Z"
     subject: {user: 1042, account: acc_Q5TZ2M4K7W3C9R1B6N0D}
-    data: {amount: {minor: 19900, currency: RUB, exp: 2}, method: yookassa, offer: t_month}
+    data: {amount: {minor: 19900, currency: RUB, exp: 2}, method: yookassa, offer: t_3_30}
 
 # One scope per group (§7.1). Selectors filter by the event's subject on read (§7.3).
 groups:
@@ -101,7 +101,7 @@ groups:
 fieldsets:
   user_state:
     state: {type: enum, values: [active, expiring, limited, expired, off], class: public}
-    tariff: {type: int64, class: public}
+    tariff: {type: int64, class: public, optional: true}        # absent: no tariff, as after its deletion
     expires_at: {type: time, class: public, optional: true}     # absent: no end
     traffic_limit: {type: bytes, class: public, optional: true} # absent: no limit
     name: {type: string, class: pii}
@@ -498,6 +498,16 @@ notices:
       type: "map<string,string|money>"
       class: public
       ru: "переменные текста; для фильтров и расчётов берите tariff_id и expires_at"
+    created:
+      type: bool
+      class: public
+      optional: true
+      ru: "оплата создала подписку: приветствие со ссылкой плейсхолдером; только у payment.paid"
+    disabled:
+      type: bool
+      class: public
+      optional: true
+      ru: "возврат отключил подписку, которую оплата создала; только у payment.refunded"
     package_offers: {type: bool, class: public, optional: true}
     device_offer: {type: bool, class: public, optional: true}
   # Variables the panel computes, as the bot's texts use them now.
@@ -517,7 +527,9 @@ notices:
       devices: {ru: "устройства: «2 из 3» или число", en: "devices: “2 of 3” or a count"}
     payment:
       amount: {type: money, ru: "сумма", en: "amount"}
-      kind: {ru: "что оплачено: new, renew, package, device", en: "what was paid: new, renew, package, device"}
+      kind: {ru: "что оплачено: new, renew, package, device, trial", en: "what was paid: new, renew, package, device, trial"}
+      title: {ru: "название купленного: тариф или пакет; есть и тогда, когда подписки уже нет", en: "the name of what was bought: a tariff or a package; there even when the subscription is gone"}
+      device_limit: {ru: "сколько устройств у подписки после покупки места или его возврата; только при kind device", en: "how many devices the subscription has after a place was bought or refunded; only with kind device"}
     topup:
       amount: {type: money, ru: "сумма пополнения", en: "top-up amount"}
       balance: {type: money, ru: "баланс после решения", en: "balance after the decision"}
@@ -571,4 +583,4 @@ notices:
     tariff_id: 3
     expires_at: "2027-01-16T19:40:07Z"
     state: active
-    vars: {name: "Телефон", tariff: "Месяц", until: "16.01.2027", days: "31", amount: {minor: 19900, currency: RUB, exp: 2}, kind: renew}
+    vars: {name: "Телефон", tariff: "Месяц", until: "16 января 2027", days: "31 день", amount: {minor: 19900, currency: RUB, exp: 2}, kind: renew, title: "Месяц"}

@@ -9,6 +9,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/safefetch"
 	submodel "mikan/internal/sub/model"
 	"mikan/internal/sub/routing"
@@ -105,6 +106,11 @@ func (g *geoSizer) size(ctx context.Context, rawURL string) int64 {
 	headFn := g.headFn
 	g.mu.Unlock()
 
+	// The address may be of a body an addon sent (preview-sub-template): the panel does not go there
+	// for it, past its own way out (spec §9.3). It gets what is known without asking.
+	if action.By(ctx) == action.Addon {
+		return fallbackGeoSizes[rawURL]
+	}
 	if headFn == nil {
 		headFn = g.fetcher.HeadSize
 	}

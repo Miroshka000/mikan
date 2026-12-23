@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/model"
 	"mikan/internal/tgapi"
 )
@@ -28,16 +29,16 @@ func (b *Bot) packageOffers(ctx context.Context, userID int64) []model.PackageOf
 }
 
 // trafficShop draws the screens of buying traffic for subscription u.
-func (b *Bot) trafficShop(ctx context.Context, w *words, chat int64, u model.User, cmd, arg, notice string) (string, *tgapi.Keyboard) {
+func (b *Bot) trafficShop(ctx context.Context, w *bottext.WordTable, chat int64, u model.User, cmd, arg, notice string) (string, *tgapi.Keyboard) {
 	switch cmd {
 	case "xk":
 		id, _ := strconv.ParseInt(arg, 10, 64)
 		return b.trafficPackage(ctx, w, u.ID, id)
 	case "xp":
 		id, _, _ := strings.Cut(arg, ":")
-		return b.trafficInvoice(ctx, w, chat, u.ID, arg, []tgapi.Button{{Text: w.back, CallbackData: "xk:" + id}})
+		return b.trafficInvoice(ctx, w, chat, u.ID, arg, []tgapi.Button{{Text: w.Back, CallbackData: "xk:" + id}})
 	}
-	lines := []string{"<b>" + html.EscapeString(fmt.Sprintf(w.trafficTitle, u.Name)) + "</b>", ""}
+	lines := []string{"<b>" + html.EscapeString(fmt.Sprintf(w.TrafficTitle, nameOf(u))) + "</b>", ""}
 	if notice != "" {
 		lines = append([]string{html.EscapeString(notice), ""}, lines...)
 	}
@@ -46,45 +47,45 @@ func (b *Bot) trafficShop(ctx context.Context, w *words, chat int64, u model.Use
 	offers := b.packageOffers(ctx, u.ID)
 	for _, o := range offers {
 		lines = append(lines, "• <b>"+html.EscapeString(o.Package.Name)+"</b> — "+html.EscapeString(model.DescribePackage(o.Package, o.Pool, lang)))
-		price := w.cheapest(model.Offer{Stars: o.Stars, Rub: o.Rub})
+		price := cheapest(w, model.Offer{Stars: o.Stars, Rub: o.Rub})
 		rows = append(rows, []tgapi.Button{{Text: o.Package.Name + " · " + price, CallbackData: "xk:" + strconv.FormatInt(o.Package.ID, 10)}})
 	}
 	if len(offers) == 0 {
-		lines = append(lines, html.EscapeString(w.payUnavailable))
+		lines = append(lines, html.EscapeString(w.PayUnavailable))
 	}
-	return strings.Join(lines, "\n"), &tgapi.Keyboard{InlineKeyboard: append(rows, []tgapi.Button{{Text: w.back, CallbackData: "s"}})}
+	return strings.Join(lines, "\n"), &tgapi.Keyboard{InlineKeyboard: append(rows, []tgapi.Button{{Text: w.Back, CallbackData: "s"}})}
 }
 
 // trafficPackage: one package and a button per way to pay.
-func (b *Bot) trafficPackage(ctx context.Context, w *words, userID, id int64) (string, *tgapi.Keyboard) {
-	back := []tgapi.Button{{Text: w.back, CallbackData: "x"}}
+func (b *Bot) trafficPackage(ctx context.Context, w *bottext.WordTable, userID, id int64) (string, *tgapi.Keyboard) {
+	back := []tgapi.Button{{Text: w.Back, CallbackData: "x"}}
 	shop := b.d.Backend.Shop()
 	offers, av, err := shop.PackageOffers(ctx, userID)
 	if err != nil {
-		return html.EscapeString(w.payUnavailable), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{back}}
+		return html.EscapeString(w.PayUnavailable), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{back}}
 	}
 	for _, o := range offers {
 		if o.Package.ID != id {
 			continue
 		}
-		text := "<b>" + html.EscapeString(o.Package.Name) + "</b>\n" + html.EscapeString(model.DescribePackage(o.Package, o.Pool, b.lang(ctx))) + "\n\n" + w.payHow
-		return text, &tgapi.Keyboard{InlineKeyboard: append(w.payButtons("xp:"+strconv.FormatInt(id, 10)+":", o.Stars, o.Rub, av, b.addonName(ctx)), back)}
+		text := "<b>" + html.EscapeString(o.Package.Name) + "</b>\n" + html.EscapeString(model.DescribePackage(o.Package, o.Pool, b.lang(ctx))) + "\n\n" + w.PayHow
+		return text, &tgapi.Keyboard{InlineKeyboard: append(payButtons(w, "xp:"+strconv.FormatInt(id, 10)+":", o.Stars, o.Rub, av, b.addonName(ctx)), back)}
 	}
-	return html.EscapeString(w.packageGone), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{back}}
+	return html.EscapeString(w.PackageGone), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{back}}
 }
 
 // payButtons: a button per provider that takes the price; data is the callback prefix
 // the provider's code is added to, name names the marketplace's adapters.
-func (w *words) payButtons(data string, stars, rub int64, av model.Available, name func(id string) string) [][]tgapi.Button {
+func payButtons(w *bottext.WordTable, data string, stars, rub int64, av model.Available, name func(id string) string) [][]tgapi.Button {
 	rows := [][]tgapi.Button{}
 	if stars > 0 {
-		rows = append(rows, []tgapi.Button{{Text: fmt.Sprintf(w.payStars, w.price(stars, "XTR")), CallbackData: data + "s"}})
+		rows = append(rows, []tgapi.Button{{Text: fmt.Sprintf(w.PayStars, w.Price(stars, "XTR")), CallbackData: data + "s"}})
 	}
 	if rub <= 0 {
 		return rows
 	}
 	if av.Balance.On() {
-		rows = append(rows, []tgapi.Button{{Text: fmt.Sprintf(w.payBalance, w.price(av.Balance.FromRub(rub), av.Balance.Currency)), CallbackData: data + "b"}})
+		rows = append(rows, []tgapi.Button{{Text: fmt.Sprintf(w.PayBalance, w.Price(av.Balance.FromRub(rub), av.Balance.Currency)), CallbackData: data + "b"}})
 	}
 	// Cards first: YooKassa, then CryptoBot, then the rest by id. Those two keep the words
 	// buyers knew them by; the others go by their own names.
@@ -104,12 +105,12 @@ func (w *words) payButtons(data string, stars, rub int64, av model.Available, na
 		return strings.Compare(a, b)
 	})
 	for _, id := range ids {
-		text := fmt.Sprintf(w.payAddon, name(id), w.price(rub, "RUB"))
+		text := fmt.Sprintf(w.PayAddon, name(id), w.Price(rub, "RUB"))
 		switch id {
 		case "yookassa":
-			text = fmt.Sprintf(w.payCard, w.price(rub, "RUB"))
+			text = fmt.Sprintf(w.PayCard, w.Price(rub, "RUB"))
 		case "cryptobot":
-			text = fmt.Sprintf(w.payCrypto, w.price(rub, "RUB"))
+			text = fmt.Sprintf(w.PayCrypto, w.Price(rub, "RUB"))
 		}
 		rows = append(rows, []tgapi.Button{{Text: text, CallbackData: data + addonCode(id)}})
 	}
@@ -118,33 +119,25 @@ func (w *words) payButtons(data string, stars, rub int64, av model.Available, na
 
 // trafficInvoice opens the invoice for a package; like shopInvoice it runs off the update
 // loop.
-func (b *Bot) trafficInvoice(ctx context.Context, w *words, chat, userID int64, arg string, back []tgapi.Button) (string, *tgapi.Keyboard) {
+func (b *Bot) trafficInvoice(ctx context.Context, w *bottext.WordTable, chat, userID int64, arg string, back []tgapi.Button) (string, *tgapi.Keyboard) {
 	idStr, code, _ := strings.Cut(arg, ":")
 	id, _ := strconv.ParseInt(idStr, 10, 64)
 	provider, ok := providerOf(code)
 	shop := b.d.Backend.Shop()
 	if !ok {
-		return html.EscapeString(w.payUnavailable), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{back}}
+		return html.EscapeString(w.PayUnavailable), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{back}}
 	}
 	p, err := shop.PackageInvoice(ctx, model.PackageRequest{TgID: chat, UserID: userID, PackageID: id, Provider: provider})
 	if err != nil {
-		msg := w.payError(err)
-		if msg == w.notForSale {
-			msg = w.packageGone
+		msg := payError(w, err)
+		if msg == w.NotForSale {
+			msg = w.PackageGone
 		}
 		return html.EscapeString(msg), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{back}}
 	}
-	text := fmt.Sprintf(w.invoice, html.EscapeString(p.TariffName), html.EscapeString(w.price(p.Amount, p.Currency)), w.payPackage)
+	text := fmt.Sprintf(w.Invoice, html.EscapeString(p.TariffName), html.EscapeString(w.Price(p.Amount, p.Currency)), w.PayPackage)
 	if p.Provider == model.Balance {
-		return w.balancePaidScreen(p.Amount, p.Currency)
+		return balancePaidScreen(w, p.Amount, p.Currency)
 	}
-	return text, &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: fmt.Sprintf(w.payButton, w.price(p.Amount, p.Currency)), URL: p.PayUrl}}, back}}
-}
-
-// withPackages is a quota with what is left of its packages: "100 GB + packages 32 GB".
-func (w *words) withPackages(limit, extra int64) string {
-	if extra <= 0 {
-		return w.bytes(limit)
-	}
-	return fmt.Sprintf(w.plusPackages, w.bytes(limit), w.bytes(extra))
+	return text, &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: fmt.Sprintf(w.PayButton, w.Price(p.Amount, p.Currency)), URL: p.PayUrl}}, back}}
 }

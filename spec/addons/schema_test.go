@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf8"
 )
@@ -120,6 +121,10 @@ func (s *jsonSchema) keyword(kw string, arg any, node map[string]any, v any, at 
 		return s.checkRef(arg, v, at)
 	case "allOf", "anyOf", "oneOf":
 		return s.checkCombined(kw, arg.([]any), v, at)
+	case "if":
+		return s.checkConditional(arg, node, v, at)
+	case "then", "else":
+		return nil // the if beside them applies them
 	case "type":
 		return checkType(arg, v, at)
 	case "const":
@@ -219,6 +224,19 @@ func (s *jsonSchema) checkCombined(kw string, subs []any, v any, at string) []st
 		return nil
 	}
 	return []string{fmt.Sprintf("%s: matches %d of %s (first miss: %v)", at, matched, kw, first)}
+}
+
+// checkConditional applies then to a value that passes if, and else to any other.
+func (s *jsonSchema) checkConditional(cond any, node map[string]any, v any, at string) []string {
+	branch := "then"
+	if len(s.check(v, cond, at)) > 0 {
+		branch = "else"
+	}
+	sub, ok := node[branch]
+	if !ok {
+		return nil
+	}
+	return s.check(v, sub, at)
 }
 
 func checkType(arg, v any, at string) []string {
@@ -376,7 +394,7 @@ func checkString(kw string, arg, v any, at string) []string {
 	case "maxLength":
 		return checkMax(arg, utf8.RuneCountInString(s), at, "characters")
 	}
-	re, err := regexp.Compile(arg.(string))
+	re, err := compilePattern(arg.(string))
 	if err != nil {
 		return []string{fmt.Sprintf("%s: pattern %q: %v", at, arg, err)}
 	}
@@ -384,6 +402,21 @@ func checkString(kw string, arg, v any, at string) []string {
 		return []string{fmt.Sprintf("%s: %q does not match %s", at, s, arg)}
 	}
 	return nil
+}
+
+// compiledPatterns keeps the patterns the validator has met: a schema has a few, and some
+// tests hold thousands of documents to them.
+var compiledPatterns sync.Map // string -> *regexp.Regexp
+
+func compilePattern(text string) (*regexp.Regexp, error) {
+	if re, ok := compiledPatterns.Load(text); ok {
+		return re.(*regexp.Regexp), nil
+	}
+	re, err := regexp.Compile(text)
+	if err == nil {
+		compiledPatterns.Store(text, re)
+	}
+	return re, err
 }
 
 // checkBound compares a number with minimum (sign -1) or maximum (sign 1).
@@ -446,6 +479,26 @@ func TestJSONSchemaValidator(t *testing.T) {
 func TestJSONSchemaDependentRequired(t *testing.T) {
 	s := parseSchema(t, "dependent", []byte(`{"dependentRequired": {"doc": ["doc_sha256"]}}`))
 	for value, wantErrors := range map[string]int{`{}`: 0, `{"doc": "d", "doc_sha256": "s"}`: 0, `{"doc": "d"}`: 1, `{"doc_sha256": "s"}`: 0} {
+		v, err := decodeJSON([]byte(value))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.validate(v, ""); len(got) != wantErrors {
+			t.Errorf("%s: %d errors %q, want %d", value, len(got), got, wantErrors)
+		}
+	}
+}
+
+func TestJSONSchemaConditional(t *testing.T) {
+	s := parseSchema(t, "conditional", []byte(`{
+		"if": {"properties": {"kind": {"const": "a"}}, "required": ["kind"]},
+		"then": {"required": ["x"]},
+		"else": {"required": ["y"]}
+	}`))
+	for value, wantErrors := range map[string]int{
+		`{"kind": "a", "x": 1}`: 0, `{"kind": "a"}`: 1, `{"kind": "a", "y": 1}`: 1,
+		`{"kind": "b", "y": 1}`: 0, `{"kind": "b"}`: 1, `{}`: 1, `{"y": 1}`: 0,
+	} {
 		v, err := decodeJSON([]byte(value))
 		if err != nil {
 			t.Fatal(err)
@@ -583,6 +636,70 @@ func TestManifestSchemaBounds(t *testing.T) {
 		}
 		if errs := s.validate(v, tc.pointer); (len(errs) == 0) != tc.valid {
 			t.Errorf("%s: valid %t, want %t (%q)", tc.name, len(errs) == 0, tc.valid, errs)
+		}
+	}
+}
+
+// The schema alone asks publisher of every manifest but one under local/, the only one that may
+// be unsigned (§2.5): the marketplace's CI and an author's editor read the schema and none of
+// the panel's code.
+func TestManifestSchemaPublisher(t *testing.T) {
+	s := parseSchema(t, manifestSchemaFile, load(t).ManifestSchema)
+	for ref, wantWithout := range map[string]bool{"acme/hello": false, "local/hello": true, "locals/hello": false, "acme/local": false} {
+		doc := minimalManifest(t, ref)
+		if errs := s.validate(doc, ""); (len(errs) == 0) != wantWithout {
+			t.Errorf("%s without publisher: valid %t, want %t (%q)", ref, len(errs) == 0, wantWithout, errs)
+		}
+		doc["publisher"] = map[string]any{"ns": "acme", "key": exampleKey}
+		if errs := s.validate(doc, ""); len(errs) > 0 {
+			t.Errorf("%s with publisher: %q", ref, errs)
+		}
+	}
+}
+
+// exampleKey is the publisher's key of the SDK examples, whose private part nobody has.
+const exampleKey = "ed25519:MCowBQYDK2VwAyEA2Ms8lqKe/oZm3IE5CoD2uJxTPbLoCRKlr6kJYrFnDDI="
+
+// minimalManifest is a manifest of the required fields alone, without publisher.
+func minimalManifest(t *testing.T, ref string) map[string]any {
+	t.Helper()
+	v, err := decodeJSON([]byte(`{"manifest": 3, "version": "1.0.0", "name": {"en": "Hello"}, "description": {"en": "Hello"},
+		"engines": {"addon-api": ">=3.0 <4"}, "runtime": {"type": "external"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := v.(map[string]any)
+	doc["ref"] = ref
+	return doc
+}
+
+// x-mikan-egress-ports is a list of ports beside x-mikan-egress: true and nowhere else (§3.3).
+func TestManifestSchemaEgressPorts(t *testing.T) {
+	s := parseSchema(t, manifestSchemaFile, load(t).ManifestSchema)
+	for _, tc := range []struct {
+		marks string
+		valid bool
+	}{
+		{`"x-mikan-egress": true`, true},
+		{`"x-mikan-egress": true, "x-mikan-egress-ports": [465]`, true},
+		{`"x-mikan-egress": true, "x-mikan-egress-ports": [1, 443, 65535]`, true},
+		{`"x-mikan-egress": true, "x-mikan-egress-ports": []`, false},
+		{`"x-mikan-egress": true, "x-mikan-egress-ports": [0]`, false},
+		{`"x-mikan-egress": true, "x-mikan-egress-ports": [65536]`, false},
+		{`"x-mikan-egress": true, "x-mikan-egress-ports": [443, 443]`, false},
+		{`"x-mikan-egress": true, "x-mikan-egress-ports": 443`, false},
+		{`"x-mikan-egress": true, "x-mikan-egress-ports": ["443"]`, false},
+		{`"x-mikan-egress": true, "x-mikan-egress-ports": [1, 2, 3, 4, 5, 6, 7, 8, 9]`, false},
+		{`"x-mikan-egress-ports": [443]`, false},
+		{`"x-mikan-egress": false, "x-mikan-egress-ports": [443]`, false},
+		{`"x-mikan-links": true, "x-mikan-egress-ports": [443]`, false},
+	} {
+		v, err := decodeJSON([]byte(`{"type": "string", "format": "host", "title": {"en": "Host"}, ` + tc.marks + `}`))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.marks, err)
+		}
+		if errs := s.validate(v, "/$defs/settingProperty"); (len(errs) == 0) != tc.valid {
+			t.Errorf("%s: valid %t, want %t (%q)", tc.marks, len(errs) == 0, tc.valid, errs)
 		}
 	}
 }

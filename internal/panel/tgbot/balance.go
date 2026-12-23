@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/model"
 	"mikan/internal/tgapi"
@@ -27,21 +28,21 @@ func (b *Bot) balanceOn(ctx context.Context) (model.BalanceConfig, bool) {
 }
 
 // balanceButton is the menu's entry, with what is on the balance.
-func (b *Bot) balanceButton(ctx context.Context, w *words, chat int64) (tgapi.Button, bool) {
+func (b *Bot) balanceButton(ctx context.Context, w *bottext.WordTable, chat int64) (tgapi.Button, bool) {
 	c, ok := b.balanceOn(ctx)
 	if !ok {
 		return tgapi.Button{}, false
 	}
 	n, _ := b.d.Backend.Shop().BalanceOf(ctx, chat)
-	return tgapi.Button{Text: fmt.Sprintf(w.balanceButton, w.price(n, c.Currency)), CallbackData: "bl"}, true
+	return tgapi.Button{Text: fmt.Sprintf(w.BalanceButton, w.Price(n, c.Currency)), CallbackData: "bl"}, true
 }
 
 // balanceScreen draws bl, bt and ba.
-func (b *Bot) balanceScreen(ctx context.Context, w *words, chat int64, cmd, notice string) (string, *tgapi.Keyboard) {
-	home := []tgapi.Button{{Text: w.back, CallbackData: "m"}}
+func (b *Bot) balanceScreen(ctx context.Context, w *bottext.WordTable, chat int64, cmd, notice string) (string, *tgapi.Keyboard) {
+	home := []tgapi.Button{{Text: w.Back, CallbackData: "m"}}
 	c, ok := b.balanceOn(ctx)
 	if !ok {
-		return html.EscapeString(w.balanceOff), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{home}}
+		return html.EscapeString(w.BalanceOff), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{home}}
 	}
 	shop := b.d.Backend.Shop()
 	lines := []string{}
@@ -49,86 +50,93 @@ func (b *Bot) balanceScreen(ctx context.Context, w *words, chat int64, cmd, noti
 		lines = append(lines, html.EscapeString(notice), "")
 	}
 	if t, ok := shop.TopupDraft(ctx, chat); ok && cmd != "bl" {
-		cancel := []tgapi.Button{{Text: w.cancel, CallbackData: "bx"}}
-		if t.Amount == 0 {
-			lines = append(lines, "<b>"+html.EscapeString(w.topupTitle)+"</b>", "", html.EscapeString(w.topupAmountAsk))
-			if c.Min > 0 || c.Max > 0 {
-				lines = append(lines, html.EscapeString(w.topupBounds(c)))
-			}
-			var row []tgapi.Button
-			for _, step := range topupSteps {
-				amount := step * 100
-				if c.Min > 0 && amount < c.Min || c.Max > 0 && amount > c.Max {
-					continue
-				}
-				row = append(row, tgapi.Button{Text: w.price(amount, c.Currency), CallbackData: "ba:" + strconv.FormatInt(amount, 10)})
-			}
-			rows := [][]tgapi.Button{}
-			if len(row) > 0 {
-				rows = append(rows, row)
-			}
-			return strings.Join(lines, "\n"), &tgapi.Keyboard{InlineKeyboard: append(rows, cancel)}
-		}
-		lines = append(lines, "<b>"+html.EscapeString(fmt.Sprintf(w.topupPay, w.price(t.Amount, t.Currency)))+"</b>", "",
-			html.EscapeString(c.Details), "", html.EscapeString(w.topupShot))
-		return strings.Join(lines, "\n"), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{cancel}}
+		return topupScreen(w, c, t, lines)
 	}
 	n, _ := shop.BalanceOf(ctx, chat)
-	lines = append(lines, "<b>"+html.EscapeString(fmt.Sprintf(w.balanceTitle, w.price(n, c.Currency)))+"</b>")
+	lines = append(lines, "<b>"+html.EscapeString(fmt.Sprintf(w.BalanceTitle, w.Price(n, c.Currency)))+"</b>")
 	if ops, err := shop.BalanceHistory(ctx, chat, 5); err == nil && len(ops) > 0 {
 		lines = append(lines, "")
 		for _, op := range ops {
-			sign := "+"
-			if op.Amount < 0 {
-				sign = "−"
-			}
-			amount := op.Amount
-			if amount < 0 {
-				amount = -amount
-			}
-			line := sign + w.price(amount, c.Currency) + " · " + w.balanceOp(op.Kind)
-			if op.Note != "" {
-				line += " · " + op.Note
-			}
-			lines = append(lines, html.EscapeString(line))
+			lines = append(lines, html.EscapeString(balanceLine(w, op, c.Currency)))
 		}
 	}
-	lines = append(lines, "", html.EscapeString(w.balanceHint))
-	return strings.Join(lines, "\n"), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: w.topupButton, CallbackData: "bt"}}, home}}
+	lines = append(lines, "", html.EscapeString(w.BalanceHint))
+	return strings.Join(lines, "\n"), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: w.TopupButton, CallbackData: "bt"}}, home}}
+}
+
+// topupScreen asks for what the open top-up still lacks, under lines: its amount, then the
+// screenshot of the transfer.
+func topupScreen(w *bottext.WordTable, c model.BalanceConfig, t model.Topup, lines []string) (string, *tgapi.Keyboard) {
+	cancel := []tgapi.Button{{Text: w.Cancel, CallbackData: "bx"}}
+	if t.Amount != 0 {
+		lines = append(lines, "<b>"+html.EscapeString(fmt.Sprintf(w.TopupPay, w.Price(t.Amount, t.Currency)))+"</b>", "",
+			html.EscapeString(c.Details), "", html.EscapeString(w.TopupShot))
+		return strings.Join(lines, "\n"), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{cancel}}
+	}
+	lines = append(lines, "<b>"+html.EscapeString(w.TopupTitle)+"</b>", "", html.EscapeString(w.TopupAmountAsk))
+	if c.Min > 0 || c.Max > 0 {
+		lines = append(lines, html.EscapeString(topupBounds(w, c)))
+	}
+	var row []tgapi.Button
+	for _, step := range topupSteps {
+		amount := step * 100
+		if c.Min > 0 && amount < c.Min || c.Max > 0 && amount > c.Max {
+			continue
+		}
+		row = append(row, tgapi.Button{Text: w.Price(amount, c.Currency), CallbackData: "ba:" + strconv.FormatInt(amount, 10)})
+	}
+	rows := [][]tgapi.Button{}
+	if len(row) > 0 {
+		rows = append(rows, row)
+	}
+	return strings.Join(lines, "\n"), &tgapi.Keyboard{InlineKeyboard: append(rows, cancel)}
+}
+
+// balanceLine is one change of the balance as its screen lists it.
+func balanceLine(w *bottext.WordTable, op model.BalanceOp, currency string) string {
+	sign, amount := "+", op.Amount
+	if amount < 0 {
+		sign, amount = "−", -amount
+	}
+	line := sign + w.Price(amount, currency) + " · " + balanceOp(w, op.Kind)
+	if op.Note != "" {
+		line += " · " + op.Note
+	}
+	return line
 }
 
 // balanceAct does what bt, ba and bx change, before their screen is drawn.
 func (b *Bot) balanceAct(ctx context.Context, chat int64, cmd, arg string) (screen, notice string) {
-	w := wordsFor(b.config(ctx).Lang)
+	w := bottext.Words(b.config(ctx).Lang)
 	shop := b.d.Backend.Shop()
 	switch cmd {
 	case "bt":
 		if _, err := shop.StartTopup(ctx, chat, 0); err != nil {
-			return "bl", w.topupError(err)
+			return "bl", topupError(w, err)
 		}
 		return "bt", ""
 	case "ba":
 		amount, _ := strconv.ParseInt(arg, 10, 64)
 		if _, ok := shop.TopupDraft(ctx, chat); !ok {
 			if _, err := shop.StartTopup(ctx, chat, amount); err != nil {
-				return "bl", w.topupError(err)
+				return "bl", topupError(w, err)
 			}
 			return "bt", ""
 		}
 		if _, err := shop.SetTopupAmount(ctx, chat, amount); err != nil {
-			return "bt", w.topupError(err)
+			return "bt", topupError(w, err)
 		}
 		return "bt", ""
 	case "bx":
 		_ = shop.CancelTopup(ctx, chat)
-		return "bl", w.topupCancelled
+		return "bl", w.TopupCancelled
 	}
 	return "bl", ""
 }
 
 // topupMessage takes a message for an open top-up: its amount, or the screenshot. ok is
 // false when there is none, or the message is neither: the chat goes on as usual.
-func (b *Bot) topupMessage(ctx context.Context, w *words, m *tgapi.Message) (notice string, ok bool) {
+func (b *Bot) topupMessage(ctx context.Context, w *bottext.WordTable, m *tgapi.Message) (notice string, ok bool) {
 	chat := m.Chat.ID
 	shop := b.d.Backend.Shop()
 	t, open := shop.TopupDraft(ctx, chat)
@@ -142,7 +150,7 @@ func (b *Bot) topupMessage(ctx context.Context, w *words, m *tgapi.Message) (not
 		if _, on := b.balanceOn(ctx); !on {
 			return "", false
 		}
-		return w.topupFirst, true
+		return w.TopupFirst, true
 	}
 	if t.Amount == 0 {
 		amount, valid := parseAmount(m.Text)
@@ -150,7 +158,7 @@ func (b *Bot) topupMessage(ctx context.Context, w *words, m *tgapi.Message) (not
 			return "", false
 		}
 		if _, err := shop.SetTopupAmount(ctx, chat, amount); err != nil {
-			return w.topupError(err), true
+			return topupError(w, err), true
 		}
 		b.freshScreen(chat, "bt", "")
 		return "", true
@@ -160,9 +168,9 @@ func (b *Bot) topupMessage(ctx context.Context, w *words, m *tgapi.Message) (not
 		return "", false
 	}
 	if _, err := shop.SubmitTopup(ctx, chat, photo); err != nil {
-		return w.topupError(err), true
+		return topupError(w, err), true
 	}
-	return fmt.Sprintf(w.topupSent, w.price(t.Amount, t.Currency)), true
+	return fmt.Sprintf(w.TopupSent, w.Price(t.Amount, t.Currency)), true
 }
 
 // parseAmount reads "500", "500.50" or "500,5" as minor units.
@@ -208,10 +216,10 @@ func (b *Bot) freshScreen(chat int64, screen, notice string) {
 // topupDecided is what balance.topup says: the account learns its top-up went on the
 // balance, or why not.
 func (b *Bot) topupDecided(ctx context.Context, chat int64, t events.Topup) {
-	w := wordsFor(b.lang(ctx))
-	text := fmt.Sprintf(w.topupApproved, w.price(t.Amount, t.Currency), w.price(t.Balance, t.Currency))
+	w := bottext.Words(b.lang(ctx))
+	text := fmt.Sprintf(w.TopupApproved, w.Price(t.Amount, t.Currency), w.Price(t.Balance, t.Currency))
 	if t.Status != model.TopupApproved {
-		text = fmt.Sprintf(w.topupRejected, w.price(t.Amount, t.Currency))
+		text = fmt.Sprintf(w.TopupRejected, w.Price(t.Amount, t.Currency))
 		if t.Reason != "" {
 			text += "\n" + t.Reason
 		}
@@ -221,44 +229,44 @@ func (b *Bot) topupDecided(ctx context.Context, chat int64, t events.Topup) {
 
 // balancePaidScreen is the screen of a payment the balance paid at once: payment.paid
 // follows with what it gave.
-func (w *words) balancePaidScreen(amount int64, currency string) (string, *tgapi.Keyboard) {
-	return html.EscapeString(fmt.Sprintf(w.balancePaid, w.price(amount, currency))), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: w.back, CallbackData: "m"}}}}
+func balancePaidScreen(w *bottext.WordTable, amount int64, currency string) (string, *tgapi.Keyboard) {
+	return html.EscapeString(fmt.Sprintf(w.BalancePaid, w.Price(amount, currency))), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: w.Back, CallbackData: "m"}}}}
 }
 
 // topupError is what the account is told for a refusal of a top-up (model.Refusal).
-func (w *words) topupError(err error) string {
+func topupError(w *bottext.WordTable, err error) string {
 	code, _ := model.Refusal(err)
 	switch code {
 	case model.ErrTopupAmount.Error():
-		return w.topupBad
+		return w.TopupBad
 	case model.ErrTopupMany.Error():
-		return w.topupMany
+		return w.TopupMany
 	case model.ErrBalanceOff.Error():
-		return w.balanceOff
+		return w.BalanceOff
 	case model.ErrTopupNone.Error():
-		return w.topupNone
+		return w.TopupNone
 	}
-	return w.payUnavailable
+	return w.PayUnavailable
 }
 
-func (w *words) topupBounds(c model.BalanceConfig) string {
+func topupBounds(w *bottext.WordTable, c model.BalanceConfig) string {
 	switch {
 	case c.Min > 0 && c.Max > 0:
-		return fmt.Sprintf(w.topupFromTo, w.price(c.Min, c.Currency), w.price(c.Max, c.Currency))
+		return fmt.Sprintf(w.TopupFromTo, w.Price(c.Min, c.Currency), w.Price(c.Max, c.Currency))
 	case c.Min > 0:
-		return fmt.Sprintf(w.topupFrom, w.price(c.Min, c.Currency))
+		return fmt.Sprintf(w.TopupFrom, w.Price(c.Min, c.Currency))
 	}
-	return fmt.Sprintf(w.topupTo, w.price(c.Max, c.Currency))
+	return fmt.Sprintf(w.TopupTo, w.Price(c.Max, c.Currency))
 }
 
-func (w *words) balanceOp(kind string) string {
+func balanceOp(w *bottext.WordTable, kind string) string {
 	switch kind {
 	case model.OpTopup:
-		return w.opTopup
+		return w.OpTopup
 	case model.OpSpend:
-		return w.opSpend
+		return w.OpSpend
 	case model.OpRefund:
-		return w.opRefund
+		return w.OpRefund
 	}
-	return w.opAdjust
+	return w.OpAdjust
 }
