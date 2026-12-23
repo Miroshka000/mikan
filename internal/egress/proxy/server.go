@@ -222,6 +222,12 @@ func (s *Server) admit(c *client, r request, t *tunnel) egress.Code {
 	return code
 }
 
+// usedUp says that in, which has carried used bytes today, has nothing left of its budget. One with no
+// host to go to has a budget of nothing and used none of it up: what stops it is its list.
+func usedUp(in egress.Installation, used int64, now time.Time) bool {
+	return len(in.Rules) > 0 && in.Budget.Left(used, now) == 0
+}
+
 // judge names the first rule t breaks by the policy in force; CodeOK: none.
 func (s *Server) judge(t *tunnel, now time.Time) egress.Code {
 	p := s.policy.Load()
@@ -229,7 +235,7 @@ func (s *Server) judge(t *tunnel, now time.Time) egress.Code {
 	switch {
 	case !known || in.IID != t.iid:
 		return egress.CodeSource
-	case in.Budget.Left(s.meter.Used(in.IID, now), now) == 0:
+	case usedUp(in, s.meter.Used(in.IID, now), now):
 		return egress.CodeBudget
 	}
 	if _, code := p.Allow(in.IID, t.to.Host, t.port); code != egress.CodeOK {

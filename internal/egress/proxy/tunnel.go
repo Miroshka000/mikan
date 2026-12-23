@@ -132,7 +132,7 @@ func (s *Server) spend(ctx context.Context, t *tunnel, w way, n int) error {
 	t.heard.Store(int64(now.Sub(t.began)))
 	w.bytes.Add(int64(n))
 	used := s.meter.Add(t.iid, int64(n), now)
-	if in, known := s.policy.Load().Source(t.addr); known && in.Budget.Left(used, now) == 0 {
+	if in, known := s.policy.Load().Source(t.addr); known && usedUp(in, used, now) {
 		s.cutAll(t.iid, egress.CodeBudget)
 	}
 	if wait := w.rate.Take(n, now); wait > 0 {
