@@ -1,5 +1,5 @@
 // Command mikan-addon is the tool of an addon's author (spec §13.4): it holds the publisher's key,
-// builds a version, signs its manifest, makes its release and changes the key by a rotation.
+// starts a project, builds a version, signs its manifest, makes its release and changes the key by a rotation.
 package main
 
 import (
