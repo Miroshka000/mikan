@@ -2341,7 +2341,7 @@
     "sniHint": "From outside, the connection looks like a visit to this site. If an IP is set above, its certificate must match this site.",
     "sniRequired": "Enter the site: clients cannot connect without it",
     "fingerprint": "Which browser to look like",
-    "fingerprintHint": "If the connection starts getting blocked, try another browser.",
+    "fingerprintHint": "Chrome fits almost always; if you change it, pick Firefox or Safari.",
     "fingerprintDefault": "As in the settings: {fp}",
     "fingerprintLocked": "The settings were changed on the «Settings (YAML)» tab, change the browser there too (mikan.client.fingerprint).",
     "customTitle": "Own settings",
@@ -2606,7 +2606,7 @@
       "sub": "More servers of this protocol in the subscription: other addresses, ports or SNIs, and who gets which",
       "note": "The default address is the one clients get now. Every other address is one more server in the subscription, named as the protocol with a number or its own name; a field left empty there is the node's, not the default address's. ALPN, the IP version and CDN reach every app, multiplexing the Clash apps and sing-box.",
       "default": "Default:",
-      "defaultHint": "The address, port and SNI change in “Behind a proxy (nginx, HAProxy)” or “Behind a CDN” above, and with the fingerprint; the fields below are this address's own.",
+      "defaultHint": "The address, port and SNI change in “Behind a proxy (nginx, HAProxy)” or “Behind a CDN” above. Every address sends the protocol's fingerprint; the fields below are this address's own.",
       "nodeAddress": "node address",
       "add": "Add an address",
       "host": "HTTP Host for clients",
@@ -7379,7 +7379,8 @@
         "order": "Node order changed"
       },
       "inbound": {
-        "order": "Subscription server order changed"
+        "order": "Subscription server order changed",
+        "host_fingerprint_dropped": "A client address lost its fingerprint in the update"
       },
       "section": {
         "create": "Server section added",
@@ -7389,7 +7390,8 @@
       },
       "settings": {
         "update": "Settings changed",
-        "app_reports": "Problem report settings changed"
+        "app_reports": "Problem report settings changed",
+        "fingerprints_replaced": "Outdated fingerprints replaced"
       },
       "sub_page": {
         "apps": "Subscription page apps changed",
@@ -8012,6 +8014,44 @@
         "unknown_geo": "no geo base",
         "not_transit": "the node's clients only"
       }
+    }
+  },
+  "fingerprints": {
+    "recommended": "Recommended",
+    "outdated": "Outdated",
+    "about": {
+      "chrome": "Chrome 155 in the Mikan apps and in Xray from 26.11.9, Chrome 133 in the others. The most common browser.",
+      "firefox": "Firefox 156 in the Mikan apps, Firefox 148 in the others.",
+      "safari": "Safari 26.3 on macOS in every app.",
+      "random": "Chrome, Firefox or Safari: the app picks one when it starts.",
+      "ios": "Safari on iOS 26 in the Mikan apps, but iOS 14 in the others: no iPhone has looked like this for years.",
+      "android": "OkHttp of Android 11: TLS 1.2 only, no post-quantum key share.",
+      "edge": "Edge 157 in the Mikan apps, but Edge 85 (from 2020) in the others.",
+      "360": "360 Browser 7.5: TLS 1.2 only, and it still offers RC4.",
+      "qq": "QQ Browser 11.1: an old Chinese browser.",
+      "randomized": "A random set that no browser has: such a hello stands out by itself."
+    },
+    "warn": "Outdated fingerprint: no browser of today looks like this, and a DPI can take the connection for a proxy.",
+    "useShared": "Use the shared one",
+    "useOne": "Use {fp}",
+    "sharedOutdated": "The shared fingerprint ({fp}) is outdated too: replace it in Settings → Subscription.",
+    "mlkem": "This REALITY lets in only the clients with the post-quantum key share: the apps on Xray and sing-box get Chrome, whatever fingerprint is set here.",
+    "badge": "outdated fingerprint",
+    "badgeTitle": "Outdated fingerprint: {fp}",
+    "card": {
+      "title": "Outdated fingerprints",
+      "count": "{n, plural, one {# place} other {# places}}",
+      "sub": "These places send the hello of a browser nobody runs any more. Nothing changes by itself: replace them all with the button below, or fix each by its link.",
+      "shared": "The panel's shared fingerprint: {fp}",
+      "sharedWhere": "It is in the Profile in the apps card, under Advanced.",
+      "protocols": "Protocols with a fingerprint of their own",
+      "outbounds": "External proxies of the servers' routing",
+      "open": "Open",
+      "replace": "Replace all with the shared one",
+      "confirmTitle": "Replace the outdated fingerprints?",
+      "confirmText": "The protocols get the shared fingerprint again; the external proxies, and the shared one when it is outdated, get {fp}. The nodes take the change at once, the apps with their next subscription update. The activity log keeps what was there.",
+      "replaced": "Replaced: {n}",
+      "failed": "Not replaced: {list}"
     }
   }
 }

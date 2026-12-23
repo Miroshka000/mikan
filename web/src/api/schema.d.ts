@@ -2982,6 +2982,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/fingerprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Где задан устаревший отпечаток TLS: общий, у подключений, у внешних прокси */
+        get: operations["get-outdated-fingerprints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/fingerprints/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Заменить все устаревшие отпечатки: у подключений — на общий, у внешних прокси и общего — на replacement */
+        post: operations["replace-outdated-fingerprints"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/former-domains/{name}": {
         parameters: {
             query?: never;
@@ -6943,6 +6977,38 @@ export interface components {
                 [key: string]: string;
             };
         };
+        FingerprintFailure: {
+            /** @description Причина, как у формы подключения или внешнего прокси (например, нода не ответила на проверку) */
+            code: string;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "inbound" | "outbound";
+            name: string;
+        };
+        FingerprintsReplaced: {
+            /** @description Что заменить не вышло, с причиной; остальное заменено */
+            failed: components["schemas"]["FingerprintFailure"][];
+            /** @description Что осталось устаревшим после замены */
+            left: components["schemas"]["FingerprintsView"];
+            /**
+             * Format: int64
+             * @description Сколько мест заменено, общий отпечаток тоже
+             */
+            replaced: number;
+        };
+        FingerprintsView: {
+            /** @description Общий отпечаток (client_fingerprint): его получают подключения без своего */
+            default: string;
+            /** @description Общий отпечаток устарел: замена поставит вместо него replacement */
+            default_outdated: boolean;
+            /** @description Подключения со своим устаревшим отпечатком: замена убирает его, и они получают общий */
+            inbounds: components["schemas"]["OutdatedInbound"][];
+            /** @description Внешние прокси маршрутизации серверов (VLESS) с устаревшим отпечатком: замена ставит им replacement */
+            outbounds: components["schemas"]["OutdatedOutbound"][];
+            /** @description Что замена ставит внешним прокси и общему отпечатку, если он устарел: общий, если он из рекомендуемых (chrome, firefox, safari, random), иначе chrome */
+            replacement: string;
+        };
         FolderView: {
             /** @enum {string} */
             color: "gray" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink";
@@ -7400,8 +7466,11 @@ export interface components {
             alpn?: string[];
             /** @description Перед адресом CDN со своим сертификатом: VLESS и Trojan на сертификате ноды по XHTTP, WebSocket или gRPC */
             cdn?: boolean;
-            /** @description Отпечаток TLS у клиентов, как fingerprint подключения; пусто — общий из настроек */
-            fingerprint: string;
+            /**
+             * @deprecated
+             * @description Устарело и не используется: своего отпечатка у адреса нет, клиенты получают отпечаток подключения (fingerprint подключения), а без него общий из настроек
+             */
+            fingerprint?: string;
             /** @description Дробить TLS ClientHello клиентов: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой (надёжнее против DPI, медленнее), off — не дробить; пусто — как в настройках (tls_fragment). VLESS, Trojan и AnyTLS на сертификате ноды или REALITY; получают конфиги Xray (Happ, INCY), sing-box (кроме REALITY) и Clash-приложения, чьё ядро понимает fragment-opts (ClashFest, SlothClash с 0.10.1, ядро Citrus с 1.0.0-beta.4: Mikan, Kabosu) */
             fragment?: string;
             /** @description only — только клиентам групп groups, never — всем, кроме них; пусто — всем. Группа клиента — своя или его тарифа */
@@ -7483,9 +7552,12 @@ export interface components {
             alpn: string[];
             /** @description Перед адресом CDN со своим сертификатом: самоподписанный сертификат ноды клиентам не закрепляется */
             cdn: boolean;
-            /** @description Адрес по умолчанию: тот же, что client и fingerprint подключения; удаляется только с подключением */
+            /** @description Адрес по умолчанию: тот же, что client подключения; удаляется только с подключением */
             default: boolean;
-            /** @description Отпечаток TLS (uTLS); пусто — общий из настроек */
+            /**
+             * @deprecated
+             * @description Устарело: своего отпечатка у адреса нет. Здесь отпечаток подключения (fingerprint подключения), одинаковый у всех его адресов; пусто — общий из настроек
+             */
             fingerprint: string;
             /** @description Как клиенты дробят TLS ClientHello: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой, off — не дробят; пусто — как в настройках (tls_fragment) */
             fragment: string;
@@ -7701,6 +7773,8 @@ export interface components {
             };
             /** @description Отпечаток TLS (uTLS) у клиентов; пусто — общий из настроек */
             fingerprint?: string;
+            /** @description REALITY пускает только клиентов с постквантовым обменом ключей (require-x25519mlkem768): Xray и sing-box получают chrome вместо другого отпечатка из списка */
+            fingerprint_mlkem?: boolean;
             /** @description Установлен свой TLS-сертификат на подключение */
             has_custom_cert?: boolean;
             /** @description ALPN, которые можно задать адресам для клиентов: у QUIC — из ALPN самого подключения, у TLS по TCP — h2 и http/1.1, без TLS ноды — ничего */
@@ -8752,6 +8826,23 @@ export interface components {
         OrderTariffsInputBody: {
             /** @description Все тарифы, кроме архивных, каждый один раз, в том порядке, в каком их видят покупатели в боте, Mini App и на сайте */
             ids: number[];
+        };
+        OutdatedInbound: {
+            fingerprint: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Имя подключения в панели */
+            name: string;
+            /** Format: int64 */
+            node_id: number;
+            /** @description Имя ноды; у своей ноды панели бывает пустым */
+            node_name: string;
+        };
+        OutdatedOutbound: {
+            fingerprint: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
         };
         OverviewOutputBody: {
             /** Format: int64 */
@@ -20116,6 +20207,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Status"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-outdated-fingerprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FingerprintsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "replace-outdated-fingerprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FingerprintsReplaced"];
                 };
             };
             /** @description Error */

@@ -33,7 +33,8 @@ type Input struct {
 	// empty keeps the template's.
 	Client proto.ClientOverrides
 	// OwnClient: Client is the whole of what the apps get, as a host other than the
-	// default one is; an empty field is what they get without it, not the template's.
+	// default one is; an empty field is what they get without it, not the template's. The
+	// fingerprint is the template's all the same: a host has none of its own.
 	OwnClient bool
 	// Options are what an address for clients adds to how the apps connect; the zero
 	// value adds nothing.
@@ -78,7 +79,9 @@ func Proxy(t proto.Template, in Input) (model.Proxy, error) {
 	}
 	ext := t.Ext()
 	// From here on in.Client is the one the apps get; nothing else reads mikan.client.
-	if !in.OwnClient {
+	if in.OwnClient {
+		in.Client.Fingerprint = ext.Client.Fingerprint
+	} else {
 		in.Client = overrides(in.Client, ext.Client)
 	}
 	p := model.Proxy{Name: in.Name, Type: t.Type(), Server: in.Host, Port: in.Port}
