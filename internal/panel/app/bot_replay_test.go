@@ -262,6 +262,10 @@ func (p *play) step(st *goldenStep) []goldenCall {
 	visible := func(calls []telegram.Call) []telegram.Call {
 		return slices.DeleteFunc(slices.Clone(calls), func(c telegram.Call) bool { return c.Method == "getChatMember" })
 	}
+	if st.In.Text != "" || st.In.Press != "" || st.In.Photo { // noted once the panel has it: its window goes from no later moment
+		chat := p.account(st.In.From).ID
+		p.inputs[chat] = append(p.inputs[chat], time.Now())
+	}
 	if calls, all := p.tg.Until(from, botPatience, func(calls []telegram.Call) bool { return len(visible(calls)) >= len(st.Calls) }); !all {
 		p.t.Errorf("%s: %d calls of the Bot API, want %d", st.Name, len(visible(calls)), len(st.Calls))
 	}
@@ -315,7 +319,6 @@ func (p *play) unhurried(chat int64) {
 	if n := len(recent) - floodInputs; n >= 0 {
 		time.Sleep(time.Until(recent[n].Add(floodWindow)))
 	}
-	p.inputs[chat] = append(recent, time.Now())
 }
 
 // do has the bot start anew or a person write or press, and tells whether an update is for the bot.
