@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -175,8 +177,9 @@ func TestClosedToAll(t *testing.T) {
 	}
 }
 
-// A panel that starts while DNS is out has no answer of its own to keep: what the panel before it closed
-// stays closed, over a time with nobody to go out too, until the name answers again.
+// A panel that starts while DNS is out has no answer of its own to keep: what the panel before it had
+// stays closed until the name answers again. The policy's file is of no help: it is on tmpfs, and gone
+// after a boot.
 func TestClosedWithoutDNSAfterARestart(t *testing.T) {
 	w := newWorld(t)
 	w.install("subs", "running", bridgeAddr)
@@ -191,11 +194,9 @@ func TestClosedWithoutDNSAfterARestart(t *testing.T) {
 	w.names["nl.vpn.net"] = "198.41.0.9"
 	closed("with DNS", "198.41.0.9")
 	delete(w.names, "nl.vpn.net")
-	running := w.report()
-	w.host.Sync(map[string]v3store.HostEntry{})
-	w.restart()
-	closed("nobody runs", "198.41.0.9")
-	w.host.Sync(running)
+	if err := os.Remove(filepath.Join(w.dir, egress.PolicyFile)); err != nil {
+		t.Fatal(err)
+	}
 	w.restart()
 	closed("without DNS", "198.41.0.9")
 	w.now = w.now.Add(nodeNamesAgain)
@@ -203,6 +204,14 @@ func TestClosedWithoutDNSAfterARestart(t *testing.T) {
 	w.names["nl.vpn.net"] = "198.41.0.10"
 	w.now = w.now.Add(nodeNamesAgain)
 	closed("the name leads elsewhere", "198.41.0.10")
+	delete(w.names, "nl.vpn.net")
+	w.restart()
+	closed("without DNS again", "198.41.0.10")
+	// What another version stored, or nobody, is no reason to be without a policy.
+	w.exec(`UPDATE settings SET value = '"x"' WHERE key = $1`, nodeAddrsSetting)
+	w.names["nl.vpn.net"] = "198.41.0.11"
+	w.restart()
+	closed("what was kept does not read", "198.41.0.11")
 }
 
 // The budget of the policy has what both ways out spent of the day, and a new day is another policy.

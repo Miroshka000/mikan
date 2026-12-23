@@ -40,8 +40,7 @@ func (b *builder) build(ctx context.Context, running map[string]v3store.HostRunt
 		return egress.Doc{}, err
 	}
 	if b.lists = lists; len(lists) == 0 {
-		doc.Closed = b.closer.last // nobody is there to close anything to, and the file remembers it
-		return doc, nil
+		return doc, nil // nobody is there to close anything to
 	}
 	if doc.Closed, err = b.closer.closed(ctx, f); err != nil {
 		return egress.Doc{}, err

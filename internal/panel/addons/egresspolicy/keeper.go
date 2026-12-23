@@ -88,7 +88,6 @@ func New(o Options) *Keeper {
 	switch {
 	case err == nil:
 		k.doc = left.Doc()
-		k.build.closer.last, k.build.closer.left = k.doc.Closed, k.doc.Closed.Addrs
 	case !errors.Is(err, fs.ErrNotExist): // the proxy does not take it either, and lets nothing out
 		o.Log.Warn("addons v3: the policy of egress a panel left does not read, a new one takes its place", "err", err)
 	}
