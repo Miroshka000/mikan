@@ -4,8 +4,11 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
+	"mikan/internal/panel/addons/v3pay"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/server"
@@ -27,21 +30,45 @@ func (s *Service) Webhook() http.Handler {
 		case legacyYooKassa, legacyCryptoBot:
 			addon = provider
 		}
-		ok = ok && model.AddonID(AddonPrefix+addon) != ""
-		want, err := s.WebhookToken(r.Context())
-		if r.Method != http.MethodPost || !ok || err != nil || !secure.Equal(token, want) {
+		if r.Method != http.MethodPost || !ok || model.AddonID(AddonPrefix+addon) == "" {
 			http.NotFound(w, r)
 			return
 		}
-		body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+		want, err := s.WebhookToken(r.Context())
+		if err != nil {
+			s.d.Log.Warn("billing: the token of the webhooks could not be read", "err", err)
+			sendAgain(w)
+			return
+		}
+		if !secure.Equal(token, want) {
+			http.NotFound(w, r)
+			return
+		}
+		// One byte over the bound tells a body that is too large: cut to it, a notification
+		// would fail its signature.
+		body, err := io.ReadAll(io.LimitReader(r.Body, v3pay.WebhookBodyMax+1))
 		if err != nil {
 			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		if len(body) > v3pay.WebhookBodyMax {
+			tooLarge(w)
 			return
 		}
 		// The provider's call is answered now; asking the adapter may take a while and the
 		// provider retries on a slow answer.
 		s.addonWebhook(context.WithoutCancel(r.Context()), w, r, addon, body)
 	})
+}
+
+// sendAgain tells the provider to send its notification again: nobody could take it now.
+func sendAgain(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(v3pay.WebhookRetryAfter/time.Second)))
+	http.Error(w, "retry", http.StatusServiceUnavailable)
+}
+
+func tooLarge(w http.ResponseWriter) {
+	http.Error(w, "too large", http.StatusRequestEntityTooLarge)
 }
 
 func (s *Service) clientIP(r *http.Request) string {

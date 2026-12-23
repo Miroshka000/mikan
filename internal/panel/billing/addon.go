@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 
+	"mikan/internal/panel/addons/v3pay"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/promo"
@@ -23,12 +24,12 @@ import (
 // AddonPrefix starts the provider name of a payment made through an adapter.
 const AddonPrefix = model.AddonPrefix
 
-// availableAddons are the adapters that take rubles now: running, switched on, with their
-// required settings; outside Telegram (the web shop), not the ones that need the buyer's
+// availableAddons are the adapters that take rubles now: running, switched on, with all they
+// require; outside Telegram (the web shop), not the ones that need the buyer's
 // Telegram account.
 func (s *Service) availableAddons(ctx context.Context, inTelegram bool) []string {
 	var out []string
-	for id, info := range s.readyV1(ctx) {
+	for id, info := range s.readyAdapters(ctx) {
 		if inTelegram || !info.can(telegramBuyer) {
 			out = append(out, id)
 		}
@@ -39,17 +40,27 @@ func (s *Service) availableAddons(ctx context.Context, inTelegram bool) []string
 
 // AddonName is the adapter's own name for buyers in lang; its id while it does not answer.
 func (s *Service) AddonName(ctx context.Context, id, lang string) string {
-	name, _ := s.AddonCheckoutInfo(ctx, id, lang)
-	return name
+	return s.AddonCheckouts(ctx, []string{id}, lang)[0].Name
 }
 
-// AddonCheckoutInfo describes a payment method and whether it accepts a receipt address.
-func (s *Service) AddonCheckoutInfo(ctx context.Context, id, lang string) (name string, receiptEmail bool) {
-	info, err := s.adapterInfo(ctx, id)
-	if err != nil {
-		return id, false
+// AddonCheckout is a payment adapter as a buyer sees it at the checkout.
+type AddonCheckout struct {
+	ID, Name     string
+	ReceiptEmail bool // it takes an address to send the receipt to
+}
+
+// AddonCheckouts are the adapters ids for buyers in lang, in the order of ids. One that did not
+// say its name goes by its id.
+func (s *Service) AddonCheckouts(ctx context.Context, ids []string, lang string) []AddonCheckout {
+	infos := s.describe(ctx, ids)
+	out := make([]AddonCheckout, len(ids))
+	for i, id := range ids {
+		out[i] = AddonCheckout{ID: id, Name: id}
+		if info, ok := infos[id]; ok {
+			out[i].Name, out[i].ReceiptEmail = cmp.Or(info.name(lang), id), info.can(capReceiptEmail)
+		}
 	}
-	return cmp.Or(info.name(lang), id), info.can(capReceiptEmail)
+	return out
 }
 
 // AddonWebhookURL is where the provider sends its notifications for an adapter: the admin
@@ -74,7 +85,7 @@ func (s *Service) AddonWebhookURLs(ctx context.Context, subBase string) func(id 
 
 func (s *Service) openAddonInvoice(ctx context.Context, p db.Payment, description, returnURL, email string) (sql.NullString, string, error) {
 	id := model.AddonID(p.Provider)
-	a, err := s.adapter(id)
+	a, err := s.adapter(ctx, id)
 	if err != nil {
 		return sql.NullString{}, "", err
 	}
@@ -119,33 +130,52 @@ func (s *Service) openAddonInvoice(ctx context.Context, p db.Payment, descriptio
 }
 
 // addonWebhook hands the provider's notification to its adapter, then checks the invoice
-// itself. A 200 goes back only once the payment is recorded, so the provider retries.
+// itself. A 200 goes back only once the payment is recorded: until then the provider is told to
+// send it again (sendAgain), also when the adapter is there but does not take it now. 404 is for
+// an id that is nobody's.
 func (s *Service) addonWebhook(ctx context.Context, w http.ResponseWriter, r *http.Request, id string, body []byte) {
 	var ext string
-	a, err := s.adapter(id)
+	a, err := s.adapter(ctx, id)
 	if err == nil {
 		ext, err = a.webhook(ctx, adapterNotice{RemoteIP: s.clientIP(r), Header: r.Header, Body: body})
 	}
 	refusal, refused := adapterRefusal(err)
 	switch {
-	case errors.Is(err, errAddonOff):
+	case errors.Is(err, errAddonOff) && !s.knownAddon(ctx, id):
 		http.NotFound(w, r)
+		return
+	case errors.Is(err, v3pay.ErrTooManyHeaders):
+		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	case refused:
 		s.d.Log.Warn("billing: adapter refused a webhook", "addon", id, "code", refusal.Code, "ip", s.clientIP(r))
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	case err != nil:
-		http.Error(w, "retry", http.StatusServiceUnavailable)
+		sendAgain(w)
 		return
 	}
 	if ext != "" {
 		if err := s.checkAddon(ctx, AddonPrefix+id, ext); err != nil && !errors.Is(err, ErrBadPayment) {
-			http.Error(w, "retry", http.StatusServiceUnavailable)
+			sendAgain(w)
 			return
 		}
 	}
 	w.WriteHeader(http.StatusOK)
+}
+
+// knownAddon: there is, was or will be a payment adapter id, though none takes a notification now.
+// One the panel cannot tell of counts: a payment is not to be lost for that.
+func (s *Service) knownAddon(ctx context.Context, id string) bool {
+	if s.d.Known == nil {
+		return false
+	}
+	known, err := s.d.Known(ctx, id)
+	if err != nil {
+		s.d.Log.Warn("billing: whose webhook it is could not be read", "addon", id, "err", err)
+		return true
+	}
+	return known
 }
 
 // checkAddon asks the adapter about an invoice and records what it says: the currency must
@@ -167,7 +197,7 @@ func (s *Service) checkAddon(ctx context.Context, provider, ext string) error {
 // checkAddonPayment is checkAddon for a payment already loaded.
 func (s *Service) checkAddonPayment(ctx context.Context, pay db.Payment) error {
 	provider, ext := pay.Provider, pay.ExternalID.String
-	a, err := s.adapter(model.AddonID(provider))
+	a, err := s.adapter(ctx, model.AddonID(provider))
 	if err != nil {
 		return err
 	}

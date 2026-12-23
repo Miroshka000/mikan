@@ -107,6 +107,35 @@ func (q *Queries) ListAddonPaymentAdapters(ctx context.Context, arg ListAddonPay
 	return items, nil
 }
 
+const listAddonsOnV3 = `-- name: ListAddonsOnV3 :many
+SELECT iid FROM addon_installs WHERE iid = ANY($1::TEXT[]) AND protocol = 3 AND state <> 'removed'
+`
+
+// Which of iids are installed by protocol 3, in any state but removed: a payment method of one of
+// them never goes to the adapter of v1 that may still run under the name.
+func (q *Queries) ListAddonsOnV3(ctx context.Context, iids []string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listAddonsOnV3, pq.Array(iids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var iid string
+		if err := rows.Scan(&iid); err != nil {
+			return nil, err
+		}
+		items = append(items, iid)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setAddonPaymentEnabled = `-- name: SetAddonPaymentEnabled :execrows
 UPDATE addon_settings_v3 SET enabled = $1 WHERE iid = $2
 `

@@ -324,9 +324,8 @@ func (h *Handler) shopOffers(ctx context.Context, w http.ResponseWriter, tgID, u
 			}
 		}
 	}
-	for _, id := range av.Addons {
-		name, receiptEmail := h.shop.AddonCheckoutInfo(ctx, id, cfg.Lang)
-		out.Addons = append(out.Addons, addon{Provider: billing.AddonPrefix + id, Name: name, ReceiptEmail: web != nil && receiptEmail})
+	for _, a := range h.shop.AddonCheckouts(ctx, av.Addons, cfg.Lang) {
+		out.Addons = append(out.Addons, addon{Provider: billing.AddonPrefix + a.ID, Name: a.Name, ReceiptEmail: web != nil && a.ReceiptEmail})
 	}
 	for _, o := range offers {
 		mo := o.Model()
