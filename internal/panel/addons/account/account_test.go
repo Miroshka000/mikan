@@ -147,19 +147,22 @@ func TestAccountSections(t *testing.T) {
 }
 
 // accountQueries is the most queries an account with every section but the offers takes, and
-// offersQueries what the offers add: billing reads the shop anew for each of its answers.
+// offersQueries what the offers add: billing reads the shop anew for each of its answers, and the
+// payment addons with it.
 const (
 	accountQueries = 15
-	offersQueries  = 13
+	offersQueries  = 16
 )
 
-// The whole screen takes as many queries for five subscriptions as for one.
+// The whole screen takes as many queries for five subscriptions as for one, and for any number of
+// payment addons.
 func TestAccountReadsInConstantQueries(t *testing.T) {
 	w := newWorld(t)
 	traced, trace, err := storetest.WithTrace(w.ctx, w.st)
 	must(t, err)
 	t.Cleanup(func() { traced.Close() })
-	w.billing = billing.New(billing.Deps{Store: traced, Settings: settings.New(traced.Q), Users: w.users, Now: w.clock, MaxLinks: model.MaxLinks})
+	v3 := w.adaptersV3()
+	w.billing = billing.New(billing.Deps{Store: traced, Settings: settings.New(traced.Q), Users: w.users, Now: w.clock, MaxLinks: model.MaxLinks, Methods: v3})
 	s := w.service(traced)
 	count := func(sections ...string) int {
 		t.Helper()
@@ -171,7 +174,7 @@ func TestAccountReadsInConstantQueries(t *testing.T) {
 			}
 		}
 		_, queries := trace.Take()
-		return len(queries)
+		return len(queries) + v3.takeReads()
 	}
 	w.used(w.subscription(buyer, w.plan))
 	one := count(account.Sections...)
@@ -180,6 +183,10 @@ func TestAccountReadsInConstantQueries(t *testing.T) {
 	}
 	many := count(account.Sections...)
 	noOffers := count(account.SectionSubscriptions, account.SectionBalance, account.SectionMembership, account.SectionDevices, account.SectionPools)
+	v3.methods = v3.methods[:1]
+	if oneMethod := count(account.Sections...); oneMethod != many {
+		t.Errorf("%d queries with one payment addon, %d with more", oneMethod, many)
+	}
 	if one != many || noOffers > accountQueries || many-noOffers > offersQueries {
 		t.Errorf("%d queries for one subscription, %d for %d, %d without the offers", one, many, model.MaxLinks, noOffers)
 	}

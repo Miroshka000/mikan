@@ -263,6 +263,45 @@ func TestOffersReadInConstantQueries(t *testing.T) {
 	}
 }
 
+// The payment addons are read at once, and once for all the subscriptions.
+func TestOffersReadThePaymentAddonsOnce(t *testing.T) {
+	w := newWorld(t)
+	for range model.MaxLinks {
+		w.subscription(buyer, w.plan)
+	}
+	traced, trace, err := storetest.WithTrace(w.ctx, w.st)
+	must(t, err)
+	t.Cleanup(func() { traced.Close() })
+	v3 := w.adaptersV3()
+	all := v3.methods
+	w.billing = billing.New(billing.Deps{Store: traced, Settings: w.set, Users: w.users, Now: w.clock, MaxLinks: model.MaxLinks, Methods: v3})
+	s := w.service(traced)
+	for _, kind := range []string{billing.KindRenew, billing.KindPackage, billing.KindDevice} {
+		// billing reads what is on sale for each subscription; the names are read once more.
+		reads := 2
+		if kind != billing.KindRenew {
+			reads = model.MaxLinks + 1
+		}
+		count := func(methods int) int {
+			t.Helper()
+			v3.methods = all[:methods]
+			out, err := s.Offers(w.ctx, buyer, 0, []string{kind})
+			must(t, err)
+			if len(out) == 0 || len(out[0].Prices) != methods+1 || out[0].Prices[0].Title != "Касса "+all[0].IID {
+				t.Fatalf("%s: %+v", kind, out)
+			}
+			_, queries := trace.Take()
+			if n := v3.takeReads(); n != reads {
+				t.Errorf("%s: the addons were read %d times, want %d", kind, n, reads)
+			}
+			return len(queries)
+		}
+		if one, many := count(1), count(len(all)); one != many {
+			t.Errorf("%s: %d queries with one payment addon, %d with %d", kind, one, many, len(all))
+		}
+	}
+}
+
 func TestParseOffer(t *testing.T) {
 	for id, want := range map[string]account.OfferRef{
 		"t_3_30": {Kind: billing.KindNew, TariffID: 3, TermDays: 30},

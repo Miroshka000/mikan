@@ -42,14 +42,15 @@ type till struct {
 func inStars(stars, _ int64) int64 { return stars }
 func inRub(_, rub int64) int64     { return rub }
 
-// tills are the ways to pay of av: Stars, the payment addons and the balance.
+// tills are the ways to pay of av: Stars, the payment addons and the balance. The names of the addons
+// are read at once.
 func (s *Service) tills(ctx context.Context, av billing.Available, lang string) []till {
 	var out []till
 	if av.Stars {
 		out = append(out, till{PayMethod{billing.Stars, "Telegram Stars"}, currencyStars, inStars})
 	}
-	for _, id := range av.Addons {
-		out = append(out, till{PayMethod{id, s.d.Billing.AddonName(ctx, id, lang)}, currencyRub, inRub})
+	for _, a := range s.d.Billing.AddonCheckouts(ctx, av.Addons, lang) {
+		out = append(out, till{PayMethod{a.ID, a.Name}, currencyRub, inRub})
 	}
 	if av.Balance.On() {
 		out = append(out, till{PayMethod{billing.Balance, textutil.Lang(lang).Pick("С баланса", "From the balance")}, av.Balance.Currency,
