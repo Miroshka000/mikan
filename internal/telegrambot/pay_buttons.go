@@ -123,6 +123,10 @@ func (b *Bot) pay(ctx context.Context, t *Turn, p purchase) Screen {
 		switch why {
 		case t.W.NotForSale:
 			why = p.gone
+		case t.W.TrialUsed, t.W.TrialOff:
+			if p.offer.Kind == offerTrial {
+				p.back = cmdMenu // its screen would say no more
+			}
 		case t.W.PayUnavailable:
 			b.d.Log.Warn("an invoice is not opened", "kind", p.offer.Kind, "method", method, "err", err)
 		}

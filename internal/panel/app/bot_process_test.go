@@ -216,7 +216,10 @@ func newFront(t *testing.T, panel string) *front {
 		reason, refuse := f.refusal(r.URL.Path)
 		f.mu.Unlock()
 		if refuse {
-			writeRefusal(w, reason)
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": http.StatusConflict, "title": "Refused", "detail": "account_refused",
+				"errors": []any{map[string]any{"location": "reason", "message": "refused", "value": reason}}})
 			return
 		}
 		r.Body = &keptBody{ReadCloser: r.Body, e: e}
@@ -229,21 +232,6 @@ func newFront(t *testing.T, panel string) *front {
 	})
 	f.url = srv.URL
 	return f
-}
-
-// failed is the reason of a refusal that is none: a payment provider did not answer the panel.
-const failed = "error"
-
-func writeRefusal(w http.ResponseWriter, reason string) {
-	status, body := http.StatusConflict, map[string]any{"title": "Refused", "detail": "account_refused",
-		"errors": []any{map[string]any{"location": "reason", "message": "refused", "value": reason}}}
-	if reason == failed {
-		status, body = http.StatusServiceUnavailable, map[string]any{"title": "Unavailable", "detail": "payment_unavailable"}
-	}
-	body["status"] = status
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }
 
 // refuse has the next call of the operation whose path ends in what (operationAt) be refused for reason.
@@ -269,11 +257,13 @@ func operationAt(path string) string {
 	return last
 }
 
-// unrefused are the refusals no call has come for.
-func (f *front) unrefused() []string {
+// endRefusals lets every operation through and gives those that were to be refused and no call came for.
+func (f *front) endRefusals() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.Collect(maps.Keys(f.refused))
+	left := slices.Collect(maps.Keys(f.refused))
+	clear(f.refused)
+	return left
 }
 
 // since are the exchanges after the first from ones, the oldest first.

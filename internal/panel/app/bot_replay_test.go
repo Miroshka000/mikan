@@ -104,6 +104,8 @@ var renamedReasons = map[string]string{"too_many": "too_many_invoices"}
 const (
 	// callsAtMost is how many calls of the API and the Bot API an update may cost.
 	callsAtMost = 10
+	// noticeAtMost is how many a notice may that comes with the menu.
+	noticeAtMost = 12
 	// floodInputs in floodWindow are what the panel takes from a chat before it is deaf to it (tgate).
 	floodInputs = 20
 	floodWindow = 10 * time.Second
@@ -111,9 +113,11 @@ const (
 	freshMember = 3 * time.Second
 )
 
-// lateReissue are the taps for a new link the panel refuses at the last moment for its limit. They cost a
-// call more: the rules are read again, to tell when the next one is.
-var lateReissue = []string{"the panel says only that the limit is reached", "a tap that is late"}
+// costlier are the steps that take a call more. For a new link the panel refuses at the last moment for its
+// limit the rules are read again, to tell when the next one is. A message to a top-up is looked at before
+// the menu it brings back, and both ask of the balance.
+var costlier = []string{"the panel says only that the limit is reached", "a tap that is late",
+	"off: a picture is a message like any other", "less than the least", "the amount in a message"}
 
 // play is a scenario being played.
 type play struct {
@@ -264,9 +268,9 @@ func (p *play) step(st *goldenStep) []goldenCall {
 	p.await(st.Name+": the bot is not done", p.bot.idle)
 	p.remember()
 	if st.In.From != "" {
-		p.cheap(st.Name, asked)
+		p.cheap(st, asked)
 	}
-	if left := p.front.unrefused(); len(left) > 0 {
+	if left := p.front.endRefusals(); len(left) > 0 {
 		p.t.Errorf("%s: the bot did not ask for %v", st.Name, left)
 	}
 
@@ -287,8 +291,8 @@ func (p *play) await(what string, ok func() bool) {
 	}
 }
 
-// cheap: an update costs the bot no more calls than it may.
-func (p *play) cheap(step string, asked int) {
+// cheap: an update costs the bot no more calls than it may, and no more does a notice.
+func (p *play) cheap(st *goldenStep, asked int) {
 	p.t.Helper()
 	var made []string
 	for _, e := range p.front.since(asked) {
@@ -296,12 +300,12 @@ func (p *play) cheap(step string, asked int) {
 			made = append(made, e.Method+" "+e.Path[strings.LastIndex(e.Path, "/")+1:])
 		}
 	}
-	most := callsAtMost
-	if slices.Contains(lateReissue, step) {
+	most := callsAtMost + noticeAtMost*len(st.Told)
+	if slices.Contains(costlier, st.Name) {
 		most++
 	}
 	if len(made) > most {
-		p.t.Errorf("%s: %d calls, at most %d: %q", step, len(made), most, made)
+		p.t.Errorf("%s: %d calls, at most %d: %q", st.Name, len(made), most, made)
 	}
 }
 
@@ -615,12 +619,17 @@ func (p *play) hidden(v any) any {
 }
 
 func (p *play) hide(text string) string {
+	text = strings.ReplaceAll(text, unseen, "")
 	for token, id := range p.links {
 		text = strings.ReplaceAll(text, p.world.SubBase+"/"+token, "{{mikan:sub_link:"+strconv.FormatInt(id, 10)+"}}")
 	}
 	text = starsInvoices.ReplaceAllString(text, "{{pay_url:stars}}")
 	return adapterInvoices.ReplaceAllString(text, "{{pay_url:$1}}")
 }
+
+// unseen parts a name that would read as a link, such as the @guest of a new subscription: the panel puts
+// it in, and nobody sees it.
+const unseen = "\u2060"
 
 var (
 	starsInvoices   = regexp.MustCompile(regexp.QuoteMeta(starsLink) + `\d+`)
@@ -669,7 +678,8 @@ func sameCalls(t *testing.T, step string, got, want []goldenCall) {
 }
 
 // keepsToItself: in all it was given and all it asked the bot has seen no address of a subscription, and no
-// path of its calls names an account of Telegram.
+// path of its calls names an account of Telegram. What Telegram asks and tells of a payment in Stars is the
+// panel's alone.
 func (p *play) keepsToItself() {
 	accounts := map[string]bool{}
 	for _, a := range p.world.Accounts {
@@ -685,6 +695,11 @@ func (p *play) keepsToItself() {
 	}
 	for _, e := range calls {
 		in, out := e.bodies()
+		for _, money := range []string{"pre_checkout_query", "successful_payment", "refunded_payment"} {
+			if strings.Contains(out, money) {
+				p.t.Errorf("%s %s: the bot is given a %s", e.Method, e.Path, money)
+			}
+		}
 		for token, id := range p.links {
 			for where, text := range map[string]string{"path": e.Path, "body": in, "answer": out} {
 				if strings.Contains(text, token) {
