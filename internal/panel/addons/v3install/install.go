@@ -187,8 +187,12 @@ func (s *Service) approve(ctx context.Context, q *db.Queries, o Order) (approval
 		return approval{}, err
 	}
 	a := approval{look: l}
-	a.record, a.danger, err = v3consent.Apply(w)
-	return a, err
+	if a.record, a.danger, err = v3consent.Apply(w); err != nil {
+		return a, err
+	}
+	// Asked before the password too: a code of 2FA is good for one request, and the admin's word on the
+	// holder takes another.
+	return a, s.checkHolder(ctx, q, o, a)
 }
 
 // checkRegistry looks the registry of a stranger's image up right before the host is asked to pull it:

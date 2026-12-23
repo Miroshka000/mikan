@@ -44,7 +44,7 @@ type BotHolderOffer struct {
 type BotHolderView struct {
 	Holder          *BotHolderAddon  `json:"holder,omitempty" doc:"Нет — бота не держит никто: обновления сутки ждут официального бота"`
 	Previous        *BotHolderAddon  `json:"previous,omitempty" doc:"Кто держал бота до него"`
-	OfficialReturns bool             `json:"official_returns" doc:"Держателя остановят или удалят — бота снова возьмёт официальный. false — админ удалил официального бота"`
+	OfficialReturns bool             `json:"official_returns" doc:"Держателя остановят или удалят — бота снова возьмёт официальный. false — админ его удалил, или он установлен, но сам бота не возьмёт: не работает, ждёт обновления или бота у него не забирали"`
 	Offers          []BotHolderOffer `json:"offers" doc:"Другие установки, которые просят bot:holder"`
 }
 
@@ -185,15 +185,15 @@ func (h *handlers) lookAtBot(ctx context.Context, q *db.Queries) (botLook, error
 	if err != nil {
 		return look, err
 	}
-	if look.view.OfficialReturns, err = holder.Auto(ctx, q); err != nil {
-		return look, err
-	}
 	if look.view.Holder, err = h.botHolder(ctx, q, cards); err != nil {
 		return look, err
 	}
 	holds := ""
 	if look.view.Holder != nil {
 		holds = look.view.Holder.IID
+	}
+	if look.view.OfficialReturns, err = h.d.BotHolder.OfficialReturns(ctx, q, h.d.AddonGrants, former, holds); err != nil {
+		return look, err
 	}
 	if former.IID != "" && former.IID != holds {
 		look.view.Previous = holderAddon(former.IID, cards)

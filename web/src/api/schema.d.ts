@@ -9230,7 +9230,7 @@ export interface components {
             holder?: components["schemas"]["BotHolderAddon"];
             /** @description Другие установки, которые просят bot:holder */
             offers: components["schemas"]["BotHolderOffer"][];
-            /** @description Держателя остановят или удалят — бота снова возьмёт официальный. false — админ удалил официального бота */
+            /** @description Держателя остановят или удалят — бота снова возьмёт официальный. false — админ его удалил, или он установлен, но сам бота не возьмёт: не работает, ждёт обновления или бота у него не забирали */
             official_returns: boolean;
             /** @description Кто держал бота до него */
             previous?: components["schemas"]["BotHolderAddon"];
@@ -9242,7 +9242,7 @@ export interface components {
             holder?: components["schemas"]["BotHolderAddon"];
             /** @description Другие установки, которые просят bot:holder */
             offers: components["schemas"]["BotHolderOffer"][];
-            /** @description Держателя остановят или удалят — бота снова возьмёт официальный. false — админ удалил официального бота */
+            /** @description Держателя остановят или удалят — бота снова возьмёт официальный. false — админ его удалил, или он установлен, но сам бота не возьмёт: не работает, ждёт обновления или бота у него не забирали */
             official_returns: boolean;
             /** @description Кто держал бота до него */
             previous?: components["schemas"]["BotHolderAddon"];
