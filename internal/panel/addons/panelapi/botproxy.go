@@ -99,8 +99,9 @@ func (s *Server) holds(ctx context.Context, c Caller) bool {
 	return c.Can("bot") && s.slotSetting(ctx) == c.ID
 }
 
-// BotSlot takes the bot's updates while no installation of protocol 3 holds it (holder.Router): it keeps the updates in the buffer for the addon that
-// holds the bot, or for the one to come, as the bot addon is installed after the bot is on.
+// BotSlot takes the bot's updates while no installation of protocol 3 holds it (holder.Router):
+// it keeps them in the buffer for the addon that holds the bot, or for the one to come, as the
+// bot addon is installed after the bot is on.
 type BotSlot struct {
 	s *Server
 
