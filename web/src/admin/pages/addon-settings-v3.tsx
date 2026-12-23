@@ -41,7 +41,7 @@ import {
   type WaitingHost,
   type Way,
 } from "./addon-settings-v3-model";
-import { isOtherForm, saveOf, type Attempt, type Reauth } from "./addon-settings-v3-save";
+import { isOtherForm, saveOf, type Attempt } from "./addon-settings-v3-save";
 
 const NO_FIELDS: SettingFields = {};
 
@@ -117,10 +117,6 @@ function useFocusOnWrong(refusedTimes: number) {
   }, [refusedTimes]);
   return box;
 }
-
-/** What a save goes with besides the values: the hosts the admin approves and his word over the addon's problems. */
-type Attempt = { hosts: WaitingHost[]; force: boolean };
-const NO_REAUTH: Reauth = { password: "", totp: "" };
 
 type SettingsFormState = ReturnType<typeof useSettingsForm>;
 
