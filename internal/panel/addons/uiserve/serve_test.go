@@ -105,10 +105,19 @@ func TestFallbackGivesThePanelNoScript(t *testing.T) {
 			}
 		}
 	}
-	// The page itself opens in a frame of the panel's, and in its own place once it goes there itself.
-	for _, site := range []string{"same-origin", "cross-site"} {
-		if got := w.get(w.file("index.html"), "iframe", "Sec-Fetch-Site", site); got.Code != http.StatusOK {
-			t.Errorf("a page opened by %s: %d", site, got.Code)
+}
+
+// The panel's frame alone opens a page. One that a page goes to by itself, whose origin is opaque,
+// is an unknown path: the panel gives the bridge to the first document that loads in the frame, and
+// a page could put another addon's there before its own has loaded.
+func TestFallbackOpensAPageToThePanelAlone(t *testing.T) {
+	w := newWorld(t)
+	for _, path := range []string{"index.html", "help/faq.html"} {
+		if got := w.get(w.file(path), "iframe", "Sec-Fetch-Site", "same-origin"); got.Code != http.StatusOK {
+			t.Errorf("%s opened by the panel: %d", path, got.Code)
+		}
+		for _, site := range []string{"cross-site", "same-site"} {
+			w.unknown(path+" opened by a "+site+" page", w.get(w.file(path), "iframe", "Sec-Fetch-Site", site))
 		}
 	}
 }

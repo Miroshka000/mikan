@@ -278,7 +278,7 @@ func TestAdminPanelFramesTheAddonsDomain(t *testing.T) {
 		t.Errorf("without the domain: %s", csp)
 	}
 	names.addons = "addons.example.com"
-	if csp := policy(admin); !strings.Contains(csp, "; frame-src 'self' https://addons.example.com:*;") {
+	if csp := policy(admin); !strings.Contains(csp, "; frame-src 'self' https://addons.example.com:*/ui/;") {
 		t.Errorf("with the domain: %s", csp)
 	}
 	for _, path := range []string{"/", "/" + subPath + "/tg"} {

@@ -97,7 +97,9 @@ type Handlers = { [T in TakenType]: Handler<T> };
 /**
  * The bridge of one frame element. The first document that loads in it, the one the panel opened,
  * gets the port, once. A sandbox lets a frame go elsewhere by itself, and any other document in it
- * is not the addon's signed page: the bridge ends with the first.
+ * is not the addon's signed page: the bridge ends with the first. That no other loads before it is not
+ * seen from here: the policy of the admin panel (addon-frame-policy.ts) and the panel, which gives a
+ * page to no frame that goes there by itself (uiserve), see to it.
  */
 export function openBridge(shell: BridgeShell): Bridge {
   const life = new AbortController();

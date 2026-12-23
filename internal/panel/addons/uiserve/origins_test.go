@@ -65,6 +65,37 @@ func TestDomainServesTheFiles(t *testing.T) {
 	}
 }
 
+// A page of the addons' domain opens from the admin panel, whose domain is of the same site. A page
+// that goes there by itself is of no site, and gets the plain 404: the bridge would go to the
+// document it put in place of its own. Where the two domains share no site, the browser tells the
+// panel's frame no better, and the page opens. What a page loads is asked for by the page itself.
+func TestDomainOpensAPageToThePanelAlone(t *testing.T) {
+	w := newWorld(t)
+	files := "/ui/subs/" + strings.TrimPrefix(testBundle, "sha256:") + "/"
+	for _, c := range []struct {
+		addons, panel, site, file string
+		want                      int
+	}{
+		{"addons.example.com", "panel.example.com", "same-site", "index.html", http.StatusOK},
+		{"addons.example.com", "panel.example.com", "cross-site", "index.html", http.StatusNotFound},
+		{"addons.example.com", "panel.example.com", "cross-site", "assets/app.js", http.StatusOK},
+		{"addons.vpn.example.co.uk", "vpn.example.co.uk", "cross-site", "index.html", http.StatusNotFound},
+		{"addons.example.net", "panel.example.com", "cross-site", "index.html", http.StatusOK},
+		{"one.duckdns.org", "two.duckdns.org", "cross-site", "index.html", http.StatusOK},
+		{"addons.example.com", "", "cross-site", "index.html", http.StatusOK},
+	} {
+		w.origins.addons, w.origins.panel = c.addons, c.panel
+		r := httptest.NewRequest(http.MethodGet, files+c.file, nil)
+		r.Header.Set("Sec-Fetch-Dest", "iframe")
+		r.Header.Set("Sec-Fetch-Site", c.site)
+		got := httptest.NewRecorder()
+		w.pages.ServeDomain(got, r)
+		if got.Code != c.want || c.want == http.StatusNotFound && strings.Contains(got.Body.String(), page) {
+			t.Errorf("%s on %s from %s, %s: %d, want %d", c.file, c.addons, c.panel, c.site, got.Code, c.want)
+		}
+	}
+}
+
 // The addons' domain has nothing but the files (§8.6): any other path, a file of an
 // installation that is suspended and one opened as a page of its own, which would show an
 // addon's words under the admin's name without the panel around them, get the plain 404 under a
@@ -106,8 +137,8 @@ func TestDomainHasNothingElse(t *testing.T) {
 	}
 }
 
-// The admin panel may frame the addons' domain on any port while there is one, and nothing but
-// itself without it (§8.6): the next answer has what holds then.
+// The admin panel may frame the pages of the addons' domain on any port while there is one, and
+// nothing but itself without it (§8.6): the next answer has what holds then.
 func TestFrameSources(t *testing.T) {
 	w := newWorld(t)
 	policy := func() string { return w.get("/secret-admin/", "document").Header().Get("Content-Security-Policy") }
@@ -115,8 +146,8 @@ func TestFrameSources(t *testing.T) {
 		t.Errorf("without the domain: %v, %s", got, policy())
 	}
 	w.origins.addons = "addons.example.com"
-	if got := w.pages.FrameSources(); !slices.Equal(got, []string{"https://addons.example.com:*"}) ||
-		!strings.Contains(policy(), "; frame-src 'self' https://addons.example.com:*;") {
+	if got := w.pages.FrameSources(); !slices.Equal(got, []string{"https://addons.example.com:*/ui/"}) ||
+		!strings.Contains(policy(), "; frame-src 'self' https://addons.example.com:*/ui/;") {
 		t.Errorf("with the domain: %v, %s", got, policy())
 	}
 	w.origins.addons = ""

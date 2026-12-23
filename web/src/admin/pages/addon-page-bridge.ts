@@ -2,7 +2,7 @@
 // of the panel, that is the addon's calls, the toasts and the dialogs with the addon's name, the
 // panel's own screens, its theme and language, and whose the last click was.
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { errorText } from "../../api/client";
 import { callAddonPage, reportAddonPageLeft, type AddonPages } from "../../api/hooks";
 import { useToast } from "../../components/toast";
@@ -10,6 +10,7 @@ import type { BridgeScreen } from "../../gen/bridge";
 import { t, useLocale } from "../../i18n";
 import { localized } from "../../lib/localized";
 import { openBridge, type Bridge, type Ending, type Target } from "./addon-bridge-model";
+import { endOfBlocked, holdFrames } from "./addon-frame-policy";
 import { watchGestures } from "./addon-gesture";
 import { panelLook, watchTheme } from "./addon-look";
 import { CLICK_MS, usePageQuestions } from "./addon-question";
@@ -62,6 +63,9 @@ export function usePageBridge({ iid, view, page, frameURL, onGone }: OpenedPage)
     onGone(why);
   });
   const onStale = useEffectEvent(() => onGone("stale"));
+
+  // Before the page is here: its first script may send the frame elsewhere.
+  useLayoutEffect(() => holdFrames(facts.frameURL), [facts]);
 
   useEffect(() => {
     const now = () => performance.now();
@@ -118,16 +122,11 @@ function useElapsed(ms: number): boolean {
   return elapsed;
 }
 
-/**
- * Hears of a frame the admin panel's policy did not let open: stale for the page's own address, which
- * a tab opened before the addons got their domain does not know, left for any other, which the
- * page tried to go to.
- */
+/** Hears of a frame a policy of the admin panel did not let open (endOfBlocked). */
 function watchPolicy(frameURL: string, stale: () => void, left: () => void): () => void {
-  const own = new URL(frameURL).origin;
   const onBlocked = (e: SecurityPolicyViolationEvent) => {
     if (e.effectiveDirective !== "frame-src") return;
-    if (URL.canParse(e.blockedURI) && new URL(e.blockedURI).origin === own) stale();
+    if (endOfBlocked(e, frameURL, window.location) === "stale") stale();
     else left();
   };
   document.addEventListener("securitypolicyviolation", onBlocked);
