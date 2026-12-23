@@ -48,6 +48,7 @@ function TermFields({
       <LimitPicker
         label={t("userCreate.term")}
         value={draft.expiresAt ? undefined : draft.term}
+        idle={!!draft.expiresAt}
         presets={[7, 30, 90, 365]}
         min={1}
         max={3650}
@@ -113,7 +114,7 @@ export function OverTariff({ draft, setDraft, tariff, error }: { draft: Draft; s
       <summary>
         <ChevronRight size={16} aria-hidden />
         <span className="disclosure-title">{noTariff ? t("userCreate.customConditions") : t("userCreate.overTariff")}</span>
-        <span className="disclosure-sub truncate">{own.length ? own.join(" · ") : t("userCreate.overTariffNone")}</span>
+        <span className="disclosure-sub truncate">{own.length ? own.join(" · ") : t(noTariff ? "userCreate.customNone" : "userCreate.overTariffNone")}</span>
       </summary>
       <div className="disclosure-body flex flex-col gap-4">
         <LimitPicker
@@ -219,7 +220,7 @@ export function Placement({ draft, setDraft, errors }: { draft: Draft; setDraft:
       <summary>
         <ChevronRight size={16} aria-hidden />
         <span className="disclosure-title">{t("userCreate.placement")}</span>
-        <span className="disclosure-sub truncate">{said.length ? said.join(" · ") : t("userCreate.placementNone")}</span>
+        <span className="disclosure-sub truncate">{said.length ? said.join(" · ") : t(draft.tariffId === null ? "userCreate.placementNoTariff" : "userCreate.placementNone")}</span>
       </summary>
       <div className="disclosure-body">
         <div className="grid gap-x-3 sm:grid-cols-2">
