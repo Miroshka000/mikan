@@ -4,6 +4,7 @@ package driver
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -97,6 +98,8 @@ func TestEmergencyStop(t *testing.T) {
 	if isRunning(containerOf(gamma)) {
 		t.Fatal("an apply has started what is stopped")
 	}
+	// The host notes the end when Docker has told it, a moment after the process is gone.
+	until(here.slack*dropMax, func() bool { return markOf(t, gamma).Container })
 	mark := markOf(t, gamma)
 	if mark.By != v3host.StoppedByPanel || !mark.NFT || !mark.Container {
 		t.Errorf("the mark is %+v", mark)
@@ -195,14 +198,48 @@ func TestStopTimer(t *testing.T) {
 	t.Logf("the timer has found the request after %s", took)
 }
 
-// The path unit goes on after more stops than systemd lets a unit start in ten seconds by itself.
+// The path unit goes on after more stops than systemd lets a unit start in ten seconds by itself. The
+// installation is stopped already, so that a run is over in no time, and each stop waits for the run of
+// the one before: a run takes what is asked for while it lasts.
 func TestStopsInARow(t *testing.T) {
 	needs(t, systemd)
-	for range 7 {
-		ready(t)
+	const (
+		service = "mikan-addon-stop.service"
+		// DefaultStartLimitBurst and DefaultStartLimitIntervalSec of systemd.
+		allowed = 5
+		within  = 10 * time.Second
+	)
+	ready(t)
+	request := here.panelFile(filepath.Join(v3host.StopDir, delta))
+	stop := func() {
+		t.Helper()
 		if err := ours.stop(delta); err != nil {
 			t.Fatal(err)
 		}
-		awaitDrop(t, addrOf(t, delta))
+		if _, ok := until(30*time.Second, func() bool {
+			_, err := os.Lstat(request)
+			return os.IsNotExist(err) && run(t, "systemctl", "show", "-p", "ActiveState", "--value", service) == "inactive"
+		}); !ok {
+			t.Fatalf("the stop is not carried out: %s", run(t, "systemctl", "show", "-p", "ActiveState,Result", service, "mikan-addon-stop.path"))
+		}
+	}
+	stop()
+	run(t, "systemctl", "reset-failed", service) // it counts the starts from nothing
+	began := time.Now()
+	for range allowed + 1 {
+		stop()
+	}
+	if took := time.Since(began); took > within {
+		t.Fatalf("%d stops took %s: systemd allows that without a word of the unit's", allowed+1, took)
+	}
+	for range 2 {
+		stop()
+	}
+	run(t, "systemctl", "is-active", "mikan-addon-stop.path")
+	if result := run(t, "systemctl", "show", "-p", "Result", "--value", service); result != "success" {
+		t.Errorf("the last run of %s ends as %s", service, result)
+	}
+	if !isDropped(addrOf(t, delta)) {
+		t.Error("the installation is not cut off")
 	}
 }

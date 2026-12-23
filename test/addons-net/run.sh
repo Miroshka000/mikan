@@ -48,6 +48,7 @@ checks() {
   if [ "$mode" = host ] && [ -n "$STAND_LACKS" ]; then stand_fail 'this server has to show everything'; fi
   stand_install
   stand_env "$programs/driver" -test.v -test.timeout 25m "$@"
+  stand_off
 }
 
 # What there is to see when a check fails, then the end.

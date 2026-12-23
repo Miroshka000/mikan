@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -50,14 +51,8 @@ func (s *services) open() error {
 	if err != nil {
 		return err
 	}
-	s.addrs = addrs
 	for _, addr := range addrs {
-		for _, port := range decoyPorts {
-			if err := s.listen(addr, port); err != nil {
-				return err
-			}
-		}
-		if err := s.datagrams(addr); err != nil {
+		if err := s.openOn(addr); err != nil {
 			return err
 		}
 	}
@@ -67,6 +62,20 @@ func (s *services) open() error {
 		}
 	}
 	return s.openDNS()
+}
+
+// openOn listens on an address of the server, also on one it has got since the start.
+func (s *services) openOn(addr netip.Addr) error {
+	if slices.Contains(s.addrs, addr) {
+		return nil
+	}
+	for _, port := range decoyPorts {
+		if err := s.listen(addr, port); err != nil {
+			return err
+		}
+	}
+	s.addrs = append(s.addrs, addr)
+	return s.datagrams(addr)
 }
 
 // serverAddrs are the addresses of the server, loopback and link-local ones too. The interfaces of
@@ -242,6 +251,14 @@ func at(addrs []netip.Addr, port uint16) []string {
 	targets := make([]string, len(addrs))
 	for i, addr := range addrs {
 		targets[i] = net.JoinHostPort(addr.String(), strconv.Itoa(int(port)))
+	}
+	return targets
+}
+
+func atEach(addrs []netip.Addr, ports ...uint16) []string {
+	var targets []string
+	for _, port := range ports {
+		targets = append(targets, at(addrs, port)...)
 	}
 	return targets
 }
