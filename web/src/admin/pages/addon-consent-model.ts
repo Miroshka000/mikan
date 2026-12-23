@@ -8,6 +8,8 @@ import { GiB } from "../../lib/format";
 
 export type ConsentWindow = Schemas["ConsentWindow"];
 export type ConsentScope = Schemas["ConsentScope"];
+/** What of a window the admin chooses from; the card of an installation offers the same. */
+export type ScopeOffer = Pick<ConsentWindow, "scopes" | "contacts">;
 export type ConsentLimit = Schemas["ConsentLimit"];
 type ConsentChoices = Schemas["ConsentChoices"];
 type ScopeChoice = Schemas["ScopeChoice"];
@@ -79,12 +81,12 @@ export function withScope(draft: ConsentDraft, scope: string, change: ScopeDraft
 /** The choice of whose objects a scope opens. The conditions of a segment are of that selector alone, and start empty. */
 export const objectsChoice = (objects: string): ScopeDraft => ({ objects, segment: objects === SEGMENT ? {} : undefined });
 
-const deniedOf = (w: ConsentWindow, draft: ConsentDraft): string[] => draft.denied ?? w.scopes.filter((s) => s.optional && !s.given).map((s) => s.scope);
+const deniedOf = (w: ScopeOffer, draft: ConsentDraft): string[] => draft.denied ?? w.scopes.filter((s) => s.optional && !s.given).map((s) => s.scope);
 
 export const isGiven = (s: ConsentScope, draft: ConsentDraft): boolean => (draft.denied && s.optional ? !draft.denied.includes(s.scope) : s.given);
 
 /** The draft with an optional scope given or not; the request names all of those not given. */
-export function withGiven(w: ConsentWindow, draft: ConsentDraft, scope: string, given: boolean): ConsentDraft {
+export function withGiven(w: ScopeOffer, draft: ConsentDraft, scope: string, given: boolean): ConsentDraft {
   const others = deniedOf(w, draft).filter((name) => name !== scope);
   return { ...draft, denied: given ? others : [...others, scope] };
 }
@@ -102,7 +104,7 @@ export const pricesOf = (r: Schemas["ConsentRange"], d: ScopeDraft): Record<stri
     }),
   );
 
-const isEmptySegment = (s: Segment): boolean => ![s.tariffs, s.groups, s.folders, s.tags, s.states].some((list) => list?.length);
+export const isEmptySegment = (s: Segment): boolean => ![s.tariffs, s.groups, s.folders, s.tags, s.states].some((list) => list?.length);
 
 /** The choices of a draft as the API takes them, and what is wrong with it by its place in them. */
 export type ReadChoices = { choices: ConsentChoices; errors: Record<string, string> };
@@ -122,7 +124,7 @@ export const errorPaths = {
  * open every subscription, are an error here before the panel refuses them. The choices of a scope
  * that is not given are left out: nothing of them is asked.
  */
-export function readChoices(w: ConsentWindow, draft: ConsentDraft): ReadChoices {
+export function readChoices(w: ScopeOffer, draft: ConsentDraft): ReadChoices {
   const choices: ConsentChoices = {};
   const errors: Record<string, string> = {};
   if (draft.denied) choices.denied = draft.denied;
@@ -261,7 +263,7 @@ export function consentRefusalOf(e: unknown): ConsentRefusal {
 }
 
 /** The refusals of the choices with no control to stand under. */
-export function looseChoices(errors: Readonly<Record<string, string>>, w: ConsentWindow): string[] {
+export function looseChoices(errors: Readonly<Record<string, string>>, w: ScopeOffer): string[] {
   const shown = [errorPaths.contacts, ...w.scopes.map((s) => errorPaths.scope(s.scope))];
   return Object.entries(errors).flatMap(([path, text]) => (shown.some((at) => path === at || path.startsWith(`${at}.`)) ? [] : [text]));
 }

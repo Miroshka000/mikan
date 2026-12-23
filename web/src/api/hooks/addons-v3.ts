@@ -2,6 +2,7 @@
 // consent of a version, and its approval.
 import { mutationOptions, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { getLocale } from "../../i18n";
+import { localized } from "../../lib/localized";
 import { api, unwrap, type Schemas } from "../client";
 import { qk } from "./keys";
 
@@ -90,3 +91,84 @@ function approvingAddon(qc: QueryClient, target: ConsentTarget) {
 }
 
 export const useApproveAddon = (target: ConsentTarget) => useMutation(approvingAddon(useQueryClient(), target));
+
+// What is installed.
+
+export type AddonBrief = Schemas["AddonInstallBrief"];
+export type AddonInstall = Schemas["AddonInstallView"];
+
+/** How often an installation is asked about again: while the server brings a build up, and otherwise, for how the addon does. */
+const MOVING_MS = 5_000;
+const WATCHED_MS = 30_000;
+
+const pollOf = (list: readonly AddonBrief[]): number => (list.some((i) => i.state === "installing" || i.update?.state === "active") ? MOVING_MS : WATCHED_MS);
+
+const addonInstallsQuery = queryOptions({
+  queryKey: qk.addonInstalls,
+  queryFn: ({ signal }) => unwrap(api.GET("/api/v1/addon-installs", { signal })),
+});
+
+/** The installations of addons v3 in brief. */
+export function useAddonInstalls(enabled: boolean) {
+  return useQuery({ ...addonInstallsQuery, enabled, select: (r) => r.installs, refetchInterval: (q) => pollOf(q.state.data?.installs ?? []) });
+}
+
+/** The card of an installation; a 404 for one that is not there or is removed. */
+export function useAddonInstall(iid: string, enabled: boolean) {
+  return useQuery({
+    queryKey: qk.addonInstall(iid),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/addon-installs/{iid}", { params: { path: { iid } }, signal })),
+    enabled,
+    refetchInterval: (q) => (q.state.data ? pollOf([q.state.data]) : false),
+  });
+}
+
+/** The names of installations the panel gave by their ids; the ids themselves where it cannot be asked. */
+export async function addonNames(qc: QueryClient, iids: readonly string[]): Promise<string[]> {
+  const known = await qc.fetchQuery(addonInstallsQuery).catch(() => undefined);
+  return iids.map((iid) => localized(known?.installs.find((i) => i.iid === iid)?.name, iid));
+}
+
+export type AddonAction = "suspend" | "emergency_stop" | "resume" | "stop" | "start" | "remove";
+/** An action, with the admin's password where bringing the permissions back takes it. */
+type AddonOrder = { action: AddonAction; password?: string; totp?: string };
+
+function order(iid: string, { action, password, totp }: AddonOrder): Promise<Schemas["AddonActionResult"]> {
+  const params = { path: { iid } };
+  switch (action) {
+    case "suspend":
+      return unwrap(api.POST("/api/v1/addon-installs/{iid}/suspend", { params, body: { reason: "admin" } }));
+    case "emergency_stop":
+      return unwrap(api.POST("/api/v1/addon-installs/{iid}/suspend", { params, body: { reason: "emergency_stop" } }));
+    case "resume":
+      return unwrap(api.POST("/api/v1/addon-installs/{iid}/resume", { params, body: { password, totp } }));
+    case "stop":
+      return unwrap(api.POST("/api/v1/addon-installs/{iid}/stop", { params }));
+    case "start":
+      return unwrap(api.POST("/api/v1/addon-installs/{iid}/start", { params }));
+    case "remove":
+      return unwrap(api.POST("/api/v1/addon-installs/{iid}/remove", { params }));
+  }
+}
+
+/** Stops an installation, brings it back or removes it. The caller's reset() drops the password, as with an approval. */
+export function useAddonAction(iid: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    gcTime: 0,
+    mutationFn: (what: AddonOrder) => order(iid, what),
+    // A refusal is read again too: the installation is in another state than the page thinks.
+    onSettled: () => addonInstallsChanged(qc),
+  });
+}
+
+/** Changes what an installation may do. The caller's reset() drops the password, as with an approval. */
+export function useEditAddonGrant(iid: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    gcTime: 0,
+    mutationFn: (body: Schemas["AddonGrantEditInputBody"]) => unwrap(api.PATCH("/api/v1/addon-installs/{iid}/grant", { params: { path: { iid } }, body })),
+    onSuccess: (view) => qc.setQueryData(qk.addonInstall(iid), view),
+    onSettled: () => addonInstallsChanged(qc),
+  });
+}

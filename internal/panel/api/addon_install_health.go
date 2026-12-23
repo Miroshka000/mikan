@@ -8,6 +8,7 @@ import (
 
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/spec"
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
 )
@@ -27,18 +28,17 @@ type AddonOutcomeView struct {
 // outcomeErrorMax bounds the host's own line of what went wrong.
 const outcomeErrorMax = 500
 
-// addonOutcome is what the host tells of the last build it was asked to run of the installation, nil
-// for nothing.
-func (h *handlers) addonOutcome(card v3store.InstallCard) *AddonOutcomeView {
+// addonOutcome is how the last build the host was asked to run of the installation went, nil for
+// nothing to tell: the host's own word, or the failure the panel wrote down.
+func (h *handlers) addonOutcome(card v3store.InstallCard, failure v3auth.StartFailure) *AddonOutcomeView {
 	if h.d.AddonInstalls.Last == nil {
-		return nil
+		return keptFailure(card, failure)
 	}
 	last, ok := h.d.AddonInstalls.Last(card.Install.IID)
 	if !ok {
-		return nil
+		return keptFailure(card, failure)
 	}
-	text := cmp.Or(v3host.CodeTexts[last.Code], spec.Errors[last.Code].Text)
-	v := &AddonOutcomeView{State: string(last.State), Code: last.Code, Text: AddonWords{Ru: text.Ru, En: text.En}, Error: spec.CleanLine(last.Error, outcomeErrorMax)}
+	v := outcomeView(string(last.State), last.Code, last.Error)
 	switch inst := card.Install; {
 	case inst.Grant != nil && inst.Grant.ManifestSHA256 == last.ManifestSHA256:
 		v.Version = card.Current.Version
@@ -46,6 +46,35 @@ func (h *handlers) addonOutcome(card v3store.InstallCard) *AddonOutcomeView {
 		v.Version = card.Next.Version
 	}
 	return v
+}
+
+// keptFailure is the start that failed last as the panel wrote it down. The host forgets an outcome
+// with the next want.json, which the panel writes for that very failure. What is written down stays
+// after a start that went well, so it is told only while it still explains something: why the
+// installation is stopped, or why it is not of the version approved after the one it runs.
+func keptFailure(card v3store.InstallCard, failure v3auth.StartFailure) *AddonOutcomeView {
+	if failure.At.IsZero() {
+		return nil
+	}
+	inst := card.Install
+	refused := inst.StateReason == string(v3auth.StopHostRefused)
+	stopped := inst.State == v3auth.InstallStopped && (refused || inst.StateReason == string(v3auth.StopStartFailed))
+	ofUpdate := card.Current != nil && card.Next == nil && failure.Version != card.Current.Version && !failure.At.Before(card.Current.ApprovedAt)
+	if !stopped && !ofUpdate {
+		return nil
+	}
+	state := v3host.OutcomeFailed
+	if stopped && refused {
+		state = v3host.OutcomeRefused
+	}
+	v := outcomeView(string(state), failure.Code, failure.Error)
+	v.Version = failure.Version
+	return v
+}
+
+func outcomeView(state, code, line string) *AddonOutcomeView {
+	text := cmp.Or(v3host.CodeTexts[code], spec.Errors[code].Text)
+	return &AddonOutcomeView{State: state, Code: code, Text: AddonWords{Ru: text.Ru, En: text.En}, Error: spec.CleanLine(line, outcomeErrorMax)}
 }
 
 // AddonHealthView is what the panel knows of the process of an addon (§12.4).

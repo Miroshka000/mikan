@@ -88,6 +88,10 @@ export type AddonsSearch = { tab?: (typeof ADDON_TABS)[number]; q?: string; kind
 /** The pages of one addon: which of them is open, the first one without. A page of protocol v2 is one, and has none. */
 export type AddonAppSearch = { page?: string };
 
+/** The card of an installed addon v3: how it does, what it may do, its settings. */
+export const ADDON_INSTALL_TABS = ["overview", "rights", "settings"] as const;
+export type AddonInstallSearch = { tab?: (typeof ADDON_INSTALL_TABS)[number] };
+
 /** Diagnostics: the logs, the server check with the restart, and (for support) the terminal. */
 export const DIAG_TABS = ["logs", "check", "reach", "geo", "terminal"] as const;
 export type DiagSearch = { tab?: (typeof DIAG_TABS)[number]; source?: string };
@@ -171,6 +175,10 @@ export function addonsSearch(s: Record<string, unknown>): AddonsSearch {
 export function addonAppSearch(s: Record<string, unknown>): AddonAppSearch {
   // The form of a page's id in the manifest; whether the addon has such a page its own list says.
   return { page: typeof s.page === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(s.page) ? s.page : undefined };
+}
+
+export function addonInstallSearch(s: Record<string, unknown>): AddonInstallSearch {
+  return { tab: ADDON_INSTALL_TABS.includes(s.tab as (typeof ADDON_INSTALL_TABS)[number]) && s.tab !== "overview" ? (s.tab as AddonInstallSearch["tab"]) : undefined };
 }
 
 export function telegramSearch(s: Record<string, unknown>): TelegramSearch {

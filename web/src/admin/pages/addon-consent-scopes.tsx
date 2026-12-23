@@ -26,6 +26,7 @@ import {
   type ConsentWindow,
   type PriceText,
   type ScopeDraft,
+  type ScopeOffer,
   type Segment,
 } from "./addon-consent-model";
 
@@ -39,7 +40,7 @@ export function DangerPill({ danger }: { danger: ConsentWindow["danger"] }) {
 export type Choosing = {
   /** Starts the ids of the controls. */
   id: string;
-  w: ConsentWindow;
+  w: ScopeOffer;
   draft: ConsentDraft;
   errors: Readonly<Record<string, string>>;
   disabled: boolean;
