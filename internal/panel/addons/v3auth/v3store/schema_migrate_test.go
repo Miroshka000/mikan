@@ -21,7 +21,8 @@ var goesWithRemoval = map[string]string{
 	"addon_secrets": `INSERT INTO addon_secrets (iid, name, key_id, nonce, ciphertext, set_at)
 		VALUES ($1, 'api_key', repeat('0', 16), decode(repeat('00', 12), 'hex'), decode(repeat('00', 17), 'hex'), 1)`,
 	"addon_event_cursors": `INSERT INTO addon_event_cursors (iid, floor_id, acked_id, delivered_id, updated_at) VALUES ($1, 0, 0, 0, 1)`,
-	"addon_event_deliveries": `WITH e AS (INSERT INTO addon_events (type, data, created_at) VALUES ('node.up', '{}', 1) RETURNING id)
+	"addon_events":        `INSERT INTO addon_events (type, data, created_at, iid) VALUES ('account.transfer.declined', '{}', 1, $1)`,
+	"addon_event_deliveries": `WITH e AS (INSERT INTO addon_events (type, data, created_at, iid) VALUES ('node.up', '{}', 1, $1) RETURNING id)
 		INSERT INTO addon_event_deliveries (iid, event_id, scope, at) SELECT $1, id, 'events.nodes:read', 1 FROM e`,
 	"addon_grant_requests": `INSERT INTO addon_grant_requests (iid, scope, requested_at) VALUES ($1, 'users:write', 1)`,
 	"addon_settings_v3": `INSERT INTO addon_settings_v3 (iid, rev, values, grant_rev, verified, enabled, updated_at)
