@@ -26,3 +26,15 @@ export function useLocalNode(): boolean {
   const me = useQuery({ ...meQuery, enabled: !operator });
   return (operator ? operator.local_node : me.data?.local_node) ?? true;
 }
+
+/**
+ * Whether the panel runs the addons of protocol v3 (MIKAN_ADDONS_LISTEN): until they are
+ * released, a panel without them shows nothing of theirs, the addons' domain included. Read
+ * from the admin's me or the operator's whoami, as useLocalNode is; until either is read, nothing
+ * of v3 is shown.
+ */
+export function useAddonsV3(): boolean {
+  const operator = useSupportMode();
+  const me = useQuery({ ...meQuery, enabled: !operator });
+  return (operator ? operator.addons_v3 : me.data?.addons_v3) ?? false;
+}

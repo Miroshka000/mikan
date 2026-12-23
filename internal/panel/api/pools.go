@@ -160,7 +160,11 @@ func (h *handlers) createPool(ctx context.Context, in *poolInput) (*poolOutput, 
 	if name == "" {
 		return nil, fieldErr("body.name", "name_blank")
 	}
-	p, err := h.d.Store.Q.CreateTrafficPool(ctx, db.CreateTrafficPoolParams{Name: name, CreatedAt: h.d.Now().Unix()})
+	var p db.TrafficPool
+	err := h.d.Store.TxRC(ctx, func(q *db.Queries) (err error) {
+		p, err = q.CreateTrafficPool(ctx, db.CreateTrafficPoolParams{Name: name, CreatedAt: h.d.Now().Unix()})
+		return err
+	})
 	if err != nil {
 		return nil, poolNameError(err)
 	}
@@ -173,12 +177,11 @@ func (h *handlers) renamePool(ctx context.Context, in *poolPatchInput) (*poolOut
 	if name == "" {
 		return nil, fieldErr("body.name", "name_blank")
 	}
-	n, err := h.d.Store.Q.RenameTrafficPool(ctx, db.RenameTrafficPoolParams{Name: name, ID: in.ID})
+	err := h.changeRow(ctx, func(q *db.Queries) (int64, error) {
+		return q.RenameTrafficPool(ctx, db.RenameTrafficPoolParams{Name: name, ID: in.ID})
+	})
 	if err != nil {
 		return nil, poolNameError(err)
-	}
-	if n == 0 {
-		return nil, huma.Error404NotFound("not_found")
 	}
 	return h.pool(ctx, in.ID)
 }
@@ -362,17 +365,16 @@ func (h *handlers) setUserPools(ctx context.Context, in *userPoolsInput) (*userP
 		if err := checkPoolSettings(ctx, q, in.Body.Pools); err != nil {
 			return err
 		}
-		for _, p := range in.Body.Pools {
-			if err := q.SetUserPool(ctx, db.SetUserPoolParams{UserID: in.ID, PoolID: p.PoolID, Mode: p.Mode, TrafficLimit: settingLimit(p)}); err != nil {
-				return err
-			}
+		sets := make([]db.SetUserPoolParams, len(in.Body.Pools))
+		for i, p := range in.Body.Pools {
+			sets[i] = db.SetUserPoolParams{PoolID: p.PoolID, Mode: p.Mode, TrafficLimit: settingLimit(p)}
 		}
-		return domain.GroupGrantsToMain(ctx, q, in.ID)
+		return h.d.Users.SetPoolsOn(ctx, q, in.ID, sets)
 	})
 	if err != nil {
-		return nil, err
+		return nil, mapDomainErr(err)
 	}
-	h.d.Changes.PoliciesChanged()
+	h.d.Users.Changed()
 	h.audit(ctx, sessionOf(ctx).AdminID, "user.pools", "user", strconv.FormatInt(in.ID, 10), nil)
 	return h.userPools(ctx, &userIDInput{ID: in.ID})
 }

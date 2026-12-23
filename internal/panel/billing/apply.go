@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"mikan/internal/panel/domain"
-	"mikan/internal/panel/events"
 	"mikan/internal/panel/store/db"
 )
 
@@ -34,7 +33,7 @@ func (s *Service) Apply(ctx context.Context, id int64) error {
 		if err := s.applyOn(ctx, q, id, cfg, lang, &a); err != nil || a.done {
 			return err
 		}
-		if err := emitPayment(ctx, q, s.d.Now(), events.PaymentPaid, a.pay, a.user.ID, a.created, false); err != nil {
+		if err := emitPaid(ctx, q, s.d.Now(), a.pay, a.user.ID, a.created); err != nil {
 			return err
 		}
 		if a.pay.Kind == KindTrial {
@@ -158,7 +157,7 @@ func (s *Service) applyPurchase(ctx context.Context, q *db.Queries, cfg Config, 
 // renewal is the user a renewal is for, and the user as it was (hadPrior), whose change is
 // recorded for a refund; a user gone since the invoice is made anew.
 func renewal(ctx context.Context, q *db.Queries, pay db.Payment) (userID int64, prior db.User, hadPrior bool, err error) {
-	if pay.Kind != "renew" || !pay.UserID.Valid {
+	if pay.Kind != KindRenew || !pay.UserID.Valid {
 		return 0, db.User{}, false, nil
 	}
 	userID = pay.UserID.Int64

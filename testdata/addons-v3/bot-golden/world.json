@@ -1,0 +1,96 @@
+{
+  "about": "The panel the screens of bot-golden are drawn on: internal/panel/botpanel/screens_world_test.go builds it, anew for every scenario. The ids are what the panel gives in this order. Sizes are in GiB, prices in kopecks and Stars, times are from now (- before, + after)",
+  "now": "2027-01-15T08:00:00Z",
+  "sub_base": "https://vpn.example.com:21355/sub",
+  "settings": {
+    "brand": "Mikan VPN",
+    "support_url": "https://t.me/mikan_support"
+  },
+  "billing": {
+    "enabled": true,
+    "stars": true,
+    "allow_new": true,
+    "renew_resets_traffic": true,
+    "balance": {"enabled": false, "currency": "RUB", "rate": 1, "details": "Card 0000 0000 0000 0000 <Example Bank>", "min": 10000, "max": 500000}
+  },
+  "bot": {},
+  "adapters": [
+    {"id": "platega", "name": {"ru": "Платега", "en": "Platega"}},
+    {"id": "yookassa", "name": {"ru": "ЮKassa", "en": "YooKassa"}},
+    {"id": "cryptobot", "name": {"en": "CryptoBot"}}
+  ],
+  "groups": [
+    {"id": 1, "name": "WL"},
+    {"id": 2, "name": "Premium & fast"}
+  ],
+  "packages": [
+    {"id": 1, "name": "+50 GB", "gb": 50, "lifetime": "used", "stars": 75, "rub": 9900},
+    {"id": 2, "name": "+20 GB WL <period>", "gb": 20, "group": 1, "lifetime": "period", "stars": 30},
+    {"id": 3, "name": "+1.5 GB", "gb": 1.5, "lifetime": "days", "days": 7, "rub": 1950}
+  ],
+  "tariffs": [
+    {"id": 1, "name": "Trial", "days": 3, "gb": 5, "devices": 1},
+    {
+      "id": 2, "name": "Standard", "days": 30, "gb": 150, "devices": 3, "reset": "period", "on_sale": true, "stars": 150, "rub": 19900,
+      "terms": [{"days": 30, "stars": 150, "rub": 19900}, {"days": 90, "stars": 400, "rub": 49900}, {"days": 365, "stars": 1500}],
+      "description": "For the phone & the laptop <3\nTwo lines of the admin's words",
+      "groups": [{"id": 1, "mode": "own", "gb": 50}, {"id": 2, "mode": "closed"}],
+      "gifts": [2],
+      "extra_devices": {"max": 2, "stars": 40, "rub": 4900}
+    },
+    {
+      "id": 3, "name": "Unlimited <online>", "days": 30, "devices": 5, "device_mode": "online", "speed": 100, "on_sale": true, "stars": 300, "rub": 39950,
+      "groups": [{"id": 1, "mode": "main"}, {"id": 2, "mode": "unlimited"}],
+      "extra_devices": {"max": 1, "rub": 9900}
+    },
+    {
+      "id": 4, "name": "By the calendar", "days": 30, "gb": 1.5, "devices": 1, "billing_day": 5, "on_sale": true, "rub": 9900,
+      "terms": [{"days": 30, "rub": 9900}, {"days": 90, "rub": 25000}, {"days": 0, "rub": 990000}]
+    },
+    {"id": 5, "name": "Free", "days": 30, "gb": 10, "devices": 1},
+    {"id": 6, "name": "Off sale", "days": 30, "gb": 100, "devices": 2, "stars": 100, "rub": 10000}
+  ],
+  "accounts": {
+    "anna": {"id": 555, "username": "anna", "first_name": "Anna"},
+    "boris": {"id": 556, "username": "boris", "first_name": "Boris"},
+    "vera": {"id": 557, "username": "vera", "first_name": "Vera"},
+    "gleb": {"id": 558, "username": "gleb", "first_name": "Gleb"},
+    "dina": {"id": 559, "username": "dina", "first_name": "Dina"},
+    "egor": {"id": 560, "username": "egor", "first_name": "Egor"},
+    "zoya": {"id": 561, "username": "zoya", "first_name": "Zoya"},
+    "ivan": {"id": 562, "username": "ivan", "first_name": "Ivan"},
+    "lev": {"id": 563, "username": "lev", "first_name": "Lev"},
+    "guest": {"id": 600, "username": "guest", "first_name": "Guest"},
+    "nameless": {"id": 601, "first_name": "No <name>"},
+    "quiet": {"id": 602}
+  },
+  "subscriptions": [
+    {
+      "id": 1, "name": "Anna", "account": "anna", "tariff": 2, "expires": "+480h", "up_gb": 2, "down_gb": 30,
+      "groups": [{"id": 1, "used_gb": 12.5}],
+      "devices": [
+        {"id": 1, "hwid": "phone-0123456789", "model": "Pixel 9", "os": "Android", "os_version": "15", "app": "Happ/3.4.1 (Android)", "seen": "-10s", "used_gb": 12.5},
+        {"id": 2, "hwid": "laptop-0123456789", "name": "Work <laptop>", "model": "ThinkPad", "os": "Windows", "os_version": "11", "app": "Koala/1.2", "seen": "-25m"},
+        {"id": 3, "seen": "-5h", "used_gb": 0.5}
+      ]
+    },
+    {"id": 2, "name": "Boris <b>&amp; Co", "account": "boris", "tariff": 2, "expires": "+48h", "up_gb": 0.25, "down_gb": 1},
+    {"id": 3, "name": "Vera", "account": "vera", "tariff": 3, "expires": "+20h", "down_gb": 700},
+    {"id": 4, "name": "Gleb", "account": "gleb", "tariff": 2, "expires": "-26h", "down_gb": 3},
+    {"id": 5, "name": "Dina", "account": "dina", "tariff": 2, "expires": "+480h", "down_gb": 140},
+    {"id": 6, "name": "Egor", "account": "egor", "tariff": 2, "expires": "+480h", "down_gb": 150, "groups": [{"id": 1, "used_gb": 50}]},
+    {
+      "id": 7, "name": "Zoya", "account": "zoya", "tariff": 3, "forever": true, "down_gb": 5,
+      "devices": [
+        {"id": 4, "hwid": "tablet-0123456789", "os": "iOS", "os_version": "18.2", "app": "Streisand", "seen": "-30h"},
+        {"id": 5, "hwid": "router-0123456789", "seen": "-240h"}
+      ]
+    },
+    {"id": 8, "name": "Ivan", "account": "ivan", "tariff": 2, "expires": "+480h", "disabled": true},
+    {"id": 9, "name": "Kira", "tariff": 2, "expires": "+240h"},
+    {"id": 10, "name": "Lev at home", "account": "lev", "tariff": 2, "expires": "+240h"},
+    {"id": 11, "name": "Lev's *parents*", "account": "lev", "tariff": 4, "expires": "+500h"},
+    {"id": 12, "name": "Spare 1", "tariff": 6, "expires": "+240h"},
+    {"id": 13, "name": "Spare 2", "tariff": 6, "expires": "+240h"}
+  ]
+}

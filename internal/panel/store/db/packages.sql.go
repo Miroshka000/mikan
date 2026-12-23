@@ -329,6 +329,25 @@ func (q *Queries) GetUserPool(ctx context.Context, arg GetUserPoolParams) (UserP
 	return i, err
 }
 
+const hasPeriodGrants = `-- name: HasPeriodGrants :one
+SELECT EXISTS (SELECT 1 FROM traffic_grants
+  WHERE user_id = $1 AND lifetime = 'period' AND remaining > 0
+    AND (expires_at IS NULL OR expires_at > CAST($2 AS BIGINT)))
+`
+
+type HasPeriodGrantsParams struct {
+	UserID int64
+	Now    int64
+}
+
+// Whether a new traffic period would end grants of the user (EndPeriodGrants).
+func (q *Queries) HasPeriodGrants(ctx context.Context, arg HasPeriodGrantsParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasPeriodGrants, arg.UserID, arg.Now)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listAllTrafficPackages = `-- name: ListAllTrafficPackages :many
 SELECT id, name, bytes, pool_id, lifetime, days, price_stars, price_rub, on_sale, sort, archived, created_at FROM traffic_packages ORDER BY id
 `

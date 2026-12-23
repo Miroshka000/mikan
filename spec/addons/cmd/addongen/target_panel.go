@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"go/format"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,12 +16,6 @@ import (
 
 // panelPath is the panel's tables of the contract; danger.go and consent.go next to it read them.
 const panelPath = "internal/panel/addons/spec/zz_generated.go"
-
-// panelSize is a size such as 100TiB in scopes.yaml and budgets.yaml.
-var panelSize = regexp.MustCompile(`^([0-9]+)(B|KiB|MiB|GiB|TiB)$`)
-
-// panelSizeShift is the power of two of each size unit.
-var panelSizeShift = map[string]uint{"B": 0, "KiB": 10, "MiB": 20, "GiB": 30, "TiB": 40}
 
 func init() {
 	register(target{name: "panel", render: renderPanel})
@@ -41,6 +34,7 @@ func renderPanel(c *addonspec.Contract) (map[string][]byte, error) {
 	w := &panelWriter{levels: c.Points.DangerLevels, tiers: c.Points.Tiers,
 		selectors: panelSelectors(c.Scopes), fieldClass: panelFieldClasses(c.Fields)}
 	w.b.WriteString(panelHeader)
+	w.b.WriteString(panelProtocolTypes)
 	w.writeVocabularies()
 	steps := []struct {
 		file  string
@@ -51,6 +45,14 @@ func renderPanel(c *addonspec.Contract) (map[string][]byte, error) {
 		{"budgets.yaml", func() error { return w.writeBudgets(c.Budgets) }},
 		{"errors.yaml", func() error { return w.writeErrors(c.Errors) }},
 		{"fields.yaml", func() error { return w.writeFieldClasses(c.Fields) }},
+		{"fields.yaml parts", func() error { return w.writeFieldParts(c) }},
+		{"points.yaml", func() error { return w.writePoints(c.Points) }},
+		{"features.yaml", func() error { return w.writeFeatures(c.Features) }},
+		{"host_features.yaml", func() error { return w.writeHostFeatures(c.HostFeatures) }},
+		{"inbox.yaml", func() error { return w.writeInbox(c.Inbox) }},
+		{"addon_api.yaml", func() error { return w.writeRatedOps(c.AddonAPI) }},
+		{"egress.yaml", func() error { return w.writeEgressRules(c.Egress) }},
+		{"manifest.schema.json", func() error { return w.writeRuntimeLimits(c.ManifestSchema) }},
 	}
 	for _, s := range steps {
 		if err := s.write(); err != nil {
@@ -202,15 +204,11 @@ func panelAmount(v any) (string, error) {
 			return "Amount{}", nil
 		}
 	case string:
-		m := panelSize.FindStringSubmatch(x)
-		if m == nil {
-			break
+		size, err := addonspec.ParseSize(x)
+		if err != nil {
+			return "", err
 		}
-		n, err := strconv.ParseInt(m[1], 10, 64)
-		if err != nil || n > 1<<(62-panelSizeShift[m[2]]) {
-			return "", fmt.Errorf("size %q is out of range", x)
-		}
-		return fmt.Sprintf("Amount{N: %d, Set: true}", n<<panelSizeShift[m[2]]), nil
+		return fmt.Sprintf("Amount{N: %d, Set: true}", size.Bytes()), nil
 	}
 	return "", fmt.Errorf("amount %v: want a number, a size, null or []", v)
 }
@@ -263,9 +261,17 @@ func (w *panelWriter) writeScope(name string, sc addonspec.Scope, budgets addons
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(&w.b, "\t%q: {Name: %q, Phase: %q, Resource: %q, Tiers: %s, DevMode: %t, Exclusive: %t,\n\t\t%s, %s,\n\t\tDanger: %s,\n\t\tLimits: %s,\n\t\tTierLimits: %s,\n\t\tTitle: %s,\n\t\tConsent: %s},\n",
-		name, name, sc.Phase, sc.Resource, tiers, sc.DevMode, sc.Exclusive, objects, fields, danger, limits, tierLimits, title, consent)
+	fmt.Fprintf(&w.b, "\t%q: {Name: %q, Phase: %q, Resource: %q, Tiers: %s, DevMode: %t, Exclusive: %t,\n\t\t%s, %s,\n\t\tDanger: %s,\n\t\tLimits: %s,\n\t\tTierLimits: %s,\n%s\t\tTitle: %s,\n\t\tConsent: %s},\n",
+		name, name, sc.Phase, sc.Resource, tiers, sc.DevMode, sc.Exclusive, objects, fields, danger, limits, tierLimits, scopeRequires(sc), title, consent)
 	return nil
+}
+
+// scopeRequires is the line of the scopes a scope does nothing without, "" for one that needs none.
+func scopeRequires(sc addonspec.Scope) string {
+	if len(sc.Requires)+len(sc.RequiresInPhase1) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("\t\tRequires: %s, RequiresInPhase1: %s,\n", panelStrings(sc.Requires), panelStrings(sc.RequiresInPhase1))
 }
 
 // scopeTierLimits writes what narrows the scope for a tier, sorted by tier.
@@ -368,6 +374,7 @@ type panelWhen struct {
 	Permission    *panelPermissionCond `yaml:"permission"`
 	Secret        *panelSecretCond     `yaml:"secret"`
 	SettingsField *panelSettingsCond   `yaml:"settings_field"`
+	GrantedChat   *panelChatCond       `yaml:"granted_chat"`
 	AllOf         []panelWhen          `yaml:"all_of"`
 }
 
@@ -381,10 +388,16 @@ type panelPermissionCond struct {
 
 type panelSecretCond struct {
 	DeliveryAny []string `yaml:"delivery_any"`
+	WithHosts   bool     `yaml:"with_hosts"`
 }
 
 type panelSettingsCond struct {
 	ExtensionsAny []string `yaml:"extensions_any"`
+}
+
+// panelChatCond is over the chats the admin granted (§8.9): public is the one thing asked of them.
+type panelChatCond struct {
+	Public bool `yaml:"public"`
 }
 
 // panelThen is a combo's effect. danger and danger_min both lift the level: crit is the top
@@ -408,7 +421,7 @@ func panelDecodeNode(n *yaml.Node, out any) error {
 
 // writeCombos writes the combination rules of §4.2 in the file's order.
 func (w *panelWriter) writeCombos(combos addonspec.Ordered[addonspec.Combo]) error {
-	w.b.WriteString("\n// Combos are the combination rules K1-K5 of §4.2 in the order of scopes.yaml.\nvar Combos = []Combo{\n")
+	w.b.WriteString("\n// Combos are the combination rules of §4.2 and §9.3 in the order of scopes.yaml.\nvar Combos = []Combo{\n")
 	for _, id := range combos.Keys {
 		combo, _ := combos.Get(id)
 		if err := w.writeCombo(id, combo); err != nil {
@@ -452,19 +465,25 @@ func (w *panelWriter) writeCombo(id string, combo addonspec.Combo) error {
 // comboConditions flattens when into a list of conditions that must all hold.
 func (w *panelWriter) comboConditions(when panelWhen) ([]string, error) {
 	set := 0
-	for _, isSet := range []bool{when.Permission != nil, when.Secret != nil, when.SettingsField != nil, when.AllOf != nil} {
+	for _, isSet := range []bool{when.Permission != nil, when.Secret != nil, when.SettingsField != nil, when.GrantedChat != nil, when.AllOf != nil} {
 		if isSet {
 			set++
 		}
 	}
 	if set != 1 {
-		return nil, fmt.Errorf("when wants exactly one of permission, secret, settings_field, all_of")
+		return nil, fmt.Errorf("when wants exactly one of permission, secret, settings_field, granted_chat, all_of")
 	}
 	switch {
 	case when.Secret != nil:
-		return []string{fmt.Sprintf("{On: ConditionSecret, DeliveryAny: %s}", panelStrings(when.Secret.DeliveryAny))}, nil
+		return []string{fmt.Sprintf("{On: ConditionSecret, DeliveryAny: %s, WithHosts: %t}",
+			panelStrings(when.Secret.DeliveryAny), when.Secret.WithHosts)}, nil
 	case when.SettingsField != nil:
 		return []string{fmt.Sprintf("{On: ConditionSettingsField, ExtensionsAny: %s}", panelStrings(when.SettingsField.ExtensionsAny))}, nil
+	case when.GrantedChat != nil:
+		if !when.GrantedChat.Public {
+			return nil, fmt.Errorf("granted_chat wants public: true")
+		}
+		return []string{"{On: ConditionPublicChat}"}, nil
 	case when.Permission != nil:
 		cond, err := w.permissionCondition(*when.Permission)
 		return []string{cond}, err
@@ -579,10 +598,30 @@ func (w *panelWriter) writeErrors(f addonspec.ErrorsFile) error {
 		if err != nil {
 			return fmt.Errorf("%s hint: %w", code, err)
 		}
-		fmt.Fprintf(&w.b, "\t%q: {Code: %q, Status: %d, Value: %q,\n\t\tText: %s,\n\t\tHint: %s},\n", code, code, e.Status, e.Value, text, hint)
+		values, err := panelErrorValues(e.Values)
+		if err != nil {
+			return fmt.Errorf("%s values: %w", code, err)
+		}
+		fmt.Fprintf(&w.b, "\t%q: {Code: %q, Status: %d, Value: %q, Values: %s,\n\t\tText: %s,\n\t\tHint: %s},\n", code, code, e.Status, e.Value, values, text, hint)
 	}
 	w.b.WriteString("}\n")
 	return nil
+}
+
+// panelErrorValues writes the closed list of an error's values in the file's order.
+func panelErrorValues(values addonspec.Ordered[addonspec.Text]) (string, error) {
+	if len(values.Keys) == 0 {
+		return "nil", nil
+	}
+	items := make([]string, 0, len(values.Keys))
+	for _, name := range values.Keys {
+		text, err := panelText(values.Items[name])
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", name, err)
+		}
+		items = append(items, fmt.Sprintf("{Name: %q, Text: %s}", name, text))
+	}
+	return "[]ErrorValue{\n\t\t\t" + strings.Join(items, ",\n\t\t\t") + "}", nil
 }
 
 // writeFieldClasses writes the class of each field of each model and schema of fields.yaml.
@@ -603,11 +642,30 @@ func (w *panelWriter) writeFieldClasses(fields map[string]map[string]string) err
 	return nil
 }
 
+// writeFieldParts writes the schemas another scope opens besides the answer's.
+func (w *panelWriter) writeFieldParts(c *addonspec.Contract) error {
+	w.b.WriteString("\n// FieldParts name the scope whose classes open a schema besides those of the scope of the answer it\n// is in (§16.3): an account under accounts:read has the names of the subscriptions users:read opens.\nvar FieldParts = map[string]string{\n")
+	for _, schema := range slices.Sorted(maps.Keys(c.FieldParts)) {
+		scope := c.FieldParts[schema]
+		if _, ok := c.Fields[schema]; !ok {
+			return fmt.Errorf("%s has no classes", schema)
+		}
+		if _, ok := c.Scopes.Scopes.Get(scope); !ok {
+			return fmt.Errorf("%s: no scope %q", schema, scope)
+		}
+		fmt.Fprintf(&w.b, "\t%q: %q,\n", schema, scope)
+	}
+	w.b.WriteString("}\n")
+	return nil
+}
+
 const panelHeader = `// Code generated by addongen; DO NOT EDIT.
 
 // Package spec is the addon protocol v3 contract as the panel uses it: the scope catalogue,
-// the combination rules of danger, the budgets, the error codes and the field classes, from
-// spec/addons. Run ` + "`go run ./spec/addons/cmd/addongen`" + ` after a change there.
+// the combination rules of danger, the budgets, the error codes, the field classes, the
+// extension points, the capabilities of the panel, the SDK and the host, the inbox, the runtime
+// limits and the rules of a manifest's hosts and secrets, from spec/addons. Run
+// ` + "`go run ./spec/addons/cmd/addongen`" + ` after a change there.
 package spec
 
 // Danger is a danger level of §4.2; the zero value is no level.
@@ -650,8 +708,11 @@ type Scope struct {
 	Danger         ScopeDanger
 	Limits         []ScopeLimit
 	// TierLimits narrow the scope for a tier: the anti-fraud hooks of community (§7.6).
-	TierLimits     map[Tier]TierLimit
-	Title, Consent Text
+	TierLimits map[Tier]TierLimit
+	// Requires are the scopes this one does nothing without (§4.3): the notices of the bot are its
+	// holder's alone. RequiresInPhase1 are those until phase 2 opens another way to use the scope.
+	Requires, RequiresInPhase1 []string
+	Title, Consent             Text
 }
 
 // TierLimit narrows a scope for one tier. Decisions are the only answers the host takes from
@@ -688,6 +749,7 @@ const (
 	ConditionPermission ConditionOn = iota + 1
 	ConditionSecret
 	ConditionSettingsField
+	ConditionPublicChat // a chat with a public name granted for bot:chats (§8.9)
 )
 
 // Combo is a danger rule over a combination (§4.2). Every condition must hold.
@@ -700,7 +762,8 @@ type Combo struct {
 	Then         ComboEffect
 }
 
-// Condition is one condition of a combo; empty lists do not narrow it.
+// Condition is one condition of a combo; empty lists do not narrow it. WithHosts holds a
+// secret to one with a host to be sent to: of its own or of a settings field.
 type Condition struct {
 	On                        ConditionOn
 	Scope                     string
@@ -708,6 +771,7 @@ type Condition struct {
 	FieldsAny                 []FieldClass
 	PredicateUsesSelfWritable bool
 	DeliveryAny               []string
+	WithHosts                 bool
 	ExtensionsAny             []string
 }
 
@@ -729,11 +793,19 @@ type Budget struct {
 	Max           Amount
 }
 
-// ErrorCode is an error code of the addon API (§6.6).
+// ErrorCode is an error code of the addon API (§6.6). Values is the closed list of what
+// Value may be, when the list is fixed: the reasons of grant_suspended.
 type ErrorCode struct {
 	Code       string
 	Status     int
 	Value      string // what errors[0].value carries; it fills the hint's {Value}
+	Values     []ErrorValue
 	Text, Hint Text
+}
+
+// ErrorValue is one value of an error's closed list and what it means.
+type ErrorValue struct {
+	Name string
+	Text Text
 }
 `

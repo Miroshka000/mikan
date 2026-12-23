@@ -1,0 +1,36 @@
+{"cases": [
+  {"name": "an upload beside the polls",
+   "bundle": "the pages",
+   "session": {"inbox": {"lanes": ["control"], "max_wait_ms": 25000}, "ui_bundle": {"have": false}},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session", "body": {"ui_bundle": "sha256:test"}}},
+     {"expect": {"method": "PUT", "path": "/api/v1/addon/ui/bundle", "headers": {"Content-Type": "application/octet-stream"}, "body": "the pages"}, "reply": {"status": 204}, "after_ms": 60000},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": []}}, "at_ms": [0, 0], "after_ms": 25000},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": []}}, "after_ms": 25000}],
+   "want": {"sessions": 1}},
+  {"name": "another upload goes on",
+   "bundle": "the pages",
+   "session": {"inbox": {"lanes": ["control"], "max_wait_ms": 25000}, "ui_bundle": {"have": false}},
+   "steps": [
+     {"expect": {"method": "PUT", "path": "/api/v1/addon/ui/bundle"}, "reply": {"status": 429, "body": {"title": "t", "status": 429, "detail": "rate_limited", "hint": ""}, "headers": {"Retry-After": "30"}}},
+     {"expect": {"method": "PUT", "path": "/api/v1/addon/ui/bundle"}, "reply": {"status": 204}, "at_ms": [30000, 30000]}]},
+  {"name": "body_too_large",
+   "bundle": "the pages",
+   "session": {"inbox": {"lanes": ["control"], "max_wait_ms": 25000}, "ui_bundle": {"have": false}},
+   "steps": [
+     {"expect": {"method": "PUT", "path": "/api/v1/addon/ui/bundle"}, "reply": {"status": 413, "body": {"title": "t", "status": 413, "detail": "body_too_large", "hint": ""}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/status", "body": {"status": "degraded", "code": "ui_bundle"}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": []}}, "after_ms": 25000, "times": 3}]},
+  {"name": "bundle_invalid",
+   "bundle": "the pages",
+   "session": {"inbox": {"lanes": ["control"], "max_wait_ms": 25000}, "ui_bundle": {"have": false}},
+   "steps": [
+     {"expect": {"method": "PUT", "path": "/api/v1/addon/ui/bundle"}, "reply": {"status": 422, "body": {"title": "t", "status": 422, "detail": "bundle_invalid", "hint": ""}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/status", "body": {"status": "degraded", "code": "ui_bundle"}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": []}}, "after_ms": 25000, "times": 3}]},
+  {"name": "the panel has it",
+   "bundle": "the pages",
+   "session": {"inbox": {"lanes": ["control"], "max_wait_ms": 25000}, "ui_bundle": {"have": true}},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": []}}, "after_ms": 25000}]}
+]}

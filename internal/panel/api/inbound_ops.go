@@ -75,7 +75,7 @@ type copyInboundInput struct {
 
 type setExitsInput struct {
 	Body struct {
-		IDs        []int64 `json:"ids" minItems:"1" maxItems:"500" uniqueItems:"true" doc:"Подключения"`
+		IDs        []int64 `json:"ids" minItems:"1" maxItems:"500" doc:"Подключения, каждое один раз"`
 		Outbound   string  `json:"outbound" enum:"direct,warp,node" doc:"Выход в интернет: напрямую, через WARP своей ноды или через другую ноду"`
 		ExitNodeID int64   `json:"exit_node_id,omitempty" minimum:"1" doc:"Для outbound=node: через какую ноду"`
 	}
@@ -85,6 +85,9 @@ type setExitsInput struct {
 // on the exit node itself, its chain would loop) stops all of them and is named.
 func (h *handlers) setInboundExits(ctx context.Context, in *setExitsInput) (*inboundsOutput, error) {
 	b := in.Body
+	if err := eachOnce("body.ids", b.IDs); err != nil {
+		return nil, err
+	}
 	if b.Outbound == "node" && b.ExitNodeID == 0 {
 		return nil, cascadeError(domain.ErrNotFound, "exit_node_id")
 	}

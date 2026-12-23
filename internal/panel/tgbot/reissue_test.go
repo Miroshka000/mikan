@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/model"
 )
 
@@ -19,7 +20,7 @@ type cooldownPanel struct {
 	stateErr error
 }
 
-func (cooldownPanel) Config(context.Context) Config { return Default("ru") }
+func (cooldownPanel) Config(context.Context) bottext.Config { return bottext.Default("ru") }
 
 func (cooldownPanel) Context(context.Context, int64) (Account, error) {
 	return Account{Links: []model.User{{ID: 7, Name: "a"}}}, nil
@@ -46,7 +47,7 @@ func TestReissueOnCooldownSaysWhenItIsBack(t *testing.T) {
 	}
 	for _, p := range []cooldownPanel{{stateErr: errors.New("connection reset")}, {}} {
 		screen, notice := bot(p).reissueAct(ctx, 1, 7)
-		if screen != "s" || notice != linkRu.later || strings.Contains(notice, "1 ч") {
+		if screen != "s" || notice != bottext.Words("ru").NewLinkLater || strings.Contains(notice, "1 ч") {
 			t.Fatalf("without the time (%v): %q %q", p.stateErr, screen, notice)
 		}
 	}

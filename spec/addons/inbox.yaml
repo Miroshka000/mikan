@@ -1,0 +1,392 @@
+# Очередь inbox (§12.3): полосы, виды элементов, пределы, дедлайны и формы ответов.
+# Панель в аддон не ходит: аддон забирает элементы своим опросом с mat_ и отвечает на каждый
+# (§12.1). Операции очереди — в addon_api.yaml (poll, answer, extend, ack).
+format: 1
+
+# POST /api/v1/addon/inbox/poll {lanes, max, wait_ms}: all three are required.
+poll:
+  max: {min: 1, max: 100}          # items in one answer
+  wait_ms: {min: 0, max: 25000}    # the longest wait of a long poll
+  pending_max: 8                   # waiting polls of one installation; one more gets 429 rate_limited
+  # The order a poll fills its answer in: control first, so a configure never waits behind a
+  # batch of events, then the synchronous lanes, then the queued ones.
+  order: [control, interactive, payments, events, jobs]
+  note:
+    ru: "Полосу, которой панель не знает, и полосу, которой нет в гранте, опрос пропускает: суженный грант и новый SDK опрос не ломают. Если не осталось ни одной полосы, опрос ждёт wait_ms и отвечает {\"items\": []}. Полосы установки приходят в рукопожатии (inbox.lanes) и меняются вместе с grant.changed: control есть у каждой, interactive — у установки со страницами админки (contributes.ui), events — у той, чья подписка вместе с областями групп даёт хоть один тип событий, и у той, чей bot:notices даёт ей уведомления бота. После ожидания панель заново проверяет токен и грант: приостановленная установка элементов не получает"
+    en: "A lane the panel does not know and a lane the grant does not give are skipped: a narrowed grant or a newer SDK breaks no poll. With no lane left the poll waits wait_ms and answers {\"items\": []}. The installation's lanes come in the handshake (inbox.lanes) and change with grant.changed: control is every installation's, interactive comes with pages in the admin panel (contributes.ui), events with a subscription that has the group scope of at least one of its types, or with the notices of the bot by bot:notices. After the wait the panel checks the token and the grant again: a suspended installation gets no items"
+
+# The fields of an item of a poll's answer.
+item:
+  id:
+    ru: "Не меняется при повторной доставке: id события, запуска, апдейта или вызова. В полосе events — число из ленты, его берёт ack; в остальных полосах — строка"
+    en: "Stays the same on redelivery: the id of the event, run, update or call. In the events lane it is the feed's number that ack takes; in the other lanes a string"
+  lease:
+    ru: "Аренда этой доставки: своя у каждой, привязана к установке. На неё отвечают и её продлевают"
+    en: "The lease of this delivery: each has its own, bound to the installation. It is what an answer and an extension name"
+  lane:
+    ru: "Полоса элемента"
+    en: "The item's lane"
+  kind:
+    ru: "Вид элемента; неизвестный вид SDK пропускает: в 3.x виды добавляются"
+    en: "The item's kind; an SDK skips a kind it does not know, as 3.x adds kinds"
+  deadline_ms:
+    ru: "Сколько миллисекунд осталось на ответ; в полосе events — до конца аренды пачки"
+    en: "Milliseconds left to answer; in the events lane, until the batch's lease ends"
+  ctx:
+    ru: "Контекст, который кладёт панель, а не вызывающий: кто вызвал страницу, чей это апдейт. Есть не у всех видов"
+    en: "The context the panel sets, not the caller: who called the page, whose update it is. Not every kind has one"
+  body:
+    ru: "Тело вида: его форма — в описании вида ниже"
+    en: "The kind's body: its shape is in the kind's entry below"
+
+# POST /api/v1/addon/inbox/{lease}: the answer to one item. Unknown fields are ignored.
+answer:
+  body_max: 1MiB
+  ok: {ok: true, result: {}}
+  error: {ok: false, error: {code: partner_api_down, retry: false}}
+  note:
+    ru: "error.code — код аддона по правилам problems ниже, retry — можно ли повторить элемент позже. Неизвестная, чужая или истёкшая аренда — 404 lease_unknown: ответ не дошёл"
+    en: "error.code is the addon's code under the problems rules below, retry says whether the item may be tried again later. An unknown, foreign or expired lease gets 404 lease_unknown: the answer was not taken"
+
+# Texts an addon shows the admin: problems of configure and check, error codes of answers,
+# POST /api/v1/addon/status. The panel shows them as plain text, without control and bidi
+# characters, and refuses an answer or a status over these limits.
+problems:
+  max: 50              # problems in one answer
+  message_max: 500     # characters of a message in one language
+  code: '^[a-z0-9_.]{1,64}$'
+  note:
+    ru: "Ответ на элемент или отчёт о здоровье сверх этих пределов панель не принимает: 422 problems_invalid с указателем на поле. Аренда элемента при этом жива до его дедлайна, исправленный ответ можно отправить снова"
+    en: "The panel does not take an answer or a status report over these limits: 422 problems_invalid with a pointer to the field. The item's lease lives on until its deadline, so a fixed answer may be sent again"
+
+lease:
+  prefix: "l_"
+  bits: 128
+
+# Lane fields:
+#   id             type of the item id: integer (the feed's) or string
+#   in_flight      items of the installation the lane holds at once: leased and not answered
+#   deadline_ms    bounds of an item's deadline; jobs take their own deadline_s within them
+#   lease_ms       the lease of a batch, when the lane leases batches
+#   extend         POST /api/v1/addon/inbox/{lease}/extend works on the lane; on any other lane
+#                  it gets 409 lease_not_extendable
+#   extend_max_ms  the longest a lease may live with its extensions, from the delivery
+#   ack            POST /api/v1/addon/inbox/ack moves the lane's cursor
+#   point          only installations with this point get the lane
+lanes:
+  interactive:
+    since: "3.0"
+    phase: 1
+    title: {ru: "Синхронные вызовы", en: "Synchronous calls"}
+    id: string
+    in_flight: 32
+    deadline_ms: {min: 300, max: 15000}
+    note:
+      ru: "Элемент отдаётся сразу ожидающему опросу; вызывающий ждёт ответа. Без ожидающего опроса вид идёт по политике своей точки: hook не ждёт, панель сразу применяет политику сбоя хука; ui.rpc и route.request ждут следующего опроса до своего дедлайна, если прошлый закончился меньше 5 секунд назад, иначе вызывающий получает 503 addon_unavailable. Поэтому SDK держит не меньше двух ожидающих опросов этой полосы. Продлить элемент полосы нельзя: 409 lease_not_extendable"
+      en: "An item goes to a waiting poll at once and the caller waits for the answer. With no waiting poll each kind follows its point's policy: a hook does not wait, the panel applies the hook's failure policy at once; ui.rpc and route.request wait for the next poll until their deadline if the last poll ended less than 5 seconds ago, otherwise the caller gets 503 addon_unavailable. So an SDK keeps at least two polls of this lane waiting. An item of the lane cannot be extended: 409 lease_not_extendable"
+  events:
+    since: "3.0"
+    phase: 1
+    title: {ru: "События", en: "Events"}
+    id: integer
+    in_flight: 100
+    lease_ms: 60000
+    extend: true
+    extend_max_ms: 600000
+    ack: true
+    note:
+      ru: "Хотя бы один раз, по порядку id, пачкой до 100 элементов с одной арендой на 60 секунд. ack {lane: events, upto} двигает курсор только вперёд и обрезается до последнего выданного id; без ack пачка приходит снова с теми же id и новой арендой. Курсор новой установки стоит на конце ленты"
+      en: "At least once, in id order, in batches of up to 100 items under one 60-second lease. ack {lane: events, upto} moves the cursor only forward and is cut to the last id given; without ack the batch comes again with the same ids and a new lease. A new installation's cursor starts at the end of the feed"
+  jobs:
+    since: "3.0"
+    phase: 2
+    title: {ru: "Задачи", en: "Jobs"}
+    id: string
+    in_flight: 4
+    deadline_ms: {min: 1000, max: 900000}
+    extend: true
+    extend_max_ms: 900000
+    note:
+      ru: "Хотя бы один раз; запуски одной задачи не накладываются, пропущенные склеиваются в один. Ответ с error.retry: true повторяет запуск с паузой, retry: false закрывает элемент"
+      en: "At least once; runs of one job never overlap and missed ones merge into one. An answer with error.retry: true repeats the run after a pause, retry: false closes the item"
+  control:
+    since: "3.0"
+    phase: 1
+    title: {ru: "Управление", en: "Control"}
+    id: string
+    in_flight: 1
+    deadline_ms: {min: 10000, max: 60000}
+    extend: true
+    extend_max_ms: 600000
+    note:
+      ru: "По одному элементу. Продлевается только lifecycle.migrate, продление остальных — 409 lease_not_extendable: configure, check и stop ждёт админ или панель, их дедлайн не растёт. grant.changed, settings.changed и lifecycle.migrate панель выводит из своей базы, поэтому они переживают её перезапуск; configure, check и stop живут в памяти"
+      en: "One item at a time. Only lifecycle.migrate is extended, the others get 409 lease_not_extendable: the admin or the panel waits for configure, check and stop, so their deadline does not grow. The panel derives grant.changed, settings.changed and lifecycle.migrate from its database, so they survive its restart; configure, check and stop live in memory"
+  payments:
+    since: "3.0"
+    phase: 1
+    title: {ru: "Платежи", en: "Payments"}
+    id: string
+    in_flight: 16
+    deadline_ms: {min: 1000, max: 40000}
+    point: payment.provider
+    note:
+      ru: "Только у установки с внутренней точкой payment.provider. Элемент отдаётся сразу ожидающему опросу. Без ожидающего опроса элемент ждёт следующего до своего дедлайна, если прошлый закончился меньше 5 секунд назад; если опроса полосы нет дольше 5 секунд, способ оплаты скрыт, а вебхук провайдера получает 503. Продлить элемент полосы нельзя: 409 lease_not_extendable"
+      en: "Only for an installation with the internal point payment.provider. An item goes to a waiting poll at once. With no waiting poll it waits for the next one until its deadline if the last poll ended less than 5 seconds ago; with no poll of the lane for over 5 seconds the payment method is hidden and the provider's webhook gets 503. An item of the lane cannot be extended: 409 lease_not_extendable"
+
+# Kind fields:
+#   point, part   the point (and part) whose contribution brings the kind; the phase is theirs
+#   event         the events.yaml entry the body carries: an event type, or notices
+#   deadline_ms   the kind's own default deadline within the lane's bounds
+#   ctx           fields of ctx the panel sets
+#   body, result  example of the body and of the answer's result; the fields of the payments
+#                 lane, with their classes, are in points.yaml, payment.provider
+# A kind with neither point nor event is the protocol's own: every installation gets it.
+kinds:
+  bot.command:
+    lane: interactive
+    since: "3.0"
+    phase: 2
+    point: bot.commands
+    title: {ru: "Команда бота", en: "Bot command"}
+  bot.callback:
+    lane: interactive
+    since: "3.0"
+    phase: 2
+    point: bot.callbacks
+    title: {ru: "Нажатие кнопки", en: "Button press"}
+  bot.start:
+    lane: interactive
+    since: "3.0"
+    phase: 2
+    point: bot.deeplinks
+    title: {ru: "Ссылка /start", en: "/start link"}
+  bot.text:
+    lane: interactive
+    since: "3.0"
+    phase: 2
+    point: bot.input
+    title: {ru: "Свободный текст", en: "Free text"}
+  bot.miniapp:
+    lane: interactive
+    since: "3.0"
+    phase: 2
+    point: bot.miniapp
+    title: {ru: "Вызов Mini App", en: "Mini App call"}
+  ui.rpc:
+    lane: interactive
+    since: "3.0"
+    phase: 1
+    point: ui.pages
+    deadline_ms: {min: 300, max: 15000, default: 10000}
+    ctx: [page, slot, object, caller.admin_ref, caller.role, caller.lang]
+    title: {ru: "Вызов страницы админки", en: "Admin page call"}
+    body: {method: summary, params: {}}
+    result: {total: 12}
+    note:
+      ru: "Вызов кадра страницы мостом. method — до 64 знаков [A-Za-z0-9_.-], params — любой JSON, без него {}. Контекст кладёт панель: страница или слот, объект карточки, вызывающий админ (непрозрачная ручка admin_ref, роль owner или support, язык). У оператора поддержки роль support и своя admin_ref на каждый выданный ему доступ. Дедлайн по умолчанию 10 секунд, кадр может попросить до 15. Тело вызова проходит проверку на учётные данные панели"
+      en: "A call of the page's frame through the bridge. method is up to 64 characters of [A-Za-z0-9_.-], params any JSON, {} without it. The panel sets the context: the page or slot, the card's object, the calling admin (an opaque admin_ref handle, role owner or support, language). A support operator has the role support and an admin_ref of its own for each access it was given. The deadline is 10 seconds by default, the frame may ask for up to 15. The call's body is checked for panel credentials"
+  route.request:
+    lane: interactive
+    since: "3.0"
+    phase: 2
+    point: routes
+    title: {ru: "Запрос маршрута", en: "Route request"}
+  hook:
+    lane: interactive
+    since: "3.0"
+    phase: 3
+    point: hooks.before
+    title: {ru: "Хук before.*", en: "before.* hook"}
+
+  event:
+    lane: events
+    since: "3.0"
+    phase: 1
+    point: events
+    part: groups
+    title: {ru: "Событие", en: "Event"}
+    body: {id: 81234, type: payment.paid, v: 1, at: "2026-12-13T19:40:07Z", subject: {user: 1042, account: acc_Q5TZ2M4K7W3C9R1B6N0D}, data: {amount: {minor: 19900, currency: RUB, exp: 2}, method: yookassa, offer: t_3_30}}
+    note:
+      ru: "Тело — конверт события (справочник событий). Приходят только типы из contributes.events.subscribe, на которые у гранта есть область группы, и только по объектам гранта; доставка не делает подписчика контактом"
+      en: "The body is the event's envelope (the events reference). Only types of contributes.events.subscribe whose group scope the grant holds arrive, and only for the grant's objects; a delivery does not make the subscriber a contact"
+  bot.notice:
+    lane: events
+    since: "3.0"
+    phase: 1
+    point: bot.holder
+    event: notices
+    title: {ru: "Уведомление держателю", en: "Holder notice"}
+    note:
+      ru: "Уведомление держателю бота по области bot:notices; форма тела — в справочнике событий"
+      en: "A notice to the bot holder under bot:notices; the body's shape is in the events reference"
+  gap:
+    lane: events
+    since: "3.0"
+    phase: 1
+    event: gap
+    title: {ru: "Пропуск в ленте", en: "Feed gap"}
+    body: {after: 80000, resume: 81000}
+    note:
+      ru: "Аддон отстал дольше срока хранения ленты (7 дней): события между after и resume удалены, их добирают списками. id элемента — resume − 1, поэтому ack с ним переводит курсор за пропуск"
+      en: "The addon fell behind the 7-day feed retention: the events between after and resume are gone, lists catch up. The item's id is resume − 1, so an ack of it moves the cursor past the gap"
+
+  job:
+    lane: jobs
+    since: "3.0"
+    phase: 2
+    point: jobs
+    title: {ru: "Запуск задачи", en: "Job run"}
+  notify:
+    lane: jobs
+    since: "3.0"
+    phase: 2
+    point: notify.channel
+    title: {ru: "Уведомление в канал", en: "Channel notification"}
+
+  configure:
+    lane: control
+    since: "3.0"
+    phase: 1
+    point: settings
+    title: {ru: "Проверка настроек перед сохранением", en: "Settings check before saving"}
+    body: {settings: {bonus_days: 7}, secrets_set: [partner_token]}
+    result: {ok: false, problems: [{field: bonus_days, code: too_big, message: {ru: "Не больше 30", en: "At most 30"}}]}
+    note:
+      ru: "Админ сохраняет форму, панель предлагает значения аддону. Ответ — {ok: true, result: {ok, problems}}: result.ok: true — значения подходят; result.ok: false — проблемы у полей, значения не сохраняются, пока админ не сохранит их принудительно. field — имя поля верхнего уровня формы, пусто — вся форма. Ответ {ok: false, error} на сам элемент — сбой аддона: значения сохраняются с пометкой «не проверено», как и без ответа до дедлайна"
+      en: "The admin saves the form and the panel offers the values to the addon. The answer is {ok: true, result: {ok, problems}}: result.ok: true means the values fit; result.ok: false lists problems by field, and the values are not saved until the admin saves them anyway. field is a top-level field of the form, empty for the whole form. An answer {ok: false, error} to the item itself is the addon's failure: the values are saved as unchecked, as with no answer before the deadline"
+  check:
+    lane: control
+    since: "3.0"
+    phase: 1
+    point: settings
+    title: {ru: "Кнопка «Проверить»", en: "The Check button"}
+    body: {}
+    result: {status: warn, problems: [{field: "", code: partner_api_slow, message: {ru: "Партнёрский API отвечает дольше 5 секунд", en: "The partner API takes over 5 seconds"}}]}
+    note:
+      ru: "status — ok, warn или fail; проблемы — по тем же правилам, что у configure. Итог виден на карточке аддона"
+      en: "status is ok, warn or fail; problems follow the rules of configure. The result shows on the addon's card"
+  settings.changed:
+    lane: control
+    since: "3.0"
+    phase: 1
+    point: settings
+    title: {ru: "Настройки сохранены", en: "Settings saved"}
+    body: {rev: 4}
+    result: {}
+    note:
+      ru: "Приходит после любого сохранения настроек, в том числе принудительного или «не проверено». Аддон перечитывает GET /api/v1/addon/settings. Ответ с error.retry: true повторяет элемент через 30 секунд, всего он приходит не больше трёх раз"
+      en: "Comes after any save of the settings, the forced and unchecked ones included. The addon reads GET /api/v1/addon/settings again. An answer with error.retry: true brings the item again in 30 seconds, three times in all at most"
+  grant.changed:
+    lane: control
+    since: "3.0"
+    phase: 1
+    title: {ru: "Права изменились", en: "Grant changed"}
+    body: {rev: 8}
+    result: {}
+    note:
+      ru: "Админ изменил права, выдал или отозвал чат, полосы установки изменились. Приходит один раз на ревизию гранта, даже если этот процесс уже увидел её в рукопожатии; аддон проходит рукопожатие заново и читает новые права и полосы. Ответ с error.retry: true повторяет элемент через 30 секунд, всего он приходит не больше трёх раз"
+      en: "The admin changed the grant, granted or revoked a chat, or the installation's lanes changed. Comes once per grant revision, even when this process has seen it in a handshake already; the addon does the handshake again and reads the new grant and lanes. An answer with error.retry: true brings the item again in 30 seconds, three times in all at most"
+  lifecycle.migrate:
+    lane: control
+    since: "3.0"
+    phase: 1
+    deadline_ms: {min: 10000, max: 60000, default: 60000}
+    title: {ru: "Перенос данных после обновления", en: "Data migration after an update"}
+    body: {from: "1.3.2", to: "1.4.0"}
+    result: {}
+    note:
+      ru: "Один раз после обновления или отката на другую версию, раньше grant.changed и settings.changed. from — версия, в которой лежат данные: если прежняя сборка свой перенос не закончила, это версия до неё. Продлевается до 10 минут. Ответ с error.retry: true и молчание до дедлайна повторяют перенос через 30 секунд; retry: false или три сбоя переводят установку в degraded"
+      en: "Once after an update or a rollback to another version, before grant.changed and settings.changed. from is the version the data are of: when the build before did not finish its own migration, it is the version before that build. It extends up to 10 minutes. An answer with error.retry: true, and none by the deadline, repeat the migration in 30 seconds; retry: false or three failures put the installation into degraded"
+  stop:
+    lane: control
+    since: "3.0"
+    phase: 1
+    title: {ru: "Просьба завершиться", en: "Request to stop"}
+    body: {reason: admin}
+    result: {}
+    note:
+      ru: "SDK доделывает аренды, отвечает и выходит: с ответом панель гасит токены. reason — открытое перечисление: admin, update, remove"
+      en: "The SDK finishes its leases, answers and exits: with the answer the panel ends the tokens. reason is an open enum: admin, update, remove"
+
+  payment.check:
+    lane: payments
+    since: "3.0"
+    phase: 1
+    point: payment.provider
+    part: lane
+    deadline_ms: {min: 1000, max: 40000, default: 40000}
+    title: {ru: "Проверка ключей способа оплаты", en: "Payment method key check"}
+    body: {settings: {shop_id: "500100"}, secrets: [secret_key]}
+    result: {ok: false, problems: [{field: secret_key, code: bad_credentials, message: {ru: "ЮKassa не приняла ключ", en: "YooKassa did not take the key"}}]}
+    note:
+      ru: "Вместо configure и check: у установки со способом оплаты форму и кнопку «Проверить» обслуживает этот вид. Панель зовёт его, когда админ сохраняет форму, включает способ или нажимает «Проверить». {ok: true} — провайдер принял ключи; {ok: false, problems} — проблемы у полей, правила те же, что у configure, field — имя поля формы или секрета. Новые значения настроек стоят в settings, новые значения секретов net/fetch подставляет по Mikan-Item этого элемента"
+      en: "In place of configure and check: this kind serves the form and the Check button of an installation with a payment method. The panel calls it when the admin saves the form, enables the method or presses Check. {ok: true} means the provider took the keys; {ok: false, problems} lists problems by field under the rules of configure, field being a field of the form or a secret. The new values of the settings are in settings, the new values of the secrets net/fetch puts in by the Mikan-Item of this item"
+  payment.invoice:
+    lane: payments
+    since: "3.0"
+    phase: 1
+    point: payment.provider
+    part: lane
+    deadline_ms: {min: 1000, max: 40000, default: 40000}
+    title: {ru: "Счёт", en: "Invoice"}
+    body:
+      settings: {shop_id: "500100", receipt_vat_code: "1"}
+      secrets: [secret_key]
+      payment_id: 88123
+      idempotency_key: mikan-88123
+      amount: {minor: 19900, currency: RUB, exp: 2}
+      description: "Подписка, 30 дней"
+      return_url: "https://t.me/mikan_bot"
+      webhook_url: "https://panel.example.com/s9Hj/pay/addon/yookassa/tok"
+      receipt_email: buyer@example.com
+      browser_checkout: true
+      tg_id: 100200300
+    result: {external_id: "2f1a7c3e-000f-5000-8000-1d5b3c9e7a42", pay_url: "https://yoomoney.ru/checkout/payments/v2/contract?orderId=2f1a7c3e-000f-5000-8000-1d5b3c9e7a42"}
+    note:
+      ru: "В примере все поля сразу; receipt_email, browser_checkout и tg_id приходят только адаптеру с такой возможностью. Повтор с тем же idempotency_key возвращает тот же счёт. pay_url — https на хосте из checkout_hosts, без имени пользователя и порта, кроме 443, до 2048 знаков, иначе checkout_host_denied и счёта нет"
+      en: "The example has all the fields at once; receipt_email, browser_checkout and tg_id come only to an adapter with that capability. A repeat with the same idempotency_key returns the same invoice. pay_url is https on a host of checkout_hosts, with no user name and no port but 443, up to 2048 characters; otherwise checkout_host_denied and no invoice"
+  payment.status:
+    lane: payments
+    since: "3.0"
+    phase: 1
+    point: payment.provider
+    part: lane
+    deadline_ms: {min: 1000, max: 40000, default: 40000}
+    title: {ru: "Статус платежа", en: "Payment status"}
+    body: {settings: {shop_id: "500100"}, secrets: [secret_key], external_id: "2f1a7c3e-000f-5000-8000-1d5b3c9e7a42"}
+    result: {status: paid, amount: {minor: 19900, currency: RUB, exp: 2}}
+    note:
+      ru: "Единственное, чему панель верит об оплате: сумму и валюту она сверяет со своим счётом. Статус и сумму адаптер спрашивает у провайдера; только Tribute, который сообщает о покупке одним вебхуком, берёт их из своей книги в KV. Неизвестный провайдеру счёт — ошибка not_found"
+      en: "The only word on a payment the panel believes: it checks the amount and the currency against its own invoice. The adapter asks the provider for the status and the amount; Tribute alone, which tells of a purchase by a webhook only, takes them from its book in KV. An invoice the provider does not know is the error not_found"
+  payment.webhook:
+    lane: payments
+    since: "3.0"
+    phase: 1
+    point: payment.provider
+    part: lane
+    deadline_ms: {min: 1000, max: 40000, default: 40000}
+    title: {ru: "Вебхук провайдера", en: "Provider webhook"}
+    body:
+      settings: {merchant_id: "5b0c6f0e-2d4a-4f7e-9c3b-8a1d2e3f4a5b"}
+      secrets: [secret]
+      remote_ip: "203.0.113.7"
+      headers: {Content-Type: [application/json], X-Merchantid: ["5b0c6f0e-2d4a-4f7e-9c3b-8a1d2e3f4a5b"]}
+      secret_headers: {X-Secret: secret}
+      body_base64: "eyJpZCI6IjNmOGMxYTUyLTZkMGUtNGI3Zi05YTIxLTVjNGU4ZDdiNmYxMCIsInN0YXR1cyI6IkNPTkZJUk1FRCJ9"
+    result: {external_id: "3f8c1a52-6d0e-4b7f-9a21-5c4e8d7b6f10"}
+    note:
+      ru: "Адаптер проверяет, что уведомление от провайдера, и называет счёт; оплату панель узнаёт сама элементом payment.status. Результат {} — уведомление настоящее, но не о счёте. Поддельное — ошибка bad_request с retry: false: провайдер получает 403. Не удалось проверить — retry: true: провайдер получает 503 и повторит. Имена в headers и secret_headers — как их пишет net/http: X-MerchantId приходит как X-Merchantid"
+      en: "The adapter checks that the notification is the provider's and names the invoice; the panel learns of the payment itself with payment.status. The result {} means a genuine notification that is not about an invoice. A forged one is the error bad_request with retry: false: the provider gets 403. One that could not be checked is retry: true: the provider gets 503 and tries again. The names in headers and secret_headers are as net/http writes them: X-MerchantId comes as X-Merchantid"
+  payment.refund:
+    lane: payments
+    since: "3.0"
+    phase: 1
+    point: payment.provider
+    part: lane
+    deadline_ms: {min: 1000, max: 40000, default: 40000}
+    title: {ru: "Возврат", en: "Refund"}
+    body: {settings: {shop_id: "500100"}, secrets: [secret_key], external_id: "2f1a7c3e-000f-5000-8000-1d5b3c9e7a42", amount: {minor: 19900, currency: RUB, exp: 2}, idempotency_key: mikan-refund-88123}
+    result: {}
+    note:
+      ru: "Только у адаптера с возможностью refund. Повтор возврата того же счёта на ту же сумму денег второй раз не возвращает. Ответ без ошибки — провайдер принял возврат"
+      en: "Only for an adapter with the capability refund. A repeat of a refund of the same invoice and amount returns no money twice. An answer without an error means the provider took the refund"

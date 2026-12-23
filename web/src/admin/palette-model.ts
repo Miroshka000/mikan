@@ -1,12 +1,13 @@
 // The command palette's lines (palette.tsx draws them): the clients a search finds, the nodes,
 // the actions the panel has a button for and the sections of the menu, each opening its page.
 import type { UseNavigateResult } from "@tanstack/react-router";
-import { ArrowUpCircle, Network, Plus, UserPlus, UserRound, type LucideIcon } from "lucide-react";
+import { ArrowUpCircle, LayoutPanelTop, Network, Plus, UserPlus, UserRound, type LucideIcon } from "lucide-react";
 import type { Schemas, User } from "../api/client";
 import type { SupportWhoami } from "../api/support";
 import { t, type Key } from "../i18n";
 import { nodeLabel } from "../lib/node-label";
 import { matches, userIdOf } from "../lib/palette";
+import type { AddonLink } from "./nav";
 import type { NavItem } from "./use-nav";
 
 export const GROUPS = ["users", "nodes", "actions", "sections"] as const;
@@ -45,6 +46,7 @@ export type PaletteSources = {
   nodes: { data?: Schemas["NodeInfo"][] };
   updates: { data?: Schemas["UpdatesView"] };
   nav: readonly NavItem[];
+  links: readonly AddonLink[];
   access: PaletteAccess;
 };
 
@@ -55,7 +57,7 @@ export type PaletteOpener = { go: (to: () => unknown) => () => void; navigate: U
 export function paletteItems(search: PaletteSearch, sources: PaletteSources, open: PaletteOpener): Item[] {
   const { query } = search;
   const found = query ? [...userItems(search, open), ...nodeItems(query, sources.nodes.data ?? [], open)] : [];
-  return [...found, ...actionItems(query, sources, open), ...sectionItems(query, sources.nav, open)];
+  return [...found, ...actionItems(query, sources, open), ...sectionItems(query, sources.nav, open), ...addonItems(query, sources.links, open)];
 }
 
 /** The client whose id is typed (unless the server found them), then the clients it found. */
@@ -100,6 +102,13 @@ function sectionItems(query: string, nav: readonly NavItem[], { go, navigate }: 
     if (matches(`${label} ${n.key}`, query)) items.push({ id: `section-${n.key}`, group: "sections", icon: n.icon, label, run: go(() => navigate({ to: n.to })) });
   }
   return items;
+}
+
+/** The pages of addons stand among the sections, as in the menu. */
+function addonItems(query: string, links: readonly AddonLink[], { go, navigate }: PaletteOpener): Item[] {
+  return links
+    .filter((l) => matches(`${l.label} ${l.iid}`, query))
+    .map((l) => ({ id: `addon-${l.iid}/${l.page}`, group: "sections", icon: LayoutPanelTop, label: l.label, run: go(() => navigate({ to: "/addons/app/$id", params: { id: l.iid }, search: { page: l.page } })) }));
 }
 
 /** The server has not yet answered for what is typed. */

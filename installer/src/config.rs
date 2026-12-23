@@ -1,8 +1,9 @@
 //! The server's settings. The plain ones are in /opt/mikan/config.json; the secret ones
-//! (the database's password and address, a node's join key) are files of their own in
-//! /opt/mikan/secrets (0700), each readable by the container user that needs it (0400),
-//! which compose mounts as /run/secrets/<name>. Nothing secret is in an environment variable
-//! of a container: `docker inspect` and /proc/<pid>/environ show the files' paths only.
+//! (the database's password and address, the master key of the addons' secrets, a node's join
+//! key) are files of their own in /opt/mikan/secrets (0700), each readable by the container
+//! user that needs it (0400), which compose mounts as /run/secrets/<name>. Nothing secret is in
+//! an environment variable of a container: `docker inspect` and /proc/<pid>/environ show the
+//! files' paths only.
 //!
 //! Servers set up before kept everything in /opt/mikan/.env. While it is there it is what
 //! the server runs on (an update's rollback to an older mikan puts it back), and `mikan
@@ -18,6 +19,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 
+use crate::addon::port_ok;
+use crate::addon::v3::Subnet;
+use crate::release::is_sha256_hex;
+
 /// The plain settings.
 pub const FILE: &str = "config.json";
 /// The secrets' directory.
@@ -32,22 +37,26 @@ pub struct Secret {
     owner: u32,
     /// Only a panel (or only a node) has it.
     panel: bool,
+    /// Its file is there only with a value in it, and a save without the value leaves it alone.
+    /// Any other secret gets an empty file: compose wants every file it mounts.
+    lasting: bool,
 }
 
 /// The containers' user (compose.yaml) and PostgreSQL's in its Alpine image.
-const APP_UID: u32 = 65532;
+pub const APP_UID: u32 = 65532;
 const POSTGRES_UID: u32 = 70;
 
-pub const SECRET_KEYS: [Secret; 3] = [
-    Secret { key: "MIKAN_POSTGRES_PASSWORD", file: "postgres_password", owner: POSTGRES_UID, panel: true },
-    Secret { key: "MIKAN_DATABASE_URL", file: "database_url", owner: APP_UID, panel: true },
-    Secret { key: "MIKAN_NODE_JOIN", file: "node_join", owner: APP_UID, panel: false },
+pub const SECRET_KEYS: [Secret; 4] = [
+    Secret { key: "MIKAN_POSTGRES_PASSWORD", file: "postgres_password", owner: POSTGRES_UID, panel: true, lasting: false },
+    Secret { key: "MIKAN_DATABASE_URL", file: "database_url", owner: APP_UID, panel: true, lasting: false },
+    Secret { key: "MIKAN_NODE_JOIN", file: "node_join", owner: APP_UID, panel: false, lasting: false },
+    Secret { key: ADDON_MASTER_KEY, file: "addon_master_key", owner: APP_UID, panel: true, lasting: true },
 ];
 
 /// Every setting this installer reads or writes. A restore takes these from an archive and
 /// no other key: the archive may be somebody else's file. A setting added to the installer
 /// goes here too, or a restore leaves it out.
-pub const KEYS: [&str; 14] = [
+pub const KEYS: [&str; 19] = [
     "MIKAN_MODE",
     "MIKAN_IMAGE",
     "MIKAN_VERSION",
@@ -59,14 +68,51 @@ pub const KEYS: [&str; 14] = [
     "MIKAN_AUTO_UPDATE",
     "MIKAN_UPDATE_CHANNEL",
     LOCAL_NODE,
+    ADDONS_V3,
+    ADDONS_SUBNET,
+    ADDONS_PORT,
+    EGRESS_PORT,
     "MIKAN_POSTGRES_PASSWORD",
     "MIKAN_DATABASE_URL",
     "MIKAN_NODE_JOIN",
+    ADDON_MASTER_KEY,
 ];
 
 /// The setting of a panel without its own node on this server: "off" (`mikan install
 /// --panel-only`). No key, or any other value, is a panel with its node beside it.
 pub const LOCAL_NODE: &str = "MIKAN_LOCAL_NODE";
+
+/// The switch of addons v3: "on" (addon::v3::enabled). No key, or any other value, is a server
+/// without them.
+pub const ADDONS_V3: &str = "MIKAN_ADDONS_V3";
+/// The subnet of the bridge of addons v3, when it is not the usual one.
+pub const ADDONS_SUBNET: &str = "MIKAN_ADDONS_SUBNET";
+/// The port of the panel's listener for addons v3, on the bridge's gateway and on 127.0.0.1.
+pub const ADDONS_PORT: &str = "MIKAN_ADDONS_PORT";
+/// The port of the addons' egress proxy, on the bridge's gateway.
+pub const EGRESS_PORT: &str = "MIKAN_EGRESS_PORT";
+/// The key the panel encrypts the addons' secrets with. A new one cannot read what the one
+/// before it wrote, so it is made once and no save drops it.
+pub const ADDON_MASTER_KEY: &str = "MIKAN_ADDON_MASTER_KEY";
+
+/// A setting that takes less than any plain value (check): whoever reads it may count on its form.
+struct Form {
+    key: &'static str,
+    takes: fn(&str) -> bool,
+    /// What a value has to be, for the error about one that is not.
+    what: &'static str,
+}
+
+const FORMS: [Form; 4] = [
+    Form {
+        key: ADDONS_SUBNET,
+        takes: |value| Subnet::parse(value).is_ok(),
+        what: "a private IPv4 network of /24 to /28, such as 172.30.0.0/24",
+    },
+    Form { key: ADDONS_PORT, takes: port_ok, what: "a port from 1024 to 65535" },
+    Form { key: EGRESS_PORT, takes: port_ok, what: "a port from 1024 to 65535" },
+    Form { key: ADDON_MASTER_KEY, takes: is_sha256_hex, what: "64 lower-case hex digits" },
+];
 
 /// What a server runs, as its settings say.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,14 +159,16 @@ pub struct Config {
 
 impl Config {
     /// The settings of the install in root: .env while it is there, else config.json and the
-    /// secrets. A missing install is an io NotFound (Install::load tells it apart). Every
-    /// value is held to what set() takes: the files may come from an archive.
+    /// secrets; a lasting secret .env does not name comes from its file even so. A missing
+    /// install is an io NotFound (Install::load tells it apart). Every value is held to what
+    /// set() takes: the files may come from an archive.
     pub fn load(root: impl AsRef<Path>) -> Result<Self> {
         let root = root.as_ref().to_path_buf();
         let legacy = root.join(LEGACY);
         match fs::read_to_string(&legacy) {
             Ok(text) => {
-                let read = Self::from_env_text(&root, &text).with_context(|| legacy.display().to_string())?;
+                let mut read = Self::from_env_text(&root, &text).with_context(|| legacy.display().to_string())?;
+                read_lasting(&root.join(SECRETS), &mut read.values)?;
                 return Ok(Self { legacy: true, ..read });
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -223,7 +271,8 @@ impl Config {
 
     /// Writes config.json and the secrets of this kind of server (a panel's, with or without its
     /// node, or a node's): each secret a file even when unset, as compose wants every file it
-    /// mounts. .env stays until retire_legacy.
+    /// mounts, but for a lasting one (Secret::lasting), whose file an unset value neither makes
+    /// nor empties. .env stays until retire_legacy.
     pub fn save(&self) -> Result<()> {
         let node = self.kind() == Kind::Node;
         let plain: BTreeMap<&str, &str> =
@@ -242,7 +291,11 @@ impl Config {
                 let _ = fs::remove_file(&path);
                 continue;
             }
-            write_secret(&path, self.get(s.key).unwrap_or_default().as_bytes(), s.owner)?;
+            let value = self.get(s.key).unwrap_or_default();
+            if value.is_empty() && s.lasting {
+                continue;
+            }
+            write_secret(&path, value.as_bytes(), s.owner)?;
         }
         write_private(&self.root.join(FILE), json.as_bytes())
     }
@@ -279,24 +332,44 @@ fn read_plain(path: &Path) -> Result<BTreeMap<String, String>> {
 /// The secrets' files in dir, those that are there and not empty, into values.
 fn read_secrets(dir: &Path, values: &mut BTreeMap<String, String>) -> Result<()> {
     for s in &SECRET_KEYS {
-        let file = dir.join(s.file);
-        match fs::read_to_string(&file) {
-            Ok(v) if !v.trim().is_empty() => {
-                check(s.key, v.trim()).with_context(|| file.display().to_string())?;
-                values.insert(s.key.to_owned(), v.trim().to_owned());
-            }
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e).with_context(|| format!("read {}", file.display())),
+        if let Some(value) = read_secret(dir, s)? {
+            values.insert(s.key.to_owned(), value);
         }
     }
     Ok(())
 }
 
+/// The lasting secrets' files in dir into values that do not name them: such a secret taken for
+/// unset, beside a .env from before it, would be made anew over its file.
+fn read_lasting(dir: &Path, values: &mut BTreeMap<String, String>) -> Result<()> {
+    for s in SECRET_KEYS.iter().filter(|s| s.lasting) {
+        if !values.contains_key(s.key)
+            && let Some(value) = read_secret(dir, s)?
+        {
+            values.insert(s.key.to_owned(), value);
+        }
+    }
+    Ok(())
+}
+
+/// What the file of s in dir holds; None when it is not there or empty.
+fn read_secret(dir: &Path, s: &Secret) -> Result<Option<String>> {
+    let file = dir.join(s.file);
+    let text = match fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("read {}", file.display())),
+    };
+    let value = text.trim();
+    check(s.key, value).with_context(|| file.display().to_string())?;
+    Ok(Some(value.to_owned()).filter(|value| !value.is_empty()))
+}
+
 /// Whether key=value goes into .env and compose.yaml as written: the key a variable's name,
-/// the value plain (the database's address plain_dsn). What is read back from a file is
-/// held to it like what is set here: a line break in a value would add a line of its own to
-/// .env, a later MIKAN_IMAGE that wins over the one before it.
+/// the value plain (the database's address plain_dsn) and of the key's own form (FORMS). What
+/// is read back from a file is held to it like what is set here: a line break in a value would
+/// add a line of its own to .env, a later MIKAN_IMAGE that wins over the one before it. No
+/// error repeats the value: it may be a secret.
 fn check(key: &str, value: &str) -> Result<()> {
     let name = key.bytes().next().is_some_and(|b| !b.is_ascii_digit()) && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
     if !name {
@@ -306,7 +379,10 @@ fn check(key: &str, value: &str) -> Result<()> {
     if !fits {
         bail!("{key}: the value has characters that cannot go into compose.yaml ($, quotes, spaces, #, line breaks)");
     }
-    Ok(())
+    match FORMS.iter().find(|form| form.key == key) {
+        Some(form) if !value.is_empty() && !(form.takes)(value) => bail!("{key}: the value is not {}", form.what),
+        _ => Ok(()),
+    }
 }
 
 /// A value compose.yaml takes as it stands.
@@ -326,11 +402,39 @@ pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
     write_as(path, data, 0o600, None)
 }
 
+/// write_private for who cannot wait for the disk: everybody reads the new file at once. Until
+/// sync_file a power cut may still leave the one before it there, or an empty one.
+pub fn write_unsynced(path: &Path, data: &[u8]) -> Result<()> {
+    replace(path, data, 0o600, None, false)
+}
+
+/// Waits until path is on the disk as it is now, a file that is gone too.
+pub fn sync_file(path: &Path) -> Result<()> {
+    match fs::File::open(path) {
+        Ok(file) => file.sync_all().with_context(|| format!("sync {}", path.display()))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e).with_context(|| format!("sync {}", path.display())),
+    }
+    sync_directory(path).with_context(|| format!("sync the directory of {}", path.display()))
+}
+
 /// Replaces path at once with a file of data: a new file under its own name (never a
 /// leftover one, never through a link) gets owner (uid, gid) when given and mode before its
 /// first byte, is synced, then renamed over path. A write that fails half way (a full disk)
 /// leaves path as it was.
 pub fn write_as(path: &Path, data: &[u8], mode: u32, owner: Option<(u32, u32)>) -> Result<()> {
+    replace(path, data, mode, owner, true)?;
+    // The file is there and whole: that its name may not outlive a power cut is no reason to stop.
+    let _ = sync_directory(path);
+    Ok(())
+}
+
+/// A rename is only as durable as its directory.
+fn sync_directory(path: &Path) -> std::io::Result<()> {
+    path.parent().map_or(Ok(()), |dir| fs::File::open(dir)?.sync_all())
+}
+
+fn replace(path: &Path, data: &[u8], mode: u32, owner: Option<(u32, u32)>, synced: bool) -> Result<()> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let tmp = path.with_file_name(format!(".{name}.{}.{nanos}.tmp", std::process::id()));
@@ -348,16 +452,14 @@ pub fn write_as(path: &Path, data: &[u8], mode: u32, owner: Option<(u32, u32)>) 
         // Set, not given at creation, where the umask would take bits off.
         f.set_permissions(fs::Permissions::from_mode(mode))?;
         f.write_all(data)?;
-        f.sync_all()?;
+        if synced {
+            f.sync_all()?;
+        }
         fs::rename(&tmp, path)
     })();
     if let Err(e) = written {
         let _ = fs::remove_file(&tmp);
         return Err(e).with_context(|| format!("write {}", path.display()));
-    }
-    // The rename is only as durable as its directory.
-    if let Some(dir) = path.parent().and_then(|d| fs::File::open(d).ok()) {
-        let _ = dir.sync_all();
     }
     Ok(())
 }
@@ -437,6 +539,155 @@ mod tests {
         c.save().unwrap();
         assert_eq!(Config::load(&d).unwrap().get("MIKAN_NODE_JOIN"), Some("mk1.abcdef"));
         assert!(!d.join(SECRETS).join("database_url").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A key in the form of the real one.
+    fn master_key() -> String {
+        "5a".repeat(32)
+    }
+
+    /// The names in secrets/ below root, sorted.
+    fn secret_files(root: &Path) -> Vec<String> {
+        let mut names: Vec<String> =
+            fs::read_dir(root.join(SECRETS)).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    }
+
+    // The master key outlives every save: one that does not know it (a rollback to settings from
+    // before the key) leaves its file as it is. A server without the key gets no file for it.
+    #[test]
+    fn a_save_never_empties_the_master_key() {
+        let (d, key) = (tmpdir("master-key"), master_key());
+        let mut c = Config::new(&d);
+        c.set("PANEL_PORT", "2053").unwrap();
+        c.save().unwrap();
+        assert_eq!(secret_files(&d), ["database_url", "postgres_password"], "no key, no file");
+        c.set(ADDON_MASTER_KEY, &key).unwrap();
+        c.save().unwrap();
+        let path = d.join(SECRETS).join("addon_master_key");
+        let is_the_key = || {
+            let meta = fs::metadata(&path).unwrap();
+            assert_eq!((fs::read_to_string(&path).unwrap(), meta.mode() & 0o777), (key.clone(), 0o400));
+            if rustix::process::geteuid().is_root() {
+                assert_eq!((meta.uid(), meta.gid()), (APP_UID, APP_UID));
+            }
+        };
+        is_the_key();
+        assert!(!fs::read_to_string(d.join(FILE)).unwrap().contains(&key), "a secret is no plain setting");
+        // settings of before the key: a rollback saves them as they were
+        let before = Config::from_env_text(&d, "PANEL_PORT=2053\n").unwrap();
+        before.save().unwrap();
+        is_the_key();
+        // set to nothing and taken out are unset too
+        for unset in [|c: &mut Config| c.set(ADDON_MASTER_KEY, "").unwrap(), |c: &mut Config| c.remove(ADDON_MASTER_KEY)] {
+            let mut c = Config::load(&d).unwrap();
+            assert_eq!(c.get(ADDON_MASTER_KEY), Some(key.as_str()));
+            unset(&mut c);
+            c.save().unwrap();
+            is_the_key();
+        }
+        // the other secrets are written as ever
+        assert_eq!(fs::read_to_string(d.join(SECRETS).join("database_url")).unwrap(), "");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // A rollback may put back a .env from before the master key: the key in its file is the
+    // server's still, or the next update would make another over it. One .env names wins.
+    #[test]
+    fn a_legacy_env_does_not_hide_the_master_key() {
+        let (d, key) = (tmpdir("master-key-legacy"), master_key());
+        let path = d.join(SECRETS).join("addon_master_key");
+        let mut c = Config::new(&d);
+        c.set(ADDON_MASTER_KEY, &key).unwrap();
+        c.set("MIKAN_POSTGRES_PASSWORD", "from-the-file").unwrap();
+        c.save().unwrap();
+        fs::write(d.join(LEGACY), "MIKAN_POSTGRES_PASSWORD=from-env\n").unwrap();
+        let mut c = Config::load(&d).unwrap();
+        assert!(c.legacy());
+        assert_eq!((c.get(ADDON_MASTER_KEY), c.get("MIKAN_POSTGRES_PASSWORD")), (Some(key.as_str()), Some("from-env")));
+        c.save().unwrap();
+        c.retire_legacy().unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), key);
+        let named = "6b".repeat(32);
+        fs::write(d.join(LEGACY), format!("{ADDON_MASTER_KEY}={named}\n")).unwrap();
+        assert_eq!(Config::load(&d).unwrap().get(ADDON_MASTER_KEY), Some(named.as_str()));
+        fs::write(d.join(LEGACY), "PANEL_PORT=2053\n").unwrap();
+        fs::remove_file(&path).unwrap();
+        assert_eq!(Config::load(&d).unwrap().get(ADDON_MASTER_KEY), None, "none to find");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // The master key is the panel's secret: it stays out of compose.yaml, it is cleaned from what
+    // leaves the server, it goes along in the .env a rollback writes, and a node has none.
+    #[test]
+    fn the_master_key_is_a_secret_of_the_panel() {
+        let (d, key) = (tmpdir("master-key-secret"), master_key());
+        let mut c = Config::new(&d);
+        c.set(ADDON_MASTER_KEY, &key).unwrap();
+        assert_eq!(c.compose_value(ADDON_MASTER_KEY), None);
+        assert_eq!(c.secret_values(), [key.as_str()]);
+        assert_eq!(c.to_env_text().unwrap(), format!("{ADDON_MASTER_KEY}={key}\n"));
+        c.set("MIKAN_MODE", "node").unwrap();
+        c.save().unwrap();
+        assert_eq!(secret_files(&d), ["node_join"]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // A server without addons v3 keeps the files it had: the same settings, the same secrets.
+    #[test]
+    fn without_addons_v3_the_files_are_as_before() {
+        let d = tmpdir("no-v3");
+        let mut c = Config::new(&d);
+        for (key, value) in [("MIKAN_IMAGE", "ghcr.io/x@sha256:ab"), ("PANEL_PORT", "2053"), ("MIKAN_POSTGRES_PASSWORD", "pw123456")] {
+            c.set(key, value).unwrap();
+        }
+        c.save().unwrap();
+        assert_eq!(
+            fs::read_to_string(d.join(FILE)).unwrap(),
+            "{\n  \"MIKAN_IMAGE\": \"ghcr.io/x@sha256:ab\",\n  \"PANEL_PORT\": \"2053\"\n}\n"
+        );
+        assert_eq!(secret_files(&d), ["database_url", "postgres_password"]);
+        let mut node = Config::new(&d);
+        node.set("MIKAN_MODE", "node").unwrap();
+        node.save().unwrap();
+        assert_eq!(secret_files(&d), ["node_join"]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // What reads the settings of addons v3 counts on their form, so nothing else gets into the
+    // settings, from an archive or from a hand that edits config.json; and no error shows a value
+    // that may be a secret.
+    #[test]
+    fn the_settings_of_addons_v3_have_a_form() {
+        let master = master_key();
+        let mut c = Config::new("x");
+        for (key, good, bad) in [
+            (ADDONS_SUBNET, "172.30.0.0/24", &["172.30.0.0/16", "172.30.0.1/24", "203.0.113.0/24", "fd00::/24", "172.30.0.0"][..]),
+            (ADDONS_PORT, "41990", &["0", "80", "1023", "65536", "+41990", "041990", "x"]),
+            (EGRESS_PORT, "1024", &["443", "-1", "4e4"]),
+            (ADDON_MASTER_KEY, &master, &["key", &master[1..], &master.to_uppercase()]),
+        ] {
+            c.set(key, good).unwrap();
+            for value in bad {
+                let e = format!("{:#}", c.set(key, value).unwrap_err());
+                assert!(e.starts_with(&format!("{key}: the value is not ")), "{e}");
+                assert!(!e.contains(&format!("{value:?}")) && (key != ADDON_MASTER_KEY || !e.contains(value)), "{e}");
+                assert_eq!(c.get(key), Some(good), "{value}: the good value stays");
+            }
+            c.set(key, "").unwrap();
+            assert_eq!(c.get(key), None, "nothing is no value");
+        }
+        let d = tmpdir("v3-form");
+        fs::write(d.join(FILE), r#"{"MIKAN_ADDONS_V3":"on","MIKAN_ADDONS_SUBNET":"0.0.0.0/0"}"#).unwrap();
+        let e = format!("{:#}", Config::load(&d).err().unwrap());
+        assert!(e.contains("config.json") && e.contains("MIKAN_ADDONS_SUBNET: the value is not a private IPv4 network"), "{e}");
+        fs::write(d.join(FILE), "{}").unwrap();
+        fs::create_dir(d.join(SECRETS)).unwrap();
+        fs::write(d.join(SECRETS).join("addon_master_key"), "half-of-a-key").unwrap();
+        let e = format!("{:#}", Config::load(&d).err().unwrap());
+        assert!(e.contains("addon_master_key") && e.contains(ADDON_MASTER_KEY) && !e.contains("half-of-a-key"), "{e}");
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -541,6 +792,21 @@ mod tests {
         assert_eq!(fs::read_to_string(&target).unwrap(), "keep");
         assert_eq!(fs::read_to_string(&f).unwrap(), "A=3\n");
         assert_eq!(fs::read_dir(&d).unwrap().count(), 2, "no temporary file stays");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // Written without waiting for the disk it is the same file: root's alone, whole, under its name.
+    #[test]
+    fn an_unsynced_file_is_there_at_once() {
+        let d = tmpdir("unsynced");
+        let f = d.join("mark");
+        write_unsynced(&f, b"1").unwrap();
+        write_unsynced(&f, b"2").unwrap();
+        assert_eq!((fs::read(&f).unwrap(), fs::metadata(&f).unwrap().mode() & 0o777), (b"2".to_vec(), 0o600));
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 1, "no temporary file stays");
+        sync_file(&f).unwrap();
+        fs::remove_file(&f).unwrap();
+        sync_file(&f).unwrap();
         fs::remove_dir_all(&d).unwrap();
     }
 

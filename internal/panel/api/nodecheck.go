@@ -128,6 +128,7 @@ func (h *handlers) checkNode(ctx context.Context, in *nodeIDInput) (*checkOutput
 	if h.d.Nodes == nil {
 		return nil, huma.Error409Conflict("nodes_disabled")
 	}
+	markOutsideWork(ctx)
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	local := n.Address == ""
@@ -597,7 +598,7 @@ func (h *handlers) checkNodeRussia(ctx context.Context, in *nodeIDInput) (*russi
 	for i, p := range ports {
 		nums[i] = p.Port
 	}
-	res, err := h.d.Reach.CheckTCP(ctx, host, nums)
+	res, err := h.checkTCP(ctx, host, nums)
 	if err != nil {
 		return nil, h.reachErr(err, "node", n.ID)
 	}
@@ -642,11 +643,21 @@ func (h *handlers) checkReach(ctx context.Context, in *reachInput) (*reachOutput
 		}
 	}
 	ports := slices.Compact(slices.Sorted(slices.Values(in.Body.Ports)))
-	res, err := h.d.Reach.CheckTCP(ctx, host, ports)
+	res, err := h.checkTCP(ctx, host, ports)
 	if err != nil {
 		return nil, h.reachErr(err, "host", host)
 	}
 	return &reachOutput{Body: res}, nil
+}
+
+// checkTCP asks Globalping. Reach refuses a busy lock and a bad host before it sends
+// anything, so only those refusals give an addon's units back.
+func (h *handlers) checkTCP(ctx context.Context, host string, ports []int) (reach.ReachCheck, error) {
+	res, err := h.d.Reach.CheckTCP(ctx, host, ports)
+	if !errors.Is(err, reach.ErrBusy) && !errors.Is(err, reach.ErrHost) {
+		markOutsideWork(ctx)
+	}
+	return res, err
 }
 
 // reachErr says why Globalping gave no answer.

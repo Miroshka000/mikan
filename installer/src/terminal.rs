@@ -46,19 +46,23 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use rustix::fs::{AtFlags, Gid, Mode, OFlags, Uid};
+use rustix::fs::{AtFlags, Gid, Mode, Uid};
 use rustix::io::Errno;
 use serde::Deserialize;
 
 use crate::DIR;
 use crate::hostreq;
 use crate::ops::Install;
-use crate::panelfs::{Dir, PANEL_UID};
+use crate::panelfs::{Dir, Owner, PANEL_UID};
 
 mod frame;
 pub mod permit;
 mod recording;
 mod shell;
+
+/// The variable a support terminal's shell has: the grant it is of. A command that is the admin's own
+/// to run refuses with it.
+pub const GRANT_ENV: &str = "MIKAN_SUPPORT_GRANT";
 
 pub use recording::sweep;
 
@@ -93,16 +97,6 @@ pub const FRAME_MAX: usize = 64 << 10;
 /// the panel catches up.
 const OUT_LIMIT: usize = 1 << 20;
 
-const DIR_FLAGS: OFlags = OFlags::RDONLY.union(OFlags::DIRECTORY).union(OFlags::NOFOLLOW).union(OFlags::CLOEXEC);
-
-/// What `prepare` makes of a directory's owner.
-enum Owner {
-    Root,
-    Panel,
-    /// Root's, the panel's group reads: the recordings.
-    RootGroupPanel,
-}
-
 /// Makes support/, support/terminal/ and support/recordings/ in data (data/panel or
 /// data/node) as they must be: support/ root's, 0755, so that the panel cannot rename or
 /// replace what is in it; terminal/ the panel's (its request and the revocation marker);
@@ -110,46 +104,18 @@ enum Owner {
 /// A support/ or recordings/ that is not root's (the panel made its own in place of ours)
 /// is an error: the terminal stays off until somebody looks at it.
 pub fn prepare(data: &Dir) -> Result<()> {
-    let support = make_dir(data.fd(), SUPPORT_DIR, 0o755, Owner::Root)?;
-    make_dir(&support, TERMINAL_DIR, 0o755, Owner::Panel)?;
-    make_dir(&support, RECORDINGS_DIR, 0o750, Owner::RootGroupPanel)?;
+    let support = data.make(SUPPORT_DIR, 0o755, Owner::Root)?;
+    support.make(TERMINAL_DIR, 0o755, Owner::Panel)?;
+    make_recordings(&support)?;
     Ok(())
+}
+
+fn make_recordings(support: &Dir) -> Result<Dir> {
+    support.make(RECORDINGS_DIR, 0o750, Owner::RootGroupPanel)
 }
 
 fn errno(e: Errno, what: impl FnOnce() -> String) -> anyhow::Error {
     anyhow::Error::new(std::io::Error::from(e)).context(what())
-}
-
-fn make_dir(parent: &OwnedFd, name: &str, mode: u32, owner: Owner) -> Result<OwnedFd> {
-    let fd = match rustix::fs::openat(parent, name, DIR_FLAGS, Mode::empty()) {
-        Ok(fd) => fd,
-        Err(Errno::NOENT) => {
-            match rustix::fs::mkdirat(parent, name, Mode::from_raw_mode(mode)) {
-                Ok(()) | Err(Errno::EXIST) => {}
-                Err(e) => return Err(errno(e, || format!("create {name}"))),
-            }
-            rustix::fs::openat(parent, name, DIR_FLAGS, Mode::empty()).map_err(|e| errno(e, || format!("open {name}")))?
-        }
-        Err(Errno::LOOP | Errno::NOTDIR) => bail!("{name} is a link or not a directory"),
-        Err(e) => return Err(errno(e, || format!("open {name}"))),
-    };
-    let me = rustix::process::geteuid();
-    if !matches!(owner, Owner::Panel) {
-        let st = rustix::fs::fstat(&fd).map_err(|e| errno(e, || format!("stat {name}")))?;
-        if st.st_uid != me.as_raw() {
-            bail!("{name} belongs to uid {}, not to root: the support terminal stays off until it is looked at", st.st_uid);
-        }
-    }
-    if me.is_root() {
-        let (uid, gid) = match owner {
-            Owner::Root => (0, 0),
-            Owner::Panel => (PANEL_UID, PANEL_UID),
-            Owner::RootGroupPanel => (0, PANEL_UID),
-        };
-        rustix::fs::fchown(&fd, Some(Uid::from_raw(uid)), Some(Gid::from_raw(gid))).map_err(|e| errno(e, || format!("chown {name}")))?;
-    }
-    rustix::fs::fchmod(&fd, Mode::from_raw_mode(mode)).map_err(|e| errno(e, || format!("chmod {name}")))?;
-    Ok(fd)
 }
 
 /// What one run needs; production() is the real one, tests make their own.
@@ -349,8 +315,8 @@ struct Place {
 /// no request, or no session may run for it (it is gone either way and no shell started).
 pub fn run(p: &Params) -> Result<Option<Outcome>> {
     let Some((place, req)) = take(p)? else { return Ok(None) };
-    let rec_fd = make_dir(place.support.fd(), RECORDINGS_DIR, 0o750, Owner::RootGroupPanel)?;
-    prune(&rec_fd, now_unix());
+    let recordings = make_recordings(&place.support)?;
+    prune(recordings.fd(), now_unix());
     remove_stale_sockets(&place.support);
 
     let started = Instant::now();
@@ -376,7 +342,7 @@ pub fn run(p: &Params) -> Result<Option<Outcome>> {
             return Ok(Some(outcome));
         }
     };
-    session(p, &req, &place, &rec_fd, conn, &mut outcome)?;
+    session(p, &req, &place, recordings.fd(), conn, &mut outcome)?;
     outcome.seconds = started.elapsed().as_secs();
     Ok(Some(outcome))
 }

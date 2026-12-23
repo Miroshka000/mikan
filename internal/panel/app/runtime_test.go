@@ -2,26 +2,20 @@ package app
 
 import (
 	"context"
-	"database/sql"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"mikan/internal/panel/addons"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/server"
 	"mikan/internal/panel/settings"
-	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/store"
+	"mikan/internal/panel/store/storetest"
 	"mikan/internal/panel/subsrc"
-	"mikan/internal/panel/tgate"
 	"mikan/internal/sub/serve"
 )
 
@@ -138,6 +132,31 @@ func TestConfigCacheFollowsTheConnectionsVersion(t *testing.T) {
 	}
 }
 
+// The config a call of an addon's finds stale is built for every subscriber: by the panel's connections, though
+// the addons hold all of theirs, and to the end, though the addon has gone meanwhile.
+func TestConfigCacheIsBuiltApartFromTheAddon(t *testing.T) {
+	ctx := context.Background()
+	st, err := storetest.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	storetest.HoldAddons(t, st)
+	c := &configCache{now: time.Now, gen: func() uint64 { return 0 }}
+	addon, gone := context.WithTimeout(store.ForAddon(ctx), 5*time.Second)
+	defer gone()
+	cfg, err := c.get(addon, func(ctx context.Context) (subsrc.Config, error) {
+		if _, err := st.Q.GetSubConnVersion(ctx); err != nil {
+			return subsrc.Config{}, err
+		}
+		gone()
+		return subsrc.Config{Config: serve.Config{Brand: "built"}}, ctx.Err()
+	})
+	if err != nil || cfg.Brand != "built" {
+		t.Fatalf("%q, %v", cfg.Brand, err)
+	}
+}
+
 // A setting changed through the API is in the next subscription, though the config is kept.
 func TestSubscriptionSeesSettingsAtOnce(t *testing.T) {
 	h := newHarness(t)
@@ -237,54 +256,16 @@ func TestHSTSOnlyWhereTheTLSIsOurs(t *testing.T) {
 
 // A provider that fails is not "payment is off".
 func TestInvoiceFailureIsReported(t *testing.T) {
-	yk := &ykAdapter{pays: map[string]addons.Status{}}
-	srv := httptest.NewServer(yk)
-	t.Cleanup(srv.Close)
-	dir := t.TempDir()
-	state, _ := json.Marshal(addons.State{Adapters: map[string]addons.Installed{"yookassa": {Version: "1.0.1", Digest: "sha256:1", Status: "running",
-		Listen: strings.TrimPrefix(srv.URL, "http://"), Token: "yk-token"}}})
-	if err := os.MkdirAll(filepath.Join(dir, "addons"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "addons", "state.json"), state, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	h := newHarness(t, func(o *Options) { o.DataDir = dir })
-	ctx := context.Background()
-	if err := domain.Seed(ctx, h.st, h.now); err != nil {
-		t.Fatal(err)
-	}
-	set := settings.New(h.st.Q)
-	for k, v := range map[string]any{settings.KeyPublicHost: "203.0.113.10", settings.KeyPanelPort: 21355, tgate.KeyToken: tgToken} {
-		if err := settings.Set(ctx, set, k, v); err != nil {
-			t.Fatal(err)
-		}
-	}
-	ts, _ := h.st.Q.ListTariffs(ctx)
-	sale, err := h.st.Q.UpdateTariff(ctx, db.UpdateTariffParams{Name: "Месяц", TrafficLimit: ts[1].TrafficLimit, DurationDays: 30, DeviceLimit: ts[1].DeviceLimit,
-		ResetStrategy: ts[1].ResetStrategy, PriceRub: sql.NullInt64{Int64: 19900, Valid: true}, OnSale: 1, ID: ts[1].ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp, _ := h.login(password, ""); resp.StatusCode != http.StatusOK {
-		t.Fatal("login")
-	}
-	api := "/" + adminPath + "/api/v1"
-	csrf := map[string]string{"X-CSRF-Token": h.csrf}
-	if resp, body := h.do(http.MethodPatch, api+"/payments/settings", map[string]any{"enabled": true}, csrf); resp.StatusCode != http.StatusOK {
-		t.Fatalf("settings: %d %s", resp.StatusCode, body)
-	}
-	if resp, body := h.do(http.MethodPatch, api+"/addons/yookassa", map[string]any{"enabled": true, "settings": map[string]any{"shop_id": ykShop, "secret_key": ykSecret}}, csrf); resp.StatusCode != http.StatusOK {
-		t.Fatalf("adapter: %d %s", resp.StatusCode, body)
-	}
+	w, _ := newTill(t)
+	w.sell()
+	w.enable()
+	h, sale := w.harness, w.plan
 	same := map[string]string{"Sec-Fetch-Site": "same-origin"}
 	pay := func(provider string) (int, string) {
 		resp, body := h.do(http.MethodPost, "/"+subPath+"/tg/pay", map[string]any{"init_data": initData(tgToken, 555, h.now), "tariff_id": sale.ID, "provider": provider}, same)
 		return resp.StatusCode, string(body)
 	}
-	yk.mu.Lock()
-	yk.failCreate = true
-	yk.mu.Unlock()
+	w.provider.failInvoice.Store(true)
 	if code, body := pay("addon:yookassa"); code != http.StatusBadGateway || !strings.Contains(body, "invoice_failed") || strings.Contains(body, "provider_off") {
 		t.Fatalf("the provider failed: %d %s", code, body)
 	}

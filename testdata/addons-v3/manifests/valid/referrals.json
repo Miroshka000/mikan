@@ -1,0 +1,63 @@
+{
+  "manifest": 3,
+  "ref": "acme/referrals",
+  "version": "1.4.0",
+  "name": {"ru": "Рефералы", "en": "Referrals"},
+  "description": {"ru": "Дни за приглашённых друзей", "en": "Days for invited friends"},
+  "homepage": "https://github.com/acme/referrals",
+  "source": {"repo": "github.com/acme/referrals", "commit": "9f2c4e1d7a3b5c6d7e8f9a0b1c2d3e4f5a6b7c8d"},
+  "publisher": {"ns": "acme", "key": "ed25519:MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw="},
+  "engines": {"addon-api": ">=3.0 <4"},
+  "runtime": {"type": "container", "image": "ghcr.io/acme/referrals",
+              "digest": "sha256:4b1d2c3e5f60718293a4b5c6d7e8f9000112233445566778899aabbccddeeff0", "mem_mb": 128, "cpus": 0.25},
+  "contacts": {"window_days": 365, "why": {"ru": "Бонус приходит, когда друг оплатит, иногда через месяцы"}},
+  "permissions": [
+    {"scope": "users:read", "objects": "subject",
+     "why": {"ru": "Показать другу срок его подписки"}},
+    {"scope": "users:grant", "objects": "contacts",
+     "limits": {"days_per_day": 300}, "why": {"ru": "Начислить дни пригласившему"}},
+    {"scope": "events.payments:read", "objects": "contacts",
+     "why": {"ru": "Узнать, что приглашённый оплатил"}},
+    {"scope": "bot:send", "objects": "contacts", "limits": {"messages_per_day": 2000},
+     "why": {"ru": "Сообщить пригласившему о бонусе"}},
+    {"scope": "billing.payments:read", "objects": "contacts", "optional": true,
+     "why": {"ru": "Статистика оплат приглашённых"}}
+  ],
+  "egress": [{"host": "api.acme.dev", "ports": [443]}],
+  "secrets": {
+    "partner_token": {"title": {"ru": "Токен партнёрского API"},
+                      "hosts": ["api.acme.dev"],
+                      "inject": {"header": "Authorization", "format": "Bearer {}"}}
+  },
+  "settings": {
+    "type": "object",
+    "properties": {
+      "bonus_days": {"type": "integer", "minimum": 1, "maximum": 30, "default": 7,
+                     "title": {"ru": "Дней за друга"}},
+      "gift_tariff": {"type": "integer", "x-mikan-ref": "tariff",
+                      "title": {"ru": "Тариф для подарка"}}
+    },
+    "required": ["bonus_days"]
+  },
+  "contributes": {
+    "events": {
+      "subscribe": ["payment.paid"],
+      "publish": [{"type": "rewarded",
+                   "schema": {"type": "object",
+                              "properties": {"user": {"type": "integer", "x-mikan-class": "public"},
+                                             "days": {"type": "integer", "x-mikan-class": "public"}}}}]
+    },
+    "bot": {
+      "commands": [{"command": "invite", "description": {"ru": "Пригласить друга", "en": "Invite a friend"}}],
+      "deeplinks": [{"prefix": "r"}],
+      "links": ["acme.dev"]
+    },
+    "ui": {
+      "bundle": "sha256:9a0c1d2e3f405162738495a6b7c8d9eaf0112233445566778899aabbccddeeff",
+      "pages": [{"id": "stats", "title": {"ru": "Рефералы"}, "nav": true}],
+      "slots": [{"point": "user.card.section", "page": "stats"}]
+    },
+    "routes": [{"id": "landing", "type": "page", "path": "/r/{code}"}],
+    "jobs": [{"id": "payout", "cron": "0 3 * * *", "deadline_s": 300}]
+  }
+}

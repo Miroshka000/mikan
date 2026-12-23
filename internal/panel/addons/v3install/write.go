@@ -1,0 +1,242 @@
+package v3install
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
+
+	"mikan/internal/panel/addons/bot/holder"
+	"mikan/internal/panel/addons/spec"
+	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3trust"
+	"mikan/internal/panel/audit"
+	"mikan/internal/panel/store/db"
+)
+
+// written is what the transaction of an approval wrote, with what was there before: what takes it back
+// (compensate).
+type written struct {
+	iid  string
+	slot v3auth.GrantSlot
+	// rev and manifest tell the slot the approval wrote from a later one.
+	rev      int64
+	manifest string
+	apply    *v3auth.HostApply
+
+	// added is a new installation, and removed the row of one the pair took back in its 30 days; was
+	// is any other as the approval found it.
+	added   bool
+	removed *db.AddonInstall
+	was     v3auth.Install
+	// before is the slot the approval took, nil for an empty one, and migration the move of the data
+	// that was planned before an update.
+	before    *db.AddonGrantsV3
+	migration db.GetAddonMigrationRow
+	// bot is who the bot was taken from, nil for an approval that does not hold it.
+	bot *holder.Eviction
+}
+
+// isNew: there was no installation before the approval.
+func (w *written) isNew() bool { return w.added || w.removed != nil }
+
+// write is the transaction of an approval. Everything is looked at anew in it: the verdict of the
+// documents by the clock of now, the installation, and the window by its hash. confirmed is the level the
+// admin confirmed before it.
+func (s *Service) write(ctx context.Context, q *db.Queries, o Order, confirmed spec.Danger, hostIDs []string, w *written) error {
+	if err := q.LockAddonInstalling(ctx); err != nil {
+		return fmt.Errorf("v3install: the lock of the installations: %w", err)
+	}
+	a, err := s.approve(ctx, q, o)
+	if err != nil {
+		return err
+	}
+	if a.danger > confirmed { // the admin confirmed another level
+		return v3auth.ErrStale
+	}
+	if err := storeManifest(ctx, q, o.Version, s.d.Now().Unix()); err != nil {
+		return err
+	}
+	w.slot, w.manifest = v3auth.SlotCurrent, o.Version.ManifestSHA256
+	if a.target == nil {
+		err = s.writeNew(ctx, q, o, hostIDs, w)
+	} else {
+		err = s.writeUpdate(ctx, q, *a.target, o.Version, w)
+	}
+	if err != nil {
+		return err
+	}
+	if w.bot, err = s.makeWay(ctx, q, o.By, w, a.record); err != nil {
+		return err
+	}
+	approved, err := s.d.Grants.Approve(ctx, q, v3auth.Approval{IID: w.iid, Slot: w.slot, Grant: a.record, ChainFPs: a.chain, By: o.By})
+	if err != nil {
+		return err
+	}
+	w.rev, w.apply = approved.Rev, approved.Apply
+	if w.bot != nil {
+		if _, err := s.d.Bot.Take(ctx, q, w.iid, o.By); err != nil {
+			return err
+		}
+		if err := s.d.Bot.Await(ctx, q, w.iid, w.bot); err != nil {
+			return err
+		}
+	}
+	return s.journal(ctx, q, w, o, a.danger)
+}
+
+// storeManifest keeps the manifest of a version. A version is the bytes the panel first took signed:
+// others signed as the same version are refused (Р26).
+func storeManifest(ctx context.Context, q *db.Queries, v v3trust.Verified, at int64) error {
+	err := q.AddAddonManifest(ctx, db.AddAddonManifestParams{Sha256: v.ManifestSHA256, Body: v.Body, Sig: v.Sig, Ref: v.Ref, Version: v.Version,
+		PublisherFp: v.PublisherFP, CreatedAt: at})
+	if err != nil {
+		return fmt.Errorf("v3install: keep the manifest of %s %s: %w", v.Ref, v.Version, err)
+	}
+	_, err = q.HoldAddonManifest(ctx, v.ManifestSHA256)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &spec.InstallError{Code: manifest.CodeInvalid, Value: "/version", Reason: "the panel has another manifest its publisher signed as this version"}
+	}
+	if err != nil {
+		return fmt.Errorf("v3install: hold the manifest of %s %s: %w", v.Ref, v.Version, err)
+	}
+	return nil
+}
+
+// writeNew writes the row of a new installation, or takes back that of the pair in its 30 days.
+func (s *Service) writeNew(ctx context.Context, q *db.Queries, o Order, hostIDs []string, w *written) error {
+	v := o.Version
+	pick, err := v3store.PickIID(ctx, q, v3store.IIDRequest{Ref: v.Ref, PublisherFP: v.PublisherFP, SourceKind: v.Kind, Given: v.IID, HostIDs: hostIDs}, s.d.Now)
+	if err != nil {
+		return err
+	}
+	w.iid = pick.IID
+	source, repo, owner, at := known(v.SourceID), known(v.RepoID), known(v.OwnerID), s.d.Now().Unix()
+	if !pick.Removed {
+		w.added = true
+		err := q.AddAddonInstall(ctx, db.AddAddonInstallParams{Iid: w.iid, Ref: v.Ref, PublisherFp: v.PublisherFP, Tier: string(v.Tier), Version: v.Version,
+			Digest: v.Digest, SourceKind: string(v.Kind), SourceID: source, RepoID: repo, OwnerID: owner, ManifestSha256: v.ManifestSHA256, At: at})
+		if err != nil {
+			return fmt.Errorf("v3install: add %q: %w", w.iid, err)
+		}
+		return nil
+	}
+	row, err := q.GetAddonInstallRow(ctx, w.iid)
+	if err != nil {
+		return fmt.Errorf("v3install: the removed %q: %w", w.iid, err)
+	}
+	w.removed = &row
+	if o.Kept.Discard {
+		if err := q.DiscardAddonKept(ctx, w.iid); err != nil {
+			return fmt.Errorf("v3install: discard the data of %q: %w", w.iid, err)
+		}
+	} else if err := v3store.NewRuntimes(q).PlanMigration(ctx, q, w.iid); err != nil {
+		// Its KV is of the version it had, so the plan comes before the row takes another.
+		return err
+	}
+	err = q.TakeBackAddonInstall(ctx, db.TakeBackAddonInstallParams{Iid: w.iid, Tier: string(v.Tier), Version: v.Version, Digest: v.Digest,
+		SourceKind: string(v.Kind), SourceID: source, RepoID: repo, OwnerID: owner, ManifestSha256: v.ManifestSHA256, At: at})
+	if err != nil {
+		return fmt.Errorf("v3install: take %q back: %w", w.iid, err)
+	}
+	return nil
+}
+
+// known is an id of a Verified, NULL for 0: what its origin does not tell.
+func known(id int64) sql.NullInt64 { return sql.NullInt64{Int64: id, Valid: id != 0} }
+
+// writeUpdate readies the installation for another build in next, whose handshake makes it the one in
+// force, or for the build in force approved again.
+func (s *Service) writeUpdate(ctx context.Context, q *db.Queries, target v3store.InstallCard, v v3trust.Verified, w *written) error {
+	inst := target.Install
+	w.iid, w.was = inst.IID, inst
+	again := inst.Grant == nil || inst.Grant.ManifestSHA256 == v.ManifestSHA256
+	if again && inst.Next.Waits() {
+		return v3auth.ErrUpdateWaits
+	}
+	if !again {
+		w.slot = v3auth.SlotNext
+	}
+	before, err := q.GetAddonGrantSlot(ctx, db.GetAddonGrantSlotParams{Iid: w.iid, Slot: string(w.slot)})
+	switch {
+	case err == nil:
+		w.before = &before
+	case !errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("v3install: the %s grant of %q: %w", w.slot, w.iid, err)
+	}
+	if again {
+		return nil
+	}
+	w.migration, err = q.GetAddonMigration(ctx, w.iid)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("v3install: the move of the data of %q: %w", w.iid, err)
+	}
+	return v3store.NewRuntimes(q).PlanMigration(ctx, q, w.iid)
+}
+
+// checkHolder refuses the approval a of a grant that holds the bot, the one scope one installation alone
+// holds, while another addon has it: that one loses it by the admin's word alone (Р37), and never to an
+// installation that stays stopped, whatever his word.
+func (s *Service) checkHolder(ctx context.Context, q *db.Queries, o Order, a approval) error {
+	if !a.record.HoldsBot() {
+		return nil
+	}
+	var target v3auth.Install // zero for a new one
+	if a.target != nil {
+		target = a.target.Install
+	}
+	held, err := s.d.Bot.HeldBesides(ctx, q, target.IID)
+	switch {
+	case err != nil:
+		return err
+	case held == "":
+		return nil
+	case target.State.Halted():
+		return &v3auth.StateError{State: target.State}
+	case !o.TakeHolder:
+		return v3store.HolderTaken(held)
+	}
+	return nil
+}
+
+// makeWay readies the bot for the grant g of the installation of w, by the word of the admin by, which
+// checkHolder asked for: it is taken from the addon that holds it. nil: the bot stays where it is, as g does
+// not hold it or the installation stays stopped, which gets the bot by its start (holder.Reclaim).
+func (s *Service) makeWay(ctx context.Context, q *db.Queries, by int64, w *written, g v3auth.GrantRecord) (*holder.Eviction, error) {
+	if !g.HoldsBot() || !w.isNew() && w.was.State.Halted() {
+		return nil, nil
+	}
+	return s.d.Bot.Evict(ctx, q, s.d.Grants, w.iid, by)
+}
+
+// auditTarget is the target_type of the lines of an installation, as v3store writes them.
+const auditTarget = "addon"
+
+// journal writes what was installed and by what word of the admin, in the transaction that does it. The
+// line of the grant itself is Approve's.
+func (s *Service) journal(ctx context.Context, q *db.Queries, w *written, o Order, danger spec.Danger) error {
+	v := o.Version
+	details := map[string]any{"ref": v.Ref, "version": v.Version, "tier": v.Tier, "source": v.Kind, "publisher_fp": v.PublisherFP,
+		"manifest_sha256": v.ManifestSHA256, "danger": danger.String(), "ack": o.Ack}
+	if v.SourceID != 0 {
+		details["source_id"] = v.SourceID
+	}
+	if w.removed != nil {
+		details["kept_data"] = o.Kept.outcome()
+	}
+	action := "addon.installed"
+	if !w.isNew() {
+		action, details["from"] = "addon.version_approved", w.was.Version
+	}
+	return s.audit(ctx, q, o.By, action, w.iid, details)
+}
+
+func (s *Service) audit(ctx context.Context, q *db.Queries, by int64, action, iid string, details map[string]any) error {
+	if err := audit.Write(ctx, q, s.d.Now(), audit.Entry{AdminID: by, Action: action, TargetType: auditTarget, TargetID: iid, Details: details}); err != nil {
+		return fmt.Errorf("v3install: the journal of %q: %w", iid, err)
+	}
+	return nil
+}

@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "at": 1797930960123,
+  "net": {
+    "ok": false,
+    "error": "no table inet mikan_addons_stop, put back"
+  },
+  "installs": {
+    "telegram": {
+      "status": "running",
+      "restarts_10m": 0,
+      "oom_10m": 0,
+      "started_at": 1797930902223
+    },
+    "referrals": {
+      "status": "starting",
+      "restarts_10m": 2,
+      "oom_10m": 1,
+      "started_at": 1797930958123
+    },
+    "crm": {
+      "status": "crashloop",
+      "restarts_10m": 5,
+      "oom_10m": 0
+    }
+  }
+}

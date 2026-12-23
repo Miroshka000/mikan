@@ -1,0 +1,38 @@
+{
+  "addons": [
+    {
+      "doc": "addon.solo.tools.json",
+      "doc_sha256": "6098337b097beb9d8e2420522263529d53b07879cb9d1db25406f963139a06b3",
+      "ref": "solo/tools",
+      "summary": {
+        "description": {
+          "en": "For the tests"
+        },
+        "name": {
+          "en": "Addon tools",
+          "ru": "Аддон tools"
+        },
+        "version": "0.2.0"
+      }
+    },
+    {
+      "doc": "addon.acme.referrals.json",
+      "doc_sha256": "6f9de74b25a02bd89566be9e334b8e51340d758d806e79fc0739057054f2cb3d",
+      "ref": "acme/referrals",
+      "summary": {
+        "description": {
+          "en": "For the tests"
+        },
+        "name": {
+          "en": "Addon referrals",
+          "ru": "Аддон referrals"
+        },
+        "version": "1.4.1"
+      }
+    }
+  ],
+  "expires": "2027-01-09T12:00:00Z",
+  "format": 3,
+  "key": "ed25519:MCowBQYDK2VwAyEAoH1BDe2C/WdilC08VLu3K36EK1kMlMUw6ehbQQeUxn0=",
+  "seq": 18
+}

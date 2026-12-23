@@ -12,7 +12,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/model"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
@@ -109,7 +111,7 @@ func (h *handlers) registerUserTemplates() {
 func userTemplateView(r db.UserTemplate) UserTemplateView {
 	return UserTemplateView{ID: r.ID, Name: r.Name, TariffID: r.TariffID, TrafficLimit: store.Int64Ptr(r.TrafficLimit), DeviceLimit: store.Int64Ptr(r.DeviceLimit),
 		IPLimit: store.Int64Ptr(r.IpLimit), SpeedLimit: store.Int64Ptr(r.SpeedLimit), TermDays: store.Int64Ptr(r.TermDays), StartsOnConnect: store.BoolPtr(r.StartsOnConnect),
-		FolderID: store.Int64Ptr(r.FolderID), GroupID: store.Int64Ptr(r.GroupID), Tags: domain.DecodeTags(r.Tags), Note: r.Note,
+		FolderID: store.Int64Ptr(r.FolderID), GroupID: store.Int64Ptr(r.GroupID), Tags: model.DecodeTags(r.Tags), Note: r.Note,
 		NamePattern: r.NamePattern, UpdatedAt: store.Time(r.UpdatedAt)}
 }
 
@@ -196,6 +198,9 @@ func userTemplateNameTaken() error {
 }
 
 func (h *handlers) createUserTemplate(ctx context.Context, in *createUserTemplateInput) (*userTemplateOutput, error) {
+	if err := addonFieldsOnly(ctx, in.Body, addonTemplateFields); err != nil {
+		return nil, err
+	}
 	var r db.UserTemplate
 	err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
 		row, err := userTemplateRow(ctx, q, in.Body, 0)
@@ -217,6 +222,11 @@ func (h *handlers) createUserTemplate(ctx context.Context, in *createUserTemplat
 }
 
 func (h *handlers) updateUserTemplate(ctx context.Context, in *putUserTemplateInput) (*userTemplateOutput, error) {
+	if err := addonFieldsOnly(ctx, in.Body, addonTemplateFields); err != nil {
+		return nil, err
+	}
+	// An addon does not see the admin's note, so its body, which has none, leaves it as it is.
+	_, byAddon := v3auth.PrincipalOf(ctx)
 	var r db.UserTemplate
 	err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
 		if _, err := q.GetUserTemplate(ctx, in.ID); errors.Is(err, sql.ErrNoRows) {
@@ -230,7 +240,7 @@ func (h *handlers) updateUserTemplate(ctx context.Context, in *putUserTemplateIn
 		}
 		r, err = q.UpdateUserTemplate(ctx, db.UpdateUserTemplateParams{ID: in.ID, Name: row.Name, TariffID: row.TariffID, TrafficLimit: row.TrafficLimit,
 			DeviceLimit: row.DeviceLimit, IpLimit: row.IpLimit, SpeedLimit: row.SpeedLimit, TermDays: row.TermDays, StartsOnConnect: row.StartsOnConnect, FolderID: row.FolderID,
-			GroupID: row.GroupID, Tags: row.Tags, Note: row.Note, NamePattern: row.NamePattern, At: h.d.Now().Unix()})
+			GroupID: row.GroupID, Tags: row.Tags, Note: sql.NullString{String: row.Note, Valid: !byAddon}, NamePattern: row.NamePattern, At: h.d.Now().Unix()})
 		return err
 	})
 	if store.IsUnique(err) {
@@ -244,12 +254,8 @@ func (h *handlers) updateUserTemplate(ctx context.Context, in *putUserTemplateIn
 }
 
 func (h *handlers) deleteUserTemplate(ctx context.Context, in *userTemplateIDInput) (*struct{}, error) {
-	n, err := h.d.Store.Q.DeleteUserTemplate(ctx, in.ID)
-	if err != nil {
+	if err := h.changeRow(ctx, func(q *db.Queries) (int64, error) { return q.DeleteUserTemplate(ctx, in.ID) }); err != nil {
 		return nil, err
-	}
-	if n == 0 {
-		return nil, huma.Error404NotFound("not_found")
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "user_template.delete", "user_template", strconv.FormatInt(in.ID, 10), nil)
 	return nil, nil

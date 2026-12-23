@@ -94,6 +94,51 @@ func TestUserCreatedEvent(t *testing.T) {
 	}
 }
 
+// stateOf is what e keeps of its subscriber.
+func stateOf(t *testing.T, e db.AddonEvent) events.SubjectState {
+	t.Helper()
+	var state events.SubjectState
+	if err := json.Unmarshal([]byte(e.SubjectState.String), &state); err != nil {
+		t.Fatalf("event %d keeps %q: %v", e.ID, e.SubjectState.String, err)
+	}
+	return state
+}
+
+// The clients of a batch are told of in the folder and the group the batch puts them into: an
+// addon that sees one group's events gets no client of another.
+func TestABatchIsToldOfInItsPlace(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, users, _ := setup(t, &now)
+	ctx := context.Background()
+	tariffs, _ := st.Q.ListTariffs(ctx)
+	for _, query := range []string{
+		`INSERT INTO user_groups (id, name, created_at) VALUES (7, 'own', 1), (8, 'of the tariff', 1)`,
+		`INSERT INTO user_folders (id, name, created_at) VALUES (5, 'friends', 1)`,
+	} {
+		if _, err := st.DB.ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.DB.ExecContext(ctx, `INSERT INTO user_group_tariffs (tariff_id, group_id) VALUES ($1, 8)`, tariffs[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	group, folder := int64(7), int64(5)
+	made, err := users.CreateMany(ctx, []string{"a", "b"}, ClientSpec{TariffID: tariffs[1].ID, GroupID: &group, FolderID: &folder})
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs := feedOf(t, st)
+	if len(evs) != len(made) {
+		t.Fatalf("%d events of %d clients", len(evs), len(made))
+	}
+	for i, e := range evs {
+		kept := stateOf(t, e).Subscriptions
+		if e.UserID.Int64 != made[i].ID || len(kept) != 1 || kept[0].Group != group || kept[0].Folder != folder {
+			t.Errorf("client %d is told of as %+v", made[i].ID, kept)
+		}
+	}
+}
+
 // Devices taking and losing a place are told once each, in the transaction of the change, with
 // how they were unbound, and never with their id at the app.
 func TestDeviceEvents(t *testing.T) {

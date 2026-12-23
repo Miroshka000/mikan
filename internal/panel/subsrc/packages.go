@@ -3,7 +3,7 @@ package subsrc
 import (
 	"context"
 
-	"mikan/internal/panel/model"
+	"mikan/internal/panel/addons/account"
 )
 
 // shopPackage is a traffic package (GitHub issue #12) the Mini App offers for the
@@ -28,7 +28,8 @@ func (h *Handler) shopPackages(ctx context.Context, userID int64, lang string) (
 		return nil, err
 	}
 	for _, o := range offers {
-		out = append(out, shopPackage{ID: o.Package.ID, Name: o.Package.Name, Description: model.DescribePackage(model.TrafficPackage(o.Package), o.Pool, lang),
+		text := account.PackageText(o, lang)
+		out = append(out, shopPackage{ID: o.Package.ID, Name: text.Title, Description: text.Summary,
 			Pool: o.Pool, Stars: o.Stars, Rub: o.Rub})
 	}
 	return out, nil

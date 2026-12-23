@@ -1,0 +1,42 @@
+{
+  "_comment": "The addons of protocols 1 and 2 that mikan builds itself: they alone go over to v3 by themselves (spec §16.5, step 2). It is the one table for the panel (internal/panel/addons/v3migrate) and for the host, which hold their own to it and run its cases, so that the two cannot drift. official: id, which stays as the iid of the installation in v3; image, as state.json has it, without a tag or the digest; protocol; secrets, the keys of its v1 settings that hold a secret of the provider. cases: an entry of state.json by its id, source, image and protocol, and whether it is official: its source is empty, which is the catalog, and id, image and protocol are those of one line of the table. An entry without a protocol, 0 here, is from before protocol 2 and counts as 1.",
+  "official": [
+    {"id": "cardlink", "image": "ghcr.io/getmikan/adapter-cardlink", "protocol": 1, "secrets": ["api_token"]},
+    {"id": "cryptobot", "image": "ghcr.io/getmikan/adapter-cryptobot", "protocol": 1, "secrets": ["token"]},
+    {"id": "platega", "image": "ghcr.io/getmikan/adapter-platega", "protocol": 1, "secrets": ["secret"]},
+    {"id": "rollypay", "image": "ghcr.io/getmikan/adapter-rollypay", "protocol": 1, "secrets": ["api_key", "signing_secret"]},
+    {"id": "tribute", "image": "ghcr.io/getmikan/adapter-tribute", "protocol": 1, "secrets": ["api_key"]},
+    {"id": "yookassa", "image": "ghcr.io/getmikan/adapter-yookassa", "protocol": 1, "secrets": ["secret_key"]},
+    {"id": "telegram", "image": "ghcr.io/getmikan/tool-telegram", "protocol": 2, "secrets": []}
+  ],
+  "cases": [
+    {"name": "a payment adapter of the catalog", "id": "yookassa", "source": "", "image": "ghcr.io/getmikan/adapter-yookassa", "protocol": 1, "official": true},
+    {"name": "the bot of the catalog", "id": "telegram", "source": "", "image": "ghcr.io/getmikan/tool-telegram", "protocol": 2, "official": true},
+    {"name": "an adapter from before protocol 2", "id": "cryptobot", "source": "", "image": "ghcr.io/getmikan/adapter-cryptobot", "protocol": 0, "official": true},
+
+    {"name": "an image of the admin's under an official id", "id": "telegram", "source": "custom", "image": "ghcr.io/acme/shop-bot", "protocol": 2, "official": false},
+    {"name": "the official image, put in by the admin", "id": "telegram", "source": "custom", "image": "ghcr.io/getmikan/tool-telegram", "protocol": 2, "official": false},
+    {"name": "a process of the admin's under an official id", "id": "telegram", "source": "external", "image": "", "protocol": 2, "official": false},
+    {"name": "the catalog written out as a source", "id": "telegram", "source": "official", "image": "ghcr.io/getmikan/tool-telegram", "protocol": 2, "official": false},
+    {"name": "an image of the admin's without its source", "id": "yookassa", "source": "", "image": "ghcr.io/acme/adapter-yookassa", "protocol": 1, "official": false},
+
+    {"name": "the bot by protocol 1", "id": "telegram", "source": "", "image": "ghcr.io/getmikan/tool-telegram", "protocol": 1, "official": false},
+    {"name": "the bot without a protocol", "id": "telegram", "source": "", "image": "ghcr.io/getmikan/tool-telegram", "protocol": 0, "official": false},
+    {"name": "an adapter by protocol 2", "id": "yookassa", "source": "", "image": "ghcr.io/getmikan/adapter-yookassa", "protocol": 2, "official": false},
+    {"name": "an adapter by protocol 3", "id": "yookassa", "source": "", "image": "ghcr.io/getmikan/adapter-yookassa", "protocol": 3, "official": false},
+
+    {"name": "the image of another official addon", "id": "yookassa", "source": "", "image": "ghcr.io/getmikan/adapter-cryptobot", "protocol": 1, "official": false},
+    {"name": "an image named after the id", "id": "telegram", "source": "", "image": "ghcr.io/getmikan/telegram", "protocol": 2, "official": false},
+    {"name": "another registry", "id": "yookassa", "source": "", "image": "docker.io/getmikan/adapter-yookassa", "protocol": 1, "official": false},
+    {"name": "a path that leads elsewhere", "id": "yookassa", "source": "", "image": "ghcr.io/getmikan/adapter-yookassa/../adapter-x", "protocol": 1, "official": false},
+    {"name": "an image that begins the same", "id": "yookassa", "source": "", "image": "ghcr.io/getmikan/adapter-yookassa-test", "protocol": 1, "official": false},
+    {"name": "an image with a tag", "id": "yookassa", "source": "", "image": "ghcr.io/getmikan/adapter-yookassa:latest", "protocol": 1, "official": false},
+    {"name": "an image with its digest", "id": "yookassa", "source": "", "image": "ghcr.io/getmikan/adapter-yookassa@sha256:4b1d2c3e5f60718293a4b5c6d7e8f9000112233445566778899aabbccddeeff0", "protocol": 1, "official": false},
+    {"name": "an image in other letters", "id": "yookassa", "source": "", "image": "ghcr.io/getmikan/Adapter-Yookassa", "protocol": 1, "official": false},
+    {"name": "no image", "id": "yookassa", "source": "", "image": "", "protocol": 1, "official": false},
+
+    {"name": "an id in other letters", "id": "YooKassa", "source": "", "image": "ghcr.io/getmikan/adapter-yookassa", "protocol": 1, "official": false},
+    {"name": "an official id that is not of the seven", "id": "stripe", "source": "", "image": "ghcr.io/getmikan/adapter-stripe", "protocol": 1, "official": false},
+    {"name": "nothing", "id": "", "source": "", "image": "", "protocol": 0, "official": false}
+  ]
+}

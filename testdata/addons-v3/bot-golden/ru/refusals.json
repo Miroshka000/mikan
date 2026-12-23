@@ -1,0 +1,1591 @@
+{
+  "about": "What the panel refuses at the last moment, told in the bot's words",
+  "steps": [
+    {
+      "name": "a stranger",
+      "given": {
+        "billing": {
+          "trial_tariff_id": 1,
+          "trial_stars": 5,
+          "free_tariff_id": 5,
+          "balance": {"enabled": true}
+        }
+      },
+      "in": {"from": "guest", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Это бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "tr", "text": "🎁 Попробовать за ⭐ 5"}
+            ],
+            [
+              {"callback_data": "fp", "text": "🎁 Бесплатный тариф"}
+            ],
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Баланс: 0 ₽"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a subscriber",
+      "in": {"from": "anna", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Работает\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📱 Устройства: 3 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {"callback_data": "fp", "text": "🎁 Бесплатный тариф"}
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Баланс: 0 ₽"}
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: free_active",
+      "given": {
+        "refuse": {"Shop.Invoice": "free_active"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: free_channel",
+      "given": {
+        "refuse": {"Shop.Invoice": "free_channel"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: free_off",
+      "given": {
+        "refuse": {"Shop.Invoice": "free_off"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: not_for_sale",
+      "given": {
+        "refuse": {"Shop.Invoice": "not_for_sale"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Этот тариф больше не продаётся.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: not_yours",
+      "given": {
+        "refuse": {"Shop.Invoice": "not_yours"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Подписка не найдена.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: too_many",
+      "given": {
+        "refuse": {"Shop.Invoice": "too_many"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Слишком много счетов подряд. Попробуйте через час.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: too_many_subs",
+      "given": {
+        "refuse": {"Shop.Invoice": "too_many_subs"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "К одному аккаунту можно подключить не больше 5 подписок.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: trial_off",
+      "given": {
+        "refuse": {"Shop.Invoice": "trial_off"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Пробный период сейчас недоступен.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: trial_used",
+      "given": {
+        "refuse": {"Shop.Invoice": "trial_used"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Пробный период даётся один раз, и только тем, у кого ещё не было подписки.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: balance_off",
+      "given": {
+        "refuse": {"Shop.Invoice": "balance_off"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Баланс сейчас недоступен.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: balance_low",
+      "given": {
+        "refuse": {"Shop.Invoice": "balance_low"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "На балансе не хватает денег. Пополните его в меню «💰 Баланс».",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: topup_amount",
+      "given": {
+        "refuse": {"Shop.Invoice": "topup_amount"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: topup_many",
+      "given": {
+        "refuse": {"Shop.Invoice": "topup_many"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: topup_none",
+      "given": {
+        "refuse": {"Shop.Invoice": "topup_none"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: new_off",
+      "given": {
+        "refuse": {"Shop.Invoice": "new_off"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Этот тариф больше не продаётся.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: trial_paid",
+      "given": {
+        "refuse": {"Shop.Invoice": "trial_paid"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: devices_unlimited",
+      "given": {
+        "refuse": {"Shop.Invoice": "devices_unlimited"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: devices_max",
+      "given": {
+        "refuse": {"Shop.Invoice": "devices_max"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: topup_gone",
+      "given": {
+        "refuse": {"Shop.Invoice": "topup_gone"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: topup_currency",
+      "given": {
+        "refuse": {"Shop.Invoice": "topup_currency"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: provider_off",
+      "given": {
+        "refuse": {"Shop.Invoice": "provider_off"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: promo_unavailable",
+      "given": {
+        "refuse": {"Shop.Invoice": "promo_unavailable"}
+      },
+      "in": {"from": "guest", "press": "pn:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "tn:2.30", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: not_for_sale",
+      "given": {
+        "refuse": {"Shop.Invoice": "not_for_sale"}
+      },
+      "in": {"from": "anna", "press": "py:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Этот тариф больше не продаётся.",
+          "keyboard": [
+            [
+              {"callback_data": "t:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: not_yours",
+      "given": {
+        "refuse": {"Shop.Invoice": "not_yours"}
+      },
+      "in": {"from": "anna", "press": "py:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Подписка не найдена.",
+          "keyboard": [
+            [
+              {"callback_data": "t:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: too_many",
+      "given": {
+        "refuse": {"Shop.Invoice": "too_many"}
+      },
+      "in": {"from": "anna", "press": "py:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Слишком много счетов подряд. Попробуйте через час.",
+          "keyboard": [
+            [
+              {"callback_data": "t:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: balance_low",
+      "given": {
+        "refuse": {"Shop.Invoice": "balance_low"}
+      },
+      "in": {"from": "anna", "press": "py:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "На балансе не хватает денег. Пополните его в меню «💰 Баланс».",
+          "keyboard": [
+            [
+              {"callback_data": "t:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: provider_off",
+      "given": {
+        "refuse": {"Shop.Invoice": "provider_off"}
+      },
+      "in": {"from": "anna", "press": "py:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "t:2.30", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Invoice: error",
+      "given": {
+        "refuse": {"Shop.Invoice": "error"}
+      },
+      "in": {"from": "anna", "press": "py:2.30:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "t:2.30", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "Shop.PackageInvoice: not_for_sale",
+      "given": {
+        "refuse": {"Shop.PackageInvoice": "not_for_sale"}
+      },
+      "in": {"from": "anna", "press": "xp:1:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Этот пакет больше не продаётся.",
+          "keyboard": [
+            [
+              {"callback_data": "xk:1", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.PackageInvoice: not_yours",
+      "given": {
+        "refuse": {"Shop.PackageInvoice": "not_yours"}
+      },
+      "in": {"from": "anna", "press": "xp:1:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Подписка не найдена.",
+          "keyboard": [
+            [
+              {"callback_data": "xk:1", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.PackageInvoice: too_many",
+      "given": {
+        "refuse": {"Shop.PackageInvoice": "too_many"}
+      },
+      "in": {"from": "anna", "press": "xp:1:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Слишком много счетов подряд. Попробуйте через час.",
+          "keyboard": [
+            [
+              {"callback_data": "xk:1", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.PackageInvoice: balance_low",
+      "given": {
+        "refuse": {"Shop.PackageInvoice": "balance_low"}
+      },
+      "in": {"from": "anna", "press": "xp:1:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "На балансе не хватает денег. Пополните его в меню «💰 Баланс».",
+          "keyboard": [
+            [
+              {"callback_data": "xk:1", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.PackageInvoice: provider_off",
+      "given": {
+        "refuse": {"Shop.PackageInvoice": "provider_off"}
+      },
+      "in": {"from": "anna", "press": "xp:1:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "xk:1", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.PackageInvoice: error",
+      "given": {
+        "refuse": {"Shop.PackageInvoice": "error"}
+      },
+      "in": {"from": "anna", "press": "xp:1:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "xk:1", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "Shop.DeviceInvoice: not_for_sale",
+      "given": {
+        "refuse": {"Shop.DeviceInvoice": "not_for_sale"}
+      },
+      "in": {"from": "anna", "press": "ep:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Докупить устройство сейчас нельзя.",
+          "keyboard": [
+            [
+              {"callback_data": "e", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.DeviceInvoice: devices_max",
+      "given": {
+        "refuse": {"Shop.DeviceInvoice": "devices_max"}
+      },
+      "in": {"from": "anna", "press": "ep:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "e", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.DeviceInvoice: devices_unlimited",
+      "given": {
+        "refuse": {"Shop.DeviceInvoice": "devices_unlimited"}
+      },
+      "in": {"from": "anna", "press": "ep:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "e", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "Shop.DeviceInvoice: not_yours",
+      "given": {
+        "refuse": {"Shop.DeviceInvoice": "not_yours"}
+      },
+      "in": {"from": "anna", "press": "ep:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Подписка не найдена.",
+          "keyboard": [
+            [
+              {"callback_data": "e", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.DeviceInvoice: too_many",
+      "given": {
+        "refuse": {"Shop.DeviceInvoice": "too_many"}
+      },
+      "in": {"from": "anna", "press": "ep:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Слишком много счетов подряд. Попробуйте через час.",
+          "keyboard": [
+            [
+              {"callback_data": "e", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.DeviceInvoice: provider_off",
+      "given": {
+        "refuse": {"Shop.DeviceInvoice": "provider_off"}
+      },
+      "in": {"from": "anna", "press": "ep:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "e", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.DeviceInvoice: error",
+      "given": {
+        "refuse": {"Shop.DeviceInvoice": "error"}
+      },
+      "in": {"from": "anna", "press": "ep:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "e", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "Shop.TrialInvoice: trial_used",
+      "given": {
+        "refuse": {"Shop.TrialInvoice": "trial_used"}
+      },
+      "in": {"from": "guest", "press": "tp:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Пробный период даётся один раз, и только тем, у кого ещё не было подписки.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.TrialInvoice: trial_off",
+      "given": {
+        "refuse": {"Shop.TrialInvoice": "trial_off"}
+      },
+      "in": {"from": "guest", "press": "tp:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Пробный период сейчас недоступен.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.TrialInvoice: too_many",
+      "given": {
+        "refuse": {"Shop.TrialInvoice": "too_many"}
+      },
+      "in": {"from": "guest", "press": "tp:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Слишком много счетов подряд. Попробуйте через час.",
+          "keyboard": [
+            [
+              {"callback_data": "tr", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.TrialInvoice: provider_off",
+      "given": {
+        "refuse": {"Shop.TrialInvoice": "provider_off"}
+      },
+      "in": {"from": "guest", "press": "tp:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "tr", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.TrialInvoice: error",
+      "given": {
+        "refuse": {"Shop.TrialInvoice": "error"}
+      },
+      "in": {"from": "guest", "press": "tp:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "tr", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "Shop.FreePlan: free_off",
+      "given": {
+        "refuse": {"Shop.FreePlan": "free_off"}
+      },
+      "in": {"from": "guest", "press": "fp", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Бесплатный тариф сейчас недоступен.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.FreePlan: free_active",
+      "given": {
+        "refuse": {"Shop.FreePlan": "free_active"}
+      },
+      "in": {"from": "guest", "press": "fp", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Бесплатная подписка у вас уже есть. Новую можно взять, когда она закончится.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.FreePlan: free_channel",
+      "given": {
+        "refuse": {"Shop.FreePlan": "free_channel"}
+      },
+      "in": {"from": "guest", "press": "fp", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Бесплатный тариф для подписчиков нашего канала. Подпишитесь и нажмите «Проверить».",
+          "keyboard": [
+            [
+              {"callback_data": "fp", "text": "✅ Проверить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.FreePlan: too_many_subs",
+      "given": {
+        "refuse": {"Shop.FreePlan": "too_many_subs"}
+      },
+      "in": {"from": "guest", "press": "fp"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "К одному аккаунту можно подключить не больше 5 подписок.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.FreePlan: error",
+      "given": {
+        "refuse": {"Shop.FreePlan": "error"}
+      },
+      "in": {"from": "guest", "press": "fp", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Не получилось выдать бесплатный тариф. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.StartTopup: balance_off",
+      "given": {
+        "refuse": {"Shop.StartTopup": "balance_off"}
+      },
+      "in": {"from": "guest", "press": "bt", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Баланс сейчас недоступен.\n\n<b>💰 На балансе 0 ₽</b>\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.StartTopup: topup_many",
+      "given": {
+        "refuse": {"Shop.StartTopup": "topup_many"}
+      },
+      "in": {"from": "guest", "press": "bt"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Уже есть заявки на проверке. Дождитесь ответа.\n\n<b>💰 На балансе 0 ₽</b>\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.StartTopup: error",
+      "given": {
+        "refuse": {"Shop.StartTopup": "error"}
+      },
+      "in": {"from": "guest", "press": "bt"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.\n\n<b>💰 На балансе 0 ₽</b>\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.PackageOffers: error",
+      "given": {
+        "refuse": {"Shop.PackageOffers": "error"}
+      },
+      "in": {"from": "anna", "press": "xk:1", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.Offers: error",
+      "given": {
+        "refuse": {"Shop.Offers": "error"}
+      },
+      "in": {"from": "anna", "press": "r", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Продление подписки «Anna»: выберите тариф</b>\n\n• <b>Standard</b> — 30 дн. – 365 дн. · 150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n• <b>Unlimited &lt;online&gt;</b> — 30 дн. · трафик без лимита · устройств одновременно: 5 · до 100 Мбит/с\n   Premium &amp; fast: без лимита\n   WL: входит\n• <b>By the calendar</b> — 1 мес. – бессрочно · 1,5 ГБ · устройств: 1\n   Premium &amp; fast: входит\n   WL: входит",
+          "keyboard": [
+            [
+              {"callback_data": "t:2", "text": "Standard · от 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:3", "text": "Unlimited <online> · 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "t:4", "text": "By the calendar · от 99 ₽"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a top-up",
+      "in": {"from": "guest", "press": "bt"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Пополнение баланса</b>\n\nВыберите сумму или напишите её сообщением, например 750.\nСумма от 100 ₽ до 5000 ₽.",
+          "keyboard": [
+            [
+              {"callback_data": "ba:10000", "text": "100 ₽"},
+              {"callback_data": "ba:30000", "text": "300 ₽"},
+              {"callback_data": "ba:50000", "text": "500 ₽"},
+              {"callback_data": "ba:100000", "text": "1000 ₽"}
+            ],
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.SetTopupAmount: topup_none",
+      "given": {
+        "refuse": {"Shop.SetTopupAmount": "topup_none"}
+      },
+      "in": {"from": "guest", "press": "ba:30000"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Заявка не найдена, начните пополнение заново.\n\n<b>Пополнение баланса</b>\n\nВыберите сумму или напишите её сообщением, например 750.\nСумма от 100 ₽ до 5000 ₽.",
+          "keyboard": [
+            [
+              {"callback_data": "ba:10000", "text": "100 ₽"},
+              {"callback_data": "ba:30000", "text": "300 ₽"},
+              {"callback_data": "ba:50000", "text": "500 ₽"},
+              {"callback_data": "ba:100000", "text": "1000 ₽"}
+            ],
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.SetTopupAmount: topup_amount",
+      "given": {
+        "refuse": {"Shop.SetTopupAmount": "topup_amount"}
+      },
+      "in": {"from": "guest", "press": "ba:30000"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Такую сумму не принять: проверьте границы.\n\n<b>Пополнение баланса</b>\n\nВыберите сумму или напишите её сообщением, например 750.\nСумма от 100 ₽ до 5000 ₽.",
+          "keyboard": [
+            [
+              {"callback_data": "ba:10000", "text": "100 ₽"},
+              {"callback_data": "ba:30000", "text": "300 ₽"},
+              {"callback_data": "ba:50000", "text": "500 ₽"},
+              {"callback_data": "ba:100000", "text": "1000 ₽"}
+            ],
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.SetTopupAmount: balance_off",
+      "given": {
+        "refuse": {"Shop.SetTopupAmount": "balance_off"}
+      },
+      "in": {"from": "guest", "press": "ba:30000"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Баланс сейчас недоступен.\n\n<b>Пополнение баланса</b>\n\nВыберите сумму или напишите её сообщением, например 750.\nСумма от 100 ₽ до 5000 ₽.",
+          "keyboard": [
+            [
+              {"callback_data": "ba:10000", "text": "100 ₽"},
+              {"callback_data": "ba:30000", "text": "300 ₽"},
+              {"callback_data": "ba:50000", "text": "500 ₽"},
+              {"callback_data": "ba:100000", "text": "1000 ₽"}
+            ],
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.SetTopupAmount: error",
+      "given": {
+        "refuse": {"Shop.SetTopupAmount": "error"}
+      },
+      "in": {"from": "guest", "press": "ba:30000"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.\n\n<b>Пополнение баланса</b>\n\nВыберите сумму или напишите её сообщением, например 750.\nСумма от 100 ₽ до 5000 ₽.",
+          "keyboard": [
+            [
+              {"callback_data": "ba:10000", "text": "100 ₽"},
+              {"callback_data": "ba:30000", "text": "300 ₽"},
+              {"callback_data": "ba:50000", "text": "500 ₽"},
+              {"callback_data": "ba:100000", "text": "1000 ₽"}
+            ],
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "its amount",
+      "in": {"from": "guest", "press": "ba:30000"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Переведите 300 ₽</b>\n\nCard 0000 0000 0000 0000 &lt;Example Bank&gt;\n\nЗатем пришлите сюда скриншот перевода одной картинкой.",
+          "keyboard": [
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.SubmitTopup: topup_none",
+      "given": {
+        "refuse": {"Shop.SubmitTopup": "topup_none"}
+      },
+      "in": {"from": "guest", "photo": true},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Заявка не найдена, начните пополнение заново.\n\n<b>💰 На балансе 0 ₽</b>\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.SubmitTopup: topup_many",
+      "given": {
+        "refuse": {"Shop.SubmitTopup": "topup_many"}
+      },
+      "in": {"from": "guest", "photo": true},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Уже есть заявки на проверке. Дождитесь ответа.\n\n<b>💰 На балансе 0 ₽</b>\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shop.SubmitTopup: error",
+      "given": {
+        "refuse": {"Shop.SubmitTopup": "error"}
+      },
+      "in": {"from": "guest", "photo": true},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.\n\n<b>💰 На балансе 0 ₽</b>\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "UserOfCode: link_invalid",
+      "given": {
+        "refuse": {"UserOfCode": "link_invalid"}
+      },
+      "in": {"from": "guest", "text": "/start code"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Ссылка не подошла. Откройте страницу подписки и нажмите «Открыть в Telegram».\n\nЭто бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "tr", "text": "🎁 Попробовать за ⭐ 5"}
+            ],
+            [
+              {"callback_data": "fp", "text": "🎁 Бесплатный тариф"}
+            ],
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Баланс: 0 ₽"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "UserOfCode: link_expired",
+      "given": {
+        "refuse": {"UserOfCode": "link_expired"}
+      },
+      "in": {"from": "guest", "text": "/start code"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Ссылка устарела. Обновите страницу подписки и нажмите «Открыть в Telegram» ещё раз.\n\nЭто бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "tr", "text": "🎁 Попробовать за ⭐ 5"}
+            ],
+            [
+              {"callback_data": "fp", "text": "🎁 Бесплатный тариф"}
+            ],
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Баланс: 0 ₽"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

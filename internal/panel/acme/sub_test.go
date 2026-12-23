@@ -32,7 +32,7 @@ func TestSubDomainCertificate(t *testing.T) {
 	}
 	dir := t.TempDir()
 	holder := &tlscert.Holder{}
-	m := NewSub(dir, holder, set, acmechallenge.New("127.0.0.1:0"), slog.New(slog.NewTextHandler(io.Discard, nil)), time.Now)
+	m := NewExtra(dir, SubDomain, holder, set, acmechallenge.New("127.0.0.1:0"), slog.New(slog.NewTextHandler(io.Discard, nil)), time.Now)
 	m.Load(ctx)
 	if s := m.Status(); s.Kind != "off" {
 		t.Fatalf("no domain: %+v", s)
@@ -87,7 +87,7 @@ func TestExternalSubHasNoACMEIdentifier(t *testing.T) {
 	if err := settings.Set(ctx, set, settings.KeySubExternal, true); err != nil {
 		t.Fatal(err)
 	}
-	m := NewSub(t.TempDir(), &tlscert.Holder{}, set, acmechallenge.New("127.0.0.1:0"), slog.New(slog.DiscardHandler), time.Now)
+	m := NewExtra(t.TempDir(), SubDomain, &tlscert.Holder{}, set, acmechallenge.New("127.0.0.1:0"), slog.New(slog.DiscardHandler), time.Now)
 	if name, err := m.identifier(ctx); err != nil || name != "" {
 		t.Fatalf("external ACME identifier=%q err=%v", name, err)
 	}

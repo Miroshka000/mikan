@@ -5,12 +5,12 @@ description: 'The order of a move from Marzban, PasarGuard, Remnawave or 3x-ui: 
 
 import { Steps } from '@astrojs/starlight/components';
 
-A move from another panel is an installation, an import of the users and a switch of the old domain. Each step has its own page; this one is about their order and what goes between them.
+Users move to mikan together with their subscription links: once the old domain points to mikan, the old links open in it, and almost nobody has to add the subscription again. "Check" shows beforehand who comes over without the old link; see [Old subscription links](/mikan/en/operations/import/#old-subscription-links). Each step has its own page; this one is about their order and what goes between them. At the end: how to move mikan itself to another server.
 
 ## Where to install
 
 - **On a new server.** The old panel keeps working until you have checked everything, and clients notice nothing until the domain is switched.
-- **On the old panel's server.** The installer does not stop on busy ports: the protocols on them get other free ports, see [Installation](/mikan/en/start/install/#what-the-installer-asks). The mikan panel runs in the server's own network, so the import reaches the old panel at its usual address. If it serves plain http on its port, `http://127.0.0.1:PORT` works (for 3x-ui, with its secret path): plain `http://` is allowed only to this server and the local network. If it serves https itself (Marzban with `UVICORN_SSL_*`, 3x-ui with a certificate), give the address you open it at in the browser, `https://domain:port`. The steps go a little differently on the same server, see [below](#on-the-same-server).
+- **On the old panel's server.** The installer does not stop on busy ports: the protocols on them get other free ports, see [Installation](/mikan/en/start/install/#what-the-installer-asks). The mikan panel runs in the server's own network, so the import reaches the old panel at its usual address. If it serves plain http on its port, `http://127.0.0.1:PORT` works; for 3x-ui, add its secret path. Plain `http://` is allowed only to this server and the local network. If it serves https itself (Marzban with `UVICORN_SSL_*`, 3x-ui with a certificate), give the address you open it at in the browser, `https://domain:port`. The steps go a little differently on the same server, see [below](#on-the-same-server).
 
 The old panel's node servers become mikan nodes like any other: the command with a key from the **Servers** page, see [Nodes](/mikan/en/nodes/nodes/).
 

@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/tgate"
-	"mikan/internal/panel/tgbot"
 )
 
 const tgToken = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw0"
@@ -80,8 +80,8 @@ func TestTelegramOverHTTP(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &v) != nil || !v.TokenSet || v.TokenHint != "123456789" || strings.Contains(string(body), "AAHdqTc") {
 		t.Fatalf("the token never leaves the panel: %d %s", resp.StatusCode, body)
 	}
-	cfg := tgbot.Default("ru")
-	cfg.Buttons = append(cfg.Buttons, tgbot.MenuButton{Action: "url", Label: "Канал", URL: "javascript:alert(1)", On: true})
+	cfg := bottext.Default("ru")
+	cfg.Buttons = append(cfg.Buttons, bottext.MenuButton{Action: "url", Label: "Канал", URL: "javascript:alert(1)", On: true})
 	if resp, body := h.do(http.MethodPatch, api, map[string]any{"config": cfg}, csrf); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(body), "tg_button_url") {
 		t.Fatalf("a script link in the menu: %d %s", resp.StatusCode, body)
 	}

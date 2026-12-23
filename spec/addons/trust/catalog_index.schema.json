@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://getmikan.dev/spec/addons/3/trust/catalog_index.schema.json",
+  "title": "Mikan catalog root v3",
+  "description": "index.v3.json of the catalog (§2.4): signed with the catalog key in the context \"mikan catalog index v3\\n\", at most 1 MiB, expires at most 180 days ahead (trust.yaml). Parsed strictly: unknown fields, repeated keys and text after the JSON are refused.",
+  "$comment": "Rules the panel and the host check in code: seq never goes back, nor below the root a release of mikan was built with, and an equal seq comes only with the same bytes; a ref or an iid that comes twice in addons refuses the whole root, so no reader picks one of the two; every time in it is one the calendar has, so 31 November refuses the whole root; doc is addon.<ns>.<name>.json of the entry's ref; a ref that drops out of a fresh verified root is revoked (§2.7), with the reason of revoked_refs when it is there. Past its expires the root suspends nothing that runs, and what it revoked stays closed to an install, an update, a rollback and a rotation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "seq", "expires", "timestamp_keys", "addons"],
+  "properties": {
+    "format": {"const": 3},
+    "seq": {"$ref": "#/$defs/seq"},
+    "expires": {"$ref": "#/$defs/time"},
+    "timestamp_keys": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/key"},
+      "description": "the online keys that may sign timestamp.v3.json; a new root changes them without a release of mikan"
+    },
+    "addons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ref", "iid", "tier", "doc", "doc_sha256", "summary"],
+        "properties": {
+          "ref": {"type": "string", "pattern": "^getmikan/[a-z][a-z0-9-]{1,31}$", "description": "the catalog holds the addons of getmikan alone (§2.1)"},
+          "iid": {"$ref": "#/$defs/iid", "description": "the installation id an official addon always gets"},
+          "tier": {"const": "official"},
+          "doc": {"$ref": "#/$defs/docName"},
+          "doc_sha256": {"$ref": "#/$defs/sha256hex"},
+          "summary": {"$ref": "#/$defs/summary"}
+        }
+      }
+    },
+    "revoked_keys": {"type": "array", "items": {"$ref": "#/$defs/revokedKey"}},
+    "revoked_refs": {"type": "array", "items": {"$ref": "#/$defs/revokedRef"}}
+  },
+
+  "$defs": {
+    "seq": {"type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "grows with every publication of the document; the highest seen is kept"},
+    "time": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$", "description": "RFC 3339 in UTC, whole seconds"},
+    "key": {"type": "string", "pattern": "^ed25519:MCowBQYDK2VwAyEA[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$", "description": "ed25519: and base64 of the 44-byte SubjectPublicKeyInfo DER"},
+    "fingerprint": {"type": "string", "pattern": "^SHA256:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]$", "description": "SHA256: and base64 without padding of sha256 over the 32 raw key bytes"},
+    "sha256hex": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "ref": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,38}/[a-z][a-z0-9-]{1,31}$", "description": "<ns>/<name> (§2.1)"},
+    "iid": {"type": "string", "pattern": "^[a-z0-9-]{1,32}$"},
+    "docName": {"type": "string", "pattern": "^addon\\.[a-z0-9][a-z0-9-]{1,38}\\.[a-z][a-z0-9-]{1,31}\\.json$", "description": "addon.<ns>.<name>.json, relative to the root's address"},
+    "reason": {"type": "string", "minLength": 1, "maxLength": 500},
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
+      "maxLength": 64
+    },
+    "lang": {"type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$"},
+    "i18n": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 32,
+      "propertyNames": {"$ref": "#/$defs/lang"},
+      "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 2000}
+    },
+    "i18nRequired": {
+      "$comment": "by language, at least ru or en (§3.2)",
+      "allOf": [{"$ref": "#/$defs/i18n"}],
+      "anyOf": [{"required": ["ru"]}, {"required": ["en"]}]
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description", "version"],
+      "properties": {
+        "name": {"$ref": "#/$defs/i18nRequired"},
+        "description": {"$ref": "#/$defs/i18nRequired"},
+        "version": {"$ref": "#/$defs/semver"}
+      },
+      "description": "what a list of addons shows without reading the docs: the name and description of the latest version"
+    },
+    "revokedKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fp", "reason", "at"],
+      "properties": {"fp": {"$ref": "#/$defs/fingerprint"}, "reason": {"$ref": "#/$defs/reason"}, "at": {"$ref": "#/$defs/time"}}
+    },
+    "revokedRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "reason", "at"],
+      "properties": {"ref": {"$ref": "#/$defs/ref"}, "reason": {"$ref": "#/$defs/reason"}, "at": {"$ref": "#/$defs/time"}},
+      "description": "a whole addon revoked: installations are suspended with reason revoked"
+    }
+  },
+
+  "examples": [
+    {
+      "format": 3,
+      "seq": 412,
+      "expires": "2027-06-01T00:00:00Z",
+      "timestamp_keys": ["ed25519:MCowBQYDK2VwAyEAdgXKFkb0zJ/FQOy8knhcaMwjIQrbGff3rWFQYYY6LGU="],
+      "addons": [
+        {"ref": "getmikan/telegram", "iid": "telegram", "tier": "official",
+         "doc": "addon.getmikan.telegram.json", "doc_sha256": "167160d9758ed2717517d54a8fadb4012e4ddabe8f54fd10b45f16ff394126ad",
+         "summary": {"name": {"ru": "Бот Telegram", "en": "Telegram bot"},
+                     "description": {"ru": "Бот сервиса", "en": "The service bot"}, "version": "3.0.2"}}
+      ],
+      "revoked_keys": [{"fp": "SHA256:pCWazPnpRTXC6Djw7QrajE4Q38jNDDNN7nWBeXQyRKw", "reason": "key leaked", "at": "2027-01-10T00:00:00Z"}],
+      "revoked_refs": [{"ref": "getmikan/rollypay", "reason": "the provider closed", "at": "2027-02-01T00:00:00Z"}]
+    }
+  ]
+}

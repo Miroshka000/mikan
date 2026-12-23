@@ -125,6 +125,11 @@ func (s *Users) removeInactive(ctx context.Context, rules RemovalRules, now time
 		if u.Keep != "" {
 			return nil
 		}
+		// Read before the deletion: the event tells what the subscription was.
+		subject, err := feed.SubjectOf(ctx, q, now, u.ID, u.TgID)
+		if err != nil {
+			return err
+		}
 		if err := deleteUsers(ctx, q, []int64{u.ID}, now.Unix()); err != nil {
 			return err
 		}
@@ -138,7 +143,7 @@ func (s *Users) removeInactive(ctx context.Context, rules RemovalRules, now time
 			return err
 		}
 		removed = true
-		return feed.Emit(ctx, q, now, events.UserRemoved, u.ID, u.TgID,
+		return subject.Emit(ctx, q, now, events.UserRemoved,
 			events.Removed{By: events.RemovedInactive, ExpiredAt: u.ExpiresAt.Unix(), OnlineAt: u.OnlineAt.Int64, Days: rules.Days}, "")
 	})
 	return removed, err

@@ -228,5 +228,10 @@ func (b *Balancer) SetNode(ctx context.Context, id int64, group string, capacity
 func (b *Balancer) Redistribute(ctx context.Context, group string) (int64, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.st.Q.ClearGroupAssignments(ctx, group)
+	var n int64
+	err := b.st.TxRC(ctx, func(q *db.Queries) (err error) {
+		n, err = q.ClearGroupAssignments(ctx, group)
+		return err
+	})
+	return n, err
 }

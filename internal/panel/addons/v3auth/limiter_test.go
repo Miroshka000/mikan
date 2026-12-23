@@ -38,6 +38,59 @@ func TestLimiterCountsByInstallationAndSecond(t *testing.T) {
 	}
 }
 
+// The calls from 127.0.0.1 are counted together before anybody knows whose each is: as many a second
+// as the processes there may make, and one's share while the host tells of none.
+func TestLimiterCountsTheLocalCallsTogether(t *testing.T) {
+	now := time.Unix(1_800_000_000, 250_000_000)
+	for externals, want := range map[int]int{0: 20, 1: 20, 3: 60} {
+		l := NewLimiter()
+		for i := range want {
+			if limit, _ := l.AllowLocal(externals, false, now); limit != "" {
+				t.Fatalf("%d externals: call %d refused by %s", externals, i, limit)
+			}
+		}
+		if limit, wait := l.AllowLocal(externals, false, now); limit != budgetRPS || wait != 750*time.Millisecond {
+			t.Errorf("%d externals: call %d: %q, wait %v", externals, want+1, limit, wait)
+		}
+		if limit, _ := l.AllowLocal(externals, false, now.Add(time.Second)); limit != "" {
+			t.Errorf("%d externals: the next second is still refused", externals)
+		}
+	}
+}
+
+// What an update gave the bot's holder leaves its rate alone, and all its calls together keep to the 200
+// of a second (§8.2).
+func TestLimiterOfTheHolder(t *testing.T) {
+	l := NewLimiter()
+	now := time.Unix(1_800_000_000, 0)
+	for range 20 {
+		if limit, _ := l.Allow("a", 1, false, now); limit != "" {
+			t.Fatal("refused within the rate")
+		}
+	}
+	for i := range 180 {
+		if limit, _ := l.AllowHolder("a", 1, now); limit != "" {
+			t.Fatalf("a given call %d is refused", i)
+		}
+	}
+	if limit, wait := l.AllowHolder("a", 1, now); limit != budgetRPS || wait != time.Second {
+		t.Errorf("the 201st call: %q, wait %v", limit, wait)
+	}
+	next := now.Add(time.Second)
+	for range 200 {
+		l.AllowHolder("a", 1, next)
+	}
+	if limit, _ := l.AllowUngiven("a", 1, next); limit != "" {
+		t.Error("the call let in before counts twice against the 200")
+	}
+	if limit, _ := l.Allow("a", 1, false, next); limit != budgetRPS {
+		t.Error("a call of the API passes the 200")
+	}
+	if limit, _ := l.AllowLocal(1, true, now); limit != "" {
+		t.Error("a local holder is refused")
+	}
+}
+
 func TestLimiterSessionsPerMinute(t *testing.T) {
 	l := NewLimiter()
 	now := time.Unix(1_800_000_030, 0)

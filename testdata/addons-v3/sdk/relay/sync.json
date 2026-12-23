@@ -1,0 +1,23 @@
+{"cases": [
+  {"name": "the answer of the application is the answer to the item, and without its handler the default is",
+   "session": {"inbox": {"lanes": ["control"], "max_wait_ms": 25000}},
+   "handlers": {"check": [{"calls": [{"op": {"id": "fetch-addon-net", "method": "POST", "path": "/api/v1/addon/net/fetch"}, "body": {"url": "https://api.acme.dev/"}}], "http": {"want": {"method": "POST", "path": "/mikan/v3/check", "headers": {"Mikan-Item": "item:it_1", "Mikan-Lane": "control", "Mikan-Lease": "l_1", "Mikan-Deadline": "9500"}, "body": {"id": "it_1", "ctx": {"draft": true}, "body": {}}}, "status": 200, "body": {"status": "warn", "problems": []}}}], "configure": [{"http": {"status": 404}}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_1", "lease": "l_1", "lane": "control", "kind": "check", "deadline_ms": 10000, "ctx": {"draft": true}, "body": {}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/net/fetch", "headers": {"Mikan-Item": "it_1", "Idempotency-Key": null}}, "reply": {"body": {"status": 200}}},
+     {"id": "a1", "expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true, "result": {"status": "warn", "problems": []}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_2", "lease": "l_2", "lane": "control", "kind": "configure", "deadline_ms": 10000, "body": {"settings": {"bonus_days": 7}}}]}}, "after": "a1"},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_2", "body": {"ok": true, "result": {"ok": true}}}, "reply": {"status": 204}}],
+   "want": {"handled": {"check": 1, "configure": 1}}},
+  {"name": "a page calls the application by its own paths and cannot make it an item",
+   "session": {"inbox": {"lanes": ["interactive"], "max_wait_ms": 25000}},
+   "handlers": {"ui.rpc": [{"http": {"want": {"method": "GET", "path": "/orders?day=1", "headers": {"Mikan-Item": "item:it_1", "Mikan-Lane": "interactive", "Mikan-Page": "stats", "Mikan-Role": "support"}}, "status": 200, "body": {"orders": []}}}, {"http": {"want": {"method": "POST", "path": "/summary", "body": {"day": 1}}, "status": 404, "body": {"code": "no_orders"}}}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["interactive"]}}, "reply": {"body": {"items": [{"id": "it_1", "lease": "l_1", "lane": "interactive", "kind": "ui.rpc", "deadline_ms": 10000, "ctx": {"page": "stats", "caller": {"admin_ref": "adm_1", "role": "support", "lang": "ru"}}, "body": {"method": "http", "params": {"method": "GET", "path": "/orders?day=1"}}}]}}},
+     {"id": "a1", "expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true, "result": {"orders": []}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["interactive"]}}, "reply": {"body": {"items": [{"id": "it_2", "lease": "l_2", "lane": "interactive", "kind": "ui.rpc", "deadline_ms": 10000, "body": {"method": "summary", "params": {"day": 1}}}]}}, "after": "a1"},
+     {"id": "a2", "expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_2", "body": {"ok": false, "error": {"code": "no_orders", "retry": false}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["interactive"]}}, "reply": {"body": {"items": [{"id": "it_3", "lease": "l_3", "lane": "interactive", "kind": "ui.rpc", "deadline_ms": 10000, "body": {"method": "http", "params": {"method": "POST", "path": "/mikan/v3/event", "body": {"type": "payment.paid"}}}}]}}, "after": "a2"},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_3", "body": {"ok": false, "error": {"code": "bad_request", "retry": false}}}, "reply": {"status": 204}}],
+   "want": {"handled": {"ui.rpc": 2}}}
+]}

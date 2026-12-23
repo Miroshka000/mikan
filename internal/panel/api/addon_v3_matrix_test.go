@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -74,6 +75,17 @@ func accountsInReach(*v3World) matrixObjects {
 	return matrixObjects{in: matrixAccount, out: matrixOutside, missing: matrixMissing}
 }
 
+// reportsInReach are a report of the subscription of usersInReach and one of the other. The reports
+// are closed to a community addon, so it makes the installation a verified one.
+func reportsInReach(w *v3World) matrixObjects {
+	w.exec(`UPDATE addon_installs SET tier = 'verified' WHERE iid = $1`, v3IID)
+	report := func(tgID int64) int64 {
+		return w.insertID(`INSERT INTO app_reports (user_id, at, app, agent, ip, os, os_version, model, text, logs)
+			SELECT user_id, 1, 'mikan/1.5.0', '', '198.51.100.7', '', '', '', '', '' FROM tg_links WHERE tg_id = $1 RETURNING id`, tgID)
+	}
+	return matrixObjects{in: report(matrixAccount), out: report(matrixOutside), missing: matrixMissing}
+}
+
 var matrixOps = []matrixOp{
 	{op: "get-user", method: http.MethodGet, path: "/api/v1/users/%d", ok: http.StatusOK, missingUnderAll: http.StatusNotFound},
 	{op: "user-traffic", method: http.MethodGet, path: "/api/v1/users/%d/traffic", ok: http.StatusOK, missingUnderAll: http.StatusNotFound},
@@ -87,6 +99,8 @@ var matrixOps = []matrixOp{
 		objects: catalogObjects(v3auth.ResourcePromocode, `INSERT INTO promo_codes (code, type, value, created_at) VALUES ($1, 'days', 7, 1) RETURNING id`)},
 	{op: "delete-campaign", method: http.MethodDelete, path: "/api/v1/campaigns/%d", ok: http.StatusNoContent, missingUnderAll: http.StatusNotFound,
 		objects: catalogObjects(v3auth.ResourceCampaign, `INSERT INTO campaigns (code, name, created_at) VALUES ($1, $1, 1) RETURNING id`)},
+	{op: "get-app-report", method: http.MethodGet, path: "/api/v1/app-reports/%d", ok: http.StatusOK, missingUnderAll: http.StatusNotFound,
+		fields: []addonauth.FieldClass{addonauth.ClassPII}, objects: reportsInReach},
 }
 
 // The matrix «operation × selector × object» of §19 step 3 on the real API and database: an
@@ -118,6 +132,34 @@ func TestAddonV3ObjectMatrix(t *testing.T) {
 			checkMatrixCall(t, name+"/in reach", w, m, objects.in, usable, m.ok, refusal)
 			checkMatrixCall(t, name+"/out of reach", w, m, objects.out, all, m.ok, refusal)
 			checkMatrixCall(t, name+"/missing", w, m, objects.missing, all, m.missingUnderAll, refusal)
+		}
+	}
+}
+
+// A call that names no object is open as the contract lists it: a list of objects to every selector but
+// subject and event, which open single ones, a total to all alone, and what holds no object to any.
+func TestAddonListsOpenByTheirKind(t *testing.T) {
+	ops := registeredOps(t)
+	kinds := map[addonauth.ListKind]int{}
+	for _, id := range slices.Sorted(maps.Keys(ops)) {
+		mark, _ := addonauth.MarkOf(id)
+		if mark.Lists == "" {
+			continue
+		}
+		kinds[mark.Lists]++
+		for _, sel := range spec.Scopes[mark.Scope].Objects {
+			stored := matrixGrant(mark.Scope, addonauth.Selector(sel), nil)[mark.Scope]
+			p := v3auth.Principal{Tier: addonauth.TierOfficial, Grant: addonauth.Grant{mark.Scope: {Objects: stored.Objects, Limits: stored.Limits}}}
+			want := addonauth.Selector(sel) == addonauth.SelectorAll || mark.Lists == addonauth.ListsNone ||
+				listsObjects(mark.Lists) && addonauth.Selector(sel) != addonauth.SelectorSubject && addonauth.Selector(sel) != addonauth.SelectorEvent
+			if got := addonMayCall(ops[id], p); got != want {
+				t.Errorf("%s (lists: %s) under %s{%s}: open %t, want %t", id, mark.Lists, mark.Scope, sel, got, want)
+			}
+		}
+	}
+	for _, kind := range []addonauth.ListKind{addonauth.ListsUsers, addonauth.ListsAll, addonauth.ListsNone} {
+		if kinds[kind] == 0 {
+			t.Errorf("no registered operation has lists: %s", kind)
 		}
 	}
 }

@@ -24,8 +24,8 @@ func auditActorOf(ctx context.Context) (who map[string]any, admins bool) {
 	return nil, true
 }
 
-// withAuditActor is details with who acted over them: the line says who acted whatever the
-// details hold.
+// withAuditActor is a copy of details with who acted over them: the line says who acted whatever
+// the details hold.
 func withAuditActor(details any, who map[string]any) map[string]any {
 	m := map[string]any{}
 	if d, isMap := details.(map[string]any); isMap {

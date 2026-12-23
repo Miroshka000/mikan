@@ -1,0 +1,10 @@
+{
+  "manifest": 3,
+  "ref": "acme/format",
+  "version": "2.0.0",
+  "name": {"en": "Format"},
+  "description": {"en": "A WebAssembly module, which phase 3 opens"},
+  "publisher": {"ns": "acme", "key": "ed25519:MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw="},
+  "engines": {"addon-api": ">=3.0 <4"},
+  "runtime": {"type": "wasm", "module": "sha256:0011223344556677889900112233445566778899001122334455667788990011", "mem_mb": 16}
+}

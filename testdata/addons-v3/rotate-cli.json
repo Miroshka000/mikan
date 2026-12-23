@@ -1,0 +1,19 @@
+{
+  "_comment": "Two rotations of one publisher's key that mikan-addon rotate has made, as the rotations of a publisher's doc have them (spec §2.6). The panel follows the chain in internal/panel/addons/v3trust. The private keys were thrown away. Written by go test ./internal/cli -run TestRotateVectors -update in sdk/addon-go.",
+  "ns": "acme",
+  "keys": [
+    "ed25519:MCowBQYDK2VwAyEA9CvRThhY/QISeYpL3BwMDVzfcDuH4fvtQ7u12OD0BA4=",
+    "ed25519:MCowBQYDK2VwAyEA0nAQjtMmuPNEWA1wY9xfvwC1f9aGlFM1UmICeOh198Y=",
+    "ed25519:MCowBQYDK2VwAyEAVsEP7qA4kfQw5AKOV0BOI/JxUhhiryaK9xF7r5FUDtQ="
+  ],
+  "rotations": [
+    {
+      "doc": "ewogICJmb3JtYXQiOiAzLAogICJucyI6ICJhY21lIiwKICAib2xkX2ZwIjogIlNIQTI1NjpxdXo3aXgraW9xUWVraG1HOGFNSXZ3Tlg3Z1dHNmczcEJERmdCWmpKU3hnIiwKICAibmV3X2tleSI6ICJlZDI1NTE5Ok1Db3dCUVlESzJWd0F5RUEwbkFRanRNbXVQTkVXQTF3WTl4ZnZ3QzFmOWFHbEZNMVVtSUNlT2gxOThZPSIsCiAgInNlcSI6IDE3OTYxMTkyMDAsCiAgImF0IjogIjIwMjYtMTItMDFUMTA6MDA6MDBaIgp9Cg==",
+      "sig": "T/5youHyV+kn9rVu2TYf4MR4Kd8E4NP9g+POfmYMKSUANYcC8IsVEAZLGo2v+JUZTf39hKfK42JCVw+9k6YACQ=="
+    },
+    {
+      "doc": "ewogICJmb3JtYXQiOiAzLAogICJucyI6ICJhY21lIiwKICAib2xkX2ZwIjogIlNIQTI1NjpQNkhwV3hmbmMvMWFkaTBqSlNKUzZiTkpaWmh1STN2UmtDQk1yb3NKSzNZIiwKICAibmV3X2tleSI6ICJlZDI1NTE5Ok1Db3dCUVlESzJWd0F5RUFWc0VQN3FBNGtmUXc1QUtPVjBCT0kvSnhVaGhpcnlhSzl4RjdyNUZVRHRRPSIsCiAgInNlcSI6IDE3OTY3MjQwMDAsCiAgImF0IjogIjIwMjYtMTItMDhUMTA6MDA6MDBaIgp9Cg==",
+      "sig": "pRbt5+0tBiYZVvqflR98EULObiJiyKLwzAliSaYEod7HB3a42vg0NVnq2jfdhjapQCjopsv+Vyt5QIA9f1ydDQ=="
+    }
+  ]
+}

@@ -45,15 +45,17 @@ func (h *handlers) checkNodeRegions(ctx context.Context, in *nodeIDInput) (*regi
 		return nil, huma.Error502BadGateway("node_unavailable")
 	}
 	res, err := h.d.Nodes.ServiceRegions(ctx, in.ID)
+	var ne *nodeapi.Error
+	var se *nodeapi.StatusError
+	switch {
+	case errors.As(err, &ne) && ne.Code == "regions_busy":
+		return nil, huma.Error409Conflict("regions_busy")
+	case errors.As(err, &se) && se.Status == http.StatusNotFound:
+		return nil, huma.Error409Conflict("node_too_old")
+	}
+	// Any other answer may come after the node has measured.
+	markOutsideWork(ctx)
 	if err != nil {
-		var ne *nodeapi.Error
-		var se *nodeapi.StatusError
-		switch {
-		case errors.As(err, &ne) && ne.Code == "regions_busy":
-			return nil, huma.Error409Conflict("regions_busy")
-		case errors.As(err, &se) && se.Status == http.StatusNotFound:
-			return nil, huma.Error409Conflict("node_too_old")
-		}
 		h.d.Log.Warn("node service regions", "node", in.ID, "err", err)
 		return nil, huma.Error502BadGateway("node_unavailable")
 	}
@@ -116,13 +118,12 @@ func (h *handlers) geo(ctx context.Context, host string) (ipgeo.GeoCheck, error)
 		}
 	}
 	res, err := h.d.Geo.Lookup(ctx, addr)
-	switch {
-	case errors.Is(err, ipgeo.ErrHost):
+	if errors.Is(err, ipgeo.ErrHost) {
 		return res, fieldErr("body.host", "geo_host")
-	case err != nil:
-		return res, err
 	}
-	return res, nil
+	// The bases were asked.
+	markOutsideWork(ctx)
+	return res, err
 }
 
 func publicAddr(ctx context.Context, host string) (netip.Addr, error) {

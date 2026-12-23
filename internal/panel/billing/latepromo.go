@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"time"
 
-	"mikan/internal/panel/model"
 	"mikan/internal/panel/promo"
 	"mikan/internal/panel/store/db"
 )
@@ -29,33 +28,13 @@ func (s *Service) refundPromoPayment(ctx context.Context, p db.Payment, external
 	return s.refundCharge(ctx, p, externalID, "mikan-promo-late-"+strconv.FormatInt(p.ID, 10))
 }
 
-// refundCharge gives a payment's money back through the provider it came by: Stars
-// through the bot, an adapter's payment through the adapter, with key as the adapter's
-// idempotency key (one per payment and reason), so a retry after a restart does not
-// refund twice. The adapter is asked for the invoice's amount: a provider's fee the buyer
-// paid on top (Platega adds its own) is not known to the panel and stays with the
-// provider, for a late promo payment and a trial alike.
+// refundCharge gives a payment's money back through the method it came by, with key as the
+// idempotency key (one per payment and reason), so a retry after a restart does not refund
+// twice. An adapter is asked for the invoice's amount: a provider's fee the buyer paid on top
+// (Platega adds its own) is not known to the panel and stays with the provider, for a late
+// promo payment and a trial alike.
 func (s *Service) refundCharge(ctx context.Context, p db.Payment, externalID, key string) error {
-	switch {
-	case p.Provider == Stars:
-		tg := s.telegram()
-		if tg == nil {
-			return errors.New("cannot refund a Stars payment: Telegram bot is unavailable")
-		}
-		return tg.RefundStars(ctx, p.TgID, externalID)
-	case model.AddonID(p.Provider) != "":
-		cl, cfg, err := s.addonClient(ctx, model.AddonID(p.Provider))
-		if err != nil {
-			return err
-		}
-		return cl.Refund(ctx, cfg.Values, externalID, p.Amount, key)
-	case p.Provider == Balance:
-		// The money goes back on the balance, on the transaction that marks the payment
-		// refunded (refundToBalance).
-		return nil
-	default:
-		return errors.New("cannot refund a payment from this provider")
-	}
+	return s.method(p.Provider).refund(ctx, p, externalID, key)
 }
 
 // refundLatePromoPayment serializes late-payment refunds within the panel process and
@@ -125,21 +104,28 @@ func (s *Service) refundLatePromoPayment(ctx context.Context, paymentID int64, e
 // errLatePromoChanged: a late payment that was to be refunded is in a state nobody expected.
 var errLatePromoChanged = errors.New("the late promo payment changed while its money was going back")
 
-// closeLatePromoPayment marks the late payment refunded and releases its code on one
-// transaction. A balance payment gets its money back on that transaction (refundCharge left
-// it there), and only with the mark: the mark is made once, so the money comes back once.
-// Marked refunded by another way meanwhile (the admin's refund), the money went back there.
+// closeLatePromoPayment marks the late payment refunded, tells of it and releases its code on
+// one transaction. A balance payment gets its money back on that transaction (refundCharge left
+// it there), and only with the mark: the mark is made once, so the money comes back once and is
+// told of once. Marked refunded by another way meanwhile (the admin's refund, Telegram's word of
+// it), the money went back there, and that way told of it.
 func (s *Service) closeLatePromoPayment(ctx context.Context, pay db.Payment) error {
-	return s.d.Store.Tx(ctx, func(q *db.Queries) error {
-		now := s.d.Now().Unix()
-		n, err := q.MarkLatePromoRefunded(ctx, db.MarkLatePromoRefundedParams{RefundedAt: sql.NullInt64{Int64: now, Valid: true}, ID: pay.ID})
+	told := false
+	err := s.d.Store.Tx(ctx, func(q *db.Queries) error {
+		told = false // a conflict runs this again
+		now := s.d.Now()
+		n, err := q.MarkLatePromoRefunded(ctx, db.MarkLatePromoRefundedParams{RefundedAt: sql.NullInt64{Int64: now.Unix(), Valid: true}, ID: pay.ID})
 		if err != nil {
 			return err
 		}
 		if n == 1 {
-			if err := refundToBalance(ctx, q, pay, now); err != nil {
+			if err := refundToBalance(ctx, q, pay, now.Unix()); err != nil {
 				return err
 			}
+			if err := emitRefunded(ctx, q, now, pay, 0, false, false); err != nil {
+				return err
+			}
+			told = true
 		} else if latest, err := q.GetPayment(ctx, pay.ID); err != nil {
 			return err
 		} else if latest.Status != PaymentRefunded {
@@ -147,6 +133,10 @@ func (s *Service) closeLatePromoPayment(ctx context.Context, pay db.Payment) err
 		}
 		return s.d.Promo.ReleaseReserved(ctx, q, pay.ID)
 	})
+	if err == nil && told {
+		s.d.Events.Kick()
+	}
+	return err
 }
 
 // markLatePromoRefundFailed marks a late refund that failed for the reconcile pass to try

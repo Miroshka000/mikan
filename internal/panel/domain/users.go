@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/events/feed"
 	"mikan/internal/panel/filters"
@@ -95,10 +96,11 @@ const (
 	UserFromTrial  = "trial"  // the bot's free trial
 	UserFromImport = "import" // brought over from another panel
 	UserFromFree   = "free"   // the free plan, taken in the bot or the Mini App
+	UserFromAddon  = "addon"  // made by an addon
 )
 
 // UserOrigins lists them in the order the list shows them.
-var UserOrigins = []string{UserFromAdmin, UserFromBot, UserFromWeb, UserFromTrial, UserFromFree, UserFromImport}
+var UserOrigins = []string{UserFromAdmin, UserFromBot, UserFromWeb, UserFromTrial, UserFromFree, UserFromAddon, UserFromImport}
 
 // ValidOrigin tells a source the database accepts.
 func ValidOrigin(s string) bool { return slices.Contains(UserOrigins, s) }
@@ -169,8 +171,30 @@ func (s *Users) createTx(ctx context.Context, q *db.Queries, in CreateInput, any
 	return s.createOfTariff(ctx, q, in, t)
 }
 
-// createOfTariff makes a user of the tariff t, read by the caller, on q's transaction.
+// createOfTariff makes a user of the tariff t, read by the caller, on q's transaction, and
+// tells the addons of it.
 func (s *Users) createOfTariff(ctx context.Context, q *db.Queries, in CreateInput, t db.Tariff) (db.User, error) {
+	u, err := s.makeOfTariff(ctx, q, in, t)
+	if err != nil {
+		return u, err
+	}
+	return u, s.toldCreated(ctx, q, u, in.TgID)
+}
+
+// toldCreated tells the addons of the user u, made for the account tgID (0: none), in the
+// transaction that made it: never of a user that rolled back. An import is a bulk move of
+// people who already have their subscriptions: no one to welcome, and thousands of events.
+func (s *Users) toldCreated(ctx context.Context, q *db.Queries, u db.User, tgID int64) error {
+	if u.Source == UserFromImport {
+		return nil
+	}
+	return feed.Emit(ctx, q, s.now(), events.UserCreated, u.ID, tgID, events.User{Source: u.Source, TariffID: u.TariffID.Int64},
+		events.UserCreated+":"+strconv.FormatInt(u.ID, 10))
+}
+
+// makeOfTariff is createOfTariff before the addons are told: a batch puts its users into their
+// folder and group first.
+func (s *Users) makeOfTariff(ctx context.Context, q *db.Queries, in CreateInput, t db.Tariff) (db.User, error) {
 	now := s.now().Unix()
 	tags, err := EncodeTags(in.Tags)
 	if err != nil {
@@ -204,8 +228,7 @@ func (s *Users) createOfTariff(ctx context.Context, q *db.Queries, in CreateInpu
 	if err := ApplyTariffPools(ctx, q, u.ID, t.ID); err != nil {
 		return u, err
 	}
-	// Told in the same transaction, never of a user that rolled back. An import is a bulk move
-	// of people who already have their subscriptions: no one to welcome, and thousands of events.
+	// An import's users bring their boost and their running term with them.
 	if source == UserFromImport {
 		return u, nil
 	}
@@ -221,12 +244,9 @@ func (s *Users) createOfTariff(ctx context.Context, q *db.Queries, in CreateInpu
 		wait = &tl.StartOnConnect
 	}
 	if *wait && u.ExpiresAt.Valid {
-		if err := waitForConnection(ctx, q, u.ID, time.Unix(now, 0)); err != nil {
-			return u, err
-		}
+		return u, waitForConnection(ctx, q, u.ID, time.Unix(now, 0))
 	}
-	return u, feed.Emit(ctx, q, s.now(), events.UserCreated, u.ID, in.TgID, events.User{Source: source, TariffID: t.ID},
-		events.UserCreated+":"+strconv.FormatInt(u.ID, 10))
+	return u, nil
 }
 
 // PurchaseInput is what a payment buys.
@@ -345,8 +365,14 @@ func (s *Users) CreateOn(ctx context.Context, q *db.Queries, in CreateInput, p P
 	return s.updateOn(ctx, q, u.ID, p)
 }
 
-// Changed tells the nodes about users changed on a transaction of the caller's.
-func (s *Users) Changed() { s.changes.PoliciesChanged() }
+// Changed tells the nodes and the addons about users changed on a transaction of the caller's.
+func (s *Users) Changed() {
+	s.Told()
+	s.changes.PoliciesChanged()
+}
+
+// Told wakes the addons that read the feed, after a transaction of the caller's that wrote to it.
+func (s *Users) Told() { s.hub.Kick() }
 
 func expiry(from, days int64) sql.NullInt64 {
 	if days <= 0 {
@@ -363,73 +389,96 @@ func (s *Users) Get(ctx context.Context, id int64) (db.User, error) {
 	return u, err
 }
 
-// ResetTraffic starts a new traffic period now (see StartPeriod).
+// ResetTraffic starts a new traffic period now (see StartPeriod), or gives back an addon's traffic
+// alone (resetGranted).
 func (s *Users) ResetTraffic(ctx context.Context, id int64) (db.User, error) {
 	err := s.st.Tx(ctx, func(q *db.Queries) error { return s.resetOn(ctx, q, id) })
 	if err != nil {
 		return db.User{}, err
 	}
-	s.changes.PoliciesChanged()
+	s.Changed()
 	return s.Get(ctx, id)
 }
 
 func (s *Users) resetOn(ctx context.Context, q *db.Queries, id int64) error {
-	if _, err := q.GetUser(ctx, id); errors.Is(err, sql.ErrNoRows) {
+	u, err := q.GetUser(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	} else if err != nil {
 		return err
 	}
 	now := s.now()
-	return StartPeriod(ctx, q, id, now.Unix(), now)
+	if !byAddon(ctx) {
+		return StartPeriod(ctx, q, id, now.Unix(), now)
+	}
+	given, err := resetGranted(ctx, q, u, now)
+	if err != nil {
+		return err
+	}
+	return toldGranted(ctx, q, now, id, events.Granted{Bytes: given})
 }
 
 // Reissue gives the user a new slot and subscription token. The old credentials stop
 // working at once: the old slot is burned and stays denied until it is purged.
 func (s *Users) Reissue(ctx context.Context, id int64) (db.User, error) {
-	err := s.WithSlots(ctx, func() error { return s.reissue(ctx, id) })
-	if err != nil {
+	return s.reissued(ctx, func(q *db.Queries) (db.User, error) {
+		return s.reissueOn(ctx, q, id, s.now().Unix(), action.ByOr(ctx, action.Admin))
+	})
+}
+
+// reissued commits reissue and tells the nodes. Nothing after the commit may fail: the old link is
+// dead by then, and whoever is to send the new one to its owner must hear of it.
+func (s *Users) reissued(ctx context.Context, reissue func(q *db.Queries) (db.User, error)) (db.User, error) {
+	var u db.User
+	run := func(q *db.Queries) (err error) {
+		u, err = reissue(q)
+		return err
+	}
+	if err := s.WithSlots(ctx, func() error { return s.st.Tx(ctx, run) }); err != nil {
 		return db.User{}, err
 	}
-	s.hub.Kick() // the devices it unbound
+	s.hub.Kick()
 	s.changes.PoliciesChanged()
-	return s.Get(ctx, id)
+	return u, nil
 }
 
-func (s *Users) reissue(ctx context.Context, id int64) error {
-	now := s.now().Unix()
-	return s.st.Tx(ctx, func(q *db.Queries) error { return s.reissueOn(ctx, q, id, now) })
-}
-
-// reissueOn gives the user a new slot and token on q's transaction; the caller tells the nodes.
-func (s *Users) reissueOn(ctx context.Context, q *db.Queries, id, now int64) error {
+// reissueOn gives the user a new slot and token on q's transaction, tells the addons of it and gives
+// the user as it is then; by is who asked. The caller tells the nodes.
+func (s *Users) reissueOn(ctx context.Context, q *db.Queries, id, now int64, by action.Actor) (db.User, error) {
 	u, err := q.GetUser(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
+		return u, ErrNotFound
 	}
 	if err != nil {
-		return err
+		return u, err
 	}
 	slot, err := q.TakeFreeSlot(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNoSlots
+		return u, ErrNoSlots
 	}
 	if err != nil {
-		return err
+		return u, err
 	}
 	if u.SlotID.Valid {
 		if err := q.BurnSlot(ctx, db.BurnSlotParams{BurnedAt: sql.NullInt64{Int64: now, Valid: true}, ID: u.SlotID.Int64}); err != nil {
-			return err
+			return u, err
 		}
 	}
 	// A new link: every bound device registers again with it.
 	if err := burnDevices(ctx, q, id, now); err != nil {
-		return err
+		return u, err
 	}
 	// The old panel's links go too: a leaked one must not serve the new keys.
 	if err := q.DeleteLegacySubTokensOf(ctx, id); err != nil {
-		return err
+		return u, err
 	}
-	return q.SetUserCredentials(ctx, db.SetUserCredentialsParams{SlotID: sql.NullInt64{Int64: slot.ID, Valid: true}, SubToken: secure.Token(24), UpdatedAt: now, ID: id})
+	if err := q.SetUserCredentials(ctx, db.SetUserCredentialsParams{SlotID: sql.NullInt64{Int64: slot.ID, Valid: true}, SubToken: secure.Token(24), UpdatedAt: now, ID: id}); err != nil {
+		return u, err
+	}
+	if err := toldReissued(ctx, q, id, now, by); err != nil {
+		return u, err
+	}
+	return q.GetUser(ctx, id)
 }
 
 func (s *Users) Delete(ctx context.Context, id int64) error {
@@ -479,19 +528,10 @@ func EncodeTags(tags []string) (string, error) {
 	return string(raw), err
 }
 
-func DecodeTags(raw string) []string {
-	var t []string
-	_ = json.Unmarshal([]byte(raw), &t)
-	if t == nil {
-		t = []string{}
-	}
-	return t
-}
-
 // HasTag: the labels raw (EncodeTags) hold tag, in any letter case.
 func HasTag(raw, tag string) bool {
 	tag = strings.TrimSpace(tag)
-	return slices.ContainsFunc(DecodeTags(raw), func(t string) bool { return strings.EqualFold(t, tag) })
+	return slices.ContainsFunc(model.DecodeTags(raw), func(t string) bool { return strings.EqualFold(t, tag) })
 }
 
 func DecodeInbounds(raw sql.NullString) []int64 {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/bottext"
 	"mikan/internal/netaddr"
 	"mikan/internal/panel/addons/panelapi"
 	"mikan/internal/panel/botpanel"
@@ -23,7 +24,6 @@ import (
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/tgate"
-	"mikan/internal/panel/tgbot"
 	"mikan/internal/tgapi"
 )
 
@@ -36,8 +36,8 @@ type TelegramView struct {
 	Running        bool                     `json:"running"`
 	Error          string                   `json:"error,omitempty" doc:"token_invalid, token_revoked, token_conflict (токен опрашивает ещё одна программа), unreachable или ответ Telegram"`
 	Bot            *TelegramBot             `json:"bot,omitempty"`
-	Config         tgbot.Config             `json:"config"`
-	Defaults       tgbot.Texts              `json:"defaults" doc:"Встроенные тексты на языке бота: пустое поле берёт их"`
+	Config         bottext.Config           `json:"config"`
+	Defaults       bottext.Texts            `json:"defaults" doc:"Встроенные тексты на языке бота: пустое поле берёт их"`
 	MiniAppURL     string                   `json:"mini_app_url" doc:"Адрес Mini App; пусто — Telegram его не откроет: нет адреса или сертификат самоподписанный"`
 	Linked         int64                    `json:"linked" doc:"Подписок, привязанных к Telegram"`
 	Accounts       int64                    `json:"accounts" doc:"Аккаунтов Telegram с подписками"`
@@ -77,7 +77,7 @@ type patchTelegramInput struct {
 	Body struct {
 		Enabled        *bool                          `json:"enabled,omitempty"`
 		Token          *string                        `json:"token,omitempty" maxLength:"100" doc:"Токен от @BotFather; пустая строка — удалить"`
-		Config         *tgbot.Config                  `json:"config,omitempty"`
+		Config         *bottext.Config                `json:"config,omitempty"`
 		Infrastructure *infraalerts.AlertsConfigPatch `json:"infrastructure,omitempty"`
 		Route          *struct {
 			Mode   string  `json:"mode" enum:"direct,node,proxy"`
@@ -123,7 +123,7 @@ func (h *handlers) previewTelegram(_ context.Context, in *telegramPreviewInput) 
 		vars[k] = v
 	}
 	out := &telegramPreviewOutput{}
-	out.Body.HTML = tgbot.Render(in.Body.Text, vars)
+	out.Body.HTML = bottext.Render(in.Body.Text, vars)
 	return out, nil
 }
 
@@ -208,7 +208,7 @@ func (h *handlers) telegramView(ctx context.Context) (TelegramView, error) {
 	if p := h.d.Telegram.Progress(); p.Total > 0 {
 		v.Broadcast = &TelegramBroadcast{Total: p.Total, Sent: p.Sent, Failed: p.Failed, Started: p.Started.Unix(), Active: p.Active()}
 	}
-	v.Defaults = tgbot.DefaultTexts(v.Config.Lang)
+	v.Defaults = bottext.DefaultTexts(v.Config.Lang)
 	v.Infrastructure, _, err = settings.GetOver(ctx, h.d.Settings, infraalerts.KeyConfig, infraalerts.Default())
 	if err != nil {
 		return v, err
@@ -554,7 +554,7 @@ func (h *handlers) unlinkTelegram(ctx context.Context, in *userIDInput) (*struct
 	if _, err := h.d.Users.Get(ctx, in.ID); err != nil {
 		return nil, mapDomainErr(err)
 	}
-	if err := h.d.Store.Q.UnlinkTg(ctx, in.ID); err != nil {
+	if _, err := h.d.Store.Q.UnlinkTg(ctx, in.ID); err != nil {
 		return nil, err
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "user.unlink_telegram", "user", strconv.FormatInt(in.ID, 10), nil)

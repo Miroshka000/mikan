@@ -7,6 +7,11 @@ export function useSettings() {
   return useQuery({ queryKey: qk.settings, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/settings", { signal })) });
 }
 
+/** Where an outdated TLS fingerprint is set: the panel's shared one, protocols, external proxies. */
+export function useOutdatedFingerprints() {
+  return useQuery({ queryKey: qk.fingerprints, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/settings/fingerprints", { signal })) });
+}
+
 /** The rules of the subscriptions' lifecycle: the carry-over of traffic and the removal of the inactive. */
 export function useLifecycle() {
   return useQuery({ queryKey: qk.lifecycle, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/lifecycle", { signal })) });

@@ -29,11 +29,16 @@ const (
 	KeySubPort = "sub_port"
 	KeyDomain  = "domain"
 	// KeySubDomain is a domain of its own for subscription links, apart from the panel's:
-	// its own certificate (acme.NewSub), the panel's address keeps serving the links handed
+	// its own certificate (acme.SubDomain), the panel's address keeps serving the links handed
 	// out before. Empty: the links are on the panel's address.
 	KeySubDomain   = "sub_domain"
 	KeySubExternal = "sub_external" // domain is served by mikan-sub, with its own ACME
-	KeyACMEEmail   = "acme_email"
+	// KeyAddonsDomain is the name the addons' admin pages are served from (addons v3, spec
+	// §8.6, §8.7): apart from the panel's and the subscriptions' names, so an addon's code
+	// never runs on the admin panel's origin, with a certificate of its own
+	// (acme.AddonsDomain). Empty: none, the pages are served on the panel's own address.
+	KeyAddonsDomain = "addons_domain"
+	KeyACMEEmail    = "acme_email"
 	// KeyACMECA is the certificate authority of the panel and its nodes (acme.ValidCA);
 	// unset: Let's Encrypt. KeyACMEEABKID and KeyACMEEABHMAC are Google Trust Services'
 	// external account key; the HMAC is a secret and never shown back.
@@ -112,6 +117,12 @@ const (
 	KeyAnnounceURL = "sub_announce_url"
 	// KeySubTitle is the profile's name in the apps (serve.Config.Title); empty: the brand.
 	KeySubTitle = "sub_title"
+	// KeySubMoveHost is the address the subscriptions moved to, KeySubFallbackHost their spare
+	// one for when the main address stops answering: a domain or a public IP, ":port" after it
+	// when the links' own is not the one (serve.MoveAddress). The apps that read the move
+	// headers take the user's link there (serve.Config.MoveBase); empty: none.
+	KeySubMoveHost     = "sub_move_host"
+	KeySubFallbackHost = "sub_fallback_host"
 	// A subscription that cannot connect gets a notice in place of its servers
 	// (serve.Config.InactiveServer), with the admin's words or the built-in ones.
 	KeyInactiveServer = "sub_inactive_server"
@@ -363,7 +374,6 @@ func (s *Settings) String(ctx context.Context, key string) (string, error) {
 	return v, err
 }
 
-// On reads a switch; its default when it was never set.
 // FrontSeed is the installation's seed of the front pages (KeyFrontSeed), made at the
 // first call.
 func (s *Settings) FrontSeed(ctx context.Context) (string, error) {
@@ -382,6 +392,31 @@ func (s *Settings) FrontSeed(ctx context.Context) (string, error) {
 	return seed, nil
 }
 
+// secretMin is the fewest characters an internal secret is taken with.
+const secretMin = 32
+
+// Secret is an internal secret of the panel's under key: the first call makes it, and every
+// other one, in another process too, gets the same. It is read from the database each time.
+func (s *Settings) Secret(ctx context.Context, key string) (string, error) {
+	fresh, err := json.Marshal(rand.Text() + rand.Text())
+	if err != nil {
+		return "", err
+	}
+	raw, err := s.q.GetOrCreateSetting(ctx, db.GetOrCreateSettingParams{Key: key, Value: string(fresh)})
+	if err != nil {
+		return "", err
+	}
+	var secret string
+	if err := json.Unmarshal([]byte(raw), &secret); err != nil {
+		return "", fmt.Errorf("setting %s: %w", key, err)
+	}
+	if len(secret) < secretMin {
+		return "", fmt.Errorf("setting %s: a secret of fewer than %d characters", key, secretMin)
+	}
+	return secret, nil
+}
+
+// On reads a switch; its default when it was never set.
 func (s *Settings) On(ctx context.Context, sw Switch) (bool, error) {
 	v, ok, err := Get[bool](ctx, s, sw.Key)
 	if err != nil || !ok {

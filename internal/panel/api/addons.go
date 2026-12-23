@@ -281,6 +281,19 @@ func askErr(err error) error {
 	return err
 }
 
+// freeOfV3 refuses an addon of v1 or v2 under the iid of an installation of v3, a removed one in its 30
+// days too: the two would share the KV and the settings (spec §2.2).
+func (h *handlers) freeOfV3(ctx context.Context, id string) error {
+	installed, err := h.d.Store.Q.AddonIIDInstalled(ctx, id)
+	if err != nil {
+		return err
+	}
+	if installed {
+		return huma.Error409Conflict("addon_id_taken")
+	}
+	return nil
+}
+
 func (h *handlers) installAddon(ctx context.Context, in *AddonIDInput) (*addonsOutput, error) {
 	st, err := h.addonState()
 	if err != nil {
@@ -288,6 +301,9 @@ func (h *handlers) installAddon(ctx context.Context, in *AddonIDInput) (*addonsO
 	}
 	e, err := h.installEntry(ctx, st, in.ID, true)
 	if err != nil {
+		return nil, err
+	}
+	if err := h.freeOfV3(ctx, e.ID); err != nil {
 		return nil, err
 	}
 	if err := h.ask(ctx, addons.Request{Action: "install", ID: e.ID}, map[string]any{"version": e.Version, "digest": e.Digest}); err != nil {
