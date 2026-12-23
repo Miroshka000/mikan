@@ -166,7 +166,7 @@ func TestUpdateBesideAPublicChat(t *testing.T) {
 	asks := func(fields ...string) doc {
 		d := tool(v3auth.SourceRegistry)
 		d["permissions"] = []doc{{"scope": "bot:holder", "optional": true, "why": doc{"en": "Hold"}}, {"scope": "bot:chats", "optional": true, "why": doc{"en": "Post"}},
-			{"scope": "users:read", "fields": fields, "why": doc{"en": "Count"}}}
+			{"scope": "users:read", "fields": append([]string{}, fields...), "why": doc{"en": "Count"}}}
 		return d
 	}
 	for public, want := range map[bool]spec.Danger{false: spec.DangerSens, true: spec.DangerCrit} {

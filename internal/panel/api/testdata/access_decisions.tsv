@@ -17,6 +17,7 @@ call-addon-page	session_only	session_only	support_read_only	support_read_only	ok
 call-addon-page-rpc	session_only	session_only	ok	ok	ok	ok	ok	ok
 change-password	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 check-addon-install	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+check-addon-install-chat	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 check-certificate	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 check-geo	read_only_key	ok	ok	ok	ok	ok	ok	ok
 check-node	read_only_key	ok	ok	ok	ok	ok	ok	ok
@@ -145,6 +146,7 @@ github-callback	ok	ok	ok	ok	ok	ok	ok	ok
 github-link-begin	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 github-login	ok	ok	ok	ok	ok	ok	ok	ok
 github-login-begin	ok	ok	ok	ok	ok	ok	ok	ok
+grant-addon-install-chat	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 grant-traffic	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 grant-user-boost	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 identity-providers	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
@@ -165,6 +167,7 @@ list-addon-builds	session_only	session_only	support_denied	support_denied	suppor
 list-addon-catalog	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-grant-requests	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-install-alerts	session_only	session_only	ok	ok	ok	ok	ok	ok
+list-addon-install-chats	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-installs	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-menu	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-sources	session_only	session_only	ok	ok	ok	ok	ok	ok
@@ -280,6 +283,7 @@ reset-user-traffic	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok
 restart-node	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 restart-server	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 resume-addon-install	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+revoke-addon-install-chat	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 revoke-session	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 revoke-support-grant	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 revoke-user-boost	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok

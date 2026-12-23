@@ -6444,10 +6444,17 @@ export interface components {
             requires_reauth: boolean;
         };
         AddonChatGrantInputBody: {
+            /** @description Числовой id, @имя или ссылка t.me на чат или на сообщение в нём; ссылка-приглашение не подходит */
+            chat: string;
             /** @description Из ответа проверки */
             chat_sha256: string;
             /** @description Пароль админа, если requires_reauth */
             password?: string;
+            /**
+             * Format: int64
+             * @description Тема форума (message_thread_id): аддон сможет писать только в неё. 0 — весь чат
+             */
+            thread_id?: number;
             /** @description Код из приложения вместе с паролем, если включена 2FA */
             totp?: string;
         };

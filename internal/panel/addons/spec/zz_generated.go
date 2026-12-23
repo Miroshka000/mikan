@@ -1427,6 +1427,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"title":      FieldPublic,
 		"type":       FieldPublic,
 	},
+	"openapi.AddonBotChatsOutputBody": {
+		"items": FieldPublic,
+	},
 	"openapi.AddonBotConfig": {
 		"channel":      FieldPublic,
 		"clean_chat":   FieldPublic,
@@ -2195,9 +2198,6 @@ var FieldClasses = map[string]map[string]FieldClass{
 	},
 	"openapi.LiftTorrentOutputBody": {
 		"lifted": FieldPublic,
-	},
-	"openapi.ListBotChatsOutputBody": {
-		"items": FieldPublic,
 	},
 	"openapi.ListUsersOutputBody": {
 		"counts":        FieldPublic,

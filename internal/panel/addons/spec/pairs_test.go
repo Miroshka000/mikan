@@ -148,12 +148,12 @@ func TestPairsTakeTheSettingsHosts(t *testing.T) {
 	got := Pairs(a, hosts)
 	want := []Channel{{Kind: ChannelEgress, Target: "crm.example.com"}, {Kind: ChannelMessages, Target: "bot:chats"},
 		{Kind: ChannelLinks, Target: "shop.example.com"}}
-	if len(got) != 1 || !slices.Equal(got[0].To, want) {
+	if len(got) != 2 || !slices.Equal(got[0].To, want) { // bot:chats reads the chats' names
 		t.Errorf("pairs %+v", got)
 	}
 	unset := Pairs(a, nil)
 	wantUnset := []Channel{{Kind: ChannelSettingsEgress}, {Kind: ChannelMessages, Target: "bot:chats"}, {Kind: ChannelSettingsLinks}}
-	if len(unset) != 1 || !slices.Equal(unset[0].To, wantUnset) {
+	if len(unset) != 2 || !slices.Equal(unset[0].To, wantUnset) {
 		t.Errorf("pairs before the admin set hosts %+v", unset)
 	}
 }

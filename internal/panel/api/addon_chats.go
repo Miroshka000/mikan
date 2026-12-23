@@ -69,15 +69,15 @@ type addonChatsOutput struct {
 	}
 }
 
-// addonChatRef is a chat as the admin names it.
-type addonChatRef struct {
+// AddonChatRef is a chat as the admin names it.
+type AddonChatRef struct {
 	Chat     string `json:"chat" minLength:"1" maxLength:"256" doc:"Числовой id, @имя или ссылка t.me на чат или на сообщение в нём; ссылка-приглашение не подходит"`
 	ThreadID int64  `json:"thread_id,omitempty" minimum:"0" doc:"Тема форума (message_thread_id): аддон сможет писать только в неё. 0 — весь чат"`
 }
 
 type addonChatCheckInput struct {
 	IID  string `path:"iid" pattern:"^[a-z0-9-]{1,32}$"`
-	Body addonChatRef
+	Body AddonChatRef
 }
 
 // AddonChatCheck is what the admin confirms as he grants a chat.
@@ -94,7 +94,7 @@ type addonChatCheckOutput struct{ Body AddonChatCheck }
 type addonChatGrantInput struct {
 	IID  string `path:"iid" pattern:"^[a-z0-9-]{1,32}$"`
 	Body struct {
-		addonChatRef
+		AddonChatRef
 		ChatSHA256 string `json:"chat_sha256" pattern:"^[0-9a-f]{64}$" doc:"Из ответа проверки"`
 		Password   string `json:"password,omitempty" maxLength:"256" doc:"Пароль админа, если requires_reauth"`
 		TOTP       string `json:"totp,omitempty" maxLength:"16" doc:"Код из приложения вместе с паролем, если включена 2FA"`
@@ -175,7 +175,7 @@ func (h *handlers) grantAddonChat(ctx context.Context, in *addonChatGrantInput) 
 	if err := requireOwner(ctx, "chat"); err != nil {
 		return nil, err
 	}
-	look, err := h.lookAtChat(ctx, in.IID, in.Body.addonChatRef)
+	look, err := h.lookAtChat(ctx, in.IID, in.Body.AddonChatRef)
 	if err == nil && look.view.ChatSHA256 != in.Body.ChatSHA256 {
 		err = v3auth.ErrStale
 	}
@@ -204,7 +204,7 @@ type chatLook struct {
 }
 
 // lookAtChat asks Telegram of the chat and works out what the grant of iid is with it.
-func (h *handlers) lookAtChat(ctx context.Context, iid string, ref addonChatRef) (chatLook, error) {
+func (h *handlers) lookAtChat(ctx context.Context, iid string, ref AddonChatRef) (chatLook, error) {
 	card, err := h.d.AddonGrants.Card(ctx, h.d.Store.Q, iid)
 	if err != nil {
 		return chatLook{}, err
@@ -280,7 +280,7 @@ func chatRefusal(err error) error {
 		return huma.Error409Conflict("chats_not_given")
 	case errors.Is(err, tgate.ErrOff):
 		return huma.Error409Conflict("bot_off")
-	case errors.Is(err, tgapi.ErrUnreachable), errors.As(err, &refused):
+	case errors.Is(err, tgapi.ErrUnreachable), errors.Is(err, context.DeadlineExceeded), errors.As(err, &refused):
 		return huma.Error502BadGateway("tg_unreachable")
 	}
 	return answerRefusal(err)

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"mikan/internal/panel/addons/bot/chats"
 	"mikan/internal/panel/support"
@@ -78,7 +79,7 @@ func (w *chatsWorld) check(chat string) (AddonChatCheck, addonAnswer) {
 func TestGrantAddonChat(t *testing.T) {
 	w := newChatsWorld(t)
 	look, _ := w.check("-1001")
-	if look.Chat.Title != "Staff" || look.Danger != "sens" || look.RequiresReauth || len(look.Reads) != 1 || !strings.Contains(look.Reads[0].En, "personal data") {
+	if look.Chat.Title != "Staff" || look.Danger != "sens" || look.RequiresReauth || len(look.Reads) != 2 || !strings.Contains(look.Reads[0].En+look.Reads[1].En, "personal data") {
 		t.Fatalf("the check: %+v", look)
 	}
 	w.outside.asked()
@@ -90,10 +91,9 @@ func TestGrantAddonChat(t *testing.T) {
 	if calls := w.outside.asked(); !slices.Contains(calls, "addon.Wake") {
 		t.Errorf("the addon is not told: %q", calls)
 	}
-	list := w.addon(http.MethodGet, "/api/v1/bot/chats", "")
-	if list.status != http.StatusOK || !strings.Contains(list.body, `"items":[{"id":-1001,"type":"supergroup","title":"Staff","granted_at":"`) {
-		t.Errorf("the addon reads %d %s", list.status, list.body)
-	}
+	at := w.count(`SELECT granted_at FROM addon_chat_grants`)
+	wantJSON(t, "the addon reads", w.addon(http.MethodGet, "/api/v1/bot/chats", ""),
+		fmt.Sprintf(`{"items": [{"id": -1001, "type": "supergroup", "title": "Staff", "granted_at": %q}]}`, time.Unix(at, 0).UTC().Format(time.RFC3339)))
 	if got := w.admin(http.MethodGet, v3ChatsPath, ""); !strings.Contains(got.body, `"id":-1001`) || strings.Contains(got.body, "reason") {
 		t.Errorf("the admin reads %d %s", got.status, got.body)
 	}
@@ -143,8 +143,8 @@ func TestAddonChatRefused(t *testing.T) {
 	wantField(t, invite, "body.chat", "chat_ref")
 	look, _ := w.check("-1001")
 	body := fmt.Sprintf(`{"chat": "-1001", "chat_sha256": %q}`, look.ChatSHA256)
-	for _, level := range []string{support.LevelChange, support.LevelView} {
-		operator := w.operator(support.CreateInput{Level: level, Extended: true})
+	for _, in := range []support.CreateInput{{Level: support.LevelView}, {Level: support.LevelChange, Extended: true, ShowPeople: true}} {
+		operator := w.operator(in)
 		expect(t, "an operator checks", operator(http.MethodPost, v3ChatsPath+"/check", body), http.StatusForbidden, "support_denied")
 		expect(t, "an operator grants", operator(http.MethodPost, v3ChatsPath, body), http.StatusForbidden, "support_denied")
 		expect(t, "an operator revokes", operator(http.MethodDelete, v3ChatsPath+"/-1001", ""), http.StatusForbidden, "support_denied")

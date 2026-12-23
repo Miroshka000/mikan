@@ -2304,7 +2304,7 @@ openapi.AddonBotChannel:
   url: public
 
 # Чаты, которые админ выдал установке (§8.9): группы и каналы, личных чатов среди них нет.
-openapi.ListBotChatsOutputBody:
+openapi.AddonBotChatsOutputBody:
   items: public             # openapi.AddonBotChat
 
 openapi.AddonBotChat:

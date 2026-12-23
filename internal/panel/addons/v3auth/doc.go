@@ -114,8 +114,8 @@
 // the host's: their sha256 lives in the host's state with the installation's epoch, address
 // and running digest (§5.1), which InstallStore reads; the panel's tables have neither.
 // v3store.HostTable holds that state in the panel's memory (app.Panel.AddonHost); v3host.Reader
-// fills it from the host's files. The chats of bot:chats come with the bot's step: until then
-// the chats of granted are those the admin gave the installation (v3store.Chats).
+// fills it from the host's files. The chats of granted are those the admin gave the
+// installation (v3store.Chats).
 //
 // # Events
 //

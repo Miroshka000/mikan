@@ -1370,6 +1370,12 @@
       "AddonChatGrantInputBody": {
         "additionalProperties": false,
         "properties": {
+          "chat": {
+            "description": "Числовой id, @имя или ссылка t.me на чат или на сообщение в нём; ссылка-приглашение не подходит",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
           "chat_sha256": {
             "description": "Из ответа проверки",
             "pattern": "^[0-9a-f]{64}$",
@@ -1380,6 +1386,12 @@
             "maxLength": 256,
             "type": "string"
           },
+          "thread_id": {
+            "description": "Тема форума (message_thread_id): аддон сможет писать только в неё. 0 — весь чат",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "totp": {
             "description": "Код из приложения вместе с паролем, если включена 2FA",
             "maxLength": 16,
@@ -1387,7 +1399,8 @@
           }
         },
         "required": [
-          "chat_sha256"
+          "chat_sha256",
+          "chat"
         ],
         "type": "object"
       },
