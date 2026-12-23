@@ -109,8 +109,7 @@ func (s *Installs) Exchange(_ context.Context, _ *db.Queries, inst v3auth.Instal
 	if !ok {
 		return v3auth.Install{}, v3auth.ErrNotFound
 	}
-	fresh := stored
-	fresh.Epoch, fresh.RunningDigest, fresh.Addr, fresh.CredentialEpoch = inst.Epoch, inst.RunningDigest, inst.Addr, inst.CredentialEpoch
+	fresh := stored.WithHostPart(inst)
 	if err := v3auth.CheckHandshake(fresh, now); err != nil {
 		return v3auth.Install{}, err
 	}

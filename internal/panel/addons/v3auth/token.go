@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/netip"
 	"time"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 )
 
 // The addon's credentials (§5.1). Each is the prefix and 43 base64url characters (256 bits).
@@ -27,16 +29,35 @@ const (
 	// LiveAccessPerEpoch: a new mat_ pushes out the oldest past two per installation and
 	// epoch, so that ten sessions do not make ten allowances (§4.6).
 	LiveAccessPerEpoch = 2
-	// SessionsPerMinute bounds create-addon-session per installation, each one audited.
+	// SessionsPerMinute bounds create-addon-session per installation. The journal has the first
+	// session of an epoch and one of a changed grant, not each renewal.
 	SessionsPerMinute = 6
 )
 
-// Session is what create-addon-session gives: the token, shown once, and its principal.
+// Session is what create-addon-session gives: the token, shown once, its principal and the grant
+// the principal is of, which the handshake tells the addon.
 type Session struct {
 	Token     string
 	ExpiresAt time.Time
 	Principal Principal
+	Grant     GrantRecord
 }
+
+// HandshakeError is the refusal of a handshake of the installation IID: the bootstrap is its own, it
+// asks from its address and within its rate, so whoever answers the refusal notes it for the
+// admin's card (§12.2). What a stranger gets, a stopped installation as well, and what one past
+// its rate does, is the refusal alone.
+type HandshakeError struct {
+	IID     string
+	Refusal *Problem
+}
+
+func (e *HandshakeError) Error() string {
+	return "v3auth: the handshake of " + e.IID + " is refused: " + e.Refusal.Detail
+}
+
+// Unwrap is what the addon gets.
+func (e *HandshakeError) Unwrap() error { return e.Refusal }
 
 // TokenService checks the addon's credentials. Every refusal is a *Problem with the code
 // and status of errors.yaml; any other error is the panel's own (500). peer is the socket's
@@ -48,15 +69,20 @@ type TokenService interface {
 	// bootstrap_invalid, 403 not_approved, grant_suspended with the reason in errors[0].value,
 	// grant_digest, 409 epoch_stale, 429 rate_limited past SessionsPerMinute. The new token is
 	// stored with the oldest past LiveAccessPerEpoch dropped, in the one transaction of the
-	// handshake, which makes the grant of the build that runs current (Handshake).
+	// handshake, which makes the grant of the build that runs current (Handshake). A refusal of
+	// the installation itself is a *HandshakeError around the *Problem.
 	Exchange(ctx context.Context, bootstrap string, peer netip.Addr) (Session, error)
+	// Refuse is Exchange for a handshake its own words rule out, whatever the installation's grant:
+	// 426 api_unsupported. The installation gets code, as a *HandshakeError; a stranger 401
+	// bootstrap_invalid and one past SessionsPerMinute 429, as Exchange has it. It never gives nil.
+	Refuse(ctx context.Context, bootstrap string, peer netip.Addr, code addonauth.Code) error
 	// Authenticate checks a mat_ on every request, in this order: known by sha256 (401
 	// unauthorized), not expired (401 token_expired), peer = the installation's address (401
 	// unauthorized), epoch current (409 epoch_stale), a grant (403 not_approved) that is
 	// active (403 grant_suspended with the reason), not past the developer mode it was
 	// approved in (403 grant_suspended dev_mode) and for the running digest (403
-	// grant_digest), the installation neither stopped nor removed (401 unauthorized). The
-	// token holds no rights: they come from the grant read now (T5).
+	// grant_digest), the installation neither removed nor stopped, by the host itself either
+	// (401 unauthorized). The token holds no rights: they come from the grant read now (T5).
 	Authenticate(ctx context.Context, token string, peer netip.Addr) (Principal, error)
 	// AuthenticateBot checks the holder's <n>:mbt_ the same way, against the host's state, by
 	// the grant of the build of its epoch, the slot the handshake of that epoch takes
