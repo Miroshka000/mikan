@@ -30,6 +30,7 @@ const (
 
 // Site says where a panel is and who asks it. stand.sh gives it in the environment.
 type Site struct {
+	// URL is its address with the secret path of its admin.
 	URL string
 	// Name is what the panel's certificate is for, and Cert the file it is in.
 	Name, Cert string

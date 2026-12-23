@@ -43,6 +43,8 @@ STAND_GATEWAY=172.30.0.1
 STAND_PANEL_PORT=2054
 STAND_PANEL_NAME=panel.$STAND_ZONE
 STAND_ADMIN='admin'
+# The secret path of the panel, which it would choose by itself otherwise.
+STAND_ADMIN_PATH=netstand-admin-path-0000
 # Whom the image of mikan runs as (installer/src/docker.rs).
 STAND_APP=65532
 # What the installer watches a panel with, without the terminal of support (installer/src/host.rs).
@@ -224,7 +226,7 @@ stand_panel() {
   stand_compose up -d --wait --wait-timeout $((180 * ${STAND_SLACK:-1})) postgres
   (umask 077 && head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$STAND_RUN/admin-password")
   stand_compose run --rm -T --no-deps panel admin bootstrap --username "$STAND_ADMIN" --password-stdin \
-    --public-host "$STAND_PANEL_NAME" --port "$STAND_PANEL_PORT" <"$STAND_RUN/admin-password" >/dev/null
+    --public-host "$STAND_PANEL_NAME" --port "$STAND_PANEL_PORT" --admin-path "$STAND_ADMIN_PATH" <"$STAND_RUN/admin-password" >/dev/null
   # The installer's way to put its units there and to bring up the panel by them, short of an update.
   mikan support-access off
   touch "$STAND_RUN/panel"
@@ -235,7 +237,7 @@ stand_local() { stand_env "$STAND_PROGRAMS/admin" install "$@"; }
 # stand_env runs a command with all the driver has to know of this server.
 stand_env() {
   if [ -e "$STAND_RUN/panel" ]; then
-    set -- NETSTAND_PANEL="https://127.0.0.1:$STAND_PANEL_PORT" NETSTAND_PANEL_NAME="$STAND_PANEL_NAME" \
+    set -- NETSTAND_PANEL="https://127.0.0.1:$STAND_PANEL_PORT/$STAND_ADMIN_PATH" NETSTAND_PANEL_NAME="$STAND_PANEL_NAME" \
       NETSTAND_PANEL_CERT="$STAND_ROOT/data/panel/tls/self.crt" NETSTAND_ADMIN="$STAND_ADMIN" \
       NETSTAND_ADMIN_PASSWORD_FILE="$STAND_RUN/admin-password" "$@"
   fi
