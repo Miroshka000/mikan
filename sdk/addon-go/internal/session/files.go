@@ -45,17 +45,18 @@ func BootstrapFile() string {
 func Contained(file string) bool { return path.Dir(filepath.ToSlash(file)) == hostDir }
 
 // GoSDK is what this module says of itself in the handshake, such as go/1.0.0.
-func GoSDK() string { return "go/" + moduleVersion() }
+func GoSDK() string { return "go/" + ModuleVersion() }
 
 // RelaySDK is GoSDK for the relay. Its image names the version, "" for that of the module.
 func RelaySDK(version string) string {
 	if version == "" {
-		version = moduleVersion()
+		version = ModuleVersion()
 	}
 	return "relay/" + version
 }
 
-func moduleVersion() string {
+// ModuleVersion is the version of this module in the program, such as 1.0.0, or devel for none.
+func ModuleVersion() string {
 	const unknown = "devel"
 	info, ok := debug.ReadBuildInfo()
 	if !ok {

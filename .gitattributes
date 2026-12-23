@@ -15,3 +15,5 @@ testdata/addons-v3/chains/** -text
 testdata/addons-v3/chains.json text eol=lf
 # Snapshots of the bot's screens (botpanel, TestScreens): -update writes them with LF.
 testdata/addons-v3/bot-golden/** text eol=lf
+# What mikan-addon init writes: the same bytes from every checkout, and a manifest is signed with LF.
+sdk/addon-go/internal/cli/templates/** text eol=lf

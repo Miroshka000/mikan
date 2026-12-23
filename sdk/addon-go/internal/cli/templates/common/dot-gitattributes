@@ -1,0 +1,3 @@
+# The signature is over the bytes, so git must not change the line ends.
+mikan.addon.json text eol=lf
+mikan.publisher.rotate.json text eol=lf

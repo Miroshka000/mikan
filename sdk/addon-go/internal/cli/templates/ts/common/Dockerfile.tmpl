@@ -1,0 +1,10 @@
+# The image is pinned by digest, so that a build takes the same bytes.
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+# A container has no way out but the proxy of HTTPS_PROXY, which the host sets: with this Node
+# looks at it, in fetch and in the modules http and https.
+ENV NODE_ENV=production NODE_USE_ENV_PROXY=1
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY *.ts mikan.addon.json[[if .Page]] ui.tar.gz[[end]] ./
+CMD ["node", "main.ts"]

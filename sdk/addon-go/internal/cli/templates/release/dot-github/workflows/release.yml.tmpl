@@ -1,0 +1,60 @@
+# Builds, signs and publishes the version in mikan.addon.json. Run it by hand from the branch the
+# version is in; README.md says what it needs in the settings of the repository.
+name: Release
+
+on: workflow_dispatch
+
+permissions: {}
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    # Its reviewer agrees to each release, and the publisher's key is a secret of it.
+    environment: publish
+    permissions:
+      contents: write # the release
+[[- if .GHCR]]
+      packages: write # the image
+[[- end]]
+      id-token: write # the attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - run: go install github.com/Miroshka000/mikan/sdk/addon-go/cmd/mikan-addon@v[[.SDK]]
+[[- if ne .Lang "go"]]
+      # For the RUN lines of the Dockerfile on arm64.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+[[- end]]
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+[[- if .GHCR]]
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+[[- else]]
+          registry: [[.Registry]]
+          username: ${{ secrets.REGISTRY_USER }}
+          password: ${{ secrets.REGISTRY_TOKEN }}
+[[- end]]
+      - run: mikan-addon pack
+      - id: image
+        run: echo "digest=$(jq -r .runtime.digest mikan.addon.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: [[.Image]]
+          subject-digest: ${{ steps.image.outputs.digest }}
+      - run: mikan-addon sign
+        env:
+          MIKAN_PUBLISHER_KEY: ${{ secrets.MIKAN_PUBLISHER_KEY }}
+      - run: mikan-addon publish
+        env:
+          GH_TOKEN: ${{ github.token }}

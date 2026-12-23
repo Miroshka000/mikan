@@ -1,0 +1,54 @@
+// The addon remembers when each node last stopped answering, and for how long.
+package main
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"os"
+	"time"
+
+	addon "github.com/Miroshka000/mikan/sdk/addon-go"
+	"github.com/Miroshka000/mikan/sdk/addon-go/events"
+	"github.com/Miroshka000/mikan/sdk/addon-go/kv"
+)
+
+//go:embed mikan.addon.json
+var manifest []byte
+
+// kept is how long an outage is remembered.
+const kept = 90 * 24 * time.Hour
+
+type outage struct {
+	Node  string     `json:"node"`
+	Since time.Time  `json:"since"`
+	Until *time.Time `json:"until"` // nil while the node is down
+}
+
+func main() {
+	if addon.SelfCheck(manifest) {
+		return
+	}
+	a := addon.New(addon.WithManifest(manifest))
+	addon.On(a, events.NodeDown, func(c *addon.Ctx, e events.Event[events.NodeDownData]) error {
+		c.Log.Warn("a node is down", "node", e.Data.Name)
+		return remember(c, e.Data.Node, outage{Node: e.Data.Name, Since: e.Data.Since})
+	})
+	addon.On(a, events.NodeUp, func(c *addon.Ctx, e events.Event[events.NodeUpData]) error {
+		c.Log.Info("a node is up again", "node", e.Data.Name, "after", e.At.Sub(e.Data.DownSince))
+		return remember(c, e.Data.Node, outage{Node: e.Data.Name, Since: e.Data.DownSince, Until: &e.At})
+	})
+	if a.Run(context.Background()) != nil {
+		os.Exit(1)
+	}
+}
+
+// remember may be called twice for one event, which may come again: the second write is the same.
+func remember(c *addon.Ctx, node int64, o outage) error {
+	value, err := json.Marshal(o)
+	if err != nil {
+		return err
+	}
+	return c.KV.Put(c, fmt.Sprintf("outage:%d", node), value, kv.TTL(kept))
+}
