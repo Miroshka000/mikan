@@ -23,4 +23,5 @@ WHERE u.id = sqlc.arg(user_id)::BIGINT
 ON CONFLICT (unique_id) DO UPDATE SET file_sha256 = EXCLUDED.file_sha256, user_id = EXCLUDED.user_id, created_at = EXCLUDED.created_at;
 
 -- name: IsPanelMedia :one
-SELECT EXISTS (SELECT 1 FROM addon_panel_media WHERE file_sha256 = sqlc.arg(file_sha256)::TEXT);
+-- One of the files is a picture the panel sent.
+SELECT EXISTS (SELECT 1 FROM addon_panel_media WHERE file_sha256 = ANY(sqlc.arg(file_sha256s)::TEXT[]));

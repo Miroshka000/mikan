@@ -657,16 +657,24 @@ func (c *Client) RefundStars(ctx context.Context, user int64, chargeID string) e
 // fails is an error; a refusal comes back in the answer, and as an *APIError when it is a
 // 429, so the outbox waits it out. The token never leaves this client.
 func (c *Client) Forward(parent context.Context, method, contentType string, body []byte) (int, []byte, error) {
+	return c.ForwardFrom(parent, method, contentType, func() io.Reader { return bytes.NewReader(body) }, int64(len(body)))
+}
+
+// ForwardFrom is Forward of a body of size bytes that is not held in memory: open reads it from its
+// beginning, once more when the connection turns out to be closed before the call went.
+func (c *Client) ForwardFrom(parent context.Context, method, contentType string, open func() io.Reader, size int64) (int, []byte, error) {
 	timeout := c.callTimeout
 	if strings.HasPrefix(contentType, "multipart/") {
 		timeout = documentTimeout
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/bot"+c.token+"/"+method, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/bot"+c.token+"/"+method, open())
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, unreachable(parent, err)
 	}
+	req.ContentLength = size
+	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(open()), nil }
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}

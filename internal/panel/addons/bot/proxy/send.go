@@ -1,0 +1,195 @@
+package proxy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+
+	"mikan/internal/panel/addons/bot/rules"
+	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/tgapi"
+)
+
+// maxTurn is how long a call waits for its turn in the outbox, a pause Telegram asked for included.
+// Past it the addon gets a 429, as from Telegram itself.
+const maxTurn = 30 * time.Second
+
+// Level is where a call stands among all the bot sends (tgapi.Outbox.Do).
+type Level string
+
+const (
+	LevelReply  Level = "reply"  // the subscriber waits in the chat
+	LevelNotice Level = "notice" // a notice of his subscription
+	LevelBulk   Level = "bulk"   // the addon's own idea
+)
+
+// Usage holds the calls of the bot's holder to its limits and counts them (part 7.5г).
+type Usage interface {
+	// Take counts a call that is about to go: against the calls an update or a notice gives t.Chat,
+	// the rate past them, and messages_per_day by t.Makes. A *Refusal as the error: it does not go.
+	Take(ctx context.Context, p v3auth.Principal, t Target) (Pass, error)
+	// Done is told of every call once it is over: status is that of its answer, and code the panel's
+	// reason when the panel refused it.
+	Done(iid string, t Target, status int, code addonauth.Code)
+}
+
+// Pass is a call Usage let go.
+type Pass struct {
+	Level Level
+	// GiveBack returns what the call took of messages_per_day, as nothing was sent; nil: it took nothing.
+	GiveBack func(ctx context.Context) error
+}
+
+// errNoAnswer: a call went to Telegram and no answer came, so whether it was done is not known.
+var errNoAnswer = errors.New("proxy: no answer from Telegram")
+
+// reply is what Telegram answered.
+type reply struct {
+	status int
+	body   []byte
+}
+
+// send gives a call that passed every check to Telegram, and its answer to the addon. A call goes once:
+// one without an answer may have been done, and the addon is told so rather than have it done twice.
+func (h *Handler) send(ctx context.Context, p v3auth.Principal, way rules.Call, out *Outgoing) (answer, error) {
+	client, outbox := h.d.Telegram.Client(), h.d.Telegram.Outbox()
+	if client == nil || outbox == nil {
+		return answer{}, botOff()
+	}
+	pass := Pass{Level: LevelReply}
+	if h.d.Usage != nil {
+		var err error
+		if pass, err = h.d.Usage.Take(ctx, p, out.Target); err != nil {
+			return answer{}, err
+		}
+	}
+	var (
+		got reply
+		err error
+	)
+	if way == rules.CallQueued {
+		got, err = h.queued(ctx, outbox, pass.Level, out)
+	} else {
+		got, err = forward(ctx, client, out)
+	}
+	if limited := (*tgapi.APIError)(nil); errors.As(err, &limited) {
+		err = tooMany(limited.RetryAfter)
+	}
+	// What came of the call is noted whether or not the addon is still there.
+	noting, cancel := context.WithTimeout(context.WithoutCancel(ctx), noteTime)
+	defer cancel()
+	if pass.GiveBack != nil && (err != nil && !errors.Is(err, errNoAnswer) || got.status >= http.StatusBadRequest) {
+		if err := pass.GiveBack(noting); err != nil {
+			h.d.Log.Warn("addons v3: what a call to the bot did not send is not given back", "addon", p.IID, "err", err)
+		}
+	}
+	if errors.Is(err, errNoAnswer) {
+		h.d.Log.Warn("telegram: a call of the bot's holder", "method", out.Method, "err", err)
+		return answer{}, noAnswer()
+	}
+	if err != nil {
+		return answer{}, err
+	}
+	return h.answered(noting, p.IID, out, got)
+}
+
+// forward makes the call. The error is a *tgapi.APIError for a 429, and errNoAnswer for no answer.
+func forward(ctx context.Context, client *tgapi.Client, out *Outgoing) (reply, error) {
+	status, body, err := client.ForwardFrom(ctx, out.Method, out.ContentType, out.Body.Reader, out.Body.Size())
+	var limited *tgapi.APIError
+	if err != nil && !errors.As(err, &limited) {
+		err = fmt.Errorf("%w: %w", errNoAnswer, err)
+	}
+	return reply{status: status, body: body}, err
+}
+
+// queued makes the call in the turn of its chat. Until it begins, the end of ctx and a wait past h.turn
+// take it out of the queue; from then on what comes of it is waited for.
+func (h *Handler) queued(ctx context.Context, outbox *tgapi.Outbox, level Level, out *Outgoing) (reply, error) {
+	if off := outbox.Off(out.Chat); off > h.turn {
+		return reply{}, tooMany(off)
+	}
+	type outcome struct {
+		reply reply
+		err   error
+	}
+	var (
+		t        = &turn{}
+		over     = make(chan outcome, 1)
+		deadline = time.Now().Add(h.turn)
+	)
+	outbox.Do(out.Chat, string(level), func(run context.Context, client *tgapi.Client) error {
+		if !t.begin() {
+			return context.Canceled // the outbox drops it without a word
+		}
+		got, err := forward(run, client, out)
+		var limited *tgapi.APIError
+		if !errors.As(err, &limited) {
+			over <- outcome{got, err}
+			return nil // the outbox would make a call that failed once more
+		}
+		// The outbox keeps to the pause, and has the call come again after it.
+		if !time.Now().Add(limited.RetryAfter).Before(deadline) || !t.again() {
+			t.leave()
+			over <- outcome{err: err}
+		}
+		return err
+	}, func(error) {})
+	wait := time.NewTimer(h.turn)
+	defer wait.Stop()
+	var gone error
+	select {
+	case o := <-over:
+		return o.reply, o.err
+	case <-ctx.Done():
+		gone = context.Cause(ctx)
+	case <-wait.C:
+		gone = tooMany(outbox.Off(out.Chat))
+	case <-outbox.Stopped():
+		gone = botOff()
+	}
+	if t.leave() {
+		return reply{}, gone
+	}
+	o := <-over
+	return o.reply, o.err
+}
+
+// turn is a call in the outbox, which the one who waits for it may leave until it begins.
+type turn struct {
+	mu          sync.Mutex
+	going, left bool
+}
+
+// begin: the call goes to Telegram now; false: nobody waits for it any more.
+func (t *turn) begin() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.going = !t.left
+	return t.going
+}
+
+// again: the call that began was refused for a while and waits for another turn; false: it is not
+// waited for.
+func (t *turn) again() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.left {
+		return false
+	}
+	t.going = false
+	return true
+}
+
+// leave takes the call out of the queue; false: it is on its way already, and its outcome will come.
+func (t *turn) leave() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.left = true
+	return !t.going
+}

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -83,6 +84,29 @@ func (h *handlers) addonPrincipal(ctx huma.Context, cred inbox.Credential, from 
 		return v3auth.Principal{}, false
 	}
 	return p, true
+}
+
+// BotCaller is the installation whose bot token came from remote, the address of the socket, on the Bot
+// API of the bot's holder (§8.2). The refusal is a *v3auth.Problem; with rate_limited, wait is how long
+// it holds. The call is counted before its token is looked up, as addonPrincipal does, and in rps
+// alone. An installation the host holds stopped goes on, as a handshake does: a suspension is
+// answered with its reason (§15).
+func (g *AddonGate) BotCaller(ctx context.Context, remote, token string, now time.Time) (p v3auth.Principal, wait time.Duration, err error) {
+	addr := socketAddr(remote)
+	from, known := g.peer(addr)
+	if !known {
+		return p, 0, v3auth.NewProblem(addonauth.CodeUnauthorized, spec.LangEn)
+	}
+	if limit, wait := g.count(from, false, now); limit != "" {
+		return p, wait, v3auth.RateLimitedProblem(limit, spec.LangEn)
+	}
+	if p, err = g.Tokens.AuthenticateBot(ctx, token, addr); err != nil || from.IID != "" {
+		return p, 0, err
+	}
+	if limit, wait := g.Limits.Allow(p.IID, p.Epoch, false, now); limit != "" {
+		return p, wait, v3auth.RateLimitedProblem(limit, spec.LangEn)
+	}
+	return p, 0, nil
 }
 
 // addonCaller is the credential of an addon's request and when the middleware began to read it: a

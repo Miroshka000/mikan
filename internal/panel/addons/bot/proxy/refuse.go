@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
@@ -59,9 +60,41 @@ func (r *Refusal) Write(w http.ResponseWriter) {
 		answer.Parameters = &parameters{RetryAfter: r.RetryAfter}
 	}
 	w.Header().Set("Content-Type", contentJSON)
+	if r.RetryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(r.RetryAfter))
+	}
 	w.WriteHeader(r.Status)
 	_ = json.NewEncoder(w).Encode(answer)
 }
+
+// The refusals in Telegram's own words.
+
+func notFound() *Refusal { return &Refusal{Status: http.StatusNotFound, Hint: "Not Found"} }
+
+// conflict ends a getUpdates another one came after.
+func conflict() *Refusal {
+	return &Refusal{Status: http.StatusConflict,
+		Hint: "Conflict: terminated by other getUpdates request; make sure that only one bot instance is running"}
+}
+
+// tooMany is a chat, or the bot, that Telegram asked to leave alone for so long.
+func tooMany(wait time.Duration) *Refusal {
+	after := max(1, seconds(wait))
+	return &Refusal{Status: http.StatusTooManyRequests, Hint: fmt.Sprintf("Too Many Requests: retry after %d", after), RetryAfter: after}
+}
+
+// botOff is a call while the admin has the bot off, or as the panel stops.
+func botOff() *Refusal {
+	return &Refusal{Status: http.StatusBadGateway, Hint: "Bad Gateway: the bot is not running"}
+}
+
+// noAnswer is a call Telegram did not answer, or not in its own shape: it may have done it.
+func noAnswer() *Refusal {
+	return &Refusal{Status: http.StatusBadGateway, Hint: "Bad Gateway: Telegram did not answer"}
+}
+
+// seconds is wait in whole seconds, rounded up.
+func seconds(wait time.Duration) int { return int((wait + time.Second - 1) / time.Second) }
 
 // tooLarge is a body over its limit, as Telegram has it.
 func tooLarge() *Refusal {

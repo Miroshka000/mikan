@@ -48,7 +48,7 @@ func (q PollQuery) within() PollQuery {
 // Poll is getUpdates of the installation p, which its bot token let in: each update as the addon may
 // see it with the field mikan. The refusals are *v3auth.Problem: 403 scope_denied when another addon
 // holds the bot, grant_suspended when p's grant ended, the moment it does while Poll waits.
-// ErrConflict: another getUpdates of p came after this one.
+// ErrConflict: another getUpdates of p came after this one. ErrStopping: the panel stops.
 func (h *Holder) Poll(ctx context.Context, p v3auth.Principal, q PollQuery) ([]json.RawMessage, error) {
 	ctx, done := h.calls.enter(ctx, p.IID, true)
 	defer done()
@@ -92,17 +92,32 @@ func (h *Holder) Drop(ctx context.Context, p v3auth.Principal) error {
 	return h.confirm(ctx, p, math.MaxInt64)
 }
 
-// confirm checks that p holds the bot and forgets the updates offset is past. The official bot gets
-// those that came while nobody held it first: their numbers are below those of its own.
-func (h *Holder) confirm(ctx context.Context, p v3auth.Principal, offset int64) error {
+// Admit refuses a call of p that does not hold the bot now, or may not act; the refusals are Poll's.
+// Asked after Track, it sees a suspension that Revoke came too early for.
+func (h *Holder) Admit(ctx context.Context, p v3auth.Principal) error {
+	_, err := h.admitted(ctx, p)
+	return err
+}
+
+func (h *Holder) admitted(ctx context.Context, p v3auth.Principal) (v3store.BotHolder, error) {
 	holder, err := h.current(ctx, p.Digest)
 	switch {
 	case errors.Is(err, v3auth.ErrNotFound) || err == nil && holder.IID != p.IID:
-		return refuse(addonauth.CodeScopeDenied)
+		return holder, refuse(addonauth.CodeScopeDenied)
 	case err != nil:
-		return err
+		return holder, err
 	case !holder.Active:
-		return refuse(addonauth.CodeGrantSuspended)
+		return holder, refuse(addonauth.CodeGrantSuspended)
+	}
+	return holder, nil
+}
+
+// confirm checks that p holds the bot and forgets the updates offset is past. The official bot gets
+// those that came while nobody held it first: their numbers are below those of its own.
+func (h *Holder) confirm(ctx context.Context, p v3auth.Principal, offset int64) error {
+	holder, err := h.admitted(ctx, p)
+	if err != nil {
+		return err
 	}
 	if holder.Unheld && holder.Tier == addonauth.TierOfficial {
 		if err := h.takeUnheld(ctx, p.IID); err != nil {

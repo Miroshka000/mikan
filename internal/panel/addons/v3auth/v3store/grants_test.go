@@ -352,6 +352,15 @@ func TestBotTokenGoesByTheBuildOfItsEpoch(t *testing.T) {
 		_, err := w.authenticateBot(2)
 		v3authtest.WantRefusal(t, err, http.StatusForbidden, addonauth.CodeScopeDenied)
 	})
+	t.Run("each says the version of its own build", func(t *testing.T) {
+		w := updated(t, holderGrant())
+		for epoch, version := range map[int]string{1: "1.4.0", 2: "1.4.1"} {
+			w.run(epoch, worldBuild)
+			if p, err := w.authenticateBot(epoch); err != nil || p.Version != version {
+				t.Errorf("epoch %d: version %q (%v), want %s", epoch, p.Version, err, version)
+			}
+		}
+	})
 	t.Run("the update's build is revoked", func(t *testing.T) {
 		w := updated(t, holderGrant())
 		w.judge(verdictOn(v3auth.SuspendRevoked, "1.4.1"))
