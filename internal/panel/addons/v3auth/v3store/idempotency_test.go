@@ -118,29 +118,28 @@ func TestIdempotencyKeyIsFreeAfterItsTerm(t *testing.T) {
 }
 
 // evt:<event id>:<n> lives eight days when the installation got that event, a day otherwise: a
-// key of a made-up event keeps nothing longer (§6.7). An event it got before its cursor began anew
-// still opens its object, so its key lives as long.
+// key of a made-up event keeps nothing longer (§6.7). One of before its cursor
+// began anew opens nothing any more, so its key is as any other.
 func TestIdempotencyTermOfAnEventsKey(t *testing.T) {
 	w := newKeyWorld(t)
 	exec(t, w.st, `INSERT INTO addon_event_cursors (iid, floor_id, acked_id, delivered_id, updated_at) VALUES ('subs', 10, 15, 20, 1), ('other', 0, 0, 0, 1)`)
-	exec(t, w.st, `INSERT INTO addon_events (id, type, data, created_at) OVERRIDING SYSTEM VALUE VALUES (5, 'payment.paid', '{}', 1)`)
-	exec(t, w.st, `INSERT INTO addon_event_deliveries (iid, event_id, scope, at) VALUES ('subs', 5, 'events.payments:read', 1)`)
 	for _, c := range []struct {
 		iid, key string
 		want     time.Duration
 	}{
 		{"subs", "evt:20:0", v3auth.EventIdempotencyTTL},
 		{"subs", "evt:11:3", v3auth.EventIdempotencyTTL},
-		{"subs", "evt:5:0", v3auth.EventIdempotencyTTL}, // got before the cursor began anew
-		{"subs", "evt:10:0", v3auth.IdempotencyTTL},     // before the installation's first
-		{"subs", "evt:21:0", v3auth.IdempotencyTTL},     // yet to come
+		{"subs", "evt:10:0", v3auth.IdempotencyTTL}, // before the installation's first, or before its cursor began anew
+		{"subs", "evt:21:0", v3auth.IdempotencyTTL}, // yet to come
 		{"subs", "evt:abc:0", v3auth.IdempotencyTTL},
 		{"subs", "evt:020:0", v3auth.IdempotencyTTL}, // no id as the panel gives it
 		{"subs", "evt:20", v3auth.IdempotencyTTL},
-		{"subs", "evt:20:x", v3auth.IdempotencyTTL},
+		{"subs", "evt:20:", v3auth.IdempotencyTTL},
+		{"subs", "evt:20:bonus", v3auth.EventIdempotencyTTL}, // api.WithKey
+		{"subs", "evt:20:bonus:2", v3auth.EventIdempotencyTTL},
+		{"subs", "evt:21:bonus", v3auth.IdempotencyTTL},
 		{"subs", "job:20:0", v3auth.IdempotencyTTL},
 		{"other", "evt:20:0", v3auth.IdempotencyTTL}, // another's event
-		{"other", "evt:5:0", v3auth.IdempotencyTTL},
 	} {
 		w.reserve(keyed(c.iid, c.key, "body", keysAt))
 		if rec, ok := w.stored(c.iid, c.key, keysAt); !ok || rec.ExpiresAt.Sub(keysAt) != c.want {

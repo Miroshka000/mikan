@@ -327,10 +327,10 @@ errors:
     since: "3.0"
     where: [addon_api]
     retry: false
-    text: {ru: "Тот же ключ с другим телом", en: "Same key, different body"}
+    text: {ru: "Тот же ключ у другого запроса", en: "Same key, different request"}
     hint:
-      ru: "Ключ уже использован с другим телом запроса. Для нового действия возьмите новый ключ"
-      en: "The key was already used with another request body. Use a new key for a new action"
+      ru: "Ключ уже использован с другим методом, адресом или телом запроса. Для нового действия возьмите новый ключ"
+      en: "The key was already used with another method, address or body. Use a new key for a new action"
     refs: ["§6.7"]
   idempotency_in_progress:
     status: 409

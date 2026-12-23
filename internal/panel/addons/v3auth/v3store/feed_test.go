@@ -615,6 +615,30 @@ func TestDeliveredEvent(t *testing.T) {
 	}
 }
 
+// Rights to events taken and given back open nothing of before: the key of such an event lives a day,
+// so its object would open to it anew every day (§4.1).
+func TestDeliveriesEndWithTheCursor(t *testing.T) {
+	w := newFeedWorld(t)
+	w.start()
+	ctx := context.Background()
+	id := w.emit(topup, 0, 102)
+	look := w.look(everything(topup))
+	look.Deliveries = true
+	w.take(look)
+	if err := startCursor(ctx, w.st.Q, feedIID, w.now, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.feed.DeliveredEvent(ctx, feedIID, itoa(id), w.now); err != nil {
+		t.Fatalf("a cursor that stays: %v", err)
+	}
+	if err := StartEventCursor(ctx, w.st.Q, feedIID, w.now); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := w.feed.DeliveredEvent(ctx, feedIID, itoa(id), w.now); !errors.Is(err, v3auth.ErrNotFound) {
+		t.Errorf("a cursor started anew: %+v, %v", got, err)
+	}
+}
+
 // A lease moves its end only while it lives, only for the installation that holds it, never
 // closer and never past ten minutes from the delivery.
 func TestExtendAnEventLease(t *testing.T) {

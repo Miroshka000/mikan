@@ -34,7 +34,7 @@ func allocated(do func()) uint64 {
 // object at each field it does not know, 318 MiB for 60 KB of them.
 func TestRefusalOfABodyIsBounded(t *testing.T) {
 	w := newV3World(t)
-	w.grant(map[string]v3store.StoredPermission{"service:read": {}, "pages:write": {}, "traffic-control:write": {}}, nil)
+	w.grant(map[string]v3store.StoredPermission{"service:read": {}, "pages:write": {Limits: fiveChanges}, "traffic-control:write": {}}, nil)
 	w.exec(`UPDATE addon_installs SET ref = 'getmikan/' || iid, tier = 'official', source_kind = 'catalog' WHERE iid = $1`, v3IID)
 	list := func(n int, item string) string {
 		return "[" + strings.TrimSuffix(strings.Repeat(item+",", n), ",") + "]"
@@ -150,7 +150,7 @@ func TestAddonCallWithALateBodyGoesByTheRightsOfNow(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newV3World(t)
-			w.grant(map[string]v3store.StoredPermission{"campaigns:write": {Objects: []addonauth.Selector{addonauth.SelectorOwn}}}, nil)
+			w.grant(map[string]v3store.StoredPermission{"campaigns:write": over(addonauth.SelectorOwn, fiveChanges)}, nil)
 			w.manifestBundle(bundleSum([]byte(bundle)))
 			campaign := w.slow(http.MethodPost, "/api/v1/campaigns", `{"name": "spring"}`, idempotencyHeader, "k1")
 			batch := w.slow(http.MethodPost, kvPath+"-batch", `{"ops": [{"op": "put", "key": "a", "value": 1}]}`)

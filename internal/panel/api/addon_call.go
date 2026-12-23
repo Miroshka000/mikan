@@ -39,7 +39,7 @@ func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth
 		h.addonRefuse(ctx, refusal, 0)
 		return
 	}
-	in, ok := h.addonAdmitted(ctx, p, mark)
+	in, ok := h.addonAdmitted(ctx, p, mark, nil)
 	if !ok {
 		return
 	}
@@ -48,10 +48,10 @@ func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth
 		return
 	}
 	defer body.done()
-	if ctx, in, ok = h.addonAsOfNow(ctx, in, mark); !ok {
+	if ctx, in, ok = h.addonAsOfNow(ctx, in, mark, &body); !ok {
 		return
 	}
-	if in, ok = h.addonByBody(ctx, in, mark, body.raw); !ok {
+	if in, ok = h.addonByBody(ctx, in, mark, &body); !ok {
 		return
 	}
 	ctx, err := h.withListFilter(ctx, in.p, mark)
@@ -81,8 +81,8 @@ type admission struct {
 }
 
 // addonAdmitted lets a call of p through by its grant; false: the request is answered. It reads nothing
-// of the body: a call its body decides goes on to addonByBody.
-func (h *handlers) addonAdmitted(ctx huma.Context, p v3auth.Principal, mark addonauth.Mark) (admission, bool) {
+// of the body: a call its body decides goes on to addonByBody. read is the body when it is read already.
+func (h *handlers) addonAdmitted(ctx huma.Context, p v3auth.Principal, mark addonauth.Mark, read *readBody) (admission, bool) {
 	none := admission{}
 	if mark.Interaction {
 		itx, err := h.addonInteraction(ctx, p)
@@ -101,7 +101,7 @@ func (h *handlers) addonAdmitted(ctx huma.Context, p v3auth.Principal, mark addo
 		return none, false
 	}
 	if d := addonauth.Decide(req); !d.Allowed {
-		h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), 0)
+		h.addonDenied(ctx, p, mark, d, read)
 		return none, false
 	}
 	if !reckons(ctx.Operation(), mark) {
@@ -138,7 +138,7 @@ func readSelector(p v3auth.Principal, mark addonauth.Mark, object *addonauth.Obj
 // request has waited past inbox.FreshFor since it was read: the addon sends its body as slowly as the
 // server lets it, and what the admin took away meanwhile, the grant or the installation, holds for
 // what the call has yet to do (§4.9). false: the request is answered.
-func (h *handlers) addonAsOfNow(ctx huma.Context, in admission, mark addonauth.Mark) (huma.Context, admission, bool) {
+func (h *handlers) addonAsOfNow(ctx huma.Context, in admission, mark addonauth.Mark, body *readBody) (huma.Context, admission, bool) {
 	gate := h.d.AddonGate
 	caller := addonCallerOf(ctx.Context())
 	if !gate.stale(caller) {
@@ -149,7 +149,7 @@ func (h *handlers) addonAsOfNow(ctx huma.Context, in admission, mark addonauth.M
 		h.addonFail(ctx, "addon token", err)
 		return ctx, in, false
 	}
-	in, ok := h.addonAdmitted(ctx, p, mark)
+	in, ok := h.addonAdmitted(ctx, p, mark, body)
 	return huma.WithValue(ctx, keyAddonCaller, caller), in, ok
 }
 

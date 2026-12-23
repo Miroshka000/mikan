@@ -71,14 +71,79 @@ func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), in
 		h.addonFail(ctx, "addon answer", err)
 		return
 	}
-	sum := sha256.Sum256(body.raw)
-	a := newAddonAction(ctx, gate, in, mark, keyedCall{iid: in.p.IID, key: key, sha: hex.EncodeToString(sum[:])}, h.d.Now())
+	a := newAddonAction(ctx, gate, in, mark, keyedCall{iid: in.p.IID, key: key, sha: requestSHA256(ctx, body.raw)}, h.d.Now())
 	if h.addonBeforeAction(ctx, a, body.done) {
 		return
 	}
 	held := &heldAnswer{humaContext: huma.WithContext(ctx, a.context(ctx.Context()))}
 	next(body.to(held))
 	h.addonAfterAction(ctx, a, held)
+}
+
+// requestSHA256 is what a repeated key is held to: the method, the address and the body. The body
+// alone would take one action for another, as two deletions have none. A request line has no line break.
+func requestSHA256(ctx huma.Context, body []byte) string {
+	u := ctx.URL()
+	sum := sha256.New()
+	_, _ = io.WriteString(sum, ctx.Method()+" "+u.RequestURI()+"\n") // a hash takes every write
+	_, _ = sum.Write(body)
+	return hex.EncodeToString(sum.Sum(nil))
+}
+
+// addonDenied answers a call the grant of p does not let through by d. An action may take its object
+// out of the addon's reach itself (it disables a subscription of a segment of active ones), so a retry of
+// one that happened is told that it did, by 204 without a body: a refusal would say that nothing
+// changed. read is the body when it is read already.
+func (h *handlers) addonDenied(ctx huma.Context, p v3auth.Principal, mark addonauth.Mark, d addonauth.Decision, read *readBody) {
+	if mark.Idempotency && (d.Code == addonauth.CodeObjectDenied || d.Code == addonauth.CodeBudgetExhausted) && h.addonRepeated(ctx, p.IID, mark, read) {
+		return
+	}
+	h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), 0)
+}
+
+// addonRepeated: the key of the call has a live action of this very request, or one still at work, and
+// the call is answered by it.
+func (h *handlers) addonRepeated(ctx huma.Context, iid string, mark addonauth.Mark, read *readBody) bool {
+	key, gate := ctx.Header(idempotencyHeader), h.d.AddonGate
+	if key == "" {
+		return false
+	}
+	if !gate.claim(iid, key) {
+		h.addonRefuse(ctx, v3auth.NewProblem(addonauth.CodeIdempotencyInProgress, addonLang(ctx)), 0)
+		return true
+	}
+	defer gate.release(iid, key)
+	var kept v3auth.IdempotencyRecord
+	var found bool
+	err := gate.Tx(ctx.Context(), func(q *db.Queries) error {
+		var err error
+		kept, found, err = gate.Idempotency.Stored(ctx.Context(), q, iid, key, h.d.Now())
+		return err
+	})
+	if err != nil {
+		h.addonFail(ctx, "addon answer", err)
+		return true
+	}
+	if !found {
+		return false
+	}
+	if read == nil {
+		body, ok := h.addonBody(ctx, iid, mark)
+		if !ok {
+			return true
+		}
+		body.done()
+		read = &body
+	}
+	switch {
+	case kept.RequestSHA256 != requestSHA256(ctx, read.raw):
+		return false
+	case kept.Status == v3auth.AnswerLost:
+		h.addonRefuse(ctx, answerLost(addonLang(ctx)), 0)
+	default:
+		ctx.SetStatus(http.StatusNoContent)
+	}
+	return true
 }
 
 // readAddonBody reads the body of an addon's request, no more than limit: one byte past it is

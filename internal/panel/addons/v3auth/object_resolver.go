@@ -342,14 +342,16 @@ func cutEventKey(key string) (id, n string, ok bool) {
 	return rest[:cut], rest[cut+1:], true
 }
 
-// EventIDOfKey is the id of the feed's event a key evt:<event id>:<n> names, n the number of the
-// action by it. false for a key of another form, an id the feed cannot have among them.
+// EventIDOfKey is the id of the feed's event a key evt:<event id>:<action> names: the action by it is
+// a number or a name its author gave (api.WithKey). false for a key of another form, an id the feed
+// cannot have among them.
 func EventIDOfKey(key string) (int64, bool) {
-	eventID, n, ok := cutEventKey(key)
+	rest, ok := strings.CutPrefix(key, EventKeyPrefix)
 	if !ok {
 		return 0, false
 	}
-	if _, err := strconv.ParseUint(n, 10, 31); err != nil {
+	eventID, action, _ := strings.Cut(rest, ":")
+	if action == "" {
 		return 0, false
 	}
 	id, err := strconv.ParseInt(eventID, 10, 64)

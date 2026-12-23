@@ -23,7 +23,7 @@ description: "Бюджеты аддонов v3: единица, окно, умо
 | `users_per_day` | подписки | сутки | 0 | 1000 | `users:create` | 1 |
 | `tariffs` | id тарифов | без окна | пустой список; tariff_id вне списка — 403 budget_exhausted; пустой список не разрешает ни одного тарифа | — | `users:create` | 1 |
 | `actions_per_day` | действия | сутки | 50 | 10000 | `users:moderate` | 1 |
-| `changes_per_day` | правки | сутки | 0 | 1000 | `catalog:write`, `inbounds:write`, `traffic-control:write`, `users:write`, `org:write` | 1 |
+| `changes_per_day` | правки | сутки | 0; умолчание и максимум у каждой области свои, они в таблице областей: пометки и поля аддон пишет по вызову на подписку, поэтому у них 5000 и 50000 | 50000 | `catalog:write`, `inbounds:write`, `traffic-control:write`, `users:write`, `org:write`, `users:annotate`, `users.fields:write`, `campaigns:write`, `pages:write` | 1 |
 | `price_per_30d_bounds` | минимальные единицы валюты | без окна | —; диапазон по валюте, например {"RUB": {"min": 10000, "max": 50000}}; цена каждого срока terms[] и duration_days пересчитывается на 30 дней. Цена 0 — только если админ явно задал min 0 | — | `catalog:write` | 1 |
 | `package_price_per_gib_bounds` | минимальные единицы валюты | без окна | —; диапазон цены пакета трафика за ГиБ по валюте | — | `catalog:write` | 1 |
 | `transfers_per_day` | просьбы о переносе | сутки | 0 | 100 | `accounts:link` (уровни: проверенные, сообщество, локальные) | 1 |

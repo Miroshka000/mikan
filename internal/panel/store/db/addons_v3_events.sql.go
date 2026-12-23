@@ -576,6 +576,7 @@ func (q *Queries) ScanAddonEvents(ctx context.Context, arg ScanAddonEventsParams
 }
 
 const startAddonEventCursor = `-- name: StartAddonEventCursor :exec
+WITH deliveries AS (DELETE FROM addon_event_deliveries d WHERE d.iid = $2 AND $3::BOOLEAN)
 INSERT INTO addon_event_cursors (iid, floor_id, acked_id, delivered_id, updated_at)
 SELECT i.iid, n.id, n.id, n.id, $1
 FROM addon_installs i
@@ -596,7 +597,8 @@ type StartAddonEventCursorParams struct {
 // reaches it (§7.3). The end is past the newest event pruned as well, or an empty feed would
 // start it at 0 and tell it of a gap at once. restart moves a cursor that is there to the end,
 // its lease dropped and the rights of before with it, for a grant that begins to give events;
-// without it one that is there stays.
+// without it one that is there stays. The deliveries of before go too: an event the cursor is past
+// opens its object no more (§4.1), as its key would be free again after a day.
 func (q *Queries) StartAddonEventCursor(ctx context.Context, arg StartAddonEventCursorParams) error {
 	_, err := q.db.ExecContext(ctx, startAddonEventCursor, arg.Now, arg.Iid, arg.Restart)
 	return err

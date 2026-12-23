@@ -116,7 +116,6 @@ INSERT INTO addon_idempotency (iid, key, request_sha256, status, body, created_a
 SELECT $1::TEXT, $2::TEXT, $3::TEXT, 0, ''::BYTEA, $4::BIGINT,
   CASE WHEN EXISTS (SELECT 1 FROM addon_event_cursors c WHERE c.iid = $1::TEXT
       AND c.floor_id < $5::BIGINT AND $5::BIGINT <= c.delivered_id)
-      OR EXISTS (SELECT 1 FROM addon_event_deliveries d WHERE d.iid = $1::TEXT AND d.event_id = $5::BIGINT)
     THEN $6::BIGINT ELSE $7::BIGINT END
 ON CONFLICT (iid, key) DO UPDATE SET request_sha256 = EXCLUDED.request_sha256,
   status = EXCLUDED.status, body = EXCLUDED.body, created_at = EXCLUDED.created_at,
@@ -138,10 +137,10 @@ type ReserveAddonIdempotencyParams struct {
 // retry finds it by, the objects it made, its line of the journal (§4.7, §6.7, §6.9).
 // The key of an action that happens in this transaction, without its answer yet (status 0). It
 // takes the place of an expired row only: a live one is never overwritten, so a repeat of the key
-// cannot change what the first one got. event_id is the event a key evt:<event id>:<n> names, if
+// cannot change what the first one got. event_id is the event a key evt:<event id>:<action> names, if
 // it does: the key lives until event_expires_at when the installation got that event, and no
-// longer than any other when it did not. It got one its cursor went over and one a delivery is kept
-// of: that opens the event's object (GetDeliveredAddonEvent), and stays when the cursor begins anew.
+// longer than any other when it did not. The events of before its cursor began anew are none of
+// them: they open nothing (StartAddonEventCursor).
 func (q *Queries) ReserveAddonIdempotency(ctx context.Context, arg ReserveAddonIdempotencyParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, reserveAddonIdempotency,
 		arg.Iid,

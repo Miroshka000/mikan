@@ -30,7 +30,7 @@ func (w *v3World) readAnnotations(id int64) map[string]string {
 }
 
 func (w *v3World) grantAnnotate(selector addonauth.Selector) {
-	w.grant(map[string]v3store.StoredPermission{"users:annotate": {Objects: []addonauth.Selector{selector}}}, nil)
+	w.grant(map[string]v3store.StoredPermission{"users:annotate": {Objects: []addonauth.Selector{selector}, Limits: map[string]int64{"changes_per_day": 1000}}}, nil)
 }
 
 // An addon reads and replaces its own set alone: another's of the same publisher and the same key it
