@@ -18,7 +18,8 @@
 //
 //  1. Build with the choices of the request;
 //  2. ConsentSHA256 of the window is the one of the request, or 409 permissions_changed: the
-//     version, the grant in force or the settings are no longer those the admin was shown;
+//     version, the grant in force or the settings are no longer those the admin was shown, or the
+//     installation was suspended since;
 //  3. Apply: RequiresAck wants the admin's word on code mikan has not looked at (Р33), and
 //     spec.DangerCrit his password (Р10).
 //

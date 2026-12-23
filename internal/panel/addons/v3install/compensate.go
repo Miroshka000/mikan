@@ -61,7 +61,7 @@ func (s *Service) undo(ctx context.Context, q *db.Queries, w written, by int64) 
 	case w.slot == v3auth.SlotNext:
 		err = s.dropNext(ctx, q, w, *held)
 	default:
-		err = s.putBackCurrent(ctx, q, w, state)
+		err = s.putBackCurrent(ctx, q, w)
 	}
 	if err != nil {
 		return false, fmt.Errorf("v3install: undo the approval of %q: %w", w.iid, err)
@@ -120,15 +120,17 @@ func (s *Service) dropNext(ctx context.Context, q *db.Queries, w written, held d
 	return q.PutBackAddonMigration(ctx, db.PutBackAddonMigrationParams{Iid: w.iid, MigrateFrom: m.MigrateFrom, MigrateFailures: m.MigrateFailures, MigrateCode: m.MigrateCode})
 }
 
-// putBackCurrent gives the build in force the grant it had before it was approved again.
-func (s *Service) putBackCurrent(ctx context.Context, q *db.Queries, w written, state v3auth.InstallState) error {
+// putBackCurrent gives the build in force the grant it had before it was approved again, and a suspended
+// installation its state, which that approval alone changed (undo). Any other state is not the approval's:
+// the admin may have stopped the addon meanwhile, the host given it up or its handshake come.
+func (s *Service) putBackCurrent(ctx context.Context, q *db.Queries, w written) error {
 	if w.before == nil {
 		return q.DeleteAddonGrantSlot(ctx, db.DeleteAddonGrantSlotParams{Iid: w.iid, Slot: string(w.slot)})
 	}
 	if err := putBack(ctx, q, *w.before, w.rev+1); err != nil {
 		return err
 	}
-	if state == w.was.State {
+	if w.was.State != v3auth.InstallSuspended {
 		return nil
 	}
 	return q.SetAddonInstallState(ctx, db.SetAddonInstallStateParams{Iid: w.iid, State: string(w.was.State), StateReason: w.was.StateReason, UpdatedAt: s.d.Now().Unix()})

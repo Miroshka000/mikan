@@ -32,6 +32,27 @@ type consentForm struct {
 	// Rev is the grant's in force, 0 for a new installation: a grant that changed since is another
 	// one to compare the version with.
 	Rev int64
+	// Suspended are the suspensions of both its slots: a stop leaves the rev as it is, and an approval
+	// of a window seen before it would run the addon past the admin.
+	Suspended []suspension
+}
+
+// suspension is one of a slot of the grant.
+type suspension struct {
+	Slot   v3auth.GrantSlot
+	Reason v3auth.SuspendReason
+	At     int64
+}
+
+// suspensions are those of the slots of the grant, current first.
+func (in *Installed) suspensions() []suspension {
+	var out []suspension
+	for _, g := range []*v3auth.GrantRecord{&in.Grant, in.Next} {
+		if g != nil && g.State == v3auth.GrantSuspended {
+			out = append(out, suspension{Slot: g.Slot, Reason: g.Reason, At: g.SuspendedAt.Unix()})
+		}
+	}
+	return out
 }
 
 func (o *offer) form(d *decision) consentForm {
@@ -39,7 +60,7 @@ func (o *offer) form(d *decision) consentForm {
 	f := consentForm{Ref: v.Ref, Version: v.Version, Digest: v.Digest, ManifestSHA256: v.ManifestSHA256, Tier: o.tier, PublisherFP: v.PublisherFP,
 		Kind: v.Kind, SourceID: v.SourceID, Source: v.Source, Grant: d.grant, Opened: o.opened, Diff: d.changes}
 	if o.in.Installed != nil {
-		f.Rev = o.in.Installed.Grant.Rev
+		f.Rev, f.Suspended = o.in.Installed.Grant.Rev, o.in.Installed.suspensions()
 	}
 	return f
 }

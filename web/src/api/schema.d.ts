@@ -8253,6 +8253,12 @@ export interface components {
             commit: string;
             repo: string;
         };
+        ConsentSuspension: {
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            reason: "admin" | "emergency_stop" | "revoked" | "key_revoked" | "outdated" | "dev_mode";
+        };
         ConsentUnfilled: {
             items: components["schemas"]["ConsentUnfilledItem"][];
             note: string;
@@ -8314,6 +8320,8 @@ export interface components {
             secrets: components["schemas"]["ConsentSecret"][];
             /** @description Репозиторий и коммит, из которых собрана версия, по слову автора */
             source?: components["schemas"]["ConsentSource"];
+            /** @description Установка приостановлена: одобрение снимет приостановку, и аддон снова заработает, если его не остановили */
+            suspended?: components["schemas"]["ConsentSuspension"];
             /** @enum {string} */
             tier: "official" | "verified" | "community" | "local";
             /** @description Что новая версия платёжного адаптера просит заполнить */

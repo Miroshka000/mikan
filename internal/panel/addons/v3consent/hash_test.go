@@ -134,6 +134,41 @@ func TestConsentHashFollowsTheInstallation(t *testing.T) {
 	}
 }
 
+// A stop leaves the rev as it is, and an approval lifts it: a window seen before the stop of either slot
+// is another one, and the one after it says that the approval brings the addon back.
+func TestConsentHashFollowsASuspension(t *testing.T) {
+	d := asking(t, "catalog:read")
+	in := update(t, v3auth.SourceRegistry, installed(t, v3auth.SourceRegistry, d, ""), d)
+	next := in.Installed.Grant
+	next.Slot = v3auth.SlotNext
+	in.Installed.Next = &next
+	suspend := func(g *v3auth.GrantRecord, reason v3auth.SuspendReason, at int64) func() {
+		return func() { g.State, g.Reason, g.SuspendedAt = v3auth.GrantSuspended, reason, time.Unix(at, 0) }
+	}
+	current := &in.Installed.Grant
+	seen := map[string]string{sumOf(t, in): "running"}
+	for _, c := range []struct {
+		name  string
+		stop  func()
+		shown v3auth.SuspendReason
+	}{
+		{"the update alone", suspend(&next, v3auth.SuspendRevoked, 10), ""},
+		{"the build in force too", suspend(current, v3auth.SuspendDevMode, 20), v3auth.SuspendDevMode},
+		{"the update stopped by the admin", suspend(&next, v3auth.SuspendEmergencyStop, 30), v3auth.SuspendEmergencyStop},
+		{"stopped again later", suspend(current, v3auth.SuspendEmergencyStop, 40), v3auth.SuspendEmergencyStop},
+	} {
+		c.stop()
+		w := build(t, in)
+		if other, met := seen[w.ConsentSHA256]; met {
+			t.Errorf("%s: the hash of %s", c.name, other)
+		}
+		seen[w.ConsentSHA256] = c.name
+		if shown := w.Suspended; (shown == nil) != (c.shown == "") || shown != nil && shown.Reason != string(c.shown) {
+			t.Errorf("%s: the window says %+v, want %q", c.name, shown, c.shown)
+		}
+	}
+}
+
 // The end of the developer mode the store writes itself (v3store.Grants.Approve), so a mode
 // extended while the admin reads is the same window.
 func TestConsentHashLeavesTheEndOfTheDeveloperMode(t *testing.T) {
@@ -156,6 +191,7 @@ func TestConsentHashCoversTheWholeGrant(t *testing.T) {
 			Ranges: map[string][]spec.PriceRange{"price": {{Currency: "RUB"}}}, Segment: spec.Segment{Annotations: map[string]string{"x.a": "1"}}}},
 		Egress: []spec.EgressRule{{}}, Secrets: []spec.Secret{{}}, Inactive: []spec.Inactive{{}}, SettingsPorts: map[string][]int{"crm": {443}}},
 		Opened: []manifest.OpenedHost{{}}, Diff: changes{GrantDiff: spec.GrantDiff{Added: []spec.DiffEntry{{}}}, Withheld: []spec.DiffEntry{{}}},
+		Suspended: []suspension{{}},
 	}
 	was, err := form.sum()
 	if err != nil {
