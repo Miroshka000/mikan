@@ -15,6 +15,13 @@ import (
 // Case is one scenario.
 type Case struct {
 	Name string `json:"name"`
+	// Manifest makes the case one of the whole SDK rather than of its runtime: its handlers use what
+	// the SDK gives an author (Do). It is put over the manifest acme/referrals of
+	// testdata/addons-v3/manifests/valid, which has no pages here unless there is a handler of ui.rpc.
+	Manifest map[string]any `json:"manifest"`
+	// Updates are what the loop of the bot's holder gets, one after the other: each goes through
+	// FromUpdate to the handler "update".
+	Updates []json.RawMessage `json:"updates"`
 	// Session is put over the panel's usual answer to a handshake.
 	Session map[string]any `json:"session"`
 	// Bundle: the addon has pages, with this archive.
@@ -31,12 +38,102 @@ type Case struct {
 
 // Action is one call of a handler.
 type Action struct {
+	Do      []Do         `json:"do"` // before the calls
 	Calls   []APICall    `json:"calls"`
 	SleepMS int64        `json:"sleep_ms"`
 	Result  any          `json:"result"`
 	Error   *ActionError `json:"error"` // of the author, with a code
 	Fail    bool         `json:"fail"`  // any other error
 	Panic   bool         `json:"panic"`
+	// Problems are what configure and check find, Status the state check gives with them, "" for
+	// one the SDK is to choose.
+	Problems []Problem `json:"problems"`
+	Status   string    `json:"status"`
+	// From is the version lifecycle.migrate has to name.
+	From string `json:"from"`
+	// HTTP is what the application behind the pages answers.
+	HTTP *HTTP `json:"http"`
+}
+
+// Problem is a problem of a form.
+type Problem struct {
+	Field   string            `json:"field"`
+	Code    string            `json:"code"`
+	Message map[string]string `json:"message"`
+}
+
+// HTTP is a request the application gets, checked as Expect says, and what it answers.
+type HTTP struct {
+	Want    *Expect           `json:"want"`
+	Status  int               `json:"status"`
+	Headers map[string]string `json:"headers"`
+	Body    any               `json:"body"` // a string goes as it is, anything else as JSON
+}
+
+// Do is one use of what the SDK gives a handler: one of its fields is set. The handler fails with
+// its error unless the case expects that very one.
+type Do struct {
+	// Settings are the settings in force: whole numbers by the field's name, null for one without
+	// a value.
+	Settings map[string]*int64 `json:"settings"`
+	// Can is asked by the scope, with an object after a space.
+	Can      map[string]bool `json:"can"`
+	KV       *KV             `json:"kv"`
+	Fetch    *Fetch          `json:"fetch"`
+	Verify   *Verify         `json:"verify"`
+	Degraded *Trouble        `json:"degraded"`
+	// Recovered is the code of a trouble that is over.
+	Recovered string `json:"recovered"`
+	// Subject is the account the interaction is with, "" for none, and Linked the subscription the
+	// panel linked by the update.
+	Subject *string `json:"subject"`
+	Linked  int64   `json:"linked"`
+	// Error is the code of the refusal expected; not_found and conflict of the store; broken for no
+	// answer at all.
+	Error string `json:"error"`
+}
+
+// KV is an operation of the store: get, put, delete, incr, list by the prefix Key, or batch.
+type KV struct {
+	Op        string `json:"op"`
+	Key       string `json:"key"`
+	Value     string `json:"value"`
+	TTLS      int64  `json:"ttl_s"`
+	IfAbsent  bool   `json:"if_absent"`
+	IfVersion int64  `json:"if_version"`
+	By        int64  `json:"by"`
+	Batch     []KV   `json:"batch"`
+	// Want is the value read; of a list or a batch each key=value, or key:error, with a space
+	// between, and the key alone for a write.
+	Want string `json:"want"`
+	// Version is that of the value read, or the sum of incr.
+	Version int64 `json:"version"`
+}
+
+// Fetch is a request by net/fetch and the answer of the host.
+type Fetch struct {
+	Method  string            `json:"method"`
+	URL     string            `json:"url"`
+	Headers map[string]string `json:"headers"`
+	Body    string            `json:"body"`
+	Secrets []string          `json:"secrets"`
+	Status  int               `json:"status"`
+	Answer  string            `json:"answer"`
+}
+
+// Verify is a check of a signature.
+type Verify struct {
+	Secret string `json:"secret"`
+	Alg    string `json:"alg"`
+	Data   string `json:"data"`
+	MAC    string `json:"mac"`
+	Valid  bool   `json:"valid"`
+}
+
+// Trouble is what the addon tells of itself.
+type Trouble struct {
+	Code    string            `json:"code"`
+	Message map[string]string `json:"message"`
 }
 
 // ActionError is an answer the author chose.

@@ -45,7 +45,8 @@ var (
 	httpMethods = []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 )
 
-type itemContext struct {
+// Context is ctx of an item ui.rpc: which page calls and who opened it, by the panel's word.
+type Context struct {
 	Page   string `json:"page"`
 	Caller struct {
 		AdminRef string `json:"admin_ref"`
@@ -93,7 +94,7 @@ func Request(ctx context.Context, itemCtx, itemBody json.RawMessage) (*http.Requ
 }
 
 func setContext(h http.Header, raw json.RawMessage) error {
-	var c itemContext
+	var c Context
 	if len(raw) > 0 && json.Unmarshal(raw, &c) != nil {
 		return ErrBody
 	}

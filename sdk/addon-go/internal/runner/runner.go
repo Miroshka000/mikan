@@ -31,6 +31,13 @@ type Options struct {
 	Bundle *bundle.Bundle
 	// Contained: the process is a container of the host (session.Contained).
 	Contained bool
+	// Started is called once there is a session, before any item and any loop. Its context is what
+	// the handlers work under: on a stop it lives on until they had their time to finish.
+	Started func(handling context.Context)
+	// Loops are the author's own work beside the items. Their context ends when the addon takes no
+	// more work, and a stop waits for them as it does for the handlers. An error of one before that
+	// ends the run with it.
+	Loops []func(ctx context.Context) error
 }
 
 // Runner is one run of an addon.
@@ -82,6 +89,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	life.Go(func() { r.status.run(work) })
 	life.Go(func() { r.giveBundle(work) })
+	if r.options.Started != nil {
+		r.options.Started(r.handling)
+	}
 	return r.serve(ctx)
 }
 
@@ -101,6 +111,7 @@ func (r *Runner) serve(ctx context.Context) error {
 	intake, stopIntake := context.WithCancel(ctx)
 	defer stopIntake()
 	served := map[string]*service{}
+	failed := r.startLoops(intake)
 	for {
 		changed := r.session.Changed()
 		r.serveLanes(intake, served, r.session.State().Lanes)
@@ -116,11 +127,31 @@ func (r *Runner) serve(ctx context.Context) error {
 			r.drain(stopGrace)
 			r.awaitKill(ctx)
 			return nil
+		case err := <-failed:
+			stopIntake()
+			r.drain(stopGrace)
+			if ended := r.session.Err(); ended != nil {
+				return ended // which is why the loop failed
+			}
+			return err
 		case <-ctx.Done():
 			r.drain(stopGrace)
 			return nil
 		}
 	}
+}
+
+// startLoops starts the author's loops and gives where the first failure of one comes.
+func (r *Runner) startLoops(intake context.Context) <-chan error {
+	failed := make(chan error, len(r.options.Loops))
+	for _, loop := range r.options.Loops {
+		r.working.Go(func() {
+			if err := loop(intake); err != nil && intake.Err() == nil {
+				failed <- err
+			}
+		})
+	}
+	return failed
 }
 
 // service is the polls of one lane; done is closed once they have ended.
