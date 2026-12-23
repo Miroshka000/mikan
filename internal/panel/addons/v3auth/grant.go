@@ -117,6 +117,9 @@ var (
 	// ErrSlotsDiffer: a narrowing of a scope the approved update holds otherwise than the build
 	// that runs. The update takes over with its own form, so the admin narrows it once it runs.
 	ErrSlotsDiffer = errors.New("v3auth: the approved update holds the scope otherwise")
+	// ErrUpdateWaits: an approved update is to take over with the permissions it was approved with, so
+	// what is given to the build in force would be gone within the minute.
+	ErrUpdateWaits = errors.New("v3auth: an approved update waits to take over")
 	// ErrStale: the grant in force is no longer the one of Change.BaseRev, so the change was
 	// decided for another grant; the admin looks at the grant anew.
 	ErrStale = errors.New("v3auth: the grant changed since it was read")
@@ -303,6 +306,13 @@ func (g GrantRecord) DevEnded(now time.Time) bool {
 // suspended for dev_mode, before the panel gets to write the suspension.
 func (g GrantRecord) DevOver(now time.Time) bool {
 	return !g.DevUntil.IsZero() && !now.Before(g.DevUntil)
+}
+
+// Waits: the approved update of the slot g, nil without one, is still to take over: it is active, or
+// suspended for a reason the admin lifts himself. Past any other suspension only a new approval goes,
+// which writes the slot whole, so such an update holds nothing back of the build in force.
+func (g *GrantRecord) Waits() bool {
+	return g != nil && (g.State == GrantActive || g.Reason.Resumable())
 }
 
 // CheckResume refuses to lift the suspension of g, the grant in force of an installation in state,

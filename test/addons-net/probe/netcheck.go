@@ -306,6 +306,11 @@ func askPing(ctx context.Context, via device, reach *report.Reach) error {
 		network, everywhere, protocol = "udp6", "::", protocolICMPv6
 		request, reply = ipv6.ICMPTypeEchoRequest, ipv6.ICMPTypeEchoReply
 	}
+	// Before the socket, which not every user may open: a device that is not there is no refusal.
+	index, err := via.index()
+	if err != nil {
+		return err
+	}
 	conn, err := icmp.ListenPacket(network, everywhere)
 	if err != nil {
 		return err
@@ -318,7 +323,7 @@ func askPing(ctx context.Context, via device, reach *report.Reach) error {
 	if err != nil {
 		return err
 	}
-	if err := via.sendPing(conn, message, target); err != nil {
+	if err := sendPing(conn, message, target, index); err != nil {
 		return err
 	}
 	answer := make([]byte, maxDatagram)

@@ -53,6 +53,9 @@ func (h *handlers) listAddonMenu(ctx context.Context, _ *struct{}) (*addonMenuOu
 			// opened (addonManifest), and the menu of the others is not lost for it.
 			continue
 		}
+		if operator && !supportOpensSecrets(g, m) {
+			continue
+		}
 		out.Body = append(out.Body, menuPages(addon.IID, m)...)
 	}
 	return out, nil

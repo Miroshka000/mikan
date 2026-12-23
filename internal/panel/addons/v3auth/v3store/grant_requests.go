@@ -99,14 +99,20 @@ func (s *Grants) RefuseRequest(ctx context.Context, q *db.Queries, iid, scope st
 
 // GrantRequest answers the request of iid for scope with yes: the raise c, which gives it (Raise,
 // with its refusals), and the answer by c.By in one transaction. No request is v3auth.ErrNotFound:
-// the admin gives a scope no one asked for by a change of the grant. The answer is the slot's rev.
+// the admin gives a scope no one asked for by a change of the grant. While an approved update waits
+// to take over (v3auth.GrantRecord.Waits) nothing is given (v3auth.ErrUpdateWaits), and the request
+// waits on. The answer is the slot's rev.
 func (s *Grants) GrantRequest(ctx context.Context, q *db.Queries, iid, scope string, c v3auth.Change) (int64, error) {
 	if _, given := c.Permissions[scope]; !given {
 		return 0, fmt.Errorf("v3store: grant the request of %q for %s: the change does not give it", iid, scope)
 	}
 	// The installation's row is locked before the request's, as everywhere (Grants).
-	if _, _, err := lockGranted(ctx, q, iid); err != nil {
+	_, slots, err := lockGranted(ctx, q, iid)
+	if err != nil {
 		return 0, err
+	}
+	if slots.next.Waits() {
+		return 0, v3auth.ErrUpdateWaits
 	}
 	if err := s.answerRequest(ctx, q, iid, scope, v3auth.RequestGranted, c.By); err != nil {
 		return 0, err

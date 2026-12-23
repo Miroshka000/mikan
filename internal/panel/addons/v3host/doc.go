@@ -41,8 +41,8 @@
 //	v3/handshakes/<iid>.json  the handshake of an epoch, which the host waits for after a start (§11.5)
 //
 // One goroutine writes want.json (Host.Run). Whoever changed a grant asks it for a write, which begins
-// after the call and so tells of what the caller committed: Apply and Retract wait for it, a stop does
-// not. By itself it looks at the grants every ten minutes, for what another process changed, and writes
+// after the call and so tells of what the caller committed: Apply and Retract wait for it, a stop and
+// a change under the build that runs (GrantsChanged) do not. By itself it looks at the grants every ten minutes, for what another process changed, and writes
 // when they say something new.
 //
 // The host holds an installation it stopped by a mark, and a start takes the mark off: want.json names

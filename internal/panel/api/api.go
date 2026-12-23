@@ -340,6 +340,10 @@ type handlers struct {
 	// pageManifests are the manifests the pages of the addons are opened by, by iid
 	// (addonManifest).
 	pageManifests once.Latest[readManifest]
+	// pageCalls counts the calls of the addons' pages a second, by installation, and pageScans bounds
+	// how many of them are looked through at once (callAddonPageRPC).
+	pageCalls *v3auth.Limiter
+	pageScans chan struct{}
 
 	// speedCooldown spaces the speed tests of a node.
 	speedCooldown speedCooldown
@@ -417,7 +421,8 @@ func withoutValues(errs []error) []error {
 var hideInternalOnce sync.Once
 
 // hideInternal keeps the text of unexpected errors (SQL constraints, file paths) out of
-// responses: huma would put it into the 500 body. It is logged instead.
+// responses: huma would put it into the 500 body. It is logged instead. What a refusal says of the
+// request is bounded (boundedDetails).
 func hideInternal(log *slog.Logger) {
 	hideInternalOnce.Do(func() {
 		base := huma.NewError
@@ -426,7 +431,7 @@ func hideInternal(log *slog.Logger) {
 				logInternal(log, status, errors.Join(errs...))
 				return base(status, msg)
 			}
-			return base(status, msg, errs...)
+			return base(status, msg, boundedDetails(errs)...)
 		}
 		huma.NewErrorWithContext = func(ctx huma.Context, status int, msg string, errs ...error) huma.StatusError {
 			if hasSecretBody(ctx) {
@@ -437,18 +442,22 @@ func hideInternal(log *slog.Logger) {
 	})
 }
 
-// logInternal logs what an answer of status 5xx carried. A request its client gave up on
-// (the page closed or went on, its context canceled) is no fault of the panel's: it is a
-// debug line, not an error an admin goes looking into.
+// logInternal logs what an answer of status 5xx carried.
 func logInternal(log *slog.Logger, status int, err error) {
-	if log == nil {
-		return
+	if log != nil {
+		logFailure(log, "api internal error", err, "status", status)
 	}
+}
+
+// logFailure logs the err a request came to, with what of it as the message. A request its client
+// gave up on (the page closed or went on, an addon hung up, its context canceled) is no fault of the
+// panel's: it is a debug line, not an error an admin goes looking into.
+func logFailure(log *slog.Logger, what string, err error, args ...any) {
+	level := slog.LevelError
 	if errors.Is(err, context.Canceled) {
-		log.Debug("api request canceled by its client", "status", status, "err", err)
-		return
+		level, args = slog.LevelDebug, append(args, "canceled_by_client", true)
 	}
-	log.Error("api internal error", "status", status, "err", err)
+	log.Log(context.Background(), level, what, append(args, "err", err)...)
 }
 
 func New(d Deps) (http.Handler, huma.API, error) {
@@ -460,6 +469,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 		return nil, nil, err
 	}
 	h := &handlers{d: d, api: api, dummyHash: dummy, hashSem: make(chan struct{}, 4), pending: map[int64]pendingTOTP{},
+		pageCalls: v3auth.NewLimiter(), pageScans: make(chan struct{}, pageCallScans),
 		passkeyAdd: map[int64]passkeyCeremony{}, passkeyLogins: map[string]passkeyCeremony{},
 		githubStates: map[string]githubState{}, identityTickets: map[string]identityTicket{}, telegramLinks: map[int64]time.Time{}, telegramUsed: map[string]time.Time{}}
 	api.UseMiddleware(h.middleware)

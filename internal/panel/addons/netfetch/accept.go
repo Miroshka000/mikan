@@ -9,6 +9,7 @@ const headerAccept = "Accept"
 
 // The grammar of an Accept (RFC 9110, 12.5.1).
 const (
+	//nolint:gosec // G101 takes the RFC's name for a word of a header, token, for a credential.
 	httpToken  = "[!#$%&'*+.^_`|~0-9A-Za-z-]+"
 	httpQuoted = `"(?:[^"\\]|\\.)*"`
 	mediaParam = httpToken + `\s*=\s*(?:` + httpToken + `|` + httpQuoted + `)`

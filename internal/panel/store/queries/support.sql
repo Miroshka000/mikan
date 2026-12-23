@@ -45,12 +45,42 @@ DELETE FROM sessions WHERE support_grant_id = $1;
 
 -- name: SupportAudit :many
 -- What the grant's operator did and what happened to the grant: the lines whose actor is
--- "support:<id>" (audit.ActorSupport) and the grant's own lines.
+-- "support:<id>" (audit.ActorSupport) and the grant's own lines. What the pages of addons called
+-- is SupportPageCalls': the pages call by themselves and would leave no room for the rest.
 SELECT * FROM audit_log
-WHERE (target_type = 'support_grant' AND target_id = sqlc.arg(grant_id)::text)
-   OR details LIKE '%"actor":"support:' || sqlc.arg(grant_id)::text || '"%'
+WHERE action <> 'addon.page_call'
+  AND ((target_type = 'support_grant' AND target_id = sqlc.arg(grant_id)::text)
+    OR details LIKE '%"actor":"support:' || sqlc.arg(grant_id)::text || '"%')
 ORDER BY id DESC
 LIMIT CAST(sqlc.arg(lim) AS BIGINT);
+
+-- name: SupportPageCalls :many
+-- The calls the pages of addons made under the grant, by method, the latest first.
+SELECT COALESCE(target_id, '')::text AS iid,
+       COALESCE(details::json->>'page', '')::text AS page,
+       COALESCE(details::json->>'method', '')::text AS method,
+       SUM((details::json->>'calls')::bigint)::bigint AS calls,
+       MAX((details::json->>'last_at')::bigint)::bigint AS last_at
+FROM audit_log
+WHERE action = 'addon.page_call' AND starts_with(details, '{"actor":"support:' || sqlc.arg(grant_id)::text || '",')
+GROUP BY 1, 2, 3
+ORDER BY 5 DESC, 1, 2, 3
+LIMIT CAST(sqlc.arg(lim) AS BIGINT);
+
+-- name: CountSupportPageCall :execrows
+-- One more call in the line that began after since with the same head, its details up to the number
+-- of calls (api.pageCallDetails). 0 rows: there is none.
+UPDATE audit_log SET details = sqlc.arg(head)::text || '"calls":' || ((details::json->>'calls')::bigint + 1) || ',"last_at":' || sqlc.arg(now)::bigint || '}'
+WHERE id = (SELECT line.id FROM audit_log line
+            WHERE line.ts > sqlc.arg(since) AND line.action = 'addon.page_call' AND line.target_id = sqlc.arg(iid)::text
+              AND COALESCE(line.ip, '') = sqlc.arg(ip)::text AND starts_with(line.details, sqlc.arg(head)::text)
+            ORDER BY line.id DESC LIMIT 1);
+
+-- name: SupportPageCallLines :one
+-- How many lines the calls of actor from the pages of an addon began after since.
+SELECT count(*) FROM audit_log
+WHERE ts > sqlc.arg(since) AND action = 'addon.page_call' AND target_id = sqlc.arg(iid)::text
+  AND starts_with(details, '{"actor":"' || sqlc.arg(actor)::text || '",');
 
 -- name: PruneSupportGrants :execrows
 -- Grants that ended before the cut are forgotten (the journal keeps what they did).

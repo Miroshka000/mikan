@@ -206,8 +206,6 @@ func (h *handlers) approvalErr(err error) error {
 		return fieldErr("body.ack", "addon_not_confirmed")
 	case errors.As(err, &kept):
 		return keptDataErr(kept)
-	case errors.Is(err, v3install.ErrUpdateWaits):
-		return answerRefusal(errUpdateWaits)
 	case errors.Is(err, v3store.ErrIIDTaken):
 		return huma.Error409Conflict("addon_id_taken")
 	case errors.Is(err, addons.ErrSourceAddress), errors.Is(err, addons.ErrSourceUnreachable):

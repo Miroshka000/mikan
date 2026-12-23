@@ -66,7 +66,7 @@ operations:
     path: /api/v1/promocodes/redemptions
     scope: promo:read
     fields: [pii]
-    note: "в строках истории tg_id активировавшего (класс pii, §9.1); без pii поле вырезается. q с ID клиента или Telegram ID принимается только при promo:read с fields: [pii], иначе 403 scope_denied: по ответу проверялось бы, клиент ли этот tg_id. Поиск по коду — всегда"
+    note: "в строках истории tg_id активировавшего (класс pii, §9.1); без pii поле вырезается. q с ID клиента или Telegram ID принимается только при promo:read с fields: [pii], иначе 403 scope_denied: по ответу проверялось бы, клиент ли этот tg_id. По части кода аддон не ищет: 403 scope_denied, сам code тоже вырезается"
   - op: promocode-stats
     method: GET
     path: /api/v1/promocodes/stats

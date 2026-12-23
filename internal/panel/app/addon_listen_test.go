@@ -27,7 +27,7 @@ func TestAddonListenerGuards(t *testing.T) {
 	var marked, reached bool
 	h := addonListener(gatewayAndLocal, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		reached, marked = true, v3auth.OnAddonListener(r.Context())
-	}))
+	}), slog.New(slog.DiscardHandler))
 	const path = "/api/v1/users"
 	for _, tc := range []struct {
 		host, path, origin string

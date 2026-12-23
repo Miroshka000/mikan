@@ -50,6 +50,9 @@ type AddonGate struct {
 	// uploads are the bundles read now (put-addon-ui-bundle).
 	uploads uploadSlots
 
+	// calls are the requests at work now (addonCallsAtOnce).
+	calls callSlots
+
 	// inFlight are the (installation, key) pairs whose action runs now: a second request with
 	// the same key answers idempotency_in_progress rather than running the action twice. The
 	// panel is one process, as the rate counters of §4.6 are.
@@ -97,6 +100,18 @@ func (g *AddonGate) readTime() time.Time {
 		return time.Time{}
 	}
 	return g.Inbox.Now()
+}
+
+// stale: c was read too long ago to act by it.
+func (g *AddonGate) stale(c addonCaller) bool {
+	return c.readAt.IsZero() || g.readTime().Sub(c.readAt) >= inbox.FreshFor
+}
+
+// reread is the installation c's credential is of as it reads now, and c as read now.
+func (g *AddonGate) reread(ctx context.Context, c addonCaller) (addonCaller, v3auth.Principal, error) {
+	c.readAt = g.readTime()
+	p, err := g.Tokens.Authenticate(ctx, c.credential.Token, c.credential.Peer)
+	return c, p, err
 }
 
 // claim takes the key of iid for the request; false: a request with it runs now.

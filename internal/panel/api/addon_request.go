@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/auth"
+	"mikan/internal/panel/store"
 	"mikan/internal/panel/support"
 )
 
@@ -27,6 +29,7 @@ import (
 // nobody at gets no further, whatever it brings: nothing reads the database for it.
 func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 	addr := socketAddr(ctx.RemoteAddr())
+	ctx = huma.WithContext(ctx, store.ForAddon(ctx.Context()))
 	ctx = huma.WithValue(ctx, keyClient, client{IP: addr.String(), UserAgent: ctx.Header("User-Agent")})
 	if takesBootstrap(ctx) {
 		h.addonHandshake(ctx, next, addr)
@@ -43,21 +46,32 @@ func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 		return
 	}
 	caller := addonCaller{credential: inbox.Credential{Token: token, Peer: addr}, readAt: h.d.AddonGate.readTime()}
-	if p, ok := h.addonPrincipal(ctx, caller.credential, from); ok {
-		h.addonCall(huma.WithValue(ctx, keyAddonCaller, caller), next, p)
+	p, ok := h.addonPrincipal(ctx, caller.credential, from)
+	if !ok {
+		return
 	}
+	if !addonWaitingOps[ctx.Operation().OperationID] {
+		release := h.d.AddonGate.calls.take(ctx.Context(), p.IID)
+		if release == nil {
+			h.addonRefuse(ctx, v3auth.RateLimitedProblem(addonCallsLimit, addonLang(ctx)), addonCallRetry)
+			return
+		}
+		defer release()
+	}
+	h.addonCall(huma.WithValue(ctx, keyAddonCaller, caller), next, p)
 }
 
 // addonHandshake lets a handshake through to its handler, which checks the bootstrap and counts the
-// session; from an address the host knows nobody at the bootstrap is none. A stopped installation
-// goes on: the handshake is what tells it why (§15).
+// session; from an address the host knows nobody at the bootstrap is none. That, and what is no
+// bootstrap at all, is refused before anything of the body is read. A stopped installation goes on: the
+// handshake is what tells it why (§15).
 func (h *handlers) addonHandshake(ctx huma.Context, next func(huma.Context), addr netip.Addr) {
-	if _, known := h.d.AddonGate.peer(addr); !known {
+	if _, known := h.d.AddonGate.peer(addr); !known || !v3auth.IsBootstrap(strings.TrimPrefix(ctx.Header("Authorization"), v3auth.BootstrapScheme)) {
 		h.addonRefuse(ctx, v3auth.NewProblem(addonauth.CodeBootstrapInvalid, addonLang(ctx)), 0)
 		return
 	}
-	if read, ok := h.addonBodyRead(ctx); ok {
-		next(read)
+	if body, ok := h.addonBody(ctx, addonauth.Mark{}); ok {
+		next(withBody(ctx, body))
 	}
 }
 
@@ -85,11 +99,17 @@ func (h *handlers) addonPrincipal(ctx huma.Context, cred inbox.Credential, from 
 	return p, true
 }
 
-// addonCaller is the credential of an addon's request and when the middleware began to read it: a
-// poll of the inbox reads it again after a wait, and at once when the read is old by then.
+// addonCaller is the credential of an addon's request and when the panel last began to read it: a
+// call goes by it for inbox.FreshFor, then it is read again (addonAsOfNow), and a poll of the inbox
+// reads it again after a wait too.
 type addonCaller struct {
 	credential inbox.Credential
 	readAt     time.Time
+}
+
+func addonCallerOf(ctx context.Context) addonCaller {
+	caller, _ := ctx.Value(keyAddonCaller).(addonCaller)
+	return caller
 }
 
 // addonMutates: the call counts among those that change something (mutations, §6.5). A call of the
@@ -166,14 +186,15 @@ func addonLang(ctx huma.Context) spec.Lang {
 }
 
 // addonFail answers an error of the addon services: a *Problem as it is, anything else is
-// the panel's own failure.
+// the panel's own failure, unless the addon hung up (logFailure): the token is read before its rate
+// is counted, so whoever reaches the listener could fill the log with errors otherwise.
 func (h *handlers) addonFail(ctx huma.Context, what string, err error) {
 	var p *v3auth.Problem
 	if errors.As(err, &p) {
 		h.addonRefuse(ctx, p, 0)
 		return
 	}
-	h.d.Log.Error(what, "op", ctx.Operation().OperationID, "err", err)
+	logFailure(h.d.Log, what, err, "op", ctx.Operation().OperationID)
 	_ = huma.WriteErr(h.api, ctx, http.StatusInternalServerError, "internal error")
 }
 

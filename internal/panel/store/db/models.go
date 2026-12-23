@@ -247,6 +247,8 @@ type AddonRuntime struct {
 	ReportedCode    string
 	ReportedMessage json.RawMessage
 	ReportedAt      int64
+	NotedFrom       int64
+	NotedChanges    int32
 	CheckStatus     string
 	CheckProblems   json.RawMessage
 	CheckAt         int64

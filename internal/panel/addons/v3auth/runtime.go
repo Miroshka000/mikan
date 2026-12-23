@@ -61,6 +61,14 @@ type AddonReport struct {
 // ReportEvery is how often an addon may report of itself (addon_api.yaml, report-addon-status).
 const ReportEvery = 10 * time.Second
 
+// The journal has the first ReportLines changes of an addon's report in ReportLinesEvery; the next
+// line past them counts those it has not. An addon that turned from degraded to ok and back with
+// every report would push all the rest out of the journal; its card has the last one anyway.
+const (
+	ReportLines      = 4
+	ReportLinesEvery = time.Hour
+)
+
 // ErrReportTooSoon: the addon's last report is less than ReportEvery old, so this one is not
 // taken: 429 rate_limited.
 var ErrReportTooSoon = errors.New("v3auth: the addon reported of itself a moment ago")

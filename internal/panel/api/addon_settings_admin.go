@@ -40,7 +40,7 @@ const (
 type AddonProblemView struct {
 	Field   string     `json:"field,omitempty" doc:"Поле настроек; нет — о форме целиком"`
 	Code    string     `json:"code"`
-	Message AddonWords `json:"message"`
+	Message AddonWords `json:"message" doc:"Слова аддона. Пусто для оператора поддержки, которому не показывают подписчиков"`
 }
 
 func problemViews(problems []v3auth.AddonProblem) []AddonProblemView {
@@ -49,6 +49,13 @@ func problemViews(problems []v3auth.AddonProblem) []AddonProblemView {
 		views[i] = AddonProblemView{Field: p.Field, Code: p.Code, Message: addonWords(p.Message)}
 	}
 	return views
+}
+
+// hideProblemWords leaves of problems their fields and codes (AddonHealthView.hideWords).
+func hideProblemWords(problems []AddonProblemView) {
+	for i := range problems {
+		problems[i].Message = AddonWords{}
+	}
 }
 
 // AddonHostApproval is what the admin confirms as he enters a host the addon has not.
@@ -169,6 +176,7 @@ func (h *handlers) getAddonInstallSettings(ctx context.Context, in *addonInstall
 	}
 	if maskedHere(ctx) { // the form is its author's, and a field of it may be named telegram
 		view.Values = maskObject(view.Values, "values")
+		hideProblemWords(view.Problems)
 	}
 	return &addonSettingsViewOutput{Body: view}, nil
 }

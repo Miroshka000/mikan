@@ -58,7 +58,7 @@ func (w *wiring) addonsV3() {
 		w.p.addonUI = v3store.NewUIBundles(st, filepath.Join(w.o.DataDir, addonUIDir), now)
 		w.deps.AddonGate.UIBundles = w.p.addonUI
 		if w.o.AddonsV3 {
-			w.p.frames = uiserve.New(uiserve.Deps{Installs: installs, Bundles: w.p.addonUI, Secrets: w.set, Origins: w.o.AddonsOrigins, Log: w.o.Log, Now: now})
+			w.p.frames = uiserve.New(uiserve.Deps{Installs: installs, Bundles: w.p.addonUI, Secrets: w.set, Origins: w.o.addonsOrigins(), Log: w.o.Log, Now: now})
 			w.deps.AddonPages = &api.AddonPages{Installs: installs, Frames: w.p.frames, Handles: v3store.NewHandles(st.Q)}
 		}
 	}

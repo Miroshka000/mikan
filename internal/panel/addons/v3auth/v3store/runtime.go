@@ -150,15 +150,21 @@ func (s *Runtimes) MigrationFailed(ctx context.Context, f v3auth.MigrationFailur
 }
 
 // SaveSession notes a handshake of iid that went through and the grant its answer told. What the
-// addon reported of itself in another epoch goes: another process said it. An installation
-// removed meanwhile keeps nothing.
-func (s *Runtimes) SaveSession(ctx context.Context, q *db.Queries, iid string, rs v3auth.RuntimeSession) error {
-	err := q.SaveAddonSession(ctx, db.SaveAddonSessionParams{Iid: iid, GrantRev: rs.GrantRev, At: rs.At.Unix(), Epoch: rs.Epoch,
+// addon reported of itself in another epoch goes: another process said it. It tells whether the
+// handshake is news, the first of its epoch or one of a grant the addon has not seen, which the
+// caller writes to the journal in the same transaction q; the others only renew the token. An
+// installation removed meanwhile keeps nothing, and nothing is there to know its handshake by: it
+// is news.
+func (s *Runtimes) SaveSession(ctx context.Context, q *db.Queries, iid string, rs v3auth.RuntimeSession) (news bool, err error) {
+	news, err = q.SaveAddonSession(ctx, db.SaveAddonSessionParams{Iid: iid, GrantRev: rs.GrantRev, At: rs.At.Unix(), Epoch: rs.Epoch,
 		Sdk: rs.SDK, Features: orEmpty(rs.Features), Lanes: orEmpty(rs.Lanes)})
-	if err != nil {
-		return fmt.Errorf("v3store: the session of %q: %w", iid, err)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
 	}
-	return nil
+	if err != nil {
+		return false, fmt.Errorf("v3store: the session of %q: %w", iid, err)
+	}
+	return news, nil
 }
 
 // SaveRefusal notes the code a handshake of iid was refused with at at. One of an installation
@@ -170,23 +176,25 @@ func (s *Runtimes) SaveRefusal(ctx context.Context, q *db.Queries, iid, code str
 	return nil
 }
 
-// SaveReport notes what iid's addon reports of itself and tells whether that changed its status
-// or code, which the caller writes to the journal in the same transaction q. A report less than
+// SaveReport notes what iid's addon reports of itself. noted: that changed its status or code and
+// is one of the lines the journal has room for (v3auth.ReportLines), which the caller writes in the
+// same transaction q with unnoted, the changes of the hour before it did not. A report less than
 // v3auth.ReportEvery after the one before is not taken (v3auth.ErrReportTooSoon).
-func (s *Runtimes) SaveReport(ctx context.Context, q *db.Queries, iid string, r v3auth.AddonReport) (changed bool, err error) {
+func (s *Runtimes) SaveReport(ctx context.Context, q *db.Queries, iid string, r v3auth.AddonReport) (noted bool, unnoted int, err error) {
 	message, err := json.Marshal(byLanguage(r.Message))
 	if err != nil {
-		return false, fmt.Errorf("v3store: the message %q reports: %w", iid, err)
+		return false, 0, fmt.Errorf("v3store: the message %q reports: %w", iid, err)
 	}
-	changed, err = q.SaveAddonReport(ctx, db.SaveAddonReportParams{Iid: iid, Status: string(r.Status), Code: r.Code,
-		Message: string(message), At: r.At.Unix(), Before: r.At.Add(-v3auth.ReportEvery).Unix()})
+	line, err := q.SaveAddonReport(ctx, db.SaveAddonReportParams{Iid: iid, Status: string(r.Status), Code: r.Code,
+		Message: string(message), At: r.At.Unix(), Before: r.At.Add(-v3auth.ReportEvery).Unix(),
+		HourBefore: r.At.Add(-v3auth.ReportLinesEvery).Unix(), Lines: v3auth.ReportLines})
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, v3auth.ErrReportTooSoon
+		return false, 0, v3auth.ErrReportTooSoon
 	}
 	if err != nil {
-		return false, fmt.Errorf("v3store: the report of %q: %w", iid, err)
+		return false, 0, fmt.Errorf("v3store: the report of %q: %w", iid, err)
 	}
-	return changed, nil
+	return line.Noted, int(line.Unnoted), nil
 }
 
 // SaveCheck notes the outcome of the admin's check of iid (§12.5) in place of the one before.

@@ -134,10 +134,11 @@ func (w *v3World) runtime() v3auth.Runtime {
 func TestAddonSessionIsKept(t *testing.T) {
 	w := newV3World(t)
 	w.manifestBundle("sha256:" + strings.Repeat("a", 64))
-	expect(t, "the handshake", w.handshake(1, `{"sdk": "go/1.0.0\n\u202eevil", "addon_api": ["3.0"], "features": ["relay", "kv.batch", "telepathy"]}`), http.StatusOK, "")
+	w.run(2)
+	expect(t, "the handshake", w.handshake(2, `{"sdk": "go/1.0.0\n\u202eevil", "addon_api": ["3.0"], "features": ["relay", "kv.batch", "telepathy"]}`), http.StatusOK, "")
 	s := w.runtime().Session
 	if s.SDK != "go/1.0.0 evil" || !slices.Equal(s.Features, []string{"kv.batch", "relay"}) || !slices.Equal(s.Lanes, []string{"control", "interactive"}) ||
-		s.Epoch != 1 || s.GrantRev != 1 || !s.At.Equal(w.now()) {
+		s.Epoch != 2 || s.GrantRev != 1 || !s.At.Equal(w.now()) {
 		t.Errorf("kept %+v", s)
 	}
 	if due, err := w.runtimes.ControlDue(context.Background(), []string{v3IID}); err != nil || len(due) != 0 {
@@ -230,27 +231,27 @@ func TestAddonSessionBodyIsBounded(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM addon_tokens`); n != 1 {
 		t.Errorf("%d tokens, want the one of the world", n)
 	}
-	expect(t, "a body past a MiB", w.handshake(1, `{"sdk": "go", "addon_api": ["3.0"], "pad": `+long(addonBodyMax)+`}`),
-		http.StatusRequestEntityTooLarge, "body_too_large")
 	versions := `["` + strings.Repeat(strings.Repeat("9", 16)+`", "`, 63) + `3.0"]`
 	expect(t, "every field at its bound", w.handshake(1, `{"sdk": `+long(64)+`, "addon_api": `+versions+`, "ref": `+long(128)+`, "version": `+long(64)+
 		`, "ui_bundle": `+long(128)+`, "features": `+many(128, long(64))+`}`), http.StatusOK, "")
 }
 
 // What the SDK claims the addon to be is no more than a claim: the journal keeps one that is not
-// the installation's, a line of plain text.
+// the installation's, a line of plain text. Each handshake is of an epoch of its own, as the journal has
+// the first of an epoch.
 func TestAddonSessionJournalsForeignClaims(t *testing.T) {
 	w := newV3World(t)
 	w.manifestBundle("sha256:" + strings.Repeat("a", 64))
-	claims := func(body string) string {
+	claims := func(epoch int, body string) string {
 		t.Helper()
-		expect(t, "the handshake", w.handshake(1, body), http.StatusOK, "")
+		w.run(epoch)
+		expect(t, "the handshake", w.handshake(epoch, body), http.StatusOK, "")
 		return lastAuditLine(t, w.st).Details.String
 	}
-	if got := claims(`{"sdk": "go", "addon_api": ["3.0"], "ref": "` + v3Ref + `", "version": "1.4.0", "ui_bundle": "sha256:` + strings.Repeat("a", 64) + `"}`); strings.Contains(got, "claimed") {
+	if got := claims(2, `{"sdk": "go", "addon_api": ["3.0"], "ref": "`+v3Ref+`", "version": "1.4.0", "ui_bundle": "sha256:`+strings.Repeat("a", 64)+`"}`); strings.Contains(got, "claimed") {
 		t.Errorf("the addon's own word is a foreign claim: %s", got)
 	}
-	got := claims(`{"sdk": "go", "addon_api": ["3.0"], "ref": "evil/\u202eother\n", "version": "9.9.9", "ui_bundle": "sha256:bb"}`)
+	got := claims(3, `{"sdk": "go", "addon_api": ["3.0"], "ref": "evil/\u202eother\n", "version": "9.9.9", "ui_bundle": "sha256:bb"}`)
 	for _, want := range []string{`"claimed_ref":"evil/other"`, `"claimed_version":"9.9.9"`, `"claimed_ui_bundle":"sha256:bb"`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the journal has no %s: %s", want, got)

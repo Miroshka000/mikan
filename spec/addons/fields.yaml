@@ -875,7 +875,7 @@ openapi.PromoListOutputBody:
 
 openapi.PromoCodeView:
   id: public
-  code: public
+  code: admin               # кто знает код, тот его и применит: аддону хватает id и name
   name: public
   description: public
   type: public
@@ -905,7 +905,7 @@ openapi.PromoRedemptionsOutputBody:
 openapi.PromoRedemptionView:
   id: public
   promo_id: public
-  code: public
+  code: admin               # многоразовый код действует и после погашения
   user_id: public
   tg_id: pii
   payment_id: public

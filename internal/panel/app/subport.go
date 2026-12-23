@@ -34,7 +34,7 @@ func NewSubPort(host string, tc *tls.Config, log *slog.Logger) *SubPort {
 }
 
 // SetHandler is what the port serves: the subscription path alone, but at the addons' domain
-// (Panel.byDomain).
+// (Panel.SubHandler).
 func (s *SubPort) SetHandler(h http.Handler) {
 	s.mu.Lock()
 	s.handler = h

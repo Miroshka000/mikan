@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -332,7 +333,7 @@ func TestRevokedAddonLosesItsAccess(t *testing.T) {
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Authorization", authorization)
 		w := httptest.NewRecorder()
-		addonListener([]netip.AddrPort{netip.MustParseAddrPort(addonHostAddr)}, l.p.addonsAPI).ServeHTTP(w, r)
+		addonListener([]netip.AddrPort{netip.MustParseAddrPort(addonHostAddr)}, l.p.addonsAPI, slog.New(slog.DiscardHandler)).ServeHTTP(w, r)
 		return w
 	}
 	handshake := func() *httptest.ResponseRecorder {

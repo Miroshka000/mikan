@@ -361,8 +361,12 @@ operations:
     path: "/api/v1/users/{id}/next-tariff"
     scope: users:grant
     object: {from: path, name: id, resource: user}
+    budget: [tariff_id]
     idempotency: required
-    note: снимает заданное той же областью; может отменить оплаченный следующий тариф, поэтому не users:write
+    note: >-
+      снимает и назначенное админом, и оплаченное, поэтому не users:write и стоит одной смены из
+      switches_per_day. tariff_id в budget — снятый тариф, а не поле тела. Пока панель эту смену не
+      списывает, операция аддону закрыта, как другие операции с budget
   - op: set-next-tariff
     method: PUT
     path: "/api/v1/users/{id}/next-tariff"

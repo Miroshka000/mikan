@@ -148,7 +148,7 @@ func (q *Queries) ListAddonControlDue(ctx context.Context, arg ListAddonControlD
 }
 
 const listAddonRuntimes = `-- name: ListAddonRuntimes :many
-SELECT i.state, i.version, COALESCE(u.created_at, 0)::BIGINT AS unread_since, r.iid, r.grant_rev_seen, r.settings_rev_due, r.migrate_from, r.migrate_failures, r.migrate_code, r.last_session_at, r.session_epoch, r.sdk, r.features, r.lanes, r.reported_status, r.reported_code, r.reported_message, r.reported_at, r.check_status, r.check_problems, r.check_at, r.refused_code, r.refused_at, r.host_stop_seen, r.failed_version, r.failed_code, r.failed_error, r.failed_at
+SELECT i.state, i.version, COALESCE(u.created_at, 0)::BIGINT AS unread_since, r.iid, r.grant_rev_seen, r.settings_rev_due, r.migrate_from, r.migrate_failures, r.migrate_code, r.last_session_at, r.session_epoch, r.sdk, r.features, r.lanes, r.reported_status, r.reported_code, r.reported_message, r.reported_at, r.noted_from, r.noted_changes, r.check_status, r.check_problems, r.check_at, r.refused_code, r.refused_at, r.host_stop_seen, r.failed_version, r.failed_code, r.failed_error, r.failed_at
 FROM addon_runtime r
 JOIN addon_installs i ON i.iid = r.iid
 LEFT JOIN addon_event_cursors c ON c.iid = r.iid AND 'events' = ANY(r.lanes)
@@ -196,6 +196,8 @@ func (q *Queries) ListAddonRuntimes(ctx context.Context, iids []string) ([]ListA
 			&i.AddonRuntime.ReportedCode,
 			&i.AddonRuntime.ReportedMessage,
 			&i.AddonRuntime.ReportedAt,
+			&i.AddonRuntime.NotedFrom,
+			&i.AddonRuntime.NotedChanges,
 			&i.AddonRuntime.CheckStatus,
 			&i.AddonRuntime.CheckProblems,
 			&i.AddonRuntime.CheckAt,
@@ -279,39 +281,55 @@ func (q *Queries) SaveAddonRefusal(ctx context.Context, arg SaveAddonRefusalPara
 
 const saveAddonReport = `-- name: SaveAddonReport :one
 UPDATE addon_runtime r SET reported_status = $1, reported_code = $2,
-  reported_message = $3::TEXT::JSONB, reported_at = $4
-FROM (SELECT w.iid, w.reported_status, w.reported_code FROM addon_runtime w WHERE w.iid = $6 FOR UPDATE) was
+  reported_message = $3::TEXT::JSONB, reported_at = $4,
+  noted_from = CASE WHEN was.changed AND was.anew THEN $4 ELSE r.noted_from END,
+  noted_changes = CASE WHEN NOT was.changed THEN r.noted_changes WHEN was.anew THEN 1 ELSE r.noted_changes + 1 END
+FROM (SELECT w.iid, w.noted_changes,
+    (w.reported_status <> $1 OR w.reported_code <> $2) AS changed,
+    (w.noted_from <= $6::BIGINT OR w.noted_from > $4) AS anew
+  FROM addon_runtime w WHERE w.iid = $7 FOR UPDATE) was
 WHERE r.iid = was.iid AND (r.reported_at <= $5::BIGINT OR r.reported_at > $4)
-RETURNING (was.reported_status <> r.reported_status OR was.reported_code <> r.reported_code)::BOOL AS changed
+RETURNING (was.changed AND r.noted_changes <= $8::INT)::BOOL AS noted,
+  (CASE WHEN was.changed AND was.anew THEN GREATEST(was.noted_changes - $8::INT, 0) ELSE 0 END)::INT AS unnoted
 `
 
 type SaveAddonReportParams struct {
-	Status  string
-	Code    string
-	Message string
-	At      int64
-	Before  int64
-	Iid     string
+	Status     string
+	Code       string
+	Message    string
+	At         int64
+	Before     int64
+	HourBefore int64
+	Iid        string
+	Lines      int32
 }
 
-// What the addon reports of itself, and whether its status or code changed by it; no row when its
-// last report came later than before. A report from past at, which a clock set back since leaves
-// behind, holds none back.
-func (q *Queries) SaveAddonReport(ctx context.Context, arg SaveAddonReportParams) (bool, error) {
+type SaveAddonReportRow struct {
+	Noted   bool
+	Unnoted int32
+}
+
+// What the addon reports of itself; no row when its last report came later than before. A report
+// from past at, which a clock set back since leaves behind, holds none back. noted: the report
+// changed its status or code, and is among the first lines of an hour of changes, which begins with
+// the first past hour_before; unnoted counts those of the hour before that were not.
+func (q *Queries) SaveAddonReport(ctx context.Context, arg SaveAddonReportParams) (SaveAddonReportRow, error) {
 	row := q.db.QueryRowContext(ctx, saveAddonReport,
 		arg.Status,
 		arg.Code,
 		arg.Message,
 		arg.At,
 		arg.Before,
+		arg.HourBefore,
 		arg.Iid,
+		arg.Lines,
 	)
-	var changed bool
-	err := row.Scan(&changed)
-	return changed, err
+	var i SaveAddonReportRow
+	err := row.Scan(&i.Noted, &i.Unnoted)
+	return i, err
 }
 
-const saveAddonSession = `-- name: SaveAddonSession :exec
+const saveAddonSession = `-- name: SaveAddonSession :one
 INSERT INTO addon_runtime (iid, grant_rev_seen, last_session_at, session_epoch, sdk, features, lanes)
 SELECT i.iid, $1, $2, $3, $4, $5::TEXT[], $6::TEXT[]
 FROM addon_installs i
@@ -324,6 +342,8 @@ ON CONFLICT (iid) DO UPDATE SET grant_rev_seen = GREATEST(addon_runtime.grant_re
   reported_code = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_code ELSE '' END,
   reported_message = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_message ELSE '{}' END,
   reported_at = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_at ELSE 0 END
+RETURNING COALESCE((SELECT was.session_epoch <> addon_runtime.session_epoch OR was.grant_rev_seen < addon_runtime.grant_rev_seen
+  FROM addon_runtime was WHERE was.iid = addon_runtime.iid), true)::BOOL AS news
 `
 
 type SaveAddonSessionParams struct {
@@ -340,9 +360,10 @@ type SaveAddonSessionParams struct {
 // another process: what the one before reported of itself goes. The last check and the last
 // refusal stay for the admin's card. An installation removed since the handshake keeps none of
 // it (§9.4): installed anew, it counts the revs of its grant from the start. The lock of its row
-// waits for a removal under way.
-func (q *Queries) SaveAddonSession(ctx context.Context, arg SaveAddonSessionParams) error {
-	_, err := q.db.ExecContext(ctx, saveAddonSession,
+// waits for a removal under way. news: the handshake is the first of its epoch, or tells a grant
+// the addon has not seen; the row read there is the one before this statement.
+func (q *Queries) SaveAddonSession(ctx context.Context, arg SaveAddonSessionParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, saveAddonSession,
 		arg.GrantRev,
 		arg.At,
 		arg.Epoch,
@@ -351,7 +372,9 @@ func (q *Queries) SaveAddonSession(ctx context.Context, arg SaveAddonSessionPara
 		pq.Array(arg.Lanes),
 		arg.Iid,
 	)
-	return err
+	var news bool
+	err := row.Scan(&news)
+	return news, err
 }
 
 const setAddonGrantSeen = `-- name: SetAddonGrantSeen :exec

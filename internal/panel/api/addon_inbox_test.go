@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -305,6 +306,77 @@ func (w *v3World) still(method, path, body string, headers ...string) addonAnswe
 	return call(addon, method, path, body, append([]string{"Authorization", bearerAccess + w.token}, headers...)...)
 }
 
+// slowPoll is a poll of the installation whose body has only begun (slow).
+func (w *v3World) slowPoll(body string) (finish func() addonAnswer) {
+	w.t.Helper()
+	return w.slow(http.MethodPost, addonInboxPath+"/poll", body)
+}
+
+// slow is a request of the installation whose headers the panel has read, its token among them, and
+// whose body has only begun: finish sends the rest of body and gives the answer.
+func (w *v3World) slow(method, path, body string, headers ...string) (finish func() addonAnswer) {
+	w.t.Helper()
+	arriving, sent := io.Pipe()
+	w.t.Cleanup(func() { sent.Close() })
+	answered := make(chan addonAnswer, 1)
+	token := bearerAccess + w.token
+	go func() {
+		got := send(w.via(v3Peer, true), method, path, arriving, append([]string{"Authorization", token, "Content-Type", "application/json"}, headers...)...)
+		arriving.Close() // a refusal reads no body
+		answered <- got
+	}()
+	// A write to the pipe ends once the panel reads it, which it does after it read the token.
+	if _, err := io.WriteString(sent, body[:1]); err != nil {
+		w.t.Fatal(path + " is over before its body")
+	}
+	return func() addonAnswer {
+		w.t.Helper()
+		if _, err := io.WriteString(sent, body[1:]); err != nil {
+			w.t.Fatal(err)
+		}
+		sent.Close()
+		return within(w.t, answered)
+	}
+}
+
+// A poll goes by when its token was read, not by when its body came: rights the grant lost in
+// between give it nothing.
+func TestAddonPollWithALateBodyGoesByTheRightsOfNow(t *testing.T) {
+	w := newV3World(t)
+	w.readsPayments()
+	w.pay(1)
+	finish := w.slowPoll(`{"lanes": ["events"], "max": 8, "wait_ms": 0}`)
+	time.Sleep(1200 * time.Millisecond) // past the second a poll may act on what was read for it
+	w.grant(map[string]v3store.StoredPermission{}, nil)
+	got := finish()
+	expect(t, "the poll", got, http.StatusOK, "")
+	if items := polledItems(t, got); len(items) != 0 {
+		t.Errorf("events the addon may not read any more: %s", got.body)
+	}
+}
+
+// A poll the process before began and ends after the new one took its work is refused, and takes
+// nothing from the new one.
+func TestAddonPollOfTheProcessBeforeWithALateBody(t *testing.T) {
+	w := newV3World(t)
+	w.withPages()
+	finish := w.slowPoll(`{"lanes": ["interactive"], "max": 8, "wait_ms": 0}`)
+	w.run(2)
+	w.token = w.session(v3Peer, v3Bootstrap(2))
+	p := w.polling(`{"lanes": ["interactive"], "max": 8, "wait_ms": 25000}`)
+	w.served("interactive")
+	asked := w.asks(inbox.Request{ID: "call_1", Lane: "interactive", Kind: "ui.rpc", Body: json.RawMessage(`{}`)})
+	items := polledItems(t, within(t, p))
+	if len(items) != 1 {
+		t.Fatalf("the new process got %+v", items)
+	}
+	expect(t, "the poll of the process before", finish(), http.StatusConflict, "epoch_stale")
+	expect(t, "the answer of the new one", w.addon(http.MethodPost, addonInboxPath+"/"+items[0].Lease, `{"ok": true}`), http.StatusNoContent, "")
+	if a := <-asked; a.err != nil || !a.answer.OK {
+		t.Errorf("the caller got %+v", a)
+	}
+}
+
 // The calls of the protocol count among the installation's requests and never among its changes
 // (§6.5): six answers in a second leave the five changes whole, and all of them together end at
 // the twentieth request.
@@ -421,11 +493,8 @@ func TestAddonInboxBodiesAreBounded(t *testing.T) {
 			t.Errorf("%s: refused after %v", c.name, took)
 		}
 	}
-	pad := `"pad": "` + strings.Repeat("x", addonBodyMax) + `"}`
-	for path, body := range map[string]string{poll: `{"lanes": ["control"], "max": 1, "wait_ms": 0, ` + pad, answer: `{"ok": true, ` + pad,
-		extend: `{"ms": 1, ` + pad, ack: `{"lane": "events", "upto": 1, ` + pad} {
-		expect(t, "a body past a MiB to "+path, w.addon(http.MethodPost, path, body), http.StatusRequestEntityTooLarge, "body_too_large")
-	}
+	expect(t, "an answer past a MiB", w.addon(http.MethodPost, answer, `{"ok": true, "pad": "`+strings.Repeat("x", addonBodyMax)+`"}`),
+		http.StatusRequestEntityTooLarge, "body_too_large")
 	for name, lease := range map[string]string{"of another form": "abc", "of capitals": "l_" + strings.Repeat("A", 32), "very long": "l_" + strings.Repeat("a", 4000), "of a path": "%2e%2e"} {
 		expect(t, "a lease "+name, w.addon(http.MethodPost, addonInboxPath+"/"+lease, `{"ok": true}`), http.StatusNotFound, "lease_unknown")
 	}

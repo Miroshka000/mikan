@@ -78,7 +78,7 @@ type build struct {
 }
 
 // buildsOf are those the settings of an installation go by: the one in force, and an approved
-// update's if there is one.
+// update's while it waits to take over (v3auth.GrantRecord.Waits).
 func buildsOf(state v3store.FormState) ([]build, error) {
 	inForce, err := v3auth.InstalledManifest(state.Install.IID, state.Manifest)
 	if err != nil {
@@ -86,7 +86,7 @@ func buildsOf(state v3store.FormState) ([]build, error) {
 	}
 	asks := inForce.Settings != nil || len(inForce.Secrets) > 0
 	builds := []build{{install: state.Install, manifest: inForce}}
-	if state.Install.Next == nil {
+	if !state.Install.Next.Waits() {
 		if !asks {
 			return nil, ErrNoSettings
 		}
@@ -310,16 +310,16 @@ func (e *RefusedError) Error() string {
 }
 
 // Save asks the addon what it makes of c and saves it, the secrets with the values, by the admin by:
-// force saves it over the problems of the addon, which are a *RefusedError otherwise. Settings or a
-// build that changed since Propose are v3auth.ErrSettingsChanged and v3auth.ErrStale, and what a raise
-// of the grant is refused with is Raise's (v3store.Grants). An admin gone with his request saves
-// nothing.
+// force saves it over the problems of the addon, which are a *RefusedError otherwise. Settings that
+// changed since Propose are v3auth.ErrSettingsChanged, another build or approved update v3auth.ErrStale,
+// and what a raise of the grant is refused with is Raise's (v3store.Grants). An admin gone with his
+// request saves nothing.
 func (s *Service) Save(ctx context.Context, c *Change, by int64, force bool) (v3auth.SavedSettings, error) {
 	iid := c.state.Install.IID
 	verdict, err := s.offer(ctx, c)
 	problems := atFields(c.form, verdict.Problems)
-	save := v3store.SettingsSave{IID: iid, BaseRev: c.state.Saved.Rev, ManifestSHA256: c.state.Install.Grant.ManifestSHA256, Values: c.values,
-		Verified: v3auth.VerifiedOK, By: by, Fields: changedFields(c.state.Saved.Values, c.values), Hosts: c.opens}
+	save := v3store.SettingsSave{IID: iid, BaseRev: c.state.Saved.Rev, ManifestSHA256: c.state.Install.Grant.ManifestSHA256, Next: c.state.Install.Next,
+		Values: c.values, Verified: v3auth.VerifiedOK, By: by, Fields: changedFields(c.state.Saved.Values, c.values), Hosts: c.opens}
 	switch {
 	case inbox.Unchecked(err):
 		save.Verified = v3auth.VerifiedUnchecked
@@ -345,6 +345,9 @@ func (s *Service) Save(ctx context.Context, c *Change, by int64, force bool) (v3
 	})
 	if err != nil {
 		return v3auth.SavedSettings{}, err
+	}
+	if len(c.opens) > 0 {
+		s.grants.AfterChange()
 	}
 	s.addon.Wake()
 	return saved, nil

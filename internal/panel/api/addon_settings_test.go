@@ -246,7 +246,11 @@ func TestNewHostIsTheAdminsWord(t *testing.T) {
 	if w.reviewer.offered != 0 {
 		t.Error("the addon has heard of it")
 	}
+	w.outside.asked()
 	expect(t, "approved", w.save(0, values, approve), http.StatusOK, "")
+	if calls := w.outside.asked(); !slices.Contains(calls, "host.GrantsChanged") {
+		t.Errorf("the host is not told of the new rev: asked %q", calls)
+	}
 	if rev := w.count(`SELECT rev FROM addon_grants_v3`); rev != 2 || w.count(`SELECT grant_rev FROM addon_settings_v3`) != rev {
 		t.Errorf("the grant is of rev %d", rev)
 	}
@@ -256,6 +260,9 @@ func TestNewHostIsTheAdminsWord(t *testing.T) {
 		t.Errorf("the form of a critical grant: %+v", got.HostApproval)
 	}
 	expect(t, "a value beside the host", w.save(1, `{"days": 2, "crm": "crm.acme.dev"}`, ""), http.StatusOK, "")
+	if calls := w.outside.asked(); slices.Contains(calls, "host.GrantsChanged") {
+		t.Errorf("no grant changed: asked %q", calls)
+	}
 	offered := w.reviewer.offered
 	const another, approveIt = `{"days": 2, "crm": "other.acme.dev"}`, `, "approve_hosts": ["other.acme.dev"]`
 	noPassword := w.save(2, another, approveIt)
@@ -335,6 +342,40 @@ func TestOperatorReadsTheFormWhole(t *testing.T) {
 		got := w.operator(c.in)(http.MethodGet, v3SettingsPath, "")
 		if got.status != http.StatusOK || !strings.Contains(got.body, `"properties":`+fields) || !strings.Contains(got.body, `"values":`+c.want) {
 			t.Errorf("shown the subscribers %v: %d %s, want the values %s", c.in.ShowPeople, got.status, got.body, c.want)
+		}
+	}
+}
+
+// What an addon says in its own words may name a person, and no mask finds a name in a text: an operator
+// the admin does not show the subscribers gets the codes of its report, of its problems and the scopes it
+// asks for, without the words (§8.6).
+func TestSupportReadsNoWordsOfAnAddon(t *testing.T) {
+	const name = "Иван Петров"
+	w := newSettingsWorld(t)
+	words := map[string]string{"ru": "Не доставлено: " + name}
+	problems := []v3auth.AddonProblem{{Field: "days", Code: "too_big", Message: words}}
+	w.outside.healths = map[string]inbox.Health{v3IID: {Runtime: v3auth.Runtime{Report: v3auth.AddonReport{Status: v3auth.ReportDegraded, Code: "undelivered", Message: words, At: v3Start},
+		Check: v3auth.CheckOutcome{Status: v3auth.CheckFail, Problems: problems, At: v3Start}}}}
+	w.reviewer.verdict = inbox.Verdict{Problems: problems}
+	expect(t, "forced", w.save(0, `{"days": 20}`, `, "force": true`), http.StatusOK, "")
+	w.exec(`UPDATE addon_grants_v3 SET denied_optional = '{users:moderate}'`)
+	expect(t, "ask", w.addon(http.MethodPost, askPath, fmt.Sprintf(`{"scope": "users:moderate", "why": {"ru": %q}}`, name)), http.StatusAccepted, "")
+	for _, reader := range []struct {
+		who   string
+		as    func() caller // an access opened ends the one before
+		words bool
+	}{
+		{"not shown the subscribers", func() caller { return w.operator(support.CreateInput{Level: support.LevelView}) }, false},
+		{"shown them", func() caller { return w.operator(support.CreateInput{Level: support.LevelView, ShowPeople: true}) }, true},
+		{"the admin", func() caller { return w.asAdmin }, true},
+	} {
+		as := reader.as()
+		for path, code := range map[string]string{v3InstallPath: "undelivered", v3SettingsPath: "too_big", v3RequestsOfInst1: "users:moderate"} {
+			got := as(http.MethodGet, path, "")
+			expect(t, reader.who+" "+path, got, http.StatusOK, "")
+			if strings.Contains(got.body, name) != reader.words || !strings.Contains(got.body, code) {
+				t.Errorf("%s, %s: %s", reader.who, path, got.body)
+			}
 		}
 	}
 }

@@ -34,11 +34,17 @@ func TestSuspendReasonRules(t *testing.T) {
 			t.Errorf("%s: known %t, resumable %t, of builds %t, state %s", c.reason, c.reason.Known(), c.reason.Resumable(),
 				c.reason.OfBuilds(), c.reason.InstallState())
 		}
+		if next := (&v3auth.GrantRecord{State: v3auth.GrantSuspended, Reason: c.reason}); next.Waits() != c.resumable {
+			t.Errorf("an update suspended for %s: waits %t", c.reason, next.Waits())
+		}
 	}
 	for _, r := range []v3auth.SuspendReason{"", "bored", "ADMIN"} {
 		if r.Known() || r.OfBuilds() {
 			t.Errorf("%q is known", r)
 		}
+	}
+	if none := (*v3auth.GrantRecord)(nil); none.Waits() || !(&v3auth.GrantRecord{State: v3auth.GrantActive}).Waits() {
+		t.Error("no update waits, or an active one does not")
 	}
 }
 

@@ -22,8 +22,14 @@ import (
 	"mikan/internal/panel/store/db"
 )
 
-// addonBodyMax bounds what an addon sends in one request (§6.5).
-const addonBodyMax = 1 << 20
+const (
+	// addonBodyMax bounds what an addon sends in one request (§6.5).
+	addonBodyMax = 1 << 20
+	// addonShortBodyMax bounds a call that has only a few short fields to send: most calls of the
+	// protocol, the handshake among them, which anyone who reaches the listener may send. Decoding a
+	// body takes tens of times its size in memory.
+	addonShortBodyMax = 16 << 10
+)
 
 // keptAnswerMax bounds an answer kept for a key: a larger one is not kept, and a retry
 // runs the action again.
@@ -42,17 +48,7 @@ func (e *budgetExhausted) Error() string { return "budget exhausted: " + e.spend
 // may have acted. Only a 2xx is kept, so the retry of a refusal or a 5xx runs and spends again. A budget is never
 // passed: the spending is the conditional UPDATE of BudgetStore. The key is one addonCall
 // let through (keepableKey).
-func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p v3auth.Principal, mark addonauth.Mark) {
-	// What a call of a body budget spends (days, bytes, money) is the operation's own
-	// reckoning, which no handler gives yet: closed rather than free.
-	if len(mark.Budget) > 0 {
-		h.addonRefuse(ctx, decisionProblem(addonauth.Decision{Code: addonauth.CodeScopeDenied, Status: http.StatusForbidden, Value: mark.Scope}, addonLang(ctx)), 0)
-		return
-	}
-	body, ok := h.readAddonBody(ctx, addonBodyMax)
-	if !ok {
-		return
-	}
+func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p v3auth.Principal, mark addonauth.Mark, body []byte) {
 	key := ctx.Header(idempotencyHeader)
 	gate := h.d.AddonGate
 	if !gate.claim(p.IID, key) {

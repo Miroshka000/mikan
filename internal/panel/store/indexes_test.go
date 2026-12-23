@@ -90,6 +90,7 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		// ones the table keeps for good: each anti-join goes by the index of its foreign key.
 		{removedKV, "addon_installs", "addon_installs_removed"},
 		{removedKV, "addon_kv", "addon_kv_pkey"},
+		{"DELETE FROM addon_kv WHERE expires_at <= 1 AND (addon_id, key) IN (SELECT k.addon_id, k.key FROM addon_kv k WHERE k.expires_at IS NOT NULL AND k.expires_at <= 1 LIMIT 1000 FOR UPDATE SKIP LOCKED)", "addon_kv", "addon_kv_expires"},
 		{"DELETE FROM addon_installs WHERE removed_at <= 1 AND iid IN (SELECT i.iid FROM addon_installs i WHERE i.removed_at <= 1 AND NOT EXISTS (SELECT 1 FROM addon_kv k WHERE k.addon_id = i.iid) LIMIT 1000 FOR UPDATE SKIP LOCKED)", "addon_installs", "addon_installs_removed"},
 		{unusedManifests, "addon_manifests", "addon_manifests_unsigned"},
 		{unusedManifests, "addon_installs", "addon_installs_manifest"},
@@ -130,6 +131,10 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		// which few grants have (v3store.Grants.ExpireDevModes).
 		{"SELECT i.iid FROM addon_installs i WHERE i.iid IN (SELECT g.iid FROM addon_grants_v3 g WHERE g.dev_until IS NOT NULL AND (g.approved_by = NULL OR g.dev_until <= 1)) ORDER BY i.iid FOR UPDATE", "addon_grants_v3", "addon_grants_v3_dev_until"},
 		{"UPDATE addon_grants_v3 g SET state = 'suspended', suspend_reason = 'dev_mode', suspended_at = 1 WHERE g.dev_until IS NOT NULL AND (g.approved_by = NULL OR g.dev_until <= 1) AND g.state = 'active'", "addon_grants_v3", "addon_grants_v3_dev_until"},
+		// A page of the addons' store reads the keys of its prefix alone: the range is the index's.
+		{"SELECT key FROM addon_kv WHERE addon_id = 'a' AND key >= 'zzz' AND key < 'zzz' || '{' AND key > '' ORDER BY key LIMIT 1", "addon_kv", "addon_kv_pkey"},
+		// The journal without the lines of addons, however many of those lie between.
+		{"SELECT * FROM audit_log WHERE id < 9 AND COALESCE(strpos(details, '\"actor\":\"addon:'), 0) = 0 ORDER BY id DESC LIMIT 5", "audit_log", "audit_log_not_addons"},
 		// What the addons that poll the control lane are to be told, looked for every 5 seconds.
 		{controlDue, "addon_runtime", "addon_runtime_pkey"},
 		{controlDue, "addon_grants_v3", "addon_grants_v3_pkey"},
