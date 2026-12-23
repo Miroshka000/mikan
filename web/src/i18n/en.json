@@ -8094,7 +8094,8 @@
       },
       "balance": {
         "topup": "Top-up decided",
-        "adjust": "Balance changed by hand"
+        "adjust": "Balance changed by hand",
+        "credit": "Balance credited by an addon"
       },
       "webhook": {
         "create": "Webhook address added",

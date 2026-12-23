@@ -33,7 +33,7 @@ func (w *wiring) addonsV3() {
 	feed, runtimes, access := v3store.NewFeed(st), v3store.NewRuntimes(st.Q), v3store.NewObjectAccess(st.Q)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{
 		Access: access, Subscriptions: v3store.NewSubscriptions(st.Q, now),
-		Events: feed, Chats: v3store.ClosedChats{},
+		Events: feed, Chats: v3store.ClosedChats{}, Handles: v3store.NewHandles(st.Q),
 	}, now)
 	grantees := w.addonInbox(feed, objects, runtimes)
 	w.botHolder()

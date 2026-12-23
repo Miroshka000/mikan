@@ -34,13 +34,14 @@ type objWorld struct {
 	segment  map[ObjectKey]bool
 	events   map[string]map[string]DeliveredEvent // by iid
 	chats    map[string]map[int64]bool            // by iid
+	handles  map[string]map[string]int64          // by iid: acc_… → tg_id
 	failWith error
 	calls    int
 	seenSeg  []Segment
 }
 
 func (w *objWorld) stores() ObjectStores {
-	return ObjectStores{Access: w, Subscriptions: w, Events: w, Chats: w}
+	return ObjectStores{Access: w, Subscriptions: w, Events: w, Chats: w, Handles: w}
 }
 
 func (w *objWorld) call() error {
@@ -53,6 +54,16 @@ func (w *objWorld) Sources(_ context.Context, iid, kind, objectID string, _ time
 		return nil, err
 	}
 	return w.access[iid][ObjectKey{Kind: kind, ID: objectID}], nil
+}
+
+func (w *objWorld) Account(_ context.Context, iid, handle string) (int64, error) {
+	if err := w.call(); err != nil {
+		return 0, err
+	}
+	if tgID, ok := w.handles[iid][handle]; ok {
+		return tgID, nil
+	}
+	return 0, ErrNotFound
 }
 
 func (w *objWorld) RecordOwn(context.Context, *db.Queries, string, []ObjectKey) error {
@@ -418,6 +429,22 @@ func TestMatchRefusesWhatIsNotAnObject(t *testing.T) {
 				t.Fatalf("got %v after %d calls", got, w.calls)
 			}
 		})
+	}
+}
+
+// An operation that takes a handle finds the account by the one this installation was given, and
+// checks its selectors on that account; nothing else names it there, its tg_id included (§4.7).
+func TestMatchAccountByHandle(t *testing.T) {
+	w := newObjWorld()
+	w.handles = map[string]map[string]int64{objIID: {"acc_in": objInTgID, "acc_out": objOutTgID}, objOtherIID: {"acc_theirs": objInTgID}}
+	for _, sel := range []addonauth.Selector{addonauth.SelectorSubject, addonauth.SelectorContacts, addonauth.SelectorSegment, addonauth.SelectorEvent} {
+		for id, want := range map[string]int{"acc_in": 1, "acc_out": 0, "acc_theirs": 0, "acc_unknown": 0, "tg:100": 0, strconv.Itoa(objInTgID): 0} {
+			q := objQuery("balance:credit", ResourceAccount, id)
+			q.Ref.Name = AccountHandleParam
+			if got := objMatch(t, w, objPrincipal("balance:credit", sel), q); len(got) != want {
+				t.Errorf("%s by %s: got %v, want %d selectors", id, sel, got, want)
+			}
+		}
 	}
 }
 

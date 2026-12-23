@@ -1732,6 +1732,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/balances/{account}/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Начислить на баланс
+         * @description Только на слушателе аддонов. Сумма тратит бюджет `credit_minor_per_day`. Нового остатка в ответе нет. Подписчик видит в истории баланса имя аддона, причину — только админ в журнале.
+         */
+        post: operations["credit-account-balance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/balances/{tg_id}": {
         parameters: {
             query?: never;
@@ -9511,6 +9531,29 @@ export interface components {
             name: string;
             /** @description http:// или https:// и адрес получателя. Адреса этого сервера, его сети и облачных метаданных панель не принимает; для адресов сети нужен allow_local */
             url: string;
+        };
+        CreditAmount: {
+            /** @description Валюта баланса */
+            currency: string;
+            /**
+             * Format: int64
+             * @description Сколько знаков после запятой у валюты: у валют баланса 2
+             */
+            exp: number;
+            /**
+             * Format: int64
+             * @description В наименьших единицах валюты
+             */
+            minor: number;
+        } & {
+            [key: string]: unknown;
+        };
+        CreditBalanceInputBody: {
+            amount: components["schemas"]["CreditAmount"];
+            /** @description За что: видит только админ в журнале */
+            reason: string;
+        } & {
+            [key: string]: unknown;
         };
         CustomFieldView: {
             /** Format: int64 */
@@ -19507,6 +19550,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RedistributeOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "credit-account-balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreditBalanceInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

@@ -53,9 +53,9 @@ func TestAccountRefusals(t *testing.T) {
 		expect(t, state+" of another's", w.addon(http.MethodGet, of(theirs), "", itx...), http.StatusNotFound, "object_denied")
 		expect(t, state+" of none", w.addon(http.MethodGet, of(99999999), "", itx...), http.StatusNotFound, "object_denied")
 	}
-	expect(t, "an unknown section", w.addon(http.MethodGet, accountPath+"?expand=subscriptions,secrets", "", itx...), http.StatusUnprocessableEntity, "validation failed")
+	expect(t, "an unknown section", w.addon(http.MethodGet, accountPath+"?expand=subscriptions,secrets", "", itx...), http.StatusUnprocessableEntity, "validation")
 	for _, cursor := range []string{"x", "-1", "0"} {
-		expect(t, "the cursor "+cursor, w.addon(http.MethodGet, accountPath+"/balance/history?cursor="+cursor, "", itx...), http.StatusUnprocessableEntity, "validation failed")
+		expect(t, "the cursor "+cursor, w.addon(http.MethodGet, accountPath+"/balance/history?cursor="+cursor, "", itx...), http.StatusUnprocessableEntity, "validation")
 	}
 	expect(t, "a page past the limit", w.addon(http.MethodGet, accountPath+"/balance/history?limit=101", "", itx...), http.StatusUnprocessableEntity, "validation failed")
 

@@ -19,6 +19,10 @@ const (
 	DevicePrefix  = "hwid_"
 )
 
+// AccountHandleParam is the path parameter of an operation that names an account by its handle:
+// {account} of /api/v1/accounts and /api/v1/balances. Elsewhere an account is its tg_id.
+const AccountHandleParam = "account"
+
 // HandleKeyBytes is the length of an installation's key of handles (addon_installs.handle_key).
 const HandleKeyBytes = 32
 
