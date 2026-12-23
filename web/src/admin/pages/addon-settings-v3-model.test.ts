@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import full from "../../../../testdata/addons-v3/manifests/valid/full.json";
 import { ApiError } from "../../api/client";
 import { t } from "../../i18n";
 import {
@@ -22,6 +21,9 @@ import {
   type SettingFields,
 } from "./addon-settings-v3-model";
 
+/** The form of the manifest the panel's own tests read. A glob, not an import: tsc runs in the build of the image too, which has no testdata. */
+const { settings: fullForm } = Object.values(import.meta.glob<{ settings: unknown }>("../../../../testdata/addons-v3/manifests/valid/full.json", { eager: true, import: "default" }))[0]!;
+
 const viewOf = (form: unknown, edit: Partial<AddonSettings> = {}): AddonSettings => ({ form, values: {}, secrets: {}, rev: 0, verified: "ok", problems: [], ...edit });
 const code = (name: "required" | "type" | "too_small" | "too_big" | "too_short" | "too_long" | "too_few" | "too_many" | "email" | "url" | "host" | "https" | "port" | "unavailable") => t(`errors.api.setting_${name}`);
 
@@ -32,7 +34,7 @@ const read = (f: SettingField, draft: Draft, required = false) => {
 };
 
 describe("the manifest with every kind of field", () => {
-  const form = formOf(viewOf(full.settings))!;
+  const form = formOf(viewOf(fullForm))!;
 
   it("has a control for each, in the author's order", () => {
     expect(Object.entries(form.properties!).map(([name, f]) => `${name} ${kindOf(f)}`)).toEqual([
@@ -54,13 +56,13 @@ describe("the manifest with every kind of field", () => {
   });
 
   it("starts from the defaults and sends no empty field", () => {
-    const draft = draftOfSettings(viewOf(full.settings));
+    const draft = draftOfSettings(viewOf(fullForm));
     expect(readForm(form, { ...draft, welcome: "Hi" })).toEqual({ values: { bonus_days: 7, welcome: "Hi", notify: false }, errors: {} });
   });
 
   it("gives back what is saved", () => {
     const values = { bonus_days: 3, share: 0.25, welcome: " Hi", notify: true, mode: 3, gift_tariff: 12, menu_hosts: ["a.example", "b.example"], quiet: { from: "22:00" } };
-    const view = viewOf(full.settings, { values, rev: 4 });
+    const view = viewOf(fullForm, { values, rev: 4 });
     expect(readForm(form, draftOfSettings(view))).toEqual({ values, errors: {} });
   });
 });

@@ -170,16 +170,17 @@ func addressCheck(ctx context.Context, name string, args []string, valid func(st
 func (p *pace) watch(ctx context.Context, name string, targets []string, try attempt, out *printer) error {
 	ctx, cancel := context.WithTimeout(ctx, p.lasting)
 	defer cancel()
+	end, _ := ctx.Deadline()
 	return errors.Join(each(targets, func(target string) error {
 		var last report.Outcome
 		for {
 			attemptCtx, cancel := context.WithTimeout(ctx, p.timeout)
 			reach := try(attemptCtx, target)
 			cancel()
-			select {
-			case <-ctx.Done(): // it cut this attempt short, which says nothing of the target
+			// The end cuts an attempt short, which says nothing of the target. It is told by the clock as
+			// well: the attempt's socket is out of time a moment before ctx is done.
+			if ctx.Err() != nil || !time.Now().Before(end) {
 				return nil
-			default:
 			}
 			if reach.Outcome != last {
 				last = reach.Outcome
