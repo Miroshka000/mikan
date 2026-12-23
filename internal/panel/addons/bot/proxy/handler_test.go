@@ -269,9 +269,13 @@ func (w *world) held() (begun <-chan struct{}, release func()) {
 
 // calling runs a sendMessage beside the test.
 func (w *world) calling(ctx context.Context, text string) <-chan got {
+	return w.callingBy(w.h, ctx, text)
+}
+
+func (w *world) callingBy(h *Handler, ctx context.Context, text string) <-chan got {
 	done := make(chan got, 1)
 	go func() {
-		done <- w.serve(w.request(ctx, "sendMessage", fmt.Sprintf(`{"chat_id":%d,"text":%q}`, account, text)))
+		done <- w.serveBy(h, w.request(ctx, "sendMessage", fmt.Sprintf(`{"chat_id":%d,"text":%q}`, account, text)))
 	}()
 	return done
 }
@@ -312,11 +316,11 @@ func TestAddonLeaves(t *testing.T) {
 	w.ends("the call in the queue", second, time.Second)
 	cancel()
 	w.waits("the call on its way", first)
-	w.h.turn = 100 * time.Millisecond
-	if g := w.ends("the call past its turn", w.calling(w.ctx, "third"), time.Second); g.status != 429 || g.Parameters.RetryAfter < 1 {
+	hurried := w.over(w.st) // on the same queue
+	hurried.turn = 100 * time.Millisecond
+	if g := w.ends("the call past its turn", w.callingBy(hurried, w.ctx, "third"), time.Second); g.status != 429 || g.Parameters.RetryAfter < 1 {
 		t.Errorf("past its turn: %+v", g)
 	}
-	w.h.turn = maxTurn
 	release()
 	w.ends("the call on its way", first, 5*time.Second)
 	w.done("sendMessage", `{"chat_id":%d,"text":"last"}`, account)

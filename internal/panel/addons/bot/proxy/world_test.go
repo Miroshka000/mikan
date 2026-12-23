@@ -297,9 +297,11 @@ func (w *world) request(ctx context.Context, method, body string) *http.Request 
 	return r
 }
 
-func (w *world) serve(r *http.Request) got {
+func (w *world) serve(r *http.Request) got { return w.serveBy(w.h, r) }
+
+func (w *world) serveBy(h *Handler, r *http.Request) got {
 	rec := httptest.NewRecorder()
-	w.h.ServeHTTP(rec, r)
+	h.ServeHTTP(rec, r)
 	g := got{status: rec.Code}
 	if err := json.Unmarshal(rec.Body.Bytes(), &g); err != nil || !g.OK && g.Code != g.status {
 		w.t.Errorf("%s: the answer is not of the Bot API: %d %s", r.URL.Path[strings.LastIndexByte(r.URL.Path, '/'):], rec.Code, rec.Body)
