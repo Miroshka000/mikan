@@ -56,6 +56,12 @@ func areasOf(c *Client) Areas {
 // AccountsArea calls the operations of the tag accounts.
 type AccountsArea struct{ c *Client }
 
+// CreditAccountBalance is credit-account-balance, POST /api/v1/balances/{account}/credits. Scope
+// balance:credit.
+func (a AccountsArea) CreditAccountBalance(ctx context.Context, account string, body CreditBalanceInputBody) error {
+	return a.c.Do(ctx, operations["credit-account-balance"], Request{Path: []string{account}, Body: body}, nil)
+}
+
 // GetAccountQuery is the query of get-account; what is empty or nil is left to the panel.
 type GetAccountQuery struct {
 	Expand string

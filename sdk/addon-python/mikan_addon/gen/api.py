@@ -2030,6 +2030,55 @@ class CreateUsersBatchOutputBody:
 
 
 @dataclass(slots=True, kw_only=True)
+class CreditAmount:
+    currency: str
+    exp: int
+    minor: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> CreditAmount:
+        found = codec.members("CreditAmount", value)
+        return cls(
+            currency=found.get("currency"),
+            exp=found.get("exp"),
+            minor=found.get("minor"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "currency": self.currency,
+                "exp": self.exp,
+                "minor": self.minor,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class CreditBalanceInputBody:
+    amount: CreditAmount
+    reason: str
+
+    @classmethod
+    def from_json(cls, value: Any) -> CreditBalanceInputBody:
+        found = codec.members("CreditBalanceInputBody", value)
+        return cls(
+            amount=codec.optional(CreditAmount.from_json, found.get("amount")),
+            reason=found.get("reason"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "amount": self.amount,
+                "reason": self.reason,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
 class CustomFieldView:
     id: int
     key: str
@@ -11578,6 +11627,15 @@ OPERATIONS: Mapping[str, Operation] = {
         since="3.0",
         idempotency=True,
     ),
+    "credit-account-balance": Operation(
+        id="credit-account-balance",
+        method="POST",
+        path="/api/v1/balances/{account}/credits",
+        scope="balance:credit",
+        since="3.0",
+        idempotency=True,
+        event=True,
+    ),
     "delete-addon-kv": Operation(
         id="delete-addon-kv",
         method="DELETE",
@@ -13027,6 +13085,11 @@ class AccountsArea:
 
     def __init__(self, caller: Caller) -> None:
         self._caller = caller
+
+    async def credit_account_balance(self, account: str, body: CreditBalanceInputBody, *, key: str | None = None) -> None:
+        """credit_account_balance is credit-account-balance, POST /api/v1/balances/{account}/credits.
+        Scope balance:credit."""
+        await self._caller.send(Call(op=OPERATIONS["credit-account-balance"], path=(codec.text(account),), body=codec.dump(body), key=key))
 
     async def get_account(self, account: str, *, expand: str | None = None) -> Account:
         """get_account is get-account, GET /api/v1/accounts/{account}. Scope accounts:read. Only in an

@@ -531,6 +531,17 @@ type CreateUsersBatchOutputBody struct {
 	Users []BatchUser `json:"users"`
 }
 
+type CreditAmount struct {
+	Currency string `json:"currency"`
+	Exp      int64  `json:"exp"`
+	Minor    int64  `json:"minor"`
+}
+
+type CreditBalanceInputBody struct {
+	Amount CreditAmount `json:"amount"`
+	Reason string       `json:"reason"`
+}
+
 type CustomFieldView struct {
 	ID  int64  `json:"id"`
 	Key string `json:"key"`

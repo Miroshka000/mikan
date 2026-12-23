@@ -115,7 +115,7 @@ func (w *answersWorld) wholePanel() {
 	globalping := httptest.NewServer(http.HandlerFunc(fakeGlobalping))
 	w.t.Cleanup(globalping.Close)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
-		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: v3store.NewFeed(st), Chats: v3store.ClosedChats{}}, w.now)
+		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: v3store.NewFeed(st), Chats: v3store.ClosedChats{}, Handles: v3store.NewHandles(st.Q)}, w.now)
 	var err error
 	w.handler, w.panel, err = New(Deps{
 		Version: "0.5.4", Store: st, Settings: set, Sessions: auth.NewSessions(st.Q, w.now, nil), Now: w.now, Log: log,

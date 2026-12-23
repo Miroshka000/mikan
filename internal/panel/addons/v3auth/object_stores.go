@@ -66,10 +66,18 @@ type ChatGrantStore interface {
 	ChatGranted(ctx context.Context, iid string, chatID int64) (bool, error)
 }
 
+// AccountHandles turn an installation's handles acc_… back (§4.7).
+type AccountHandles interface {
+	// Account is the tg_id handle stands for in iid: ErrNotFound for anything iid was not given
+	// itself, another installation's handle among it.
+	Account(ctx context.Context, iid, handle string) (int64, error)
+}
+
 // ObjectStores are what the resolver reads; each is a single query per call.
 type ObjectStores struct {
 	Access        ObjectAccessStore
 	Subscriptions SubscriptionStore
 	Events        EventStore
 	Chats         ChatGrantStore
+	Handles       AccountHandles
 }

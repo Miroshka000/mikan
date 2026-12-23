@@ -15,7 +15,7 @@ import (
 
 // accountParam is the path parameter of /api/v1/accounts/{account}/**: the account the
 // interaction must stand for (§4.7).
-const accountParam = "account"
+const accountParam = v3auth.AccountHandleParam
 
 // idempotencyHeader is the key of a mutation (§6.7).
 const idempotencyHeader = "Idempotency-Key"
