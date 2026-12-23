@@ -6421,6 +6421,7 @@ class PaymentView:
 @dataclass(slots=True, kw_only=True)
 class PaymentsOutputBody:
     items: list[PaymentView]
+    next_cursor: str | None = None
     totals: list[PaymentTotal]
 
     @classmethod
@@ -6428,6 +6429,7 @@ class PaymentsOutputBody:
         found = codec.members("PaymentsOutputBody", value)
         return cls(
             items=codec.optional(codec.list_of(PaymentView.from_json), found.get("items")),
+            next_cursor=found.get("next_cursor"),
             totals=codec.optional(codec.list_of(PaymentTotal.from_json), found.get("totals")),
         )
 
@@ -6437,7 +6439,9 @@ class PaymentsOutputBody:
                 "items": self.items,
                 "totals": self.totals,
             },
-            {},
+            {
+                "next_cursor": self.next_cursor,
+            },
         )
 
 
@@ -6898,6 +6902,7 @@ class PromoCodeView:
 @dataclass(slots=True, kw_only=True)
 class PromoListOutputBody:
     items: list[PromoCodeView]
+    next_cursor: str | None = None
     total: int
 
     @classmethod
@@ -6905,6 +6910,7 @@ class PromoListOutputBody:
         found = codec.members("PromoListOutputBody", value)
         return cls(
             items=codec.optional(codec.list_of(PromoCodeView.from_json), found.get("items")),
+            next_cursor=found.get("next_cursor"),
             total=found.get("total"),
         )
 
@@ -6914,7 +6920,9 @@ class PromoListOutputBody:
                 "items": self.items,
                 "total": self.total,
             },
-            {},
+            {
+                "next_cursor": self.next_cursor,
+            },
         )
 
 
@@ -6982,6 +6990,7 @@ class PromoRedemptionView:
 @dataclass(slots=True, kw_only=True)
 class PromoRedemptionsOutputBody:
     items: list[PromoRedemptionView]
+    next_cursor: str | None = None
     total: int
 
     @classmethod
@@ -6989,6 +6998,7 @@ class PromoRedemptionsOutputBody:
         found = codec.members("PromoRedemptionsOutputBody", value)
         return cls(
             items=codec.optional(codec.list_of(PromoRedemptionView.from_json), found.get("items")),
+            next_cursor=found.get("next_cursor"),
             total=found.get("total"),
         )
 
@@ -6998,7 +7008,9 @@ class PromoRedemptionsOutputBody:
                 "items": self.items,
                 "total": self.total,
             },
-            {},
+            {
+                "next_cursor": self.next_cursor,
+            },
         )
 
 
@@ -10435,6 +10447,7 @@ class TopupView:
 @dataclass(slots=True, kw_only=True)
 class TopupsOutputBody:
     items: list[TopupView]
+    next_cursor: str | None = None
     pending: int
 
     @classmethod
@@ -10442,6 +10455,7 @@ class TopupsOutputBody:
         found = codec.members("TopupsOutputBody", value)
         return cls(
             items=codec.optional(codec.list_of(TopupView.from_json), found.get("items")),
+            next_cursor=found.get("next_cursor"),
             pending=found.get("pending"),
         )
 
@@ -10451,7 +10465,9 @@ class TopupsOutputBody:
                 "items": self.items,
                 "pending": self.pending,
             },
-            {},
+            {
+                "next_cursor": self.next_cursor,
+            },
         )
 
 
@@ -13641,15 +13657,15 @@ class PaymentsArea:
         """get_balance is get-balance, GET /api/v1/balances/{tg_id}. Scope balance:read."""
         return BalanceView.from_json(await self._caller.json(Call(op=OPERATIONS["get-balance"], path=(codec.text(tg_id),))))
 
-    async def list_payments(self, *, status: str | None = None, provider: str | None = None, user_id: int | None = None, before: int | None = None, limit: int | None = None) -> PaymentsOutputBody:
+    async def list_payments(self, *, status: str | None = None, provider: str | None = None, user_id: int | None = None, before: int | None = None, limit: int | None = None, cursor: str | None = None) -> PaymentsOutputBody:
         """list_payments is list-payments, GET /api/v1/payments. Scope billing.payments:read. A
         narrower selector leaves in the answer only the payments it opens."""
-        return PaymentsOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-payments"], query=codec.query({"status": status, "provider": provider, "user_id": user_id, "before": before, "limit": limit}))))
+        return PaymentsOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-payments"], query=codec.query({"status": status, "provider": provider, "user_id": user_id, "before": before, "limit": limit, "cursor": cursor}))))
 
-    async def list_topups(self, *, status: str | None = None, before: int | None = None, limit: int | None = None) -> TopupsOutputBody:
+    async def list_topups(self, *, status: str | None = None, before: int | None = None, limit: int | None = None, cursor: str | None = None) -> TopupsOutputBody:
         """list_topups is list-topups, GET /api/v1/topups. Scope billing.topups:read. A narrower
         selector leaves in the answer only the topups it opens."""
-        return TopupsOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-topups"], query=codec.query({"status": status, "before": before, "limit": limit}))))
+        return TopupsOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-topups"], query=codec.query({"status": status, "before": before, "limit": limit, "cursor": cursor}))))
 
 
 class PromocodesArea:
@@ -13671,16 +13687,16 @@ class PromocodesArea:
         promo:write."""
         return PromoCodeView.from_json(await self._caller.json(Call(op=OPERATIONS["enable-promocode"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
-    async def list_promocode_redemptions(self, *, limit: int | None = None, offset: int | None = None, q: str | None = None) -> PromoRedemptionsOutputBody:
+    async def list_promocode_redemptions(self, *, limit: int | None = None, offset: int | None = None, cursor: str | None = None, q: str | None = None) -> PromoRedemptionsOutputBody:
         """list_promocode_redemptions is list-promocode-redemptions, GET
         /api/v1/promocodes/redemptions. Scope promo:read. A narrower selector leaves in the answer
         only the promocodes it opens."""
-        return PromoRedemptionsOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-promocode-redemptions"], query=codec.query({"limit": limit, "offset": offset, "q": q}))))
+        return PromoRedemptionsOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-promocode-redemptions"], query=codec.query({"limit": limit, "offset": offset, "cursor": cursor, "q": q}))))
 
-    async def list_promocodes(self, *, limit: int | None = None, offset: int | None = None) -> PromoListOutputBody:
+    async def list_promocodes(self, *, limit: int | None = None, offset: int | None = None, cursor: str | None = None) -> PromoListOutputBody:
         """list_promocodes is list-promocodes, GET /api/v1/promocodes. Scope promo:read. A narrower
         selector leaves in the answer only the promocodes it opens."""
-        return PromoListOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-promocodes"], query=codec.query({"limit": limit, "offset": offset}))))
+        return PromoListOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-promocodes"], query=codec.query({"limit": limit, "offset": offset, "cursor": cursor}))))
 
     async def promocode_stats(self) -> PromoStatsView:
         """promocode_stats is promocode-stats, GET /api/v1/promocodes/stats. Scope promo:read. A
