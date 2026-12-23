@@ -5630,7 +5630,7 @@
             "type": "string"
           },
           "versions": {
-            "description": "В порядке документа",
+            "description": "От новых к старым",
             "items": {
               "$ref": "#/components/schemas/AddonVersionView"
             },

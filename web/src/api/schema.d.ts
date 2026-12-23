@@ -8575,7 +8575,7 @@ export interface components {
             /** @description Отпечаток нынешнего ключа издателя */
             publisher_fp: string;
             repo?: string;
-            /** @description В порядке документа */
+            /** @description От новых к старым */
             versions: components["schemas"]["AddonVersionView"][];
         };
         AddonView: {
