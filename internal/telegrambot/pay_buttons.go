@@ -112,8 +112,8 @@ type purchase struct {
 	back  string // the data of the screen before
 }
 
-// pay opens the invoice of p and shows the button to pay it, or says why there is none. The screen has
-// none of the admin's words: refused for them, it would be drawn again and open a second invoice.
+// pay opens the invoice of p and shows the button to pay it, or says why there is none. It is drawn
+// without the admin's words: the panel asked for the screen twice would open two invoices.
 func (b *Bot) pay(ctx context.Context, t *Turn, p purchase) Screen {
 	method, ok := methodOf(p.code)
 	if !ok {

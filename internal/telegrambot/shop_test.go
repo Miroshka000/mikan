@@ -53,12 +53,12 @@ func (p *till) Invoice(_ context.Context, _ string, r InvoiceRequest) (Invoice, 
 				return Invoice{Status: "pending", Amount: price.Amount, PayURL: "{{pay_url}}"}, nil
 			}
 		}
-		return Invoice{}, refusedFor("provider_off")
+		return Invoice{}, saleRefused("provider_off")
 	}
-	return Invoice{}, refusedFor("not_for_sale")
+	return Invoice{}, saleRefused("not_for_sale")
 }
 
-func refusedFor(reason string) error {
+func saleRefused(reason string) error {
 	return &api.Error{Code: string(addonauth.CodeAccountRefused), Status: 409, Errors: []api.Detail{{Location: "reason", Value: reason}}}
 }
 
@@ -284,7 +284,7 @@ func TestRefusedPurchase(t *testing.T) {
 			if to, ok := renamed[reason]; ok {
 				reason = to
 			}
-			p.refuse = refusedFor(reason)
+			p.refuse = saleRefused(reason)
 			if reason == "error" {
 				p.refuse = &api.Error{Code: string(addonauth.CodePaymentUnavailable), Status: 503}
 			}
@@ -299,7 +299,7 @@ func TestRefusedPurchase(t *testing.T) {
 		t.Fatal("no refusals in the snapshots")
 	}
 	b, p := newShop(t)
-	for _, err := range []error{refusedFor("a_reason_of_3_9"), &api.Error{Code: string(addonauth.CodeAccountRefused)}, errors.New("no route")} {
+	for _, err := range []error{saleRefused("a_reason_of_3_9"), &api.Error{Code: string(addonauth.CodeAccountRefused)}, errors.New("no route")} {
 		p.refuse = err
 		if turn, got := tap(t, b, "py:2:s"); got.HTML != turn.W.PayUnavailable {
 			t.Errorf("%v: %s", err, got.HTML)
@@ -350,7 +350,7 @@ func TestNoNewSubscription(t *testing.T) {
 
 // Telegram takes 64 bytes of a button's data, and refuses the message for one that has more.
 func TestPayButtonsFit(t *testing.T) {
-	const id = "9223372036854775807"
+	const id = "9223372036854775807" // 19 digits
 	b, p := newShop(t)
 	turn, _ := tap(t, b, "b")
 	adapter := strings.Repeat("a", 32)
