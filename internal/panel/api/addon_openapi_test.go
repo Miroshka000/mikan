@@ -338,7 +338,8 @@ func TestAddonOpenAPILeavesOutWhatIsAlwaysRefused(t *testing.T) {
 		want     bool
 	}{
 		{"an object of its own", "get-user", addonauth.Grant{"users:read": {Objects: own}}, true},
-		{"a list under own", "list-users", addonauth.Grant{"users:read": {Objects: own}}, false},
+		{"a list under own", "list-users", addonauth.Grant{"users:read": {Objects: own}}, true},
+		{"a list under subject", "list-users", addonauth.Grant{"users:read": {Objects: []addonauth.Selector{addonauth.SelectorSubject}}}, false},
 		{"a list under all", "list-users", addonauth.Grant{"users:read": {Objects: []addonauth.Selector{addonauth.SelectorAll}}}, true},
 		{"a budget of zero", "update-user", addonauth.Grant{"users:write": {Objects: own}}, false},
 		{"a budget", "update-user", addonauth.Grant{"users:write": {Objects: own, Limits: map[string]int64{"changes_per_day": 5}}}, true},

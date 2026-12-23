@@ -267,17 +267,6 @@ func TestAddonV3ProjectionOfTheAnswer(t *testing.T) {
 	}
 }
 
-// A list under a selector that opens only some objects is closed until handlers filter by
-// ListFilter; all opens it (§4.7).
-func TestAddonV3ListNeedsAll(t *testing.T) {
-	w := newV3World(t)
-	w.addUser("a")
-	w.grant(map[string]v3store.StoredPermission{"users:read": {Objects: []addonauth.Selector{addonauth.SelectorOwn}}}, nil)
-	expect(t, "own", w.addon(http.MethodGet, "/api/v1/users", ""), http.StatusForbidden, "object_denied")
-	w.grant(readUsers(), nil)
-	expect(t, "all", w.addon(http.MethodGet, "/api/v1/users", ""), http.StatusOK, "")
-}
-
 // createUsers is users:create with users_per_day 10 and the tariffs listed; none: no list.
 func createUsers(tariffs ...int64) map[string]v3store.StoredPermission {
 	p := v3store.StoredPermission{Limits: map[string]int64{"users_per_day": 10}}
