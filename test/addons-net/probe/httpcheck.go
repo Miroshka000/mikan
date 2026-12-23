@@ -49,7 +49,7 @@ func httpCheck(ctx context.Context, args []string, out *printer) error {
 	if err != nil {
 		return err
 	}
-	request, err := http.NewRequest(*method, urls[0], strings.NewReader(*body))
+	request, err := http.NewRequestWithContext(ctx, *method, urls[0], strings.NewReader(*body)) //nolint:gosec // G704: the address is what the stand asks about
 	if err != nil {
 		return command.Usage(err)
 	}
@@ -89,7 +89,7 @@ func ask(ctx context.Context, request *http.Request, timeout time.Duration) repo
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	start := time.Now()
 	var raw []byte
-	response, err := client.Do(request.WithContext(ctx))
+	response, err := client.Do(request.WithContext(ctx)) //nolint:gosec // G704: the address is what the stand asks about
 	if err == nil {
 		defer response.Body.Close()
 		raw, err = io.ReadAll(io.LimitReader(response.Body, answerMax))
@@ -109,7 +109,7 @@ func shakeHands(ctx context.Context) error {
 		return err
 	}
 	for ctx.Err() == nil {
-		request, err := http.NewRequest(http.MethodPost, address, strings.NewReader(sessionBody))
+		request, err := http.NewRequestWithContext(ctx, http.MethodPost, address, strings.NewReader(sessionBody)) //nolint:gosec // G704: the panel's address is the host's word
 		if err != nil {
 			return err
 		}

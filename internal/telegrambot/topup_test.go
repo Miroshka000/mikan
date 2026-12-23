@@ -10,7 +10,8 @@ import (
 )
 
 func TestParseAmount(t *testing.T) {
-	for text, want := range map[string]int64{"500": 50000, " 1 000 ": 100000, "1\u00a0000": 100000, "500,5": 50050, "500.50": 50050, "0.01": 1,
+	const spaced = " 1 000 "
+	for text, want := range map[string]int64{"500": 50000, spaced: 100000, "1\u00a0000": 100000, "500,5": 50050, "500.50": 50050, "0.01": 1,
 		"999999999": 99999999900, "500.505": 0, "-1": 0, "1e9": 0, "1234567890": 0, "0": 0, "": 0, ".5": 0, "+5": 0, "1.-5": 0, "1.2.3": 0, "done": 0, "٥": 0} {
 		if got, ok := parseAmount(text); got != want || ok != (want != 0) {
 			t.Errorf("%q is %d, %v, want %d", text, got, ok, want)

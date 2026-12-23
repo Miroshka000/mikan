@@ -109,8 +109,8 @@ func nameTopupAmount(ctx context.Context, b *Bot, t *Turn, arg string) (next, no
 	if draft != nil {
 		back = cmdTopup
 	}
-	minor, err := strconv.ParseInt(arg, 10, 64)
-	if err != nil || minor <= 0 {
+	minor, bad := strconv.ParseInt(arg, 10, 64)
+	if bad != nil || minor <= 0 {
 		return back, t.W.TopupBad, nil
 	}
 	amount := api.Money{Minor: minor, Currency: on.Currency, Exp: on.Exp}
