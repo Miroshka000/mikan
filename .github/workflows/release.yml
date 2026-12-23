@@ -128,6 +128,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-client-18
           echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+      # Every test has a database of its own (internal/panel/store/testdb), and none has to outlive
+      # the job: PostgreSQL does not wait for the disk.
+      - name: PostgreSQL that waits for no disk
+        run: |
+          psql "$MIKAN_TEST_DATABASE_URL" -c 'ALTER SYSTEM SET fsync = off' -c 'ALTER SYSTEM SET synchronous_commit = off' \
+            -c 'ALTER SYSTEM SET full_page_writes = off' -c 'SELECT pg_reload_conf()'
       # The same pinned xray-core as ci.yml, so the release checks the xray JSON configs too.
       - name: xray-core for the xray JSON checks
         run: |
