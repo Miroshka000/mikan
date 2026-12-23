@@ -113,6 +113,46 @@ func (q *Queries) ListInstallsOfAddonChat(ctx context.Context, chatID int64) ([]
 	return items, nil
 }
 
+const listOpenAddonChats = `-- name: ListOpenAddonChats :many
+SELECT DISTINCT iid, chat_id, title, username FROM addon_chat_grants WHERE revoked_at IS NULL ORDER BY chat_id, iid
+`
+
+type ListOpenAddonChatsRow struct {
+	Iid      string
+	ChatID   int64
+	Title    string
+	Username string
+}
+
+// The chats open to any installation, once whatever the topics, by what they were called last.
+func (q *Queries) ListOpenAddonChats(ctx context.Context) ([]ListOpenAddonChatsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenAddonChats)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOpenAddonChatsRow{}
+	for rows.Next() {
+		var i ListOpenAddonChatsRow
+		if err := rows.Scan(
+			&i.Iid,
+			&i.ChatID,
+			&i.Title,
+			&i.Username,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const loseAddonChat = `-- name: LoseAddonChat :many
 UPDATE addon_chat_grants SET revoked_at = $1::BIGINT, revoke_reason = $2
 WHERE iid = $3 AND chat_id = $4 AND revoked_at IS NULL
@@ -210,4 +250,51 @@ type RaiseAddonGrantRevParams struct {
 func (q *Queries) RaiseAddonGrantRev(ctx context.Context, arg RaiseAddonGrantRevParams) error {
 	_, err := q.db.ExecContext(ctx, raiseAddonGrantRev, arg.Rev, arg.Iid)
 	return err
+}
+
+const renameAddonChat = `-- name: RenameAddonChat :many
+WITH was AS (
+  SELECT g.thread_id, g.username FROM addon_chat_grants g
+  WHERE g.iid = $3::TEXT AND g.chat_id = $4::BIGINT AND g.revoked_at IS NULL
+)
+UPDATE addon_chat_grants c SET title = $1, username = $2
+FROM was WHERE c.iid = $3::TEXT AND c.chat_id = $4::BIGINT AND c.thread_id = was.thread_id
+RETURNING (was.username = '')::BOOLEAN AS was_private
+`
+
+type RenameAddonChatParams struct {
+	Title    string
+	Username string
+	Iid      string
+	ChatID   int64
+}
+
+// What Telegram calls a chat of iid now, for all its topics: was_private tells one that had no public
+// name until now. The caller holds the lock of the installation.
+func (q *Queries) RenameAddonChat(ctx context.Context, arg RenameAddonChatParams) ([]bool, error) {
+	rows, err := q.db.QueryContext(ctx, renameAddonChat,
+		arg.Title,
+		arg.Username,
+		arg.Iid,
+		arg.ChatID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []bool{}
+	for rows.Next() {
+		var was_private bool
+		if err := rows.Scan(&was_private); err != nil {
+			return nil, err
+		}
+		items = append(items, was_private)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

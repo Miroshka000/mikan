@@ -14,11 +14,12 @@ import (
 	"mikan/internal/panel/tgate"
 )
 
-// ownChat is a chat the panel uses itself, as its setting names it: a number or an @name. With a
-// thread it is that topic of the chat alone.
+// ownChat is a chat the panel uses itself, as its setting names it: a number or an @name, whose number
+// Telegram tells (Service.numbered), 0 until it does. With a thread it is that topic of the chat alone.
 type ownChat struct {
 	chat   string
 	thread int64
+	id     int64
 }
 
 // covers: a grant of the topic thread, 0 for all of them, lets in where the panel writes.
@@ -28,17 +29,19 @@ func (o ownChat) covers(thread int64) bool {
 
 type ownChats []ownChat
 
-// has: the chat of the number id, with its public names, is one of these, for a grant of its topic
-// thread.
+// has: the chat of the number id is one of these, for a grant of its topic thread. Its public names tell
+// it where the number of a name is not known.
 func (o ownChats) has(id, thread int64, names ...string) bool {
 	number := strconv.FormatInt(id, 10)
 	return slices.ContainsFunc(o, func(own ownChat) bool {
-		if !own.covers(thread) {
-			return false
-		}
 		name, named := strings.CutPrefix(own.chat, "@")
-		if !named {
+		switch {
+		case !own.covers(thread):
+			return false
+		case !named:
 			return own.chat == number
+		case own.id != 0:
+			return own.id == id
 		}
 		return slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) })
 	})

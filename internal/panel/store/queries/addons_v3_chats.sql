@@ -26,6 +26,21 @@ RETURNING thread_id, title;
 -- name: ListInstallsOfAddonChat :many
 SELECT DISTINCT iid FROM addon_chat_grants WHERE chat_id = $1 AND revoked_at IS NULL ORDER BY iid;
 
+-- name: ListOpenAddonChats :many
+-- The chats open to any installation, once whatever the topics, by what they were called last.
+SELECT DISTINCT iid, chat_id, title, username FROM addon_chat_grants WHERE revoked_at IS NULL ORDER BY chat_id, iid;
+
+-- name: RenameAddonChat :many
+-- What Telegram calls a chat of iid now, for all its topics: was_private tells one that had no public
+-- name until now. The caller holds the lock of the installation.
+WITH was AS (
+  SELECT g.thread_id, g.username FROM addon_chat_grants g
+  WHERE g.iid = sqlc.arg(iid)::TEXT AND g.chat_id = sqlc.arg(chat_id)::BIGINT AND g.revoked_at IS NULL
+)
+UPDATE addon_chat_grants c SET title = sqlc.arg(title), username = sqlc.arg(username)
+FROM was WHERE c.iid = sqlc.arg(iid)::TEXT AND c.chat_id = sqlc.arg(chat_id)::BIGINT AND c.thread_id = was.thread_id
+RETURNING (was.username = '')::BOOLEAN AS was_private;
+
 -- name: RaiseAddonGrantRev :exec
 -- The grant in force of iid as it was, under a later rev, by which the addon is told that its chats
 -- changed. The host is asked for the build under the rev it was before: a chat is nothing to it.

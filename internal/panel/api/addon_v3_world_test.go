@@ -205,7 +205,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		AddonQuestions: ask.New(ask.Deps{Store: st, Billing: w.billing, Bot: linksOutbox{w}, Told: w.users.Told, Log: log, Now: w.now,
 			Links: tglink.New(tglink.Deps{Store: st, Settings: set, Users: w.users, Now: w.now})}),
 		BotHolder:  w.holder,
-		AddonChats: w.chatsOf(chats.Deps{Store: st, Settings: set, Grants: w.grants}),
+		AddonChats: w.chatsOf(chats.Deps{Store: st, Settings: set, Grants: w.grants, Log: log, Now: w.now}),
 		AddonIndex: w.shelf.index(st.Q), AddonInstaller: w.installer(),
 	})
 	if err != nil {
