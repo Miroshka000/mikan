@@ -11,8 +11,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/filters"
-
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
@@ -92,17 +92,29 @@ func (h *handlers) folderUsers(ctx context.Context) (map[int64]int, error) {
 	return m, nil
 }
 
+// listFolders gives an addon the folders its grant opens a subscription of, with those alone counted:
+// the name of another would tell of subscriptions it may not see.
 func (h *handlers) listFolders(ctx context.Context, _ *struct{}) (*foldersOutput, error) {
 	fs, err := h.d.Store.Q.ListFolders(ctx)
 	if err != nil {
 		return nil, err
 	}
-	n, err := h.folderUsers(ctx)
+	opens, cut := v3auth.ListFilterOf(ctx)
+	cut = cut && !opens.All
+	var n map[int64]int
+	if cut {
+		n, _, err = h.openPlaces(ctx, opens)
+	} else {
+		n, err = h.folderUsers(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}
 	out := &foldersOutput{Body: make([]FolderView, 0, len(fs))}
 	for _, f := range fs {
+		if cut && n[f.ID] == 0 {
+			continue
+		}
 		out.Body = append(out.Body, folderView(f, n[f.ID]))
 	}
 	return out, nil

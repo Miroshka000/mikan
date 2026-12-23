@@ -11,6 +11,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/nodeapi"
+	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
@@ -41,15 +43,17 @@ type NodeClient struct {
 type nodeClientsInput struct {
 	ID     int64  `path:"id" minimum:"1"`
 	Query  string `query:"q" maxLength:"100" doc:"Часть имени пользователя. Оператору поддержки без показа подписчиков закрыт: 403 support_denied"`
-	Limit  int32  `query:"limit" minimum:"1" maximum:"200" default:"50"`
-	Offset int32  `query:"offset" minimum:"0" default:"0"`
+	Limit  int32  `query:"limit" minimum:"1" maximum:"500" default:"50"`
+	Offset int32  `query:"offset" minimum:"0" default:"0" doc:"Аддонам закрыто: их страницы — по cursor"`
+	Cursor string `query:"cursor" maxLength:"200" doc:"Только аддонам: next_cursor прошлой страницы. Порядок у них по id пользователя, новые сверху"`
 }
 
 type nodeClientsOutput struct {
 	Body struct {
-		Items  []NodeClient `json:"items" doc:"Последние увиденные сверху"`
-		Total  int64        `json:"total" doc:"Сколько всего пользователей под запрос"`
-		Online int          `json:"online" doc:"Сколько пользователей в сети на ноде сейчас, без учёта запроса"`
+		Items      []NodeClient `json:"items" doc:"Последние увиденные сверху"`
+		Total      int64        `json:"total" doc:"Сколько всего пользователей под запрос"`
+		NextCursor *string      `json:"next_cursor" doc:"cursor следующей страницы: только аддонам, остальным всегда null; null — эта последняя"`
+		Online     int          `json:"online" doc:"Сколько пользователей в сети на ноде сейчас, без учёта запроса"`
 	}
 }
 
@@ -81,20 +85,17 @@ func (h *handlers) nodeClients(ctx context.Context, in *nodeClientsInput) (*node
 	if _, err := h.getNode(ctx, in.ID); err != nil {
 		return nil, err
 	}
-	rows, err := h.d.Store.Q.ListNodeClients(ctx, db.ListNodeClientsParams{NodeID: in.ID, Q: q, Lim: in.Limit, Off: in.Offset})
+	page, err := h.nodeClientsPage(ctx, in, q)
 	if err != nil {
 		return nil, err
 	}
-	total, err := h.d.Store.Q.CountNodeClients(ctx, db.CountNodeClientsParams{NodeID: in.ID, Q: q})
-	if err != nil {
-		return nil, err
-	}
+	rows := page.rows
 	var online map[string]nodeapi.Online
 	if h.d.NodeOnline != nil {
 		online = h.d.NodeOnline()[in.ID]
 	}
 	out := &nodeClientsOutput{}
-	out.Body.Items, out.Body.Total = make([]NodeClient, 0, len(rows)), total
+	out.Body.Items, out.Body.Total, out.Body.NextCursor = make([]NodeClient, 0, len(rows)), page.total, page.next
 	ids := make([]int64, 0, len(rows))
 	for _, r := range rows {
 		ids = append(ids, r.UserID)
@@ -146,17 +147,79 @@ func (h *handlers) nodeClients(ctx context.Context, in *nodeClientsInput) (*node
 				names = append(names, slot)
 			}
 		}
-		owners, err := h.d.Store.Q.SlotOwners(ctx, names)
-		if err != nil {
+		if out.Body.Online, err = h.ownersOf(ctx, names); err != nil {
 			return nil, err
 		}
-		users := map[int64]bool{}
-		for _, o := range owners {
-			users[o.UserID] = true
-		}
-		out.Body.Online = len(users)
 	}
 	return out, nil
+}
+
+// nodeClientsPage is a page of a node's clients and how many there are in all.
+type nodeClientsPage struct {
+	rows  []db.ListNodeClientsRow
+	total int64
+	next  *string
+}
+
+// nodeClientsPage reads the page: the latest seen first by offset, or for an addon the clients its
+// grant opens, by the id with a cursor.
+func (h *handlers) nodeClientsPage(ctx context.Context, in *nodeClientsInput, q string) (nodeClientsPage, error) {
+	if opens, ok := v3auth.ListFilterOf(ctx); ok {
+		return h.openNodeClients(ctx, in, q, opens)
+	}
+	if err := adminPage(in.Cursor); err != nil {
+		return nodeClientsPage{}, err
+	}
+	rows, err := h.d.Store.Q.ListNodeClients(ctx, db.ListNodeClientsParams{NodeID: in.ID, Q: q, Lim: in.Limit, Off: in.Offset})
+	if err != nil {
+		return nodeClientsPage{}, err
+	}
+	total, err := h.d.Store.Q.CountNodeClients(ctx, db.CountNodeClientsParams{NodeID: in.ID, Q: q})
+	return nodeClientsPage{rows: rows, total: total}, err
+}
+
+func (h *handlers) openNodeClients(ctx context.Context, in *nodeClientsInput, q string, opens v3auth.ListFilter) (nodeClientsPage, error) {
+	page, err := addonPage(ctx, "node-clients", pageQuery{cursor: in.Cursor, limit: int(in.Limit), offset: int(in.Offset)})
+	if err != nil {
+		return nodeClientsPage{}, err
+	}
+	o := v3store.OpenUsersOf(opens, h.d.Now())
+	found, err := h.d.Store.Q.ListOpenNodeClients(ctx, db.ListOpenNodeClientsParams{
+		AllUsers: o.All, OwnIid: o.OwnIID, ContactsIid: o.ContactsIID, ContactsSince: o.ContactsSince, BySegment: o.BySegment,
+		Tariffs: o.Tariffs, Groups: o.Groups, Folders: o.Folders, Tags: o.Tags, SegmentStates: o.States, Now: o.Now, ExpiringWithin: o.ExpiringWithinSeconds,
+		NodeID: in.ID, Q: q, Before: page.before, Lim: page.fetch(),
+	})
+	if err != nil {
+		return nodeClientsPage{}, err
+	}
+	ids, next := page.cut(found.Ids)
+	clients, err := h.d.Store.Q.ListNodeClientsOf(ctx, db.ListNodeClientsOfParams{NodeID: in.ID, Ids: ids})
+	if err != nil {
+		return nodeClientsPage{}, err
+	}
+	rows := make([]db.ListNodeClientsRow, len(clients))
+	for i, c := range clients {
+		rows[i] = db.ListNodeClientsRow(c)
+	}
+	return nodeClientsPage{rows: rows, total: found.Total, next: next}, nil
+}
+
+// ownersOf is how many users the named slots are of, for an addon those its grant opens alone.
+func (h *handlers) ownersOf(ctx context.Context, slots []string) (int, error) {
+	owners, err := h.d.Store.Q.SlotOwners(ctx, slots)
+	if err != nil {
+		return 0, err
+	}
+	ids := make([]int64, len(owners))
+	for i, o := range owners {
+		ids[i] = o.UserID
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if opens, ok := v3auth.ListFilterOf(ctx); ok && !opens.All {
+		ids, err = h.openUsersOf(ctx, opens, ids)
+	}
+	return len(ids), err
 }
 
 func (h *handlers) userNodes(ctx context.Context, in *userIDInput) (*userNodesOutput, error) {

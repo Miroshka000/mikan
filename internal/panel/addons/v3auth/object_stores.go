@@ -31,6 +31,9 @@ type SubscriptionStore interface {
 	// user, or an account of kind account with at least one subscription in it. Every
 	// non-empty list of seg must hold; an object that does not exist is in none.
 	InSegment(ctx context.Context, kind string, id int64, seg Segment) (bool, error)
+	// ReportUser is the subscription an app's problem report is of: ErrNotFound for a report
+	// that does not exist.
+	ReportUser(ctx context.Context, reportID int64) (int64, error)
 }
 
 // ObjectKey names one object: its resource and its canonical decimal id.

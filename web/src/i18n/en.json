@@ -573,6 +573,8 @@
       "node_in_use": "The node cannot go yet. Switch this first:",
       "node_in_use_telegram": "the bot's route to Telegram (the Telegram tab)",
       "bad_color": "That colour is not in the palette",
+      "bad_cursor": "The list has no such page: begin it again without cursor",
+      "offset_not_for_addons": "Addons read lists by cursor, not by offset",
       "bad_folder": "The folder in the filter is not valid",
       "ids_or_filter": "Name the clients or a filter, one of the two",
       "filter_changed": "The clients matching the filter changed since they were counted: count again",

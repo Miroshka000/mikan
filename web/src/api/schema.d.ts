@@ -4883,6 +4883,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/batch-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Подписки по списку id
+         * @description Только на слушателе аддонов.
+         */
+        post: operations["batch-get-users"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/bulk": {
         parameters: {
             query?: never;
@@ -7534,6 +7554,14 @@ export interface components {
             /** Format: int64 */
             tg_id: number;
         };
+        BatchGetUsersInputBody: {
+            /** @description id подписок, до 100 за раз */
+            ids: number[];
+        };
+        BatchGetUsersOutputBody: {
+            /** @description Подписки по порядку id. Тех, которых нет или которые право не открывает, здесь нет */
+            items: components["schemas"]["UserView"][];
+        };
         BatchUser: {
             /** Format: int64 */
             id: number;
@@ -10150,6 +10178,8 @@ export interface components {
              */
             hidden_total: number;
             items: components["schemas"]["UserView"][];
+            /** @description cursor следующей страницы: только аддонам, остальным всегда null; null — эта последняя */
+            next_cursor: string | null;
             /** @description Пользователи по источникам (admin, bot, web, trial, free, import) среди подходящих под папку, группу и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект */
             source_counts: {
                 [key: string]: number;
@@ -10546,6 +10576,8 @@ export interface components {
         NodeClientsOutputBody: {
             /** @description Последние увиденные сверху */
             items: components["schemas"]["NodeClient"][];
+            /** @description cursor следующей страницы: только аддонам, остальным всегда null; null — эта последняя */
+            next_cursor: string | null;
             /**
              * Format: int64
              * @description Сколько пользователей в сети на ноде сейчас, без учёта запроса
@@ -21107,7 +21139,10 @@ export interface operations {
                 /** @description Часть имени пользователя. Оператору поддержки без показа подписчиков закрыт: 403 support_denied */
                 q?: string;
                 limit?: number;
+                /** @description Аддонам закрыто: их страницы — по cursor */
                 offset?: number;
+                /** @description Только аддонам: next_cursor прошлой страницы. Порядок у них по id пользователя, новые сверху */
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -26564,7 +26599,10 @@ export interface operations {
                 /** @description show — вместе со скрытыми (по умолчанию: скрытие касается только списка в панели); hide — без скрытых; only — только скрытые */
                 hidden?: "hide" | "show" | "only";
                 limit?: number;
+                /** @description Аддонам закрыто: их страницы — по cursor */
                 offset?: number;
+                /** @description Только аддонам: next_cursor прошлой страницы. Порядок у них всегда по id, новые сверху */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -26645,6 +26683,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreateUsersBatchOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "batch-get-users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchGetUsersInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchGetUsersOutputBody"];
                 };
             };
             /** @description Error */

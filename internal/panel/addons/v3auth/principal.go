@@ -95,6 +95,7 @@ type ctxKey int
 const (
 	keyPrincipal ctxKey = iota
 	keyAddonListener
+	keyListFilter
 )
 
 // WithPrincipal is ctx of a request the addon middleware let in.

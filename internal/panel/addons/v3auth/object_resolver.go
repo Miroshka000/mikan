@@ -64,6 +64,10 @@ func (r *StoreObjectResolver) Match(ctx context.Context, p Principal, q ObjectQu
 	if !ok {
 		return addonauth.ObjectMatch{}, nil
 	}
+	obj, ok, err := r.judged(ctx, obj)
+	if err != nil || !ok {
+		return addonauth.ObjectMatch{}, err
+	}
 	l := &objectLookup{stores: r.stores, p: p, q: q, obj: obj, now: r.now()}
 	for _, check := range selectorChecks {
 		if !slices.Contains(perm.Objects, check.selector) {
@@ -78,6 +82,22 @@ func (r *StoreObjectResolver) Match(ctx context.Context, p Principal, q ObjectQu
 		}
 	}
 	return addonauth.ObjectMatch{}, nil
+}
+
+// judged is the object the selectors are checked on: obj itself, or for an app's report the
+// subscription it is of. false: the report does not exist.
+func (r *StoreObjectResolver) judged(ctx context.Context, obj namedObject) (namedObject, bool, error) {
+	if obj.kind != ResourceAppReport {
+		return obj, true, nil
+	}
+	userID, err := r.stores.Subscriptions.ReportUser(ctx, obj.id)
+	if errors.Is(err, ErrNotFound) {
+		return namedObject{}, false, nil
+	}
+	if err != nil {
+		return namedObject{}, false, fmt.Errorf("v3auth: the subscription of report %d: %w", obj.id, err)
+	}
+	return namedObject{kind: ResourceUser, id: userID}, true, nil
 }
 
 // ListFilter implements ObjectResolver. It reads no store: the filter goes into the handler's

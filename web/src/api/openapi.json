@@ -5366,6 +5366,40 @@
         ],
         "type": "object"
       },
+      "BatchGetUsersInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "description": "id подписок, до 100 за раз",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "BatchGetUsersOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Подписки по порядку id. Тех, которых нет или которые право не открывает, здесь нет",
+            "items": {
+              "$ref": "#/components/schemas/UserView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "BatchUser": {
         "additionalProperties": false,
         "properties": {
@@ -12307,6 +12341,13 @@
             },
             "type": "array"
           },
+          "next_cursor": {
+            "description": "cursor следующей страницы: только аддонам, остальным всегда null; null — эта последняя",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "source_counts": {
             "additionalProperties": {
               "format": "int64",
@@ -12329,6 +12370,7 @@
         "required": [
           "items",
           "total",
+          "next_cursor",
           "counts",
           "folder_counts",
           "group_counts",
@@ -13337,6 +13379,13 @@
             },
             "type": "array"
           },
+          "next_cursor": {
+            "description": "cursor следующей страницы: только аддонам, остальным всегда null; null — эта последняя",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "online": {
             "description": "Сколько пользователей в сети на ноде сейчас, без учёта запроса",
             "format": "int64",
@@ -13351,6 +13400,7 @@
         "required": [
           "items",
           "total",
+          "next_cursor",
           "online"
         ],
         "type": "object"
@@ -33910,20 +33960,33 @@
             "schema": {
               "default": 50,
               "format": "int32",
-              "maximum": 200,
+              "maximum": 500,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "Аддонам закрыто: их страницы — по cursor",
             "explode": false,
             "in": "query",
             "name": "offset",
             "schema": {
               "default": 0,
+              "description": "Аддонам закрыто: их страницы — по cursor",
               "format": "int32",
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Только аддонам: next_cursor прошлой страницы. Порядок у них по id пользователя, новые сверху",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Только аддонам: next_cursor прошлой страницы. Порядок у них по id пользователя, новые сверху",
+              "maxLength": 200,
+              "type": "string"
             }
           }
         ],
@@ -41000,7 +41063,7 @@
             "schema": {
               "default": 50,
               "format": "int64",
-              "maximum": 200,
+              "maximum": 500,
               "minimum": 1,
               "type": "integer"
             }
@@ -41564,14 +41627,27 @@
             }
           },
           {
+            "description": "Аддонам закрыто: их страницы — по cursor",
             "explode": false,
             "in": "query",
             "name": "offset",
             "schema": {
               "default": 0,
+              "description": "Аддонам закрыто: их страницы — по cursor",
               "format": "int64",
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Только аддонам: next_cursor прошлой страницы. Порядок у них всегда по id, новые сверху",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Только аддонам: next_cursor прошлой страницы. Порядок у них всегда по id, новые сверху",
+              "maxLength": 200,
+              "type": "string"
             }
           }
         ],
@@ -41694,6 +41770,54 @@
         ],
         "x-mikan-idempotency": "required",
         "x-mikan-scope": "users:create"
+      }
+    },
+    "/api/v1/users/batch-get": {
+      "post": {
+        "description": "Только на слушателе аддонов.",
+        "operationId": "batch-get-users",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchGetUsersInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchGetUsersOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Подписки по списку id",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-lists": "users",
+        "x-mikan-scope": "users:read"
       }
     },
     "/api/v1/users/bulk": {
