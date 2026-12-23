@@ -217,7 +217,7 @@ func TestTwoHoldersTakenAtOnce(t *testing.T) {
 	for i, iid := range iids {
 		bodies[i] = w.credentials(fmt.Sprintf(`, "consent_sha256": %q`, w.offer(iid).ConsentSHA256))
 	}
-	w.exec(`UPDATE admins SET totp_secret = ''`) // a code is good for one request of the two
+	w.exec(`UPDATE admins SET totp_secret = NULL`) // a code is good for one request of the two
 	statuses := make([]int, len(iids))
 	var wg sync.WaitGroup
 	for i, iid := range iids {
@@ -314,12 +314,17 @@ func TestOfficialBotReturns(t *testing.T) {
 	}
 }
 
-// A holder the admin stopped has the bot again by its next start when nobody else took it.
+// A holder the admin stopped has the bot again by its next start, and by no approval before it, when nobody
+// else took it.
 func TestStoppedHolderStartsWithTheBot(t *testing.T) {
 	w, _ := newHandoverWorld(t)
 	expect(t, "the stop", w.admin(http.MethodPost, addonInstallsPath+"/notes/stop", ""), http.StatusOK, "")
 	if slot := w.slot(); slot != "" {
 		t.Fatalf("the updates go to %q", slot)
+	}
+	w.approveChoices(notes, notesNew, `{}`)
+	if slot := w.slot(); slot != "" {
+		t.Errorf("approved while it is stopped, the updates go to %q", slot)
 	}
 	expect(t, "the start", w.admin(http.MethodPost, addonInstallsPath+"/notes/start", ""), http.StatusOK, "")
 	w.wantHolder("started", "notes")

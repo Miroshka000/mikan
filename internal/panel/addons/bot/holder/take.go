@@ -25,8 +25,8 @@ import (
 const (
 	// formerKey is the setting with the Former.
 	formerKey = "addons.bot_former"
-	// faceTime bounds the calls that take the face of the former holder off.
-	faceTime = 5 * time.Second
+	// movedTime bounds what follows a change of the holder, the calls to Telegram among it.
+	movedTime = 5 * time.Second
 	// permBot is the permission of protocol 2 to hold the bot.
 	permBot = "bot"
 )
@@ -48,6 +48,7 @@ type OfficialRights struct {
 // Eviction is what Evict took, for Undo.
 type Eviction struct {
 	slot   string // who the updates went to, "" nobody
+	auto   bool   // Auto as it was, which the official bot turns on (Take)
 	former Former
 	lost   *v3store.LostHolder
 }
@@ -128,6 +129,9 @@ func (h *Holder) Evict(ctx context.Context, q *db.Queries, grants *v3store.Grant
 	}
 	e := &Eviction{slot: slot}
 	if e.former, err = h.Former(ctx, q); err != nil {
+		return nil, err
+	}
+	if e.auto, err = Auto(ctx, q); err != nil {
 		return nil, err
 	}
 	if e.lost, err = grants.DropHolder(ctx, q, iid, by); err != nil {
@@ -250,6 +254,9 @@ func (h *Holder) Undo(ctx context.Context, q *db.Queries, grants *v3store.Grants
 	if err := settings.Set(ctx, set, formerKey, e.former); err != nil {
 		return err
 	}
+	if err := settings.Set(ctx, set, AutoBotKey, e.auto); err != nil {
+		return err
+	}
 	return settings.Set(ctx, set, SlotKey, to)
 }
 
@@ -361,6 +368,9 @@ func (h *Holder) Moved(ctx context.Context, from string) error {
 		return nil
 	}
 	h.calls.end(from, refuse(addonauth.CodeScopeDenied))
+	// The change stands, whatever became of the request that made it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), movedTime)
+	defer cancel()
 	return errors.Join(h.takeRest(ctx, from), h.takeOff(ctx))
 }
 
@@ -371,7 +381,7 @@ func (h *Holder) takeRest(ctx context.Context, from string) error {
 	if err != nil || slot == from {
 		return err
 	}
-	return v3store.DropBotUse(context.WithoutCancel(ctx), h.d.Store.Q, from)
+	return v3store.DropBotUse(ctx, h.d.Store.Q, from)
 }
 
 // takeOff takes the face of the former holder off the bot. An addon of protocol 2 left none in Face, so the
@@ -380,8 +390,6 @@ func (h *Holder) takeOff(ctx context.Context) error {
 	if h.d.Client == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), faceTime)
-	defer cancel()
 	face, err := h.Face(ctx)
 	if err != nil {
 		return err
