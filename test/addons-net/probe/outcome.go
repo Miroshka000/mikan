@@ -43,6 +43,7 @@ var errnos = map[syscall.Errno]struct {
 	syscall.EINVAL: {"EINVAL", report.Failed},
 	syscall.ENODEV: {"ENODEV", report.Failed},
 	syscall.EMFILE: {"EMFILE", report.Failed},
+	syscall.ENFILE: {"ENFILE", report.Failed},
 	syscall.ENOMEM: {"ENOMEM", report.Failed},
 	syscall.EAGAIN: {"EAGAIN", report.Failed},
 }
