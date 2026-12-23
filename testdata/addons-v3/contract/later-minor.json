@@ -1,0 +1,7 @@
+{
+  "_comment": "An addon for a later minor of the addon API than the panel serves.",
+  "manifest": 3,
+  "name": {"en": "Later"},
+  "description": {"en": "Wants the addon API 3.1"},
+  "engines": {"addon-api": ">=3.1 <4"}
+}

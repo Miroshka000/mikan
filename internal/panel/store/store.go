@@ -405,6 +405,12 @@ func IsUnique(err error) bool {
 	return errors.As(err, &pe) && pe.Code == "23505"
 }
 
+// IsCheck: the change breaks a CHECK of its table, or of one it reaches through a foreign key.
+func IsCheck(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && pe.Code == "23514"
+}
+
 // IsForeignKey: the row points at one that is not there (any more).
 func IsForeignKey(err error) bool {
 	var pe *pgconn.PgError

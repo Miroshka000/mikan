@@ -1,0 +1,10 @@
+{
+  "_comment": "An addon that asks a scope its tier may not have (§4.3).",
+  "manifest": 3,
+  "name": {"en": "Traffic"},
+  "description": {"en": "Asks to change the routing"},
+  "engines": {"addon-api": ">=3.0 <4"},
+  "permissions": [
+    {"scope": "traffic-control:write", "limits": {"changes_per_day": 5}, "why": {"en": "Change the routing"}}
+  ]
+}

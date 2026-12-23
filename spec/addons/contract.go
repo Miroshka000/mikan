@@ -689,7 +689,7 @@ type ItemField struct {
 	Fields    Ordered[ItemField] `yaml:"fields"`
 }
 
-// ── host_features.yaml, bridge.yaml ──────────────────────────────────────────
+// ── host_features.yaml ───────────────────────────────────────────────────────
 
 // HostFeaturesFile is host_features.yaml.
 type HostFeaturesFile struct {
@@ -706,84 +706,6 @@ type HostFeature struct {
 	Spec      []string `yaml:"spec"`
 	NeededFor []string `yaml:"needed_for"`
 	Requires  []string `yaml:"requires"`
-}
-
-// BridgeFile is bridge.yaml: the UI bridge and the Telegram WebApp methods in a Mini App.
-type BridgeFile struct {
-	Format         int            `yaml:"format"`
-	Bridge         Bridge         `yaml:"bridge"`
-	TelegramWebApp TelegramWebApp `yaml:"telegram_webapp"`
-}
-
-// Bridge is the UI bridge v3.
-type Bridge struct {
-	Version   int                    `yaml:"version"`
-	Transport string                 `yaml:"transport"`
-	Port      BridgePort             `yaml:"port"`
-	Shells    Ordered[BridgeShell]   `yaml:"shells"`
-	Messages  Ordered[BridgeMessage] `yaml:"messages"`
-	Never     []BridgeNever          `yaml:"never"`
-	NotListed string                 `yaml:"not_listed"`
-}
-
-// BridgePort is how the page gets its message port.
-type BridgePort struct {
-	Handed        string `yaml:"handed"`
-	After         string `yaml:"after"`
-	OnForeignLoad string `yaml:"on_foreign_load"`
-}
-
-// BridgeShell is a page shell of the bridge.
-type BridgeShell struct {
-	Phase int    `yaml:"phase"`
-	Point string `yaml:"point"`
-}
-
-// BridgeMessage is one bridge message.
-type BridgeMessage struct {
-	Direction      string              `yaml:"direction"`
-	Phase          int                 `yaml:"phase"`
-	Shells         []string            `yaml:"shells"`
-	Fields         []string            `yaml:"fields"`
-	Gesture        bool                `yaml:"gesture"`
-	Rules          []string            `yaml:"rules"`
-	Targets        []string            `yaml:"targets"`
-	Types          []string            `yaml:"types"`
-	Kinds          []string            `yaml:"kinds"`
-	KindsFrom      string              `yaml:"kinds_from"`
-	MethodsFrom    string              `yaml:"methods_from"`
-	Hosts          []string            `yaml:"hosts"`
-	DeliversAs     string              `yaml:"delivers_as"`
-	ContextByPanel map[string][]string `yaml:"context_by_panel"`
-	Note           string              `yaml:"note"`
-}
-
-// BridgeNever is what the bridge never offers.
-type BridgeNever struct {
-	What   string `yaml:"what"`
-	Reason string `yaml:"reason"`
-}
-
-// TelegramWebApp is the closed list of Telegram WebApp methods in a Mini App.
-type TelegramWebApp struct {
-	Phase      int                  `yaml:"phase"`
-	Allowed    Ordered[WebAppGroup] `yaml:"allowed"`
-	UseInstead map[string]string    `yaml:"use_instead"`
-	Never      []WebAppNever        `yaml:"never"`
-	NotListed  string               `yaml:"not_listed"`
-}
-
-// WebAppGroup is a group of allowed WebApp methods, events and read-only fields.
-type WebAppGroup struct {
-	Methods []string `yaml:"methods"`
-	Events  []string `yaml:"events"`
-	Read    []string `yaml:"read"`
-}
-
-// WebAppNever is a WebApp method a Mini App never gets.
-type WebAppNever struct {
-	Method string `yaml:"method"`
-	Reason string `yaml:"reason"`
 }
 
 // ── bot_methods.yaml ─────────────────────────────────────────────────────────

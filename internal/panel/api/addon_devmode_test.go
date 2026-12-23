@@ -30,12 +30,18 @@ const (
 func newOwnerWorld(t *testing.T) *v3World {
 	t.Helper()
 	w := newV3World(t)
+	w.giveOwnerCredentials()
+	return w
+}
+
+// giveOwnerCredentials gives the admin the password ownerPassword and, by ownerSecret, 2FA.
+func (w *v3World) giveOwnerCredentials() {
+	w.t.Helper()
 	hash, err := auth.HashPassword(ownerPassword)
 	if err != nil {
-		t.Fatal(err)
+		w.t.Fatal(err)
 	}
 	w.exec(`UPDATE admins SET password_hash = $1, totp_secret = $2`, hash, ownerSecret)
-	return w
 }
 
 // credentials is a body with the admin's password and a code of his 2FA no request has used, and

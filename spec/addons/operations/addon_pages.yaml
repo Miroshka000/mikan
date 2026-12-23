@@ -3,6 +3,11 @@
 format: 1
 area: addon_pages
 operations:
+  - op: list-addon-menu
+    method: GET
+    path: "/api/v1/addon-menu"
+    never: platform
+    note: страницы с nav в меню админки, всех аддонов сразу
   - op: get-addon-pages
     method: GET
     path: "/api/v1/addon-installs/{iid}/pages"

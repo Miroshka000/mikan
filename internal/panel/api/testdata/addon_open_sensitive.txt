@@ -41,6 +41,8 @@ UserTemplateView.ip_limit: how many addresses at once
 UserView.ip_limit: how many addresses at once
 
 # What the scope is for (§4.3).
+AddonFetchAnswer.body: the answer of the host the addon asked for, with its secrets redacted
+AddonFetchAnswer.body_base64: the same answer when it is no text
 AddonSessionOutputBody.token: the installation's own session token, which the handshake is asked for
 CampaignView.link: the link of the bot with the campaign's mark, which the admin publishes
 InboundView.dest: the site REALITY borrows, or the server's own one on its loopback; inbounds:write moves it with the SNI

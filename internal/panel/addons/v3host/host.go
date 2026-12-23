@@ -70,6 +70,12 @@ type Host struct {
 	// stamped is the last stamp.
 	stamped int64
 
+	// requests is what the ids of this process's requests to stop begin with (newStopID), and found is
+	// the want.json that was there as it started: by them it tells which stop its states are later than
+	// (startedSince).
+	requests string
+	found    Want
+
 	// signals lets one handshake at a time be written.
 	signals sync.Mutex
 
@@ -95,8 +101,10 @@ type writing struct {
 // NewHost asks the host by the files in o.Dir. The want.json there, of the panel before a restart,
 // tells how far its gens have come.
 func NewHost(o HostOptions) *Host {
-	h := &Host{dir: o.Dir, grants: o.Grants, reader: o.Reader, wake: o.Wake, log: o.Log, now: o.Now, asks: make(chan struct{}, 1)}
-	h.stamped = h.written().Gen
+	h := &Host{dir: o.Dir, grants: o.Grants, reader: o.Reader, wake: o.Wake, log: o.Log, now: o.Now, asks: make(chan struct{}, 1),
+		requests: randomHex(stopIDHalf)}
+	h.found = h.written()
+	h.stamped = h.found.Gen
 	return h
 }
 
@@ -238,8 +246,8 @@ func (h *Host) serve(ctx context.Context, w *writing, toDo due) error {
 	return err
 }
 
-// newMark: the host holds an installation stopped by a mark that want.json was not made by. A start
-// that came before the mark takes it off with the next file alone.
+// newMark: the host holds an installation stopped by a mark that want.json was not made by. If the states
+// tell of the mark, the next file alone takes it off.
 func (h *Host) newMark() bool {
 	for iid, mark := range h.reader.Stops() {
 		if known, ok := h.marks[iid]; !ok || known.ID != mark.ID {

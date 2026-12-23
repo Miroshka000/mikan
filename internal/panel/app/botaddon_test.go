@@ -67,6 +67,12 @@ func TestOfficialBotInstallsItself(t *testing.T) {
 		t.Fatal("asked a host before protocol 2")
 	}
 	host(addons.State{Adapters: map[string]addons.Installed{}, HostVersion: "0.5.1.0"})
+	free := (&srcLab{t: t, h: h}).heldByV3(OfficialBot)
+	b.check(ctx)
+	if queued() {
+		t.Fatal("installed under the id of an addon of v3")
+	}
+	free()
 	b.check(ctx)
 	if q := h.p.Addons.Pending(); len(q) != 1 || q[0].ID != OfficialBot || q[0].Action != "install" {
 		t.Fatalf("not asked: %+v", q)

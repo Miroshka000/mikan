@@ -15,7 +15,8 @@ type Timestamp struct {
 	SHA256  string // hex, of its bytes
 	Expires time.Time
 
-	root string // SHA256 of the root it is of
+	root   string // SHA256 of the root it is of
+	signer string // the fingerprint of the key of the root that signed it
 }
 
 // VerifyTimestamp reads the freshness of root, a root of the catalog, from b, its bytes, and sig,
@@ -25,7 +26,8 @@ type Timestamp struct {
 // two requests.
 func VerifyTimestamp(root *Root, b, sig []byte, seen Seen, now time.Time) (*Timestamp, error) {
 	k := kindCatalogTimestamp
-	if err := k.verify(b, sig, root.freshness...); err != nil {
+	signer, err := k.verify(b, sig, root.freshness...)
+	if err != nil {
 		return nil, err
 	}
 	var form timestampForm
@@ -38,8 +40,8 @@ func VerifyTimestamp(root *Root, b, sig []byte, seen Seen, now time.Time) (*Time
 	if form.IndexSeq != root.Seq || form.IndexSHA256 != root.SHA256 {
 		return nil, k.fault(ErrOtherRoot, "it is of root %d, not of %d at hand", form.IndexSeq, root.Seq)
 	}
-	t := &Timestamp{Seq: form.Seq, SHA256: hexSHA256(b), Expires: timeOf(form.Expires), root: root.SHA256}
-	if err := seen.check(k, t.Seq, t.SHA256); err != nil {
+	t := &Timestamp{Seq: form.Seq, SHA256: hexSHA256(b), Expires: timeOf(form.Expires), root: root.SHA256, signer: signer}
+	if err := seen.check(k, signer, t.Seq, t.SHA256); err != nil {
 		return nil, err
 	}
 	if err := k.checkNotAhead(time.Unix(t.Seq, 0), now); err != nil {
@@ -52,7 +54,7 @@ func VerifyTimestamp(root *Root, b, sig []byte, seen Seen, now time.Time) (*Time
 }
 
 // Seen is what the panel remembers of the freshness, for the next one to be no older.
-func (t *Timestamp) Seen() Seen { return Seen{Seq: t.Seq, SHA256: t.SHA256} }
+func (t *Timestamp) Seen() Seen { return Seen{Key: t.signer, Seq: t.Seq, SHA256: t.SHA256} }
 
 // Index is a root with what goes along with it: for the catalog its freshness, and the docs of
 // its addons the panel has at hand, by ref.

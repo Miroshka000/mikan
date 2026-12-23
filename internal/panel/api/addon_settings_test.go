@@ -37,10 +37,15 @@ type settingsReviewer struct {
 	err     error
 	check   v3auth.CheckOutcome
 	offered int
+	// during runs while the addon looks at a proposal.
+	during func(inbox.Proposal)
 }
 
-func (r *settingsReviewer) Configure(context.Context, string, inbox.Proposal) (inbox.Verdict, error) {
+func (r *settingsReviewer) Configure(_ context.Context, _ string, p inbox.Proposal) (inbox.Verdict, error) {
 	r.offered++
+	if r.during != nil {
+		r.during(p)
+	}
 	return r.verdict, r.err
 }
 
@@ -295,7 +300,7 @@ func TestSettingsAreTheOwnersToSave(t *testing.T) {
 		t.Error("something is saved")
 	}
 	// A lost line in supportDeniedOps lets no operator through.
-	h := &handlers{d: Deps{AddonsV3: true, AddonSettings: v3settings.New(w.st, w.grants, w.reviewer, w.now)}}
+	h := &handlers{d: Deps{AddonsV3: true, AddonSettings: v3settings.New(w.st, w.grants, w.secrets, w.reviewer, w.now)}}
 	operator := withSupportGrant(t.Context(), db.SupportGrant{Level: support.LevelTerminal, Extended: true})
 	if _, err := h.saveAddonInstallSettings(operator, &addonSettingsSaveInput{IID: v3IID}); err == nil || err.Error() != "support_denied" {
 		t.Errorf("an operator in the handler of a save: %v", err)
@@ -390,7 +395,7 @@ func TestSettingsThereAreNot(t *testing.T) {
 // admin panel has (TestErrorCodesHaveTexts): their constants are read where they are declared.
 func TestProblemsOfValuesHaveTexts(t *testing.T) {
 	var codes []string
-	for _, file := range []string{"../../../sdk/addon-go/manifest/values.go", "../addons/v3settings/values.go"} {
+	for _, file := range []string{"../../../sdk/addon-go/manifest/values.go", "../addons/v3settings/values.go", "../addons/v3secrets/values.go"} {
 		f, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
 		if err != nil {
 			t.Fatal(err)

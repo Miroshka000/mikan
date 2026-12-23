@@ -2073,6 +2073,23 @@ openapi.AddonGrantAskOutputBody:
   scope: public
   state: public
 
+# net/fetch: ответ хоста, куда аддон пошёл сам; значения секретов в нём вымараны (netfetch).
+openapi.AddonFetchAnswer:
+  status: public
+  headers: public
+  body: public
+  body_base64: public
+
+# Секреты самой установки: значение и подпись отдаёт только секрет с delivery: value (§9.3).
+openapi.AddonSecretOutputBody:
+  value: public
+
+openapi.AddonSecretHMACOutputBody:
+  mac: public
+
+openapi.AddonSecretVerifyOutputBody:
+  valid: public
+
 # KV: ключи и значения положила сама установка.
 openapi.AddonKVListOutputBody:
   items: public             # openapi.AddonKVItem

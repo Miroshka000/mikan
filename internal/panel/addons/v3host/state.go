@@ -20,6 +20,7 @@ type hostState struct {
 	features []string
 	bridge   *Bridge // nil without a sound one
 	installs map[string]v3store.HostEntry
+	status   map[string]Status
 	last     map[string]Last
 	wantGen  int64
 }
@@ -31,7 +32,7 @@ func parseState(data []byte) (hostState, []fault, error) {
 		return hostState{}, nil, err
 	}
 	s := hostState{reported: file.Installs != nil || file.HostFeatures != nil || file.Bridge != nil || file.WantGen != 0,
-		features: file.HostFeatures, installs: map[string]v3store.HostEntry{}, last: map[string]Last{}, wantGen: file.WantGen}
+		features: file.HostFeatures, installs: map[string]v3store.HostEntry{}, status: map[string]Status{}, last: map[string]Last{}, wantGen: file.WantGen}
 	var faults []fault
 	var gateway netip.Addr
 	if file.Bridge != nil {
@@ -43,39 +44,40 @@ func parseState(data []byte) (hostState, []fault, error) {
 		}
 	}
 	for iid, raw := range file.Installs {
-		entry, last, err := readInstall(iid, raw, gateway)
+		in, err := readInstall(iid, raw)
+		var entry v3store.HostEntry
+		if err == nil {
+			entry, err = in.entry(gateway)
+		}
 		if err != nil {
 			faults = append(faults, fault{iid, err})
 			continue
 		}
-		s.installs[iid] = entry
-		if last != nil {
-			s.last[iid] = *last
+		s.installs[iid], s.status[iid] = entry, in.Status
+		if in.Last != nil {
+			s.last[iid] = *in.Last
 		}
 	}
 	return s, faults, nil
 }
 
-// readInstall reads the entry of iid by itself, how the host runs it and how its last build went
-// (nil for none), and holds it to what the host writes for a bridge of gateway (types.state_install
-// of host.yaml).
-func readInstall(iid string, raw json.RawMessage, gateway netip.Addr) (v3store.HostEntry, *Last, error) {
+// readInstall reads the entry of iid by itself (types.state_install of host.yaml).
+func readInstall(iid string, raw json.RawMessage) (StateInstall, error) {
 	var in StateInstall
 	if !model.ValidAddonID(iid) {
-		return v3store.HostEntry{}, nil, errors.New("this is no id of an installation")
+		return in, errors.New("this is no id of an installation")
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return v3store.HostEntry{}, nil, err
+		return in, err
 	}
 	if in.Status == "" {
-		return v3store.HostEntry{}, nil, errors.New("it has no status")
+		return in, errors.New("it has no status")
 	}
-	entry, err := in.entry(gateway)
-	return entry, in.Last, err
+	return in, nil
 }
 
-// entry is how the host runs the installation, for the table: the zero entry for one the host
-// refused before it gave it an address, as nothing of it runs.
+// entry is how the host runs the installation, for the table, held to what the host writes for a bridge
+// of gateway: the zero entry for one it refused before it gave it an address, as nothing of it runs.
 func (in StateInstall) entry(gateway netip.Addr) (v3store.HostEntry, error) {
 	if in.Addr == "" {
 		return v3store.HostEntry{}, nil

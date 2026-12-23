@@ -2,7 +2,6 @@ package spec
 
 import (
 	"cmp"
-	"fmt"
 	"maps"
 	"net"
 	"slices"
@@ -369,9 +368,9 @@ func unionKeys[V any](a, b map[string]V) []string {
 	return keys
 }
 
-// rangeText is a range as the consent shows it: RUB 100–500.
+// rangeText is a range as the consent shows it: RUB 100–500 for 10000 to 50000 kopecks.
 func rangeText(r PriceRange) string {
-	return fmt.Sprintf("%s %d–%d", r.Currency, r.Min, r.Max)
+	return r.Currency + " " + formatMoney(r.Min, r.Currency) + "–" + formatMoney(r.Max, r.Currency)
 }
 
 func formatCPUs(cpus float64) string {

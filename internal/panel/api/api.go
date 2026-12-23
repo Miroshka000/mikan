@@ -22,6 +22,8 @@ import (
 	"mikan/internal/panel/addons/pages"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3index"
+	"mikan/internal/panel/addons/v3install"
 	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
@@ -206,6 +208,12 @@ type Deps struct {
 	NodeUpdates *nodeupdate.Service
 	// Addons are the marketplace's payment adapters; nil in tests.
 	Addons *addons.Manager
+	// AddonIndex is what the catalog, the registry and the sources publish for addons v3; nil where
+	// they are off (AddonsV3).
+	AddonIndex *v3index.Index
+	// AddonInstaller installs, updates and rolls back the addons of v3 (spec §4.8, §11.5); nil where
+	// they are off (AddonsV3).
+	AddonInstaller *v3install.Service
 	// Pages are the addons' own pages in the admin panel; nil: none.
 	Pages *pages.Pages
 	// AddonPages are the pages of the addons of protocol v3 (spec §8.6); nil: none.
@@ -373,6 +381,31 @@ func Config(version string) huma.Config {
 	return cfg
 }
 
+// secretBody is of an operation whose body has values that never come back: huma quotes a body it
+// refuses, or the part of it, in the details of the refusal.
+var secretBody = map[string]any{"secretBody": true}
+
+func hasSecretBody(ctx huma.Context) bool {
+	if ctx == nil || ctx.Operation() == nil {
+		return false
+	}
+	secret, _ := ctx.Operation().Metadata["secretBody"].(bool)
+	return secret
+}
+
+// withoutValues are errs of a refusal of huma's without what they quote of the request.
+func withoutValues(errs []error) []error {
+	out := make([]error, len(errs))
+	for i, err := range errs {
+		out[i] = err
+		var d *huma.ErrorDetail
+		if errors.As(err, &d) {
+			out[i] = &huma.ErrorDetail{Location: d.Location, Message: d.Message}
+		}
+	}
+	return out
+}
+
 var hideInternalOnce sync.Once
 
 // hideInternal keeps the text of unexpected errors (SQL constraints, file paths) out of
@@ -386,6 +419,12 @@ func hideInternal(log *slog.Logger) {
 				return base(status, msg)
 			}
 			return base(status, msg, errs...)
+		}
+		huma.NewErrorWithContext = func(ctx huma.Context, status int, msg string, errs ...error) huma.StatusError {
+			if hasSecretBody(ctx) {
+				errs = withoutValues(errs)
+			}
+			return huma.NewError(status, msg, errs...)
 		}
 	})
 }
@@ -483,12 +522,15 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonInbox()
 	h.registerAddonStatus()
 	h.registerAddonOpenAPI()
+	h.registerAddonNetFetch()
 	h.registerAddonKV()
 	h.registerAddonUIBundle()
 	h.registerAddonDevMode()
 	h.registerAddonGrantRequests()
 	h.registerAddonSettings()
 	h.registerAddonInstalls()
+	h.registerAddonMarketV3()
+	h.registerAddonLocal()
 	h.registerWarp()
 	h.registerCascade()
 	h.registerServerRouting()

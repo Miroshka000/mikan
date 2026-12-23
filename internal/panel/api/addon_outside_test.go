@@ -19,6 +19,7 @@ type addonOutside struct {
 	mu      sync.Mutex
 	calls   []string
 	healths map[string]inbox.Health
+	fetches v3auth.FetchCanceler // nil: the world makes no requests of net/fetch
 	last    map[string]v3host.Last
 	// applyErr, stopErr and controlErr are the answers of the host to Apply and to Stop and of the addon.
 	applyErr, stopErr, controlErr error
@@ -27,7 +28,7 @@ type addonOutside struct {
 }
 
 func (o *addonOutside) hooks() v3auth.Hooks {
-	return v3auth.Hooks{Inbox: outsideInbox{o}, Host: outsideHost{o}}
+	return v3auth.Hooks{Inbox: outsideInbox{o}, Fetches: outsideFetches{o}, Host: outsideHost{o}}
 }
 
 func (o *addonOutside) installs() AddonInstalls {
@@ -73,6 +74,14 @@ type outsideInbox struct{ *addonOutside }
 func (o outsideInbox) Revoke(iid string) {
 	o.record("inbox.Revoke " + iid)
 	o.inbox.Revoke(iid)
+}
+
+type outsideFetches struct{ *addonOutside }
+
+func (o outsideFetches) Cancel(iid string) {
+	if o.fetches != nil {
+		o.fetches.Cancel(iid)
+	}
 }
 
 type outsideHost struct{ *addonOutside }

@@ -11,6 +11,8 @@ import (
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3index"
+	"mikan/internal/panel/addons/v3trust"
 )
 
 // featureAddonsV3 is the capability of a host that runs addons v3 (host_features.yaml), which
@@ -84,10 +86,21 @@ func answerRefusal(err error) error {
 		details = append(details, &huma.ErrorDetail{Location: spec.Errors[code].Value, Message: code, Value: value})
 	}
 	answer := huma.NewError(status, code, details...)
-	if errors.Is(err, v3auth.ErrHostUnknown) {
-		return huma.ErrorWithHeaders(answer, http.Header{"Retry-After": {strconv.Itoa(int(hostUnknownRetry.Seconds()))}})
+	if wait := refusalRetry(code); wait > 0 {
+		return huma.ErrorWithHeaders(answer, http.Header{"Retry-After": {strconv.Itoa(int(wait.Seconds()))}})
 	}
 	return answer
+}
+
+// refusalRetry is when a request refused with code is worth another try, 0 for never by itself.
+func refusalRetry(code string) time.Duration {
+	switch code {
+	case string(addonauth.CodeHostUnknown):
+		return hostUnknownRetry
+	case v3trust.CodeCatalogStale:
+		return v3index.RetryAfter
+	}
+	return 0
 }
 
 // refusalValue is what a refusal is about: why the grant is suspended, the state of the installation,

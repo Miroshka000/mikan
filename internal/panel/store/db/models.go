@@ -31,6 +31,7 @@ type AddonBudgetUse struct {
 	Budget      string
 	WindowStart int64
 	Used        int64
+	NotifiedAt  sql.NullInt64
 }
 
 type AddonCommunity struct {
@@ -56,6 +57,24 @@ type AddonDevMode struct {
 	AdminID   int64
 	EnabledAt int64
 	Until     int64
+}
+
+type AddonEgressFile struct {
+	Name string
+	At   int64
+}
+
+type AddonEgressLog struct {
+	Iid        string
+	Hour       int64
+	Host       string
+	Port       int32
+	Kind       string
+	Result     string
+	Conns      int64
+	Up         int64
+	Down       int64
+	WithSecret int64
 }
 
 type AddonEvent struct {
@@ -249,6 +268,10 @@ type AddonRuntime struct {
 	RefusedCode     string
 	RefusedAt       int64
 	HostStopSeen    string
+	FailedVersion   string
+	FailedCode      string
+	FailedError     string
+	FailedAt        int64
 }
 
 type AddonSecret struct {
@@ -281,6 +304,9 @@ type AddonSource struct {
 	AddedAt   int64
 	FetchedAt int64
 	Error     string
+	Format    int16
+	KeyV3     string
+	Seq       int64
 }
 
 type AddonToken struct {

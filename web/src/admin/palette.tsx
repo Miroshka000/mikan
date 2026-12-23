@@ -15,7 +15,7 @@ import { t } from "../i18n";
 import { useDebounced } from "../lib/debounce";
 import { isPaletteKey, onMac, step } from "../lib/palette";
 import { GROUPS, isSearching, paletteAccess, paletteItems, searchNote, type Item, type PaletteSearch } from "./palette-model";
-import { useNav } from "./use-nav";
+import { useAddonLinks, useNav } from "./use-nav";
 
 /** How many clients the search shows: the palette is a way to one of them, not the list. */
 const USERS_SHOWN = 8;
@@ -111,6 +111,7 @@ function PaletteBody({ close }: { close: () => void }) {
 /** The palette's search: what is typed, the clients the server found for it, the lines it makes, and the active one the arrows move and Enter runs. */
 function usePalette(close: () => void) {
   const nav = useNav();
+  const links = useAddonLinks();
   const navigate = useNavigate();
   const access = paletteAccess(useSupportMode());
 
@@ -132,7 +133,7 @@ function usePalette(close: () => void) {
     void to();
   };
   const search: PaletteSearch = { query, asked, hidesPeople: access.hidesPeople, users };
-  const items = paletteItems(search, { nodes, updates, nav, access }, { go, navigate });
+  const items = paletteItems(search, { nodes, updates, nav, links, access }, { go, navigate });
 
   const cur = Math.min(active, Math.max(items.length - 1, 0));
   const listId = useId();

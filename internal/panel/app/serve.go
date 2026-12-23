@@ -99,6 +99,9 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	opts := Options{Version: version, Web: web, TrustProxy: cfg.TrustProxy, SupportOff: cfg.SupportOff, LocalNodeOff: cfg.LocalNodeOff, AddonsV3: cfg.AddonsListen != "", Log: logger, Now: time.Now,
 		Autotune: autotune.DefaultOptions().Scaled(cfg.AutotuneScale), TelegramAPI: cfg.TelegramAPI,
 		DataDir: cfg.DataDir, Dev: cfg.Dev, Releases: updates.Fetch(release.IndexURL, release.LatestURL), DNS: dnscheck.New(), Reach: reach.New("", nil, time.Now), Geo: ipgeo.New(nil, time.Now), Logs: logs}
+	if opts.AddonsV3Catalog, opts.AddonsV3Registry, err = devAddonSites(cfg); err != nil {
+		return err
+	}
 	botURL := cfg.SupportBotURL
 	if botURL == "" {
 		botURL = support.DefaultBotURL
@@ -114,6 +117,8 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	nodesDir := filepath.Join(tlsDir, "nodes")
 	nodeCerts := tlscert.NewNodeStore(filepath.Join(tlsDir, "custom-nodes"), time.Now)
 	opts.NodeCerts = nodeCerts
+	opts.EgressPolicy, opts.EgressSpool = config.EgressDirs()
+	opts.AddonsSubnet = cfg.AddonsSubnet
 	set := settings.New(st.Q)
 	var (
 		certs       *acme.Manager
@@ -282,11 +287,13 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 		}
 	}()
 	running.Go(func() { p.Run(workers) })
-	running.Go(func() {
-		if err := serveAddonListener(workers, cfg.AddonsListen, p.addonsAPI, p.AddonInbox.Close); err != nil {
-			logger.Error("addon listener stopped", "err", err)
-		}
-	})
+	if addrs := cfg.AddonListeners(); len(addrs) > 0 {
+		running.Go(func() {
+			if err := p.addonServer(addrs).run(workers); err != nil {
+				logger.Error("addon listener stopped", "err", err)
+			}
+		})
+	}
 	if certs != nil {
 		running.Go(func() { certs.Run(workers) })
 		running.Go(func() { subCerts.Run(workers) })

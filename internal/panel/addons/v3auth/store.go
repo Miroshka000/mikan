@@ -9,6 +9,7 @@ import (
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/store/db"
 )
 
@@ -211,7 +212,8 @@ type Host interface {
 	// host told, not to wait until the build runs. ErrHostOutdated: this host runs no addons v3.
 	Apply(ctx context.Context, a HostApply) error
 	// Retract asks the host to give up what the grant of an installation approves no more: an update
-	// under a verdict, or an approval undone. What its grant still approves runs on.
+	// under a verdict, or an approval undone. What its grant still approves runs on. After the host
+	// stopped an installation by itself it tells the host so what the states say since.
 	Retract(ctx context.Context, iid string) error
 	// Stop asks the host to stop the installation's container at once (§4.9): not behind the
 	// requests that wait for the host's lock. It returns once the host has cut the installation off.
@@ -223,6 +225,9 @@ type Host interface {
 // the host's state, which the panel holds in memory.
 type InstallStore interface {
 	InstallByIID(ctx context.Context, iid string) (Install, error)
+	// BootstrapOwner is the installation the host issued the bootstrap of a hex sha256 to and the
+	// address it runs it at, from the host's state in memory: no read of the database.
+	BootstrapOwner(sha256Hex string) (iid string, addr netip.Addr, ok bool)
 	// InstallByBootstrap and InstallByBotToken find it by the hex sha256 of the credential.
 	InstallByBootstrap(ctx context.Context, sha256Hex string) (Install, error)
 	InstallByBotToken(ctx context.Context, sha256Hex string) (Install, error)
@@ -370,6 +375,11 @@ type BudgetSpend struct {
 	WindowStart time.Time
 	Amount      int64
 	Limit       int64
+}
+
+// WindowEnd is when the window of s ends and the budget is whole again.
+func (s BudgetSpend) WindowEnd() time.Time {
+	return s.WindowStart.Add(BudgetWindows[spec.Budgets[s.Budget].Window])
 }
 
 // BudgetStore spends budgets by a conditional write in the caller's transaction, so a retry

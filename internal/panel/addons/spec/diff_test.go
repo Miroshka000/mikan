@@ -211,13 +211,13 @@ func TestDiffRefsListsAndRanges(t *testing.T) {
 		{name: "a tariff gone", old: withTariffs(3, 5), next: withTariffs(5),
 			narrowed: []DiffEntry{{Axis: DiffList, Scope: "users:create", Item: "tariffs", Old: "3"}}},
 		{name: "a new currency", old: withPrices(rub(100, 500)), next: withPrices(rub(100, 500), usd),
-			widened: []DiffEntry{{Axis: DiffRange, Scope: "catalog:write", Item: bounds, New: "USD 1–9"}}},
+			widened: []DiffEntry{{Axis: DiffRange, Scope: "catalog:write", Item: bounds, New: "USD 0.01–0.09"}}},
 		{name: "a range reaching lower", old: withPrices(rub(100, 500)), next: withPrices(rub(50, 400)),
-			widened: []DiffEntry{{Axis: DiffRange, Scope: "catalog:write", Item: bounds, Old: "RUB 100–500", New: "RUB 50–400"}}},
+			widened: []DiffEntry{{Axis: DiffRange, Scope: "catalog:write", Item: bounds, Old: "RUB 1–5", New: "RUB 0.50–4"}}},
 		{name: "a range inside", old: withPrices(rub(100, 500)), next: withPrices(rub(200, 400)),
-			narrowed: []DiffEntry{{Axis: DiffRange, Scope: "catalog:write", Item: bounds, Old: "RUB 100–500", New: "RUB 200–400"}}},
+			narrowed: []DiffEntry{{Axis: DiffRange, Scope: "catalog:write", Item: bounds, Old: "RUB 1–5", New: "RUB 2–4"}}},
 		{name: "a currency gone", old: withPrices(rub(100, 500), usd), next: withPrices(rub(100, 500)),
-			narrowed: []DiffEntry{{Axis: DiffRange, Scope: "catalog:write", Item: bounds, Old: "USD 1–9"}}},
+			narrowed: []DiffEntry{{Axis: DiffRange, Scope: "catalog:write", Item: bounds, Old: "USD 0.01–0.09"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

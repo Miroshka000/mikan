@@ -27,8 +27,9 @@ const addonHostAddr = "127.0.0.1:9311"
 // that is the test: it writes its files in dir. Its build is the manifest the admin approved, {}.
 type hostedAddon struct {
 	*harness
-	dir   string
-	build string // the hex sha256 of the manifest
+	dir     string
+	build   string  // the hex sha256 of the manifest
+	options Options // the panel's
 }
 
 // newHostedAddon starts a panel with addons v3 on or off, on whose server the host has written
@@ -42,7 +43,10 @@ func newHostedAddon(t *testing.T, on bool) *hostedAddon {
 	}
 	a.harness = &harness{t: t}
 	a.runs(1)
-	a.harness = newHarness(t, func(o *Options) { o.AddonsV3, o.DataDir = on, data })
+	a.harness = newHarness(t, func(o *Options) {
+		o.AddonsV3, o.DataDir = on, data
+		a.options = *o
+	})
 	for _, q := range []string{
 		`INSERT INTO addon_manifests (sha256, body, ref, version, created_at)
 			VALUES (encode(sha256('{}'::bytea), 'hex'), '{}', 'local/own-bot', '1.0.0', 1)`,
@@ -57,6 +61,16 @@ func newHostedAddon(t *testing.T, on bool) *hostedAddon {
 		}
 	}
 	return a
+}
+
+// restart is the panel starting over on the same server.
+func (a *hostedAddon) restart() {
+	a.t.Helper()
+	p, err := NewPanel(a.st, a.options)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	a.p = p
 }
 
 // addonHostBootstrap is the bootstrap the host issued in epoch.
@@ -87,7 +101,7 @@ func (a *hostedAddon) handshake(epoch int) *httptest.ResponseRecorder {
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", v3auth.BootstrapScheme+addonHostBootstrap(epoch))
 	w := httptest.NewRecorder()
-	addonListener(netip.MustParseAddrPort(addonHostAddr), a.p.addonsAPI).ServeHTTP(w, r)
+	addonListener([]netip.AddrPort{netip.MustParseAddrPort(addonHostAddr)}, a.p.addonsAPI).ServeHTTP(w, r)
 	return w
 }
 
@@ -113,6 +127,15 @@ func TestPanelReadsTheAddonHostBeforeItListens(t *testing.T) {
 	a.wantHandshake(3, http.StatusUnauthorized, "bootstrap_invalid")
 }
 
+// An addon that was stopped on the server while the panel was down is suspended before the listener
+// opens (§4.9): its first knock is answered with the reason, not as that of an addon nobody knows.
+func TestPanelTakesInAStopBeforeItListens(t *testing.T) {
+	a := newHostedAddon(t, true)
+	a.says(v3host.StopsFile, `{"format": 1, "stops": {"own-bot": {"id": "m", "by": "cli", "at": 1, "nft": false, "container": false}}}`)
+	a.restart()
+	a.wantHandshake(1, http.StatusForbidden, "emergency_stop")
+}
+
 // Addons v3 are off without MIKAN_ADDONS_LISTEN: the panel reads nothing of their host, which it has
 // no worker for, and tells of no feature of it.
 func TestPanelReadsNoAddonHostWhereAddonsV3AreOff(t *testing.T) {
@@ -124,7 +147,7 @@ func TestPanelReadsNoAddonHostWhereAddonsV3AreOff(t *testing.T) {
 }
 
 // The workers of addons v3 follow the host while nobody knocks: the mark of a stop from the server's
-// console closes the installation, and a new numbering of the epochs reaches the approved update
+// console suspends the installation, and a new numbering of the epochs reaches the approved update
 // (v3store.Grants.FollowHostEpochs), at the start of the panel and after a change.
 func TestAddonWorkersFollowTheHost(t *testing.T) {
 	a := newHostedAddon(t, true)
@@ -165,10 +188,13 @@ func TestAddonWorkersFollowTheHost(t *testing.T) {
 	a.runs(3)
 	a.says("v3/stops.json", `{"format": 1, "stops": {"own-bot": {"id": "m", "by": "cli", "at": 1, "nft": false, "container": false}}}`)
 	approvedIn(2, func() bool {
-		rt, _ := a.p.AddonHost.Runtime("own-bot")
-		return rt.Epoch == 3 && rt.Stopped
+		var state string
+		if err := a.st.DB.QueryRowContext(ctx, `SELECT state FROM addon_installs WHERE iid = 'own-bot'`).Scan(&state); err != nil {
+			t.Fatal(err)
+		}
+		return state == "suspended"
 	})
-	a.wantHandshake(3, http.StatusUnauthorized, "bootstrap_invalid")
+	a.wantHandshake(3, http.StatusForbidden, "emergency_stop")
 }
 
 // hears waits for the panel to write its file name so that accept takes it, and gives what it says. The

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"mikan/internal/panel/addons/v3auth/v3store"
@@ -51,11 +52,15 @@ func (e *UnsetError) Unwrap() error { return e.cause }
 type Service struct {
 	keys  *Keyring
 	store *v3store.Secrets
+
+	// drafts are the forms the addons look at before they are saved (Offer).
+	draftsMu sync.Mutex
+	drafts   map[draftKey]draft
 }
 
 // NewService keeps the secrets in store under keys, nil for a panel without its master key.
 func NewService(keys *Keyring, store *v3store.Secrets) *Service {
-	return &Service{keys: keys, store: store}
+	return &Service{keys: keys, store: store, drafts: map[draftKey]draft{}}
 }
 
 // KeyID names the panel's master key, "" without one.
