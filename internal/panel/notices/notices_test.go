@@ -55,7 +55,7 @@ func (e *env) user(id int64, left time.Duration, used int64) {
 		ends = e.now.Add(left).Unix()
 	}
 	e.exec(`INSERT INTO users (id, name, sub_token, expires_at, traffic_limit, used_down, period_start, created_at, updated_at)
-		VALUES ($1, 'u' || $1::TEXT, 'token' || $1::TEXT, $2, $3, $4, 77, 1, 1)`, id, ends, 100*gib, used)
+		VALUES ($1::BIGINT, 'u' || $1::BIGINT, 'token' || $1::BIGINT, $2, $3, $4, 77, 1, 1)`, id, ends, 100*gib, used)
 }
 
 // round is a round of notices: "user type data" of the events it wrote, in their order.

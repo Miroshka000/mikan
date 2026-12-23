@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"io/fs"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -223,7 +224,7 @@ func TestAddonsV3MigrationMarksOldNotices(t *testing.T) {
 		}) {
 		t.Errorf("marked as told: %q", left)
 	}
-	terms, err := s.Q.ListDueTermNotices(ctx, db.ListDueTermNoticesParams{Now: now, InADay: now + 86400, InThreeDays: now + 3*86400, AfterPeriod: now - 3*86400, Lim: 500})
+	terms, err := s.Q.ListDueTermNotices(ctx, db.ListDueTermNoticesParams{Now: now, InADay: now + 86400, InThreeDays: now + 3*86400, AfterPeriod: now - 3*86400, AfterID: math.MaxInt64, Lim: 500})
 	if err != nil {
 		t.Fatal(err)
 	}

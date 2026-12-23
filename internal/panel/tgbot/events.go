@@ -78,7 +78,11 @@ func (b *Bot) HandleEvent(ctx context.Context, e events.Event) error {
 		var n events.Notice
 		_ = json.Unmarshal(e.Data, &n)
 		kind := noticeKind(e.Type, n.Days)
-		cfg := b.config(ctx)
+		// The default setup would send what the admin switched off.
+		cfg, _, err := b.chatSetup(ctx)
+		if err != nil {
+			return err
+		}
 		if !noticeOn(cfg.Notify, kind) {
 			return nil
 		}

@@ -49,23 +49,25 @@ func New(d Deps) *Bot {
 
 func (b *Bot) config(ctx context.Context) bottext.Config { return b.d.Backend.Config(ctx) }
 
+// chatSetup is the admin's setup and the Mini App's address, or the error of a panel that could
+// not be reached, for which config gives the defaults.
+func (b *Bot) chatSetup(ctx context.Context) (bottext.Config, string, error) {
+	if remote, ok := b.d.Backend.(interface {
+		ChatSetup(context.Context) (bottext.Config, string, error)
+	}); ok {
+		return remote.ChatSetup(ctx)
+	}
+	cfg := b.config(ctx)
+	return cfg, b.miniAppURL(ctx, cfg), nil
+}
+
 // Started sets up what the chats show: the command menu and the Mini App's button beside
 // the input field, in the bot's language. An error means some of it is not set: the caller
 // tries again.
 func (b *Bot) Started(ctx context.Context) error {
-	var cfg bottext.Config
-	var url string
-	if remote, ok := b.d.Backend.(interface {
-		ChatSetup(context.Context) (bottext.Config, string, error)
-	}); ok {
-		var err error
-		cfg, url, err = remote.ChatSetup(ctx)
-		if err != nil {
-			return err
-		}
-	} else {
-		cfg = b.config(ctx)
-		url = b.miniAppURL(ctx, cfg)
+	cfg, url, err := b.chatSetup(ctx)
+	if err != nil {
+		return err
 	}
 	w := bottext.Words(cfg.Lang)
 	text := ""
