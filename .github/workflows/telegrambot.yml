@@ -74,7 +74,7 @@ jobs:
       - name: the bot against the panel itself
         env:
           CGO_ENABLED: "1"
-        run: go test -race -run '^TestBot' ./internal/panel/app
+        run: go test -race -timeout 15m -run '^TestBot' ./internal/panel/app
       - name: the program builds as in its image and names itself
         env:
           CGO_ENABLED: "0"

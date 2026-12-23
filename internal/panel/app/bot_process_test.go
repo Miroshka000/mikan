@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -181,15 +183,20 @@ func (h *runningBot) idle() bool { return h.busy.Load() == 0 && h.out.Idle() && 
 // as the panel would for a change made between the button and the tap.
 type front struct {
 	url string
+	srv *httptest.Server
+	// down: the panel restarts, and nobody answers; deaf: getUpdates alone is not answered.
+	down, deaf atomic.Bool
 
 	mu      sync.Mutex
 	calls   []*exchange
 	refused map[string]string // how an operation's path ends: the reason its next call is refused for
+	before  map[string]func() // how an operation's path ends: what happens as its next call comes
 }
 
 // exchange is a request of the bot and what the panel answered, as far as it came.
 type exchange struct {
 	Method, Path string
+	Key          string // of the idempotency
 	mu           sync.Mutex
 	in, out      []byte
 }
@@ -200,19 +207,27 @@ func newFront(t *testing.T, panel string) *front {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &front{refused: map[string]string{}}
+	f := &front{refused: map[string]string{}, before: map[string]func(){}}
 	way := &http.Transport{DisableCompression: true}
 	proxy := &httputil.ReverseProxy{Transport: way, FlushInterval: -1, ErrorLog: slog.NewLogLogger(slog.DiscardHandler, slog.LevelError),
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(to)
 			r.Out.Header.Del("Accept-Encoding") // the answers are to be read here
 		}}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		e := &exchange{Method: r.Method, Path: r.URL.RequestURI()}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f.down.Load() || f.deaf.Load() && operationAt(r.URL.Path) == "getUpdates" {
+			panic(http.ErrAbortHandler)
+		}
+		e := &exchange{Method: r.Method, Path: r.URL.RequestURI(), Key: r.Header.Get("Idempotency-Key")}
 		f.mu.Lock()
 		f.calls = append(f.calls, e)
 		reason, refuse := f.refusal(r.URL.Path)
+		before := f.before[operationAt(r.URL.Path)]
+		delete(f.before, operationAt(r.URL.Path))
 		f.mu.Unlock()
+		if before != nil {
+			before()
+		}
 		if refuse {
 			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(http.StatusConflict)
@@ -224,26 +239,51 @@ func newFront(t *testing.T, panel string) *front {
 		proxy.ServeHTTP(&keptAnswer{ResponseWriter: w, e: e}, r)
 	}))
 	t.Cleanup(func() {
-		srv.CloseClientConnections()
-		srv.Close()
+		f.srv.CloseClientConnections()
+		f.srv.Close()
 		way.CloseIdleConnections()
 	})
-	f.url = srv.URL
+	f.url = f.srv.URL
 	return f
 }
 
-// refuse has the next call of the operation whose path ends in what be refused as account_refused.
+// refuse has the next call of the operation whose path ends in what (operationAt) be refused for reason.
 func (f *front) refuse(what, reason string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.refused[what] = reason
 }
 
+// first has the next call of the operation whose path ends in what wait for do.
+func (f *front) first(what string, do func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.before[what] = do
+}
+
 func (f *front) refusal(path string) (reason string, refuse bool) {
-	what := path[strings.LastIndex(path, "/")+1:]
+	what := operationAt(path)
 	reason, refuse = f.refused[what]
 	delete(f.refused, what)
 	return reason, refuse
+}
+
+// operationAt is the end of the path of an operation: its last part, "topups/{id}" for a top-up itself.
+func operationAt(path string) string {
+	before, last := path[:strings.LastIndex(path, "/")], path[strings.LastIndex(path, "/")+1:]
+	if _, err := strconv.ParseInt(last, 10, 64); err == nil && strings.HasSuffix(before, "/topups") {
+		return "topups/{id}"
+	}
+	return last
+}
+
+// endRefusals lets every operation through and gives those that were to be refused and no call came for.
+func (f *front) endRefusals() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	left := slices.Collect(maps.Keys(f.refused))
+	clear(f.refused)
+	return left
 }
 
 // since are the exchanges after the first from ones, the oldest first.

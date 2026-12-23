@@ -2,38 +2,56 @@ package telegrambot
 
 import (
 	"context"
-	"net/http"
 
-	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/Miroshka000/mikan/sdk/addon-go/api"
 )
 
-// money are the calls that buy, give and top up. The panel's client has no operations of them yet: each
-// is refused as by a payment provider that does not answer, and the screens say so.
-type money struct{}
+// The operations that buy, give and top up, each under the key of the update that asks for it: a tap
+// that comes twice opens one invoice, and two taps ask with two keys.
 
-func unavailable() error {
-	return &api.Error{Code: string(addonauth.CodePaymentUnavailable), Status: http.StatusServiceUnavailable}
+func (p *client) Invoice(ctx context.Context, acc string, r InvoiceRequest) (Invoice, error) {
+	body := api.AddonInvoiceInputBody{Kind: r.Kind, Offer: r.Offer, Method: r.Method}
+	if r.User != 0 {
+		body.User = &r.User
+	}
+	out, err := valueOf(p.c.Accounts.CreateAccountInvoice(ctx, acc, body))
+	inv := Invoice{Status: out.Status, Title: out.Title, Amount: out.Amount}
+	if out.Payment != nil {
+		inv.Payment = *out.Payment
+	}
+	if out.PayURL != nil {
+		inv.PayURL = *out.PayURL
+	}
+	return inv, err
 }
 
-func (money) Invoice(context.Context, string, InvoiceRequest) (Invoice, error) {
-	return Invoice{}, unavailable()
+func (p *client) Trial(ctx context.Context, acc string) (Given, error) {
+	out, err := valueOf(p.c.Accounts.StartAccountTrial(ctx, acc))
+	return Given{User: out.User, Summary: out.Summary}, err
 }
 
-func (money) Trial(context.Context, string) (Given, error) { return Given{}, unavailable() }
-
-func (money) FreePlan(context.Context, string) (Given, error) { return Given{}, unavailable() }
-
-func (money) StartTopup(context.Context, string, *api.Money) (api.AccountTopup, error) {
-	return api.AccountTopup{}, unavailable()
+func (p *client) FreePlan(ctx context.Context, acc string) (Given, error) {
+	out, err := valueOf(p.c.Accounts.TakeAccountFreePlan(ctx, acc))
+	return Given{User: out.User, Summary: out.Summary}, err
 }
 
-func (money) SetTopupAmount(context.Context, string, int64, api.Money) (api.AccountTopup, error) {
-	return api.AccountTopup{}, unavailable()
+func (p *client) StartTopup(ctx context.Context, acc string, amount *api.Money) (api.AccountTopup, error) {
+	var body api.AddonTopupInputBody
+	if amount != nil {
+		named := api.BalanceAmount(*amount)
+		body.Amount = &named
+	}
+	return valueOf(p.c.Accounts.CreateAccountTopup(ctx, acc, body))
 }
 
-func (money) CancelTopup(context.Context, string, int64) error { return unavailable() }
+func (p *client) SetTopupAmount(ctx context.Context, acc string, topup int64, amount api.Money) (api.AccountTopup, error) {
+	return valueOf(p.c.Accounts.UpdateAccountTopup(ctx, acc, topup, api.AddonTopupAmountInputBody{Amount: api.BalanceAmount(amount)}))
+}
 
-func (money) SubmitTopup(context.Context, string, int64, int64) (api.AccountTopup, error) {
-	return api.AccountTopup{}, unavailable()
+func (p *client) CancelTopup(ctx context.Context, acc string, topup int64) error {
+	return p.c.Accounts.CancelAccountTopup(ctx, acc, topup)
+}
+
+func (p *client) SubmitTopup(ctx context.Context, acc string, topup, message int64) (api.AccountTopup, error) {
+	return valueOf(p.c.Accounts.SubmitAccountTopup(ctx, acc, topup, api.AddonTopupPictureInputBody{MessageID: message}))
 }

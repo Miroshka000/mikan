@@ -87,6 +87,7 @@ type botAddonProcess struct {
 	socket              net.Listener
 	http                *http.Client
 	access              string // of the session, "" before the first call of the API
+	key                 string // the Idempotency-Key of its calls, "" for none
 }
 
 // newBotWorld starts the world in lang, "ru" or "en", with the bot held by holderIID, officialBot or
@@ -349,6 +350,9 @@ func (a *botAddonProcess) request(method, path string, headers map[string]string
 	}
 	for name, value := range headers {
 		r.Header.Set(name, value)
+	}
+	if a.key != "" {
+		r.Header.Set("Idempotency-Key", a.key)
 	}
 	resp, err := a.http.Do(r)
 	if err != nil {
