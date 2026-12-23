@@ -1,56 +1,45 @@
-"""bot.notice items: texts from the variables the panel computes (bot:notices, see the addons-v3/bot docs)."""
+"""The notices of the panel for the subscribers, and the posts to the staff."""
 
-import logging
+from mikan_addon import Ctx, Fail, Notice
 
 import screens
-import texts
-from bot_api import BotApiError
+from menu import Turn, show_menu
+from settings import granted_chats
+from telegram import Telegram, TelegramError
 
-log = logging.getLogger("notices")
+
+async def tell_notice(telegram: Telegram, notice: Notice, ctx: Ctx) -> None:
+    """Writes out a notice and sends it. An exception brings the notice again, so what follows the message to the
+    subscriber raises none: he would get the message twice."""
+    screen = screens.notice(notice)
+    if screen is None:
+        return
+    try:
+        await telegram.send(notice.tg_id, screen)
+    except TelegramError as err:
+        if err.final:  # he has blocked the bot, for one
+            raise Fail("not_sent", retry=False) from err
+        raise
+    if notice.type != "payment.paid":
+        return
+    try:
+        await _tell_staff(telegram, notice, ctx)
+    except Exception as err:
+        ctx.log.warning("the staff is not told of a payment: %r", err)
+    if ctx.subject is None:
+        return
+    try:
+        await show_menu(Turn(telegram, ctx, notice.tg_id, ctx.subject.account))
+    except Exception as err:
+        ctx.log.warning("no menu after a payment: %r", err)
 
 
-class NoticeSender:
-    def __init__(self, bot, staff, settings, menu):
-        self._bot = bot
-        self._staff = staff
-        self._settings = settings
-        self._menu = menu
-
-    def handle(self, notice: dict) -> None:
-        """Raises only on transient failures, so the item is delivered again."""
-        template = texts.NOTICES.get(notice.get("type"))
-        if template is None:
-            # A newer panel may add types; ignoring them is the compatible answer (see the addons-v3/examples docs).
-            return
-        variables = texts.NoticeVars(notice.get("vars") or {})
-        self._tell_subscriber(notice, template.format_map(variables))
-        if notice.get("type") != "payment.paid":
-            return
-        if self._settings.get("staff_posts"):
-            self._staff.post(texts.STAFF_PAYMENT.format_map(variables))
-        # A notice about the subscriber's own action carries account and interaction for
-        # 10 minutes: the bot shows the fresh menu right away, as the official bot does.
-        if notice.get("account") and notice.get("interaction"):
-            self._menu.show_after_notice(notice)
-
-    def _tell_subscriber(self, notice: dict, text: str) -> None:
-        text += _suffix(notice)
-        message = {"chat_id": notice["tg_id"], "text": text, "reply_markup": screens.menu_button()}
+async def _tell_staff(telegram: Telegram, notice: Notice, ctx: Ctx) -> None:
+    """Posts a payment to the chats the admin has granted."""
+    if not ctx.settings.get("staff_posts", True):
+        return
+    for chat in await granted_chats(ctx):
         try:
-            self._bot.call("sendMessage", message)
-        except BotApiError as error:
-            if error.status == 429 or error.status >= 500:
-                raise
-            # The subscriber blocked the bot, or the proxy refused: a retry changes nothing.
-            log.warning("notice %s not sent: %s", notice.get("type"), error.description)
-
-
-def _suffix(notice: dict) -> str:
-    # vars.kind "new": the payment made a new subscription (see the addons-v3/bot docs).
-    created = (notice.get("vars") or {}).get("kind") == "new"
-    if created and notice.get("user"):
-        # A payment that made a new subscription: welcome it with its link (see the addons-v3/bot docs).
-        return texts.NOTICE_CREATED_SUFFIX.format(user=notice["user"])
-    if notice.get("package_offers"):
-        return texts.NOTICE_OFFERS_HINT
-    return ""
+            await telegram.send(chat.id, screens.staff_payment(notice), topic=chat.thread_id)
+        except TelegramError as err:  # the other chats get theirs
+            ctx.log.warning("a staff chat does not take the post: %r", err)
