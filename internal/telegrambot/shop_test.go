@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"os"
 	"slices"
 	"strconv"
@@ -299,6 +301,28 @@ func TestRefusedPurchase(t *testing.T) {
 		p.refuse = err
 		if turn, got := tap(t, b, "py:2:s"); got.HTML != turn.W.PayUnavailable {
 			t.Errorf("%v: %s", err, got.HTML)
+		}
+	}
+}
+
+// An answer that is lost once the balance may have paid is no refusal: he would pay again.
+func TestLostAnswerOfTheBalance(t *testing.T) {
+	b, p := newShop(t)
+	for _, c := range []struct {
+		err    error
+		button string
+		lost   bool
+	}{
+		{&api.Error{Code: string(addonauth.CodeIdempotencyAnswerLost), Status: http.StatusConflict}, "py:3:b", true},
+		{errors.New("no answer of the panel"), "py:3:b", true},
+		{&api.Error{Status: http.StatusBadGateway}, "py:3:b", true},
+		{fmt.Errorf("create-account-invoice: %w", api.ErrScope), "py:3:b", false},
+		{errors.New("no answer of the panel"), "py:3:s", false},
+	} {
+		p.refuse = c.err
+		turn, got := tap(t, b, c.button)
+		if want := turn.W.PayUnknown; (got.HTML == want) != c.lost {
+			t.Errorf("%v by %s: %s", c.err, c.button, got.HTML)
 		}
 	}
 }

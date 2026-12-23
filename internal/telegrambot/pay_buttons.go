@@ -141,6 +141,10 @@ func (b *Bot) pay(ctx context.Context, t *Turn, p purchase) Screen {
 		return t.said(t.W.PayUnavailable, p.back)
 	}
 	inv, err := b.invoice(ctx, t.Acc, InvoiceRequest{Kind: p.offer.Kind, Offer: p.offer.ID, User: p.user, Method: method})
+	if method == methodBalance && unknownEnd(err) {
+		b.d.Log.Warn("nobody tells whether the balance has paid", "kind", p.offer.Kind, "err", err)
+		return t.said(t.W.PayUnknown, cmdMenu)
+	}
 	if err != nil {
 		why := t.payRefusal(err)
 		switch why {

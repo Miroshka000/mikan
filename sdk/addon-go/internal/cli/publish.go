@@ -53,6 +53,9 @@ func runPublish(ctx context.Context, a *App, args []string) error {
 	} else if taken != nil {
 		return fmt.Errorf("the version %s has a release already: a version is published once, so give the change a new one", b.p.manifest.Version)
 	}
+	if err := b.checkTag(ctx, tag); err != nil {
+		return err
+	}
 	last, err := b.lastManifest(ctx)
 	if err != nil {
 		return err
@@ -176,6 +179,29 @@ func (b *publication) release(ctx context.Context, tag string) (*ghRelease, erro
 		return nil, fmt.Errorf("gh release view: %w", err)
 	}
 	return &r, nil
+}
+
+// checkTag refuses a tag that is there already on another commit than the source of the manifest: the
+// release would take it as it is, with code the manifest does not name.
+func (b *publication) checkTag(ctx context.Context, tag string) error {
+	source := b.p.manifest.Source
+	if source == nil {
+		return nil
+	}
+	host, repo, _ := strings.Cut(source.Repo, "/")
+	out, err := b.Tool(ctx, b.p.dir, nil, "gh", "api", "--hostname="+host, "repos/"+repo+"/commits/"+tag, "--jq=.sha")
+	var failed *toolError
+	if errors.As(err, &failed) && (strings.Contains(failed.stderr, "HTTP 404") || strings.Contains(failed.stderr, "HTTP 422")) {
+		return nil // no such tag: the release makes it
+	}
+	if err != nil {
+		return err
+	}
+	if at := strings.TrimSpace(out); at != source.Commit {
+		return fmt.Errorf("the tag %s is on the commit %s, and source.commit of %s is %s: delete the tag, or give the change a new version",
+			tag, at, manifestFile, source.Commit)
+	}
+	return nil
 }
 
 // lastManifest is the manifest of the latest release, nil when it has none of this addon by

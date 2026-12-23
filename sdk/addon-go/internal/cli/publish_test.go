@@ -19,6 +19,8 @@ import (
 type github struct {
 	last  string
 	taken bool
+	// tagged is the commit of the tag of the version, "" while there is no such tag.
+	tagged string
 	// topics answers gh repo view.
 	topics  string
 	created []string
@@ -31,6 +33,11 @@ func (g *github) run(_ context.Context, _ string, _ io.Writer, name string, args
 	switch command := args[0] + " " + args[1]; {
 	case name != "gh":
 		return "", errors.New("unexpected " + name)
+	case args[0] == "api":
+		if g.tagged == "" {
+			return "", &toolError{name: name, stderr: "gh: No commit found for SHA: v (HTTP 422)", err: errors.New("exit status 1")}
+		}
+		return g.tagged + "\n", nil
 	case command == "release view" && len(args) == 4:
 		if !g.taken {
 			return "", noRelease
@@ -90,9 +97,14 @@ func TestPublish(t *testing.T) {
 
 func TestPublishRefusals(t *testing.T) {
 	for want, spoil := range map[string]func(a *author, g *github){
-		"has no signature":       func(a *author, _ *github) { _ = os.Remove(filepath.Join(a.dir, manifestFile+".sig")) },
-		"does not sign":          func(a *author, _ *github) { a.write(manifestFile, a.read(manifestFile)+"\n") },
-		"has a release already":  func(_ *author, g *github) { g.taken = true },
+		"has no signature":      func(a *author, _ *github) { _ = os.Remove(filepath.Join(a.dir, manifestFile+".sig")) },
+		"does not sign":         func(a *author, _ *github) { a.write(manifestFile, a.read(manifestFile)+"\n") },
+		"has a release already": func(_ *author, g *github) { g.taken = true },
+		"the tag v1.0.0 is on": func(a *author, g *github) {
+			a.write(manifestFile, strings.Replace(testManifest, `"runtime": `, `"source": {"repo": "github.com/acme/hello", "commit": "`+headCommit+`"}, "runtime": `, 1))
+			a.mustRun("sign", "--dir", a.dir)
+			g.tagged = strings.Repeat("e", 40)
+		},
 		"leads to another key":   func(a *author, _ *github) { a.rotateBack() },
 		"the signature of mikan": func(a *author, _ *github) { a.rotateSign(); _ = os.Remove(filepath.Join(a.dir, rotateFile+".sig")) },
 		"does not sign mikan.publisher": func(a *author, g *github) { // by another key than the last release has

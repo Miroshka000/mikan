@@ -57,6 +57,17 @@ func (a *author) checkRotated(old ed25519.PrivateKey) rotateDoc {
 	return *doc
 }
 
+// A former key is not one to change to: the panels take no way back.
+func TestRotateToAFormerKey(t *testing.T) {
+	a := newAuthor(t)
+	a.mustRun("rotate", "--dir", a.dir)
+	a.mustRun("sign", "--dir", a.dir)
+	a.writeKey("former.pem", rfcKey(t))
+	a.writeKey("now.pem", a.key("acme"))
+	files := []string{"--key-file", filepath.Join(a.dir, "now.pem"), "--new-key-file", filepath.Join(a.dir, "former.pem")}
+	a.refused("before", append([]string{"rotate", "--again", "--dir", a.dir}, files...)...)
+}
+
 func TestRotate(t *testing.T) {
 	a := newAuthor(t)
 	a.mustRun("rotate", "--dir", a.dir)

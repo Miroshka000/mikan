@@ -214,8 +214,8 @@ func (r *rotation) rotate(keyFile string, next ed25519.PrivateKey) error {
 			return err
 		}
 	}
-	if next.Equal(old) {
-		return errors.New("the new key is the old one")
+	if err := r.checkNew(old, next); err != nil {
+		return err
 	}
 	if err := r.writeDoc(old, keystore.PublicOf(next)); err != nil {
 		return err
@@ -228,6 +228,24 @@ func (r *rotation) rotate(keyFile string, next ed25519.PrivateKey) error {
 		return nil
 	}
 	return r.finish(next)
+}
+
+// checkNew wants next to be no key the namespace has had: no panel goes back to one.
+func (r *rotation) checkNew(old, next ed25519.PrivateKey) error {
+	if next.Equal(old) {
+		return errors.New("the new key is the old one")
+	}
+	fingerprint := addontrust.Fingerprint(keystore.PublicOf(next))
+	had := r.doc != nil && r.doc.OldFP == fingerprint
+	if !had {
+		// Without a key store the document alone knows of the keys before.
+		_, err := r.Keys.Load(keystore.FormerAccount(r.ns, fingerprint))
+		had = err == nil
+	}
+	if had {
+		return fmt.Errorf("%s has had the key %s before, and no panel goes back to a former key: make a new one", r.ns, fingerprint)
+	}
+	return nil
 }
 
 // oldKey is the private key the manifest still names, which signs the way to the new one.

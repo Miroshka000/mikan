@@ -32,3 +32,16 @@ func goneFor(err error) bool {
 	var e *api.Error
 	return errors.As(err, &e) && e.Status == http.StatusNotFound || refusedFor(err) == refusedNotYours
 }
+
+// unknownEnd: the panel may have done what was asked for, and its answer is lost: it says so itself, or it
+// did not answer at all.
+func unknownEnd(err error) bool {
+	if err == nil {
+		return false
+	}
+	var e *api.Error
+	if !errors.As(err, &e) {
+		return !errors.Is(err, api.ErrScope) && !errors.Is(err, api.ErrUnsupported) && !errors.Is(err, api.ErrKey)
+	}
+	return e.Code == string(addonauth.CodeIdempotencyAnswerLost) || e.Code == "" && e.Status >= http.StatusInternalServerError
+}

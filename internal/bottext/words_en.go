@@ -126,6 +126,7 @@ var en = WordTable{
 	NewLinkFailed:  "⚠️ The new link was not issued. Please try again a little later.",
 	NewLinkWait:    "🔄 New link: available again in %s",
 	NewLinkLater:   "🔄 A new link cannot be issued yet: the limit is reached. Please try again later.",
+	PayUnknown:     "⏳ Checking the payment. If it went through, a message about the purchase comes shortly. If there is none in a few minutes, look at your balance before you pay again.",
 	TryAgain:       "⚠️ That did not work. Please try again a little later.",
 	CopyLink:       "📋 Copy the link",
 	RemoveAsked:    "We asked you in a separate message whether to remove subscription “%s”. Waiting for your answer.",

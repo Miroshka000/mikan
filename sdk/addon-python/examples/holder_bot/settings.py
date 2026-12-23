@@ -49,7 +49,7 @@ async def check_bot(ctx: Ctx) -> CheckResult | None:
 async def _opens(ctx: Ctx, page: str) -> bool:
     """ctx.net goes through the proxy of the container."""
     try:
-        async with ctx.net.stream("GET", page, timeout=STATUS_TIMEOUT_S) as answer:
+        async with ctx.net.stream("GET", page, timeout=STATUS_TIMEOUT_S, follow_redirects=True) as answer:
             answer.raise_for_status()
     except httpx2.HTTPError as err:
         ctx.log.warning("the status page does not open: %r", err)

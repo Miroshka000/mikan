@@ -66,6 +66,9 @@ type WordTable struct {
 	NewLink, NewLinkConfirm, NewLinkYes, NewLinkDone, NewLinkOff, NewLinkFailed, NewLinkWait, NewLinkLater string
 	// TryAgain is the screen of the bot of 3.x while the panel does not answer it.
 	TryAgain string
+	// PayUnknown is what a purchase from the balance comes to in the bot of 3.x when nobody told how it ended:
+	// the money may be taken.
+	PayUnknown string
 	// The bot of 3.x: the button that copies the link, and what the panel asks before a subscription
 	// is taken off the account.
 	CopyLink, RemoveAsked string

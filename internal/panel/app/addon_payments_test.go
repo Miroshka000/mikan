@@ -321,7 +321,13 @@ func TestSuspendedAdapterOfV3SellsNothing(t *testing.T) {
 		_, why := a.fetch(http.MethodGet, providerHost, "/slow", "", "", true)
 		refused <- why
 	}()
-	<-w.provider.arrived
+	select {
+	case <-w.provider.arrived:
+	case why := <-refused:
+		t.Fatalf("the request does not come to the provider: %q", why)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the request does not come to the provider")
+	}
 	at := time.Now()
 	w.admin(http.MethodPost, "/addon-installs/"+shopIID+"/suspend", map[string]any{})
 	if w.offered() {
@@ -335,7 +341,8 @@ func TestSuspendedAdapterOfV3SellsNothing(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the request on its way goes on")
 	}
-	if took := time.Since(at); took > time.Second {
+	// Under the time a lane is given to answer (5 s), and over what the admin's request takes on a busy machine.
+	if took := time.Since(at); took > 4*time.Second {
 		t.Errorf("the suspension took %s", took)
 	}
 	if m := w.method(); m.Available || m.Reason != "suspended" {
