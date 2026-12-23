@@ -187,7 +187,7 @@ function GroupBox({
                 <option value="group">{t("settings.subRules.kinds.group")}</option>
               </Select>
               {kind === "header" ? (
-                <div className="col-span-3 grid grid-cols-1 gap-2 sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:grid-cols-[148px_136px_minmax(0,1fr)]">
+                <div className="col-span-3 grid grid-cols-1 gap-2 sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:grid-cols-2 2xl:grid-cols-[148px_136px_minmax(0,1fr)]">
                   <input className="input mono min-w-0" list={HEADER_LIST} value={c.header ?? ""} maxLength={64} spellCheck={false} autoCapitalize="off" aria-label={t("settings.subRules.header")} aria-invalid={!!errors[`${where}.header`]} onChange={(e) => setCond(i, { header: e.target.value })} />
                   <Select className="input min-w-0" value={c.op ?? "contains"} aria-label={t("settings.subRules.compare")} onChange={(e) => setCond(i, { op: e.target.value as Cond["op"] })}>
                     {OPS.map((o) => (
@@ -197,7 +197,7 @@ function GroupBox({
                     ))}
                   </Select>
                   <input
-                    className="input mono min-w-0"
+                    className="input mono min-w-0 sm:col-span-2 2xl:col-span-1"
                     value={c.value}
                     maxLength={limits.value}
                     spellCheck={false}

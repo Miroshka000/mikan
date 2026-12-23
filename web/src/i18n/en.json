@@ -4228,7 +4228,7 @@
     },
     "subRules": {
       "title": "Response rules",
-      "sub": "How the subscription answers a request by its headers, before anything is made for it. The rules are checked top to bottom, the first that fits fires.",
+      "sub": "How the subscription answers a request: by its headers and by the client's plan and group, before anything is made for it. The rules are checked top to bottom, the first that fits fires.",
       "add": "Add a rule",
       "empty": "No rules yet: apps get the profile as usual. Start from an example.",
       "examples": "Example rules",
