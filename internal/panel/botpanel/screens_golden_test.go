@@ -23,6 +23,7 @@ import (
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/tgbot"
 	"mikan/internal/tgapi"
+	"mikan/internal/tgtext"
 	"mikan/test/fakes/telegram"
 )
 
@@ -576,7 +577,8 @@ func (s *stage) see(c telegram.Call, labels map[int64]string, links map[string]i
 		text = starsInvoice.ReplaceAllString(text, "{{pay_url:stars}}")
 		return adapterInvoice.ReplaceAllString(text, "{{pay_url:$1}}")
 	}
-	seen := seenCall{Method: c.Method, Text: hide(c.Str("text")), Other: map[string]any{}}
+	// What keeps a name in it from being a link is not seen.
+	seen := seenCall{Method: c.Method, Text: hide(tgtext.Undefuse(c.Str("text"))), Other: map[string]any{}}
 	if c.Refused != nil {
 		seen.Refused = c.Refused.Description
 	}

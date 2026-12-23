@@ -285,8 +285,9 @@ var segmentFieldOf = map[string]string{"tags": "tags", "folder_id": "folder", "g
 // What an addon changes of a subscription by update-user and a segment filters on is what K2 holds its
 // scope to write itself, and nothing else is (scopes.yaml).
 func TestSelfWritableIsWhatTheBodiesChange(t *testing.T) {
-	// Beside update-user: the grants change the tariff and bring a subscription back to life.
-	want := map[string][]string{"users:grant": {"state", "tariff"}}
+	// Beside update-user: the grants change the tariff, the group with it, and bring a subscription back to
+	// life.
+	want := map[string][]string{"users:grant": {"group", "state", "tariff"}}
 	mark, _ := addonauth.MarkOf("update-user")
 	add := func(scope, field string) {
 		if segment, ok := segmentFieldOf[field]; ok {
