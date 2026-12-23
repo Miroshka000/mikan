@@ -12,7 +12,7 @@ DELETE FROM addon_grants WHERE addon_id = $1;
 
 -- name: ListAddonKeys :many
 SELECT key, version, expires_at FROM addon_kv
-WHERE addon_id = $1 AND starts_with(key, sqlc.arg(prefix)::TEXT) AND key > sqlc.arg(after)::TEXT
+WHERE addon_id = $1 AND key >= sqlc.arg(prefix)::TEXT AND key < sqlc.arg(prefix)::TEXT || '{' AND key > sqlc.arg(after)::TEXT
   AND (expires_at IS NULL OR expires_at > sqlc.arg(now)::BIGINT)
 ORDER BY key LIMIT sqlc.arg(lim)::INT;
 

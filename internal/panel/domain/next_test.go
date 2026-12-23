@@ -188,8 +188,15 @@ func TestNextTariffWaitsForTheEnd(t *testing.T) {
 	}
 	renewed, cleared, waits := mk("renewed", false), mk("cleared", false), mk("waits", true)
 	renew(t, st, users, renewed, std.ID, true)
-	if err := users.ClearNextTariff(ctx, cleared); err != nil {
+	set, _, err := NextTariffOf(ctx, st.Q, cleared)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if was, ok, err := users.ClearNextTariff(ctx, cleared); err != nil || !ok || was != set {
+		t.Fatalf("cleared %+v %t %v, want %+v", was, ok, err, set)
+	}
+	if was, ok, err := users.ClearNextTariff(ctx, cleared); err != nil || ok {
+		t.Fatalf("cleared again: %+v %t %v", was, ok, err)
 	}
 	now = now.Add(30*24*time.Hour - SwitchAhead/2)
 	if n, err := users.SwitchDue(ctx); err != nil || n != 0 {
@@ -200,7 +207,7 @@ func TestNextTariffWaitsForTheEnd(t *testing.T) {
 			t.Fatalf("user %d lost its next tariff", id)
 		}
 	}
-	if err := users.ClearNextTariff(ctx, 9999); !errors.Is(err, ErrNotFound) {
+	if _, _, err := users.ClearNextTariff(ctx, 9999); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("an unknown user: %v", err)
 	}
 

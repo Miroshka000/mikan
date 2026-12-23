@@ -1,9 +1,10 @@
 -- +goose Up
 -- Addons of protocol 3 (.claude/design/addons-v3/spec-v3.md). The whole schema of the v3
 -- release is this one file, so one transaction (§16.6): the later steps of the release extend
--- it rather than add 0106. It only adds tables; the tables of v1 and v2 stay as they are and
--- step 10 moves their data. Times are unix seconds. Tokens are never stored, only the hex
--- sha256 of the whole token, prefix included: a dump of the database lets no one in.
+-- it rather than add another. It only adds tables, an index of the journal and the order of
+-- addon_kv's keys; the tables of v1 and v2 stay as they are and step 10 moves their data. Times
+-- are unix seconds. Tokens are never stored, only the hex sha256 of the whole token, prefix
+-- included: a dump of the database lets no one in.
 
 -- The signed manifests installations are approved with, by the hex sha256 of their bytes, kept
 -- as they came (§2.3, §3.2): what the admin approved is what the host runs. sig is the
@@ -323,6 +324,10 @@ CREATE TABLE addon_runtime (
   reported_code    TEXT    NOT NULL DEFAULT '',
   reported_message JSONB   NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(reported_message) = 'object'),
   reported_at      BIGINT  NOT NULL DEFAULT 0,
+  -- The changes of the report since noted_from: the journal has the first few of an hour, and the
+  -- next line after them counts the rest.
+  noted_from       BIGINT  NOT NULL DEFAULT 0,
+  noted_changes    INTEGER NOT NULL DEFAULT 0 CHECK (noted_changes >= 0),
   check_status     TEXT    NOT NULL DEFAULT '' CHECK (check_status IN ('', 'ok', 'warn', 'fail')),
   check_problems   JSONB   NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(check_problems) = 'array'),
   check_at         BIGINT  NOT NULL DEFAULT 0,
@@ -438,9 +443,20 @@ CREATE TABLE addon_settings_v3 (
   CONSTRAINT addon_settings_v3_forced CHECK (verified = 'forced' OR problems = '[]')
 );
 
+-- A list of the addons' store takes the keys under a prefix as a range of the primary key
+-- (ListAddonValues), which only the order of bytes makes one: by the rules of a language a list
+-- would read the whole namespace, however few keys the prefix has.
+ALTER TABLE addon_kv ALTER COLUMN key TYPE TEXT COLLATE "C";
+
+-- The journal without what addons did (ListAuditWithoutAddons): an addon may write a line with
+-- each change it makes, and what the admins did is found past any number of those.
+CREATE INDEX audit_log_not_addons ON audit_log (id) WHERE COALESCE(strpos(details, '"actor":"addon:'), 0) = 0;
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
+DROP INDEX IF EXISTS audit_log_not_addons;
+ALTER TABLE addon_kv ALTER COLUMN key TYPE TEXT COLLATE "default";
 DROP TABLE IF EXISTS addon_settings_v3;
 DROP TABLE IF EXISTS addon_grant_requests;
 DROP TABLE IF EXISTS addon_dev_mode;

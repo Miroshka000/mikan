@@ -52,12 +52,16 @@ func (h *handlers) reportAddonStatus(ctx context.Context, in *addonStatusInput) 
 		return nil, localized(err, in.lang)
 	}
 	err = h.d.Store.TxRC(ctx, func(q *db.Queries) error {
-		changed, err := h.d.AddonGate.Runtimes.SaveReport(ctx, q, p.IID, report)
-		if err != nil || !changed {
+		noted, unnoted, err := h.d.AddonGate.Runtimes.SaveReport(ctx, q, p.IID, report)
+		if err != nil || !noted {
 			return err
 		}
+		details := map[string]any{"status": report.Status, "code": report.Code}
+		if unnoted > 0 {
+			details["changes_not_noted"] = unnoted
+		}
 		return audit.Write(ctx, q, report.At, audit.Entry{Action: "addon.status", TargetType: "addon", TargetID: p.IID, IP: clientOf(ctx).IP,
-			Details: withAuditActor(map[string]any{"status": report.Status, "code": report.Code}, addonAuditActor(p))})
+			Details: withAuditActor(details, addonAuditActor(p))})
 	})
 	if errors.Is(err, v3auth.ErrReportTooSoon) {
 		return nil, localized(v3auth.RateLimited(statusReportsLimit, v3auth.ReportEvery), in.lang)

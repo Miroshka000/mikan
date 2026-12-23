@@ -7324,6 +7324,7 @@
     "title": "Activity log",
     "sub": "What was done in the panel over the last 180 days: sign-ins, support access, changes of clients, servers and settings. Newest first.",
     "all": "Whole log",
+    "withoutAddons": "Hide what addons wrote",
     "meta": "The last 180 days, newest first",
     "empty": "No entries yet",
     "emptyText": "Sign-ins to the panel and everything changed in it will show up here.",

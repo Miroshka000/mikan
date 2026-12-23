@@ -16,6 +16,7 @@ import (
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/auth"
+	"mikan/internal/panel/store"
 	"mikan/internal/panel/support"
 )
 
@@ -25,6 +26,7 @@ import (
 // X-Forwarded-For from the bridge is whatever the addon wrote in it.
 func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 	peer := socketAddr(ctx.RemoteAddr())
+	ctx = huma.WithContext(ctx, store.ForAddon(ctx.Context()))
 	ctx = huma.WithValue(ctx, keyClient, client{IP: peer.String(), UserAgent: ctx.Header("User-Agent")})
 	if takesBootstrap(ctx) {
 		if read, ok := h.addonBodyRead(ctx); ok {
@@ -50,6 +52,14 @@ func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 	if limit, wait := h.d.AddonGate.Limits.Allow(p.IID, p.Epoch, addonMutates(ctx.Operation()), h.d.Now()); limit != "" {
 		h.addonRefuse(ctx, v3auth.RateLimitedProblem(limit, addonLang(ctx)), wait)
 		return
+	}
+	if !addonWaitingOps[ctx.Operation().OperationID] {
+		release := h.d.AddonGate.calls.take(ctx.Context(), p.IID)
+		if release == nil {
+			h.addonRefuse(ctx, v3auth.RateLimitedProblem(addonCallsLimit, addonLang(ctx)), addonCallRetry)
+			return
+		}
+		defer release()
 	}
 	h.addonCall(huma.WithValue(ctx, keyAddonCaller, caller), next, p)
 }

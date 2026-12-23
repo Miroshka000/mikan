@@ -146,7 +146,7 @@ description: "Все области прав аддонов v3: что даёт 
 | `billing.payments:read` | Видеть платежи {objects}: сумму, способ, оффер и подписку{pii:, Telegram ID плательщика} |
 | `billing.topups:read` | Видеть пополнения баланса {objects} для учёта{pii:, с Telegram ID} |
 | `balance:read` | Видеть балансы {objects} для учёта{pii:, с Telegram ID} |
-| `promo:read` | Видеть промокоды ({objects}) и их погашения{pii:, с Telegram ID} |
+| `promo:read` | Видеть промокоды ({objects}) без самих кодов и их погашения{pii:, с Telegram ID} |
 | `promo:write` | Создавать и менять промокоды ({objects}): только скидка в процентах, до {discount_pct_max}%, до {codes_per_day} кодов в сутки, до {uses_per_code_max} активаций на код |
 | `campaigns:read` | Видеть рекламные кампании ({objects}), их ссылки и статистику |
 | `campaigns:write` | Создавать и менять рекламные кампании ({objects}) и их ссылки /start |
@@ -171,7 +171,7 @@ description: "Все области прав аддонов v3: что даёт 
 | `events.users:read` | Получать события подписок {objects}: состояние, тариф, сроки, трафик{pii:, имя и Telegram ID} |
 | `events.devices:read` | Получать привязки и отвязки устройств {objects}: платформа{pii:, название устройства} |
 | `events.nodes:read` | Получать события нод и инбаундов без адресов |
-| `events.promo:read` | Получать погашения промокодов {objects}: код, скидка, подписка |
+| `events.promo:read` | Получать погашения промокодов {objects}: код (кто его видит, может применить), скидка, подписка |
 | `events.x:read` | Получать события аддонов {refs}{pii:, с персональными данными} |
 | `transform:policy` | Менять порядок, имена и видимость серверов в подписках без смены адресов и ключей |
 | `transform:servers` | Добавлять свои серверы в подписки; разницу вы увидите и одобрите |
