@@ -60,7 +60,7 @@ func TestBotOldPanelLinks(t *testing.T) {
 	// every try starts the same.
 	send := func(u db.User, msg string) string {
 		t.Helper()
-		_ = e.st.Q.UnlinkTg(ctx, u.ID)
+		_, _ = e.st.Q.UnlinkTg(ctx, u.ID)
 		chat++
 		e.later()
 		n := e.tg.count()

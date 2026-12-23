@@ -123,7 +123,7 @@ func TestPromoButtonInMenu(t *testing.T) {
 	if last := rows[len(rows)-1]; len(last) != 1 || !strings.HasPrefix(last[0], "🔁 Подписки") {
 		t.Fatalf("the subscriptions button: %v", rows)
 	}
-	if err := e.st.Q.UnlinkTg(e.ctx, second.ID); err != nil {
+	if _, err := e.st.Q.UnlinkTg(e.ctx, second.ID); err != nil {
 		t.Fatal(err)
 	}
 

@@ -214,13 +214,16 @@ func (q *Queries) DraftTopupOf(ctx context.Context, tgID int64) (Topup, error) {
 	return i, err
 }
 
-const dropDraftTopups = `-- name: DropDraftTopups :exec
+const dropDraftTopups = `-- name: DropDraftTopups :execrows
 DELETE FROM topups WHERE tg_id = $1 AND status = 'draft'
 `
 
-func (q *Queries) DropDraftTopups(ctx context.Context, tgID int64) error {
-	_, err := q.db.ExecContext(ctx, dropDraftTopups, tgID)
-	return err
+func (q *Queries) DropDraftTopups(ctx context.Context, tgID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, dropDraftTopups, tgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const getBalance = `-- name: GetBalance :one

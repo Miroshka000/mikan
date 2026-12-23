@@ -250,8 +250,16 @@ func (l *Local) Transfer(ctx context.Context, userID, to int64) error {
 	return nil
 }
 
+// Unlink takes the subscription from its account; ErrNotFound for one no account owns.
 func (l *Local) Unlink(ctx context.Context, userID int64) error {
-	return l.Store.Q.UnlinkTg(ctx, userID)
+	return l.Store.TxRC(ctx, func(q *db.Queries) error {
+		if n, err := q.UnlinkTg(ctx, userID); err != nil {
+			return err
+		} else if n == 0 {
+			return model.ErrNotFound
+		}
+		return nil
+	})
 }
 
 func (l *Local) User(ctx context.Context, id int64) (model.User, error) {

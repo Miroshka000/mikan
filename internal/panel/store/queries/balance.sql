@@ -32,7 +32,7 @@ UPDATE topups SET amount = $1 WHERE id = $2 AND status = 'draft';
 -- name: SubmitTopup :execrows
 UPDATE topups SET photo = $1, status = 'pending', created_at = $2 WHERE id = $3 AND status = 'draft' AND amount > 0;
 
--- name: DropDraftTopups :exec
+-- name: DropDraftTopups :execrows
 DELETE FROM topups WHERE tg_id = $1 AND status = 'draft';
 
 -- name: GetTopup :one
