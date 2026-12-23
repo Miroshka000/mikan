@@ -598,6 +598,7 @@ type ListPaymentsQuery struct {
 	UserID   *int64
 	Before   *int64
 	Limit    *int64
+	Cursor   string
 }
 
 func (q ListPaymentsQuery) values() url.Values {
@@ -617,6 +618,9 @@ func (q ListPaymentsQuery) values() url.Values {
 	if q.Limit != nil {
 		v.Set("limit", strconv.FormatInt(*q.Limit, 10))
 	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
+	}
 	return v
 }
 
@@ -632,6 +636,7 @@ type ListTopupsQuery struct {
 	Status string
 	Before *int64
 	Limit  *int64
+	Cursor string
 }
 
 func (q ListTopupsQuery) values() url.Values {
@@ -644,6 +649,9 @@ func (q ListTopupsQuery) values() url.Values {
 	}
 	if q.Limit != nil {
 		v.Set("limit", strconv.FormatInt(*q.Limit, 10))
+	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
 	}
 	return v
 }
@@ -676,6 +684,7 @@ func (a PromocodesArea) EnablePromocode(ctx context.Context, id int64, body Enab
 type ListPromocodeRedemptionsQuery struct {
 	Limit  *int64
 	Offset *int64
+	Cursor string
 	Q      string
 }
 
@@ -686,6 +695,9 @@ func (q ListPromocodeRedemptionsQuery) values() url.Values {
 	}
 	if q.Offset != nil {
 		v.Set("offset", strconv.FormatInt(*q.Offset, 10))
+	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
 	}
 	if q.Q != "" {
 		v.Set("q", q.Q)
@@ -703,6 +715,7 @@ func (a PromocodesArea) ListPromocodeRedemptions(ctx context.Context, query List
 type ListPromocodesQuery struct {
 	Limit  *int64
 	Offset *int64
+	Cursor string
 }
 
 func (q ListPromocodesQuery) values() url.Values {
@@ -712,6 +725,9 @@ func (q ListPromocodesQuery) values() url.Values {
 	}
 	if q.Offset != nil {
 		v.Set("offset", strconv.FormatInt(*q.Offset, 10))
+	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
 	}
 	return v
 }

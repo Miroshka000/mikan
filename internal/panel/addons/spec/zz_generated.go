@@ -2556,8 +2556,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"user_name":   FieldPii,
 	},
 	"openapi.PaymentsOutputBody": {
-		"items":  FieldPublic,
-		"totals": FieldPublic,
+		"items":       FieldPublic,
+		"next_cursor": FieldPublic,
+		"totals":      FieldPublic,
 	},
 	"openapi.PlatformEdit": {
 		"doc":       FieldPublic,
@@ -2638,8 +2639,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"value":               FieldPublic,
 	},
 	"openapi.PromoListOutputBody": {
-		"items": FieldPublic,
-		"total": FieldPublic,
+		"items":       FieldPublic,
+		"next_cursor": FieldPublic,
+		"total":       FieldPublic,
 	},
 	"openapi.PromoRedemptionView": {
 		"bytes":           FieldPublic,
@@ -2659,8 +2661,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"user_id":         FieldPublic,
 	},
 	"openapi.PromoRedemptionsOutputBody": {
-		"items": FieldPublic,
-		"total": FieldPublic,
+		"items":       FieldPublic,
+		"next_cursor": FieldPublic,
+		"total":       FieldPublic,
 	},
 	"openapi.PromoStatsView": {
 		"active":                 FieldPublic,
@@ -3245,8 +3248,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"tg_username": FieldPii,
 	},
 	"openapi.TopupsOutputBody": {
-		"items":   FieldPublic,
-		"pending": FieldPublic,
+		"items":       FieldPublic,
+		"next_cursor": FieldPublic,
+		"pending":     FieldPublic,
 	},
 	"openapi.TorrentHitView": {
 		"at":           FieldPublic,

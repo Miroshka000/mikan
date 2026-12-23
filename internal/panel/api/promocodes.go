@@ -14,6 +14,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/action"
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/promo"
 	"mikan/internal/panel/store"
@@ -66,19 +68,30 @@ type PromoBody struct {
 	Enabled           bool    `json:"enabled"`
 }
 type promoListInput struct {
-	Limit  int64 `query:"limit" minimum:"1" maximum:"200" default:"50"`
-	Offset int64 `query:"offset" minimum:"0" default:"0"`
+	Limit  int64  `query:"limit" minimum:"1" maximum:"500" default:"50"`
+	Offset int64  `query:"offset" minimum:"0" default:"0" doc:"Аддонам закрыто: их страницы — по cursor"`
+	Cursor string `query:"cursor" maxLength:"200" doc:"Только аддонам: next_cursor прошлой страницы"`
 }
 type promoListOutput struct {
 	Body struct {
-		Items []PromoCodeView `json:"items"`
-		Total int64           `json:"total"`
+		Items      []PromoCodeView `json:"items"`
+		NextCursor *string         `json:"next_cursor,omitempty" doc:"cursor следующей страницы, только аддонам; нет поля — страница последняя"`
+		Total      int64           `json:"total"`
 	}
+}
+
+// promoCodesPage is a page of the codes and how many there are in all; next is the cursor of the one
+// after it, an addon's alone.
+type promoCodesPage struct {
+	rows  []db.PromoCode
+	total int64
+	next  *string
 }
 type promoOneOutput struct{ Body PromoCodeView }
 type promoRedemptionsInput struct {
-	Limit  int64  `query:"limit" minimum:"1" maximum:"200" default:"50"`
-	Offset int64  `query:"offset" minimum:"0" default:"0"`
+	Limit  int64  `query:"limit" minimum:"1" maximum:"500" default:"50"`
+	Offset int64  `query:"offset" minimum:"0" default:"0" doc:"Аддонам закрыто: их страницы — по cursor"`
+	Cursor string `query:"cursor" maxLength:"200" doc:"Только аддонам: next_cursor прошлой страницы"`
 	Q      string `query:"q" maxLength:"64" doc:"Часть кода (без учёта регистра) или ID клиента либо его Telegram ID целиком"`
 }
 type PromoRedemptionView struct {
@@ -100,9 +113,17 @@ type PromoRedemptionView struct {
 }
 type promoRedemptionsOutput struct {
 	Body struct {
-		Items []PromoRedemptionView `json:"items"`
-		Total int64                 `json:"total"`
+		Items      []PromoRedemptionView `json:"items"`
+		NextCursor *string               `json:"next_cursor,omitempty" doc:"cursor следующей страницы, только аддонам; нет поля — страница последняя"`
+		Total      int64                 `json:"total"`
 	}
+}
+
+// redemptionsPage is a page of the history of the codes, as promoCodesPage.
+type redemptionsPage struct {
+	rows  []db.ListPromoRedemptionsWithCodeRow
+	total int64
+	next  *string
 }
 type PromoStatsView struct {
 	PromoCodes            int64 `json:"promo_codes"`
@@ -303,20 +324,34 @@ func promoSaveErr(err error) error {
 	}
 	return err
 }
-func (h *handlers) listPromocodes(ctx context.Context, in *promoListInput) (*promoListOutput, error) {
-	xs, e := h.d.Store.Q.ListPromoCodes(ctx, db.ListPromoCodesParams{Lim: in.Limit, RowOffset: in.Offset})
-	if e != nil {
-		return nil, e
+
+// promoCodesPage reads the page: every code by offset for the admin, for an addon those its grant
+// opens, with a cursor.
+func (h *handlers) promoCodesPage(ctx context.Context, in *promoListInput) (promoCodesPage, error) {
+	if opens, ok := v3auth.ListFilterOf(ctx); ok {
+		return h.openPromocodes(ctx, in, opens)
 	}
-	n, e := h.d.Store.Q.CountPromoCodes(ctx)
-	if e != nil {
-		return nil, e
+	if err := adminPage(in.Cursor); err != nil {
+		return promoCodesPage{}, err
+	}
+	rows, err := h.d.Store.Q.ListPromoCodes(ctx, db.ListPromoCodesParams{Lim: in.Limit, RowOffset: in.Offset})
+	if err != nil {
+		return promoCodesPage{}, err
+	}
+	total, err := h.d.Store.Q.CountPromoCodes(ctx)
+	return promoCodesPage{rows: rows, total: total}, err
+}
+
+func (h *handlers) listPromocodes(ctx context.Context, in *promoListInput) (*promoListOutput, error) {
+	page, err := h.promoCodesPage(ctx, in)
+	if err != nil {
+		return nil, err
 	}
 	o := &promoListOutput{}
-	o.Body.Total = n
+	o.Body.Total, o.Body.NextCursor = page.total, page.next
 	// An empty list is [], not null: the page reads its length.
-	o.Body.Items = make([]PromoCodeView, 0, len(xs))
-	for _, p := range xs {
+	o.Body.Items = make([]PromoCodeView, 0, len(page.rows))
+	for _, p := range page.rows {
 		o.Body.Items = append(o.Body.Items, promoView(p, h.d.Now()))
 	}
 	return o, nil
@@ -334,9 +369,15 @@ func (h *handlers) createPromocode(ctx context.Context, in *struct{ Body PromoBo
 		if err := promoReferencesErr(ctx, q, in.Body); err != nil {
 			return err
 		}
+		if err := addonCodeWithinCaps(ctx, db.PromoCode{Type: p.Type, Value: p.Value, MaxUses: p.MaxUses}); err != nil {
+			return err
+		}
 		var err error
-		x, err = q.CreatePromoCode(ctx, p)
-		return err
+		if x, err = q.CreatePromoCode(ctx, p); err != nil {
+			return err
+		}
+		action.Created(ctx, v3auth.ResourcePromocode, x.ID)
+		return nil
 	})
 	if err != nil {
 		return nil, promoSaveErr(err)
@@ -369,6 +410,9 @@ func (h *handlers) updatePromocode(ctx context.Context, in *struct {
 			return err
 		}
 		p := promoParams(in.Body, now, old.CreatedBy)
+		if err := addonCodeWithinCaps(ctx, db.PromoCode{Type: p.Type, Value: p.Value, MaxUses: p.MaxUses}); err != nil {
+			return err
+		}
 		u, err = q.UpdatePromoCode(ctx, db.UpdatePromoCodeParams{Code: p.Code, Name: p.Name, Description: p.Description, Type: p.Type, Value: p.Value, Currency: p.Currency, StartsAt: p.StartsAt, EndsAt: p.EndsAt, MaxUses: p.MaxUses, PerUserLimit: p.PerUserLimit, DiscountTtl: p.DiscountTtl, MinOrder: p.MinOrder, MaxDiscount: p.MaxDiscount, TariffIds: p.TariffIds, PoolID: p.PoolID, FirstPurchaseOnly: p.FirstPurchaseOnly, NewUsersOnly: p.NewUsersOnly, Enabled: p.Enabled, ID: in.ID})
 		return err
 	})
@@ -419,24 +463,37 @@ func (h *handlers) deletePromocode(ctx context.Context, in *struct {
 	h.audit(ctx, sessionOf(ctx).AdminID, "promocode.delete", "promocode", strconv64(in.ID), nil)
 	return &struct{}{}, nil
 }
+
+// redemptionsPage reads the page of the history q finds, as promoCodesPage.
+func (h *handlers) redemptionsPage(ctx context.Context, in *promoRedemptionsInput, q string) (redemptionsPage, error) {
+	if opens, ok := v3auth.ListFilterOf(ctx); ok {
+		return h.openRedemptions(ctx, in, q, opens)
+	}
+	if err := adminPage(in.Cursor); err != nil {
+		return redemptionsPage{}, err
+	}
+	rows, err := h.d.Store.Q.ListPromoRedemptionsWithCode(ctx, db.ListPromoRedemptionsWithCodeParams{Q: q, Lim: in.Limit, RowOffset: in.Offset})
+	if err != nil {
+		return redemptionsPage{}, err
+	}
+	total, err := h.d.Store.Q.CountPromoRedemptions(ctx, q)
+	return redemptionsPage{rows: rows, total: total}, err
+}
+
 func (h *handlers) listPromocodeRedemptions(ctx context.Context, in *promoRedemptionsInput) (*promoRedemptionsOutput, error) {
 	// The search goes to the database: a filter of the loaded page alone found only part.
 	q := strings.TrimSpace(in.Q)
 	if err := addonRedemptionSearch(ctx, q); err != nil {
 		return nil, err
 	}
-	xs, e := h.d.Store.Q.ListPromoRedemptionsWithCode(ctx, db.ListPromoRedemptionsWithCodeParams{Q: q, Lim: in.Limit, RowOffset: in.Offset})
-	if e != nil {
-		return nil, e
-	}
-	n, e := h.d.Store.Q.CountPromoRedemptions(ctx, q)
-	if e != nil {
-		return nil, e
+	page, err := h.redemptionsPage(ctx, in, q)
+	if err != nil {
+		return nil, err
 	}
 	o := &promoRedemptionsOutput{}
-	o.Body.Total = n
-	o.Body.Items = make([]PromoRedemptionView, 0, len(xs))
-	for _, row := range xs {
+	o.Body.Total, o.Body.NextCursor = page.total, page.next
+	o.Body.Items = make([]PromoRedemptionView, 0, len(page.rows))
+	for _, row := range page.rows {
 		r := row
 		o.Body.Items = append(o.Body.Items, PromoRedemptionView{ID: r.ID, PromoID: r.PromoID, UserID: func() *int64 {
 			if r.UserID.Valid {
@@ -455,6 +512,9 @@ func (h *handlers) listPromocodeRedemptions(ctx context.Context, in *promoRedemp
 	return o, nil
 }
 func (h *handlers) promocodeStats(ctx context.Context, _ *struct{}) (*promoStatsOutput, error) {
+	if opens, ok := v3auth.ListFilterOf(ctx); ok && !opens.All {
+		return h.ownPromoStats(ctx, opens.OwnIID)
+	}
 	st, e := h.d.Store.Q.PromoStats(ctx)
 	if e != nil {
 		return nil, e

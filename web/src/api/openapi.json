@@ -17905,8 +17905,12 @@
             },
             "type": "array"
           },
+          "next_cursor": {
+            "description": "cursor следующей страницы, только аддонам; нет поля — страница последняя",
+            "type": "string"
+          },
           "totals": {
-            "description": "Применённые платежи за 30 дней",
+            "description": "Применённые платежи за 30 дней; аддону — только при охвате all, иначе пусто",
             "items": {
               "$ref": "#/components/schemas/PaymentTotal"
             },
@@ -18642,6 +18646,10 @@
             },
             "type": "array"
           },
+          "next_cursor": {
+            "description": "cursor следующей страницы, только аддонам; нет поля — страница последняя",
+            "type": "string"
+          },
           "total": {
             "format": "int64",
             "type": "integer"
@@ -18738,6 +18746,10 @@
               "$ref": "#/components/schemas/PromoRedemptionView"
             },
             "type": "array"
+          },
+          "next_cursor": {
+            "description": "cursor следующей страницы, только аддонам; нет поля — страница последняя",
+            "type": "string"
           },
           "total": {
             "format": "int64",
@@ -24668,7 +24680,12 @@
             },
             "type": "array"
           },
+          "next_cursor": {
+            "description": "cursor следующей страницы, только аддонам; нет поля — страница последняя",
+            "type": "string"
+          },
           "pending": {
+            "description": "Сколько заявок ждёт решения; аддону — только при охвате all, иначе 0",
             "format": "int64",
             "type": "integer"
           }
@@ -37342,9 +37359,20 @@
             "schema": {
               "default": 50,
               "format": "int64",
-              "maximum": 200,
+              "maximum": 500,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Только аддонам: next_cursor прошлой страницы",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Только аддонам: next_cursor прошлой страницы",
+              "maxLength": 200,
+              "type": "string"
             }
           }
         ],
@@ -37866,20 +37894,33 @@
             "schema": {
               "default": 50,
               "format": "int64",
-              "maximum": 200,
+              "maximum": 500,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "Аддонам закрыто: их страницы — по cursor",
             "explode": false,
             "in": "query",
             "name": "offset",
             "schema": {
               "default": 0,
+              "description": "Аддонам закрыто: их страницы — по cursor",
               "format": "int64",
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Только аддонам: next_cursor прошлой страницы",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Только аддонам: next_cursor прошлой страницы",
+              "maxLength": 200,
+              "type": "string"
             }
           }
         ],
@@ -37970,20 +38011,33 @@
             "schema": {
               "default": 50,
               "format": "int64",
-              "maximum": 200,
+              "maximum": 500,
               "minimum": 1,
               "type": "integer"
             }
           },
           {
+            "description": "Аддонам закрыто: их страницы — по cursor",
             "explode": false,
             "in": "query",
             "name": "offset",
             "schema": {
               "default": 0,
+              "description": "Аддонам закрыто: их страницы — по cursor",
               "format": "int64",
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Только аддонам: next_cursor прошлой страницы",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Только аддонам: next_cursor прошлой страницы",
+              "maxLength": 200,
+              "type": "string"
             }
           },
           {
@@ -42890,9 +42944,20 @@
             "schema": {
               "default": 50,
               "format": "int32",
-              "maximum": 200,
+              "maximum": 500,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Только аддонам: next_cursor прошлой страницы",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Только аддонам: next_cursor прошлой страницы",
+              "maxLength": 200,
+              "type": "string"
             }
           }
         ],

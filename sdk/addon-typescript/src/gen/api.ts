@@ -1617,6 +1617,7 @@ export interface PaymentView {
 
 export interface PaymentsOutputBody {
   items: PaymentView[];
+  next_cursor?: string;
   totals: PaymentTotal[];
 }
 
@@ -1734,6 +1735,7 @@ export interface PromoCodeView {
 
 export interface PromoListOutputBody {
   items: PromoCodeView[];
+  next_cursor?: string;
   total: number;
 }
 
@@ -1758,6 +1760,7 @@ export interface PromoRedemptionView {
 
 export interface PromoRedemptionsOutputBody {
   items: PromoRedemptionView[];
+  next_cursor?: string;
   total: number;
 }
 
@@ -2618,6 +2621,7 @@ export interface TopupView {
 
 export interface TopupsOutputBody {
   items: TopupView[];
+  next_cursor?: string;
   pending: number;
 }
 
@@ -3655,6 +3659,7 @@ export type ListPaymentsQuery = {
   user_id?: number;
   before?: number;
   limit?: number;
+  cursor?: string;
 };
 
 /** The query of list-topups. */
@@ -3662,6 +3667,7 @@ export type ListTopupsQuery = {
   status?: "pending" | "approved" | "rejected" | "" | (string & {});
   before?: number;
   limit?: number;
+  cursor?: string;
 };
 
 /** The operations of the tag payments. */
@@ -3698,6 +3704,7 @@ export class PaymentsArea {
 export type ListPromocodeRedemptionsQuery = {
   limit?: number;
   offset?: number;
+  cursor?: string;
   q?: string;
 };
 
@@ -3705,6 +3712,7 @@ export type ListPromocodeRedemptionsQuery = {
 export type ListPromocodesQuery = {
   limit?: number;
   offset?: number;
+  cursor?: string;
 };
 
 /** The operations of the tag promocodes. */

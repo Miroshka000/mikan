@@ -794,6 +794,7 @@ model.Payment:
 
 openapi.PaymentsOutputBody:
   items: public             # openapi.PaymentView
+  next_cursor: public
   totals: public
 
 openapi.PaymentView:
@@ -836,6 +837,7 @@ model.Topup:
 
 openapi.TopupsOutputBody:
   items: public             # openapi.TopupView
+  next_cursor: public
   pending: public
 
 openapi.TopupView:
@@ -1048,6 +1050,7 @@ openapi.UserTemplateView:
 
 openapi.PromoListOutputBody:
   items: public             # openapi.PromoCodeView
+  next_cursor: public
   total: public
 
 openapi.PromoCodeView:
@@ -1077,6 +1080,7 @@ openapi.PromoCodeView:
 
 openapi.PromoRedemptionsOutputBody:
   items: public             # openapi.PromoRedemptionView
+  next_cursor: public
   total: public
 
 openapi.PromoRedemptionView:
