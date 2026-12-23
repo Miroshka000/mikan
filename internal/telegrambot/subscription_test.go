@@ -88,7 +88,7 @@ func subStage(t *testing.T) (*stage, *subPanel) {
 		{ID: 2, Name: new("Work <laptop>"), Model: new("ThinkPad"), Os: new("Windows"), OsVersion: new("11"), App: new("Koala/1.2"), LastSeenAt: subNow.Add(-25 * time.Minute)},
 		{ID: 3, Shared: true, LastSeenAt: subNow.Add(-5 * time.Hour), Traffic: 1 << 29},
 	}
-	p.offers[moreTraffic], p.offers[moreDevices] = []api.Offer{{Kind: moreTraffic}}, []api.Offer{{Kind: moreDevices}}
+	p.offers[offerPackage], p.offers[offerDevice] = []api.Offer{{Kind: offerPackage}}, []api.Offer{{Kind: offerDevice}}
 	s.bot.d.API, s.bot.d.Now = p, func() time.Time { return subNow }
 	return s, p
 }
@@ -96,10 +96,6 @@ func subStage(t *testing.T) (*stage, *subPanel) {
 // laterState: left of limit unbinds in days, a device is away for hours.
 func laterState(left, limit, days, hours int64) api.UnbindState {
 	return api.UnbindState{Enabled: true, Left: &left, Limit: &limit, Days: days, Returns: returnsLater, ReturnHours: &hours}
-}
-
-func subRefused(reason string) error {
-	return &api.Error{Status: http.StatusConflict, Code: string(addonauth.CodeAccountRefused), Errors: []api.Detail{{Value: reason}}}
 }
 
 // second gives the account another subscription, which the chat shows.
@@ -160,7 +156,7 @@ func TestSubscriptionAsBefore(t *testing.T) {
 		}},
 		{"s", "menu", "no end, a limit of devices online: the subscription", func(p *subPanel) {
 			sub := &p.account.Subscriptions[0]
-			sub.Name, sub.Pools, p.offers[moreTraffic] = new("Zoya"), nil, nil
+			sub.Name, sub.Pools, p.offers[offerPackage] = new("Zoya"), nil, nil
 			sub.Vars = map[string]string{"state": sub.Vars["state"], "term": "бессрочно", "traffic": "5 ГБ, без лимита", "devices": "до 5 одновременно"}
 		}},
 		{"c", "menu", "how to connect", nil},
@@ -179,7 +175,7 @@ func TestSubscriptionAsBefore(t *testing.T) {
 		{"dc:3", devicesFile, "a place shared by the apps without an id", nil},
 		{"du:3", devicesFile, "the panel fails to unbind", func(p *subPanel) { p.refuse = errors.New("the panel restarts") }},
 		{"dc:2", devicesFile, "a confirmation past the limit", waiting},
-		{"du:2", devicesFile, "an unbind past the limit", func(p *subPanel) { waiting(p); p.refuse = subRefused(refusedUnbindCooldown) }},
+		{"du:2", devicesFile, "an unbind past the limit", func(p *subPanel) { waiting(p); p.refuse = refusedBy(refusedUnbindCooldown) }},
 		{"d", devicesFile, "the list past the limit", waiting},
 		{"du:99", devicesFile, "a device that is not there", waiting},
 		{"d", devicesFile, "its list", rules(never)},
@@ -190,7 +186,7 @@ func TestSubscriptionAsBefore(t *testing.T) {
 		{"dc:2", devicesFile, "its question at last", rules(atOnce)},
 		{"d", devicesFile, "no limit", rules(noLimit)},
 		{"d", devicesFile, "its list has no buttons", rules(api.UnbindState{})},
-		{"du:2", devicesFile, "a tap that is late", func(p *subPanel) { rules(api.UnbindState{})(p); p.refuse = subRefused(refusedUnbindOff) }},
+		{"du:2", devicesFile, "a tap that is late", func(p *subPanel) { rules(api.UnbindState{})(p); p.refuse = refusedBy(refusedUnbindOff) }},
 		{"d", devicesFile, "the limit counts the devices online", func(p *subPanel) {
 			sub := &p.account.Subscriptions[0]
 			p.unbind, sub.DeviceMode, sub.Vars["devices"] = api.UnbindState{}, modeOnline, "до 5 одновременно"
@@ -207,14 +203,14 @@ func TestSubscriptionAsBefore(t *testing.T) {
 
 		{"rl", linkFile, "a new link asks", nil},
 		{"rn:1", linkFile, "the panel fails", func(p *subPanel) { p.refuse = errors.New("the panel restarts") }},
-		{"rn:1", linkFile, "the panel says only that the limit is reached", func(p *subPanel) { p.refuse = subRefused(refusedReissueCooldown) }},
+		{"rn:1", linkFile, "the panel says only that the limit is reached", func(p *subPanel) { p.refuse = refusedBy(refusedReissueCooldown) }},
 		{"rn:1", linkFile, "the new link", nil},
 		{"s", linkFile, "the limit is on the subscription's screen", reissued},
 		{"rl", linkFile, "a question that is late", reissued},
-		{"rn:1", linkFile, "a tap that is late", func(p *subPanel) { reissued(p); p.refuse = subRefused(refusedReissueCooldown) }},
+		{"rn:1", linkFile, "a tap that is late", func(p *subPanel) { reissued(p); p.refuse = refusedBy(refusedReissueCooldown) }},
 		{"s", linkFile, "the screen without the button", linkOff},
 		{"rl", linkFile, "the question when it is off", linkOff},
-		{"rn:1", linkFile, "the tap when it is off", func(p *subPanel) { linkOff(p); p.refuse = subRefused(refusedReissueOff) }},
+		{"rn:1", linkFile, "the tap when it is off", func(p *subPanel) { linkOff(p); p.refuse = refusedBy(refusedReissueOff) }},
 	} {
 		t.Run(c.step, func(t *testing.T) {
 			s, p := subStage(t)
@@ -252,7 +248,7 @@ func TestSubscriptionActions(t *testing.T) {
 		{"a name is no id", "du:Приложения без ID устройства", nil, "", "<b>Устройства</b>"},
 		{"a new link of a subscription not shown", "rn:11", (*subPanel).second, "reissue 11, current 11", "✅ Новая ссылка готова. Старая больше не работает: добавьте новую в приложения."},
 		{"a new link of another's", "rn:2", nil, "", menuText},
-		{"a subscription moved away meanwhile", "rn:1", func(p *subPanel) { p.refuse = subRefused(refusedNotYours) }, "reissue 1", menuText},
+		{"a subscription moved away meanwhile", "rn:1", func(p *subPanel) { p.refuse = refusedBy(refusedNotYours) }, "reissue 1", menuText},
 		{"removes the one shown", "rm", (*subPanel).second, "unlink 10", "Мы спросили вас отдельным сообщением, убрать ли подписку «Lev at home». Ждём ваш ответ.\n\n" + subText},
 		{"the yes of 2.x", "rd:11", (*subPanel).second, "unlink 11", "убрать ли подписку «Lev&#39;s *parents*»"},
 		{"the yes to another's", "rd:1", (*subPanel).second, "", menuText},

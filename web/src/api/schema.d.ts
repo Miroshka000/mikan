@@ -13232,7 +13232,9 @@ export interface components {
         };
         PaymentsOutputBody: {
             items: components["schemas"]["PaymentView"][];
-            /** @description Применённые платежи за 30 дней */
+            /** @description cursor следующей страницы, только аддонам; нет поля — страница последняя */
+            next_cursor?: string;
+            /** @description Применённые платежи за 30 дней; аддону — только при охвате all, иначе пусто */
             totals: components["schemas"]["PaymentTotal"][];
         };
         PlatformEdit: {
@@ -13505,6 +13507,8 @@ export interface components {
         };
         PromoListOutputBody: {
             items: components["schemas"]["PromoCodeView"][];
+            /** @description cursor следующей страницы, только аддонам; нет поля — страница последняя */
+            next_cursor?: string;
             /** Format: int64 */
             total: number;
         };
@@ -13539,6 +13543,8 @@ export interface components {
         };
         PromoRedemptionsOutputBody: {
             items: components["schemas"]["PromoRedemptionView"][];
+            /** @description cursor следующей страницы, только аддонам; нет поля — страница последняя */
+            next_cursor?: string;
             /** Format: int64 */
             total: number;
         };
@@ -15759,7 +15765,12 @@ export interface components {
         };
         TopupsOutputBody: {
             items: components["schemas"]["TopupView"][];
-            /** Format: int64 */
+            /** @description cursor следующей страницы, только аддонам; нет поля — страница последняя */
+            next_cursor?: string;
+            /**
+             * Format: int64
+             * @description Сколько заявок ждёт решения; аддону — только при охвате all, иначе 0
+             */
             pending: number;
         };
         TorrentHitView: {
@@ -24285,6 +24296,8 @@ export interface operations {
                 /** @description id последнего платежа предыдущей страницы */
                 before?: number;
                 limit?: number;
+                /** @description Только аддонам: next_cursor прошлой страницы */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -24665,7 +24678,10 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                /** @description Аддонам закрыто: их страницы — по cursor */
                 offset?: number;
+                /** @description Только аддонам: next_cursor прошлой страницы */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -24730,7 +24746,10 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                /** @description Аддонам закрыто: их страницы — по cursor */
                 offset?: number;
+                /** @description Только аддонам: next_cursor прошлой страницы */
+                cursor?: string;
                 /** @description Часть кода (без учёта регистра) или ID клиента либо его Telegram ID целиком */
                 q?: string;
             };
@@ -28466,6 +28485,8 @@ export interface operations {
                 /** @description Следующая страница: заявки старше этой (id последней показанной) */
                 before?: number;
                 limit?: number;
+                /** @description Только аддонам: next_cursor прошлой страницы */
+                cursor?: string;
             };
             header?: never;
             path?: never;

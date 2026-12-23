@@ -43,6 +43,44 @@ func Replace(doc []byte, pointer string, value []byte) ([]byte, error) {
 	return slices.Concat(doc[:start], value, doc[end:]), nil
 }
 
+// Add is doc, an object that has no key name, with name and value, which is JSON itself, after its
+// last key. What stands before the first key, such as a new line and an indent, stands before the
+// new one too.
+func Add(doc []byte, name string, value []byte) ([]byte, error) {
+	if !json.Valid(doc) || !json.Valid(value) {
+		return nil, errors.New("jsonedit: not a JSON document")
+	}
+	dec := json.NewDecoder(bytes.NewReader(doc))
+	if open, err := dec.Token(); err != nil || open != json.Delim('{') {
+		return nil, errors.New("jsonedit: not an object")
+	}
+	first := int(dec.InputOffset())
+	indent := doc[first : len(doc)-len(bytes.TrimLeft(doc[first:], " \t\r\n"))]
+	end := 0 // of the last value
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		if key == name {
+			return nil, fmt.Errorf("jsonedit: the document has %q already", name)
+		}
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return nil, err
+		}
+		end = int(dec.InputOffset())
+	}
+	if end == 0 {
+		return nil, errors.New("jsonedit: an object without a key")
+	}
+	key, err := json.Marshal(name)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(doc[:end], []byte(","), indent, key, []byte(": "), value, doc[end:]), nil
+}
+
 // locate finds the value of path in doc, which is valid JSON.
 func locate(doc []byte, path []string) (start, end int, err error) {
 	if len(path) == 0 {

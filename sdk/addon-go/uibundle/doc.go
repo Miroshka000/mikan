@@ -1,7 +1,7 @@
-// Package uibundle reads the bundle of an addon's admin pages (spec §8.6): the archive, a tar
+// Package uibundle reads and writes the bundle of an addon's admin pages (spec §8.6): the archive, a tar
 // (ustar or PAX) or a tar in gzip, that PUT /api/v1/addon/ui/bundle uploads and whose sha256
 // the manifest names in contributes.ui.bundle. The panel reads an upload with it, and the
-// CLI will check a bundle with it before the manifest is signed.
+// CLI makes a bundle with Write and checks it before the manifest is signed.
 //
 // Read takes the body as a stream and keeps the files in memory: nothing reaches a file
 // system before every rule holds, and a name of the archive never does at all, as the panel

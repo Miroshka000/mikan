@@ -113,7 +113,7 @@ func (t *Turn) devicesOff() Screen {
 		limit = strconv.FormatInt(*n, 10)
 	}
 	return Screen{HTML: t.WithNotice(t.devicesHead() + "\n\n" + safe(fmt.Sprintf(t.W.DevicesOff, limit))),
-		Keyboard: &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{t.menuBack()}}}
+		Keyboard: &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{t.backRow(cmdMenu)}}}
 }
 
 // deviceList has a button to unbind each device while one may be unbound.
@@ -139,7 +139,7 @@ func (b *Bot) deviceList(t *Turn, state api.UnbindState) Screen {
 	if len(s.Devices) > 0 {
 		lines = append(lines, "", safe(t.devicesNote(s, state)))
 	}
-	return Screen{HTML: t.WithNotice(strings.Join(lines, "\n")), Keyboard: &tgapi.Keyboard{InlineKeyboard: append(rows, t.menuBack())}}
+	return Screen{HTML: t.WithNotice(strings.Join(lines, "\n")), Keyboard: &tgapi.Keyboard{InlineKeyboard: append(rows, t.backRow(cmdMenu))}}
 }
 
 // confirmUnbind asks whether to unbind d, and says when it may come back. That is not known of the

@@ -1,6 +1,6 @@
 #!/bin/sh
 # systemctl of a server that has no systemd: run.sh --mode dind puts it there under that name. It
-# knows Docker and the units of addons v3 (installer/src/host/addon_units.rs), and any other word of
+# knows Docker, the units of addons v3 (installer/src/host/addon_units.rs) and the panel's own, and any other word of
 # the installer's to systemd is an error. A unit that is started is a process of its own here.
 set -eu
 state=/run/netstand/units
@@ -48,6 +48,12 @@ start() {
         systemctl start mikan-addons-net.service mikan-addons-watch.service mikan-addon-stop.path mikan-addon-stop.timer
         mikan addon health --requested
       done" ;;
+    mikan-update-request.path)
+      begin "$1" sh -c 'while sleep 0.1; do
+        [ ! -e /opt/mikan/data/panel/update/request ] || mikan update --requested
+      done' ;;
+    # Nobody asks for these here.
+    mikan-update.timer | mikan-doctor-request.path | mikan-restart-request.path) begin "$1" sleep 1000000 ;;
     mikan-addon-stop.service) mikan addon stop --requested ;;
     mikan-addon-health.service) mikan addon health --requested ;;
     *) echo "units.sh: no unit $1" >&2; exit 5 ;;

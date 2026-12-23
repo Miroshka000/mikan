@@ -42,3 +42,20 @@ func TestReplace(t *testing.T) {
 		t.Errorf("the whole document: %q, %v", got, err)
 	}
 }
+
+func TestAdd(t *testing.T) {
+	for doc, want := range map[string]string{
+		"{\r\n  \"a\": 1,\r\n  \"b\": {\"c\": []}\r\n}\r\n": "{\r\n  \"a\": 1,\r\n  \"b\": {\"c\": []},\r\n  \"new\": {\"x\":1}\r\n}\r\n",
+		`{"a":1}`:     `{"a":1,"new": {"x":1}}`,
+		`{ "a":"}" }`: `{ "a":"}", "new": {"x":1} }`,
+	} {
+		if got, err := Add([]byte(doc), "new", []byte(`{"x":1}`)); err != nil || string(got) != want {
+			t.Errorf("%q: %q, %v", doc, got, err)
+		}
+	}
+	for _, doc := range []string{`{"new": 1}`, `{}`, `[1]`, `{"a":1`} {
+		if got, err := Add([]byte(doc), "new", []byte(`1`)); err == nil {
+			t.Errorf("%q: %q", doc, got)
+		}
+	}
+}

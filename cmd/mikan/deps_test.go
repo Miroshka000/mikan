@@ -15,7 +15,7 @@ func TestDepsLinkNoCore(t *testing.T) {
 // The bot of 3.x is an addon and knows of the panel only what the addon API answers. depguard
 // (.golangci.yml) says so of a new import, this of one that comes in through another package.
 func TestBotLinksNoPanel(t *testing.T) {
-	linksNone(t, "the panel", "mikan/internal/panel", "mikan/internal/telegrambot")
+	linksNone(t, "the panel", "mikan/internal/panel", "mikan/cmd/mikan-telegram", "mikan/internal/telegrambot")
 }
 
 // linksNone fails when one of roots links the package banned or one below it. A failure names the

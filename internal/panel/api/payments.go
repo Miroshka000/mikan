@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
@@ -116,13 +117,15 @@ type listPaymentsInput struct {
 	Provider string `query:"provider" pattern:"^(stars|balance|addon:[a-z0-9][a-z0-9-]{0,31})?$"`
 	UserID   int64  `query:"user_id" minimum:"0"`
 	Before   int64  `query:"before" minimum:"0" doc:"id последнего платежа предыдущей страницы"`
-	Limit    int64  `query:"limit" minimum:"1" maximum:"200" default:"50"`
+	Limit    int64  `query:"limit" minimum:"1" maximum:"500" default:"50"`
+	Cursor   string `query:"cursor" maxLength:"200" doc:"Только аддонам: next_cursor прошлой страницы"`
 }
 
 type paymentsOutput struct {
 	Body struct {
-		Items  []PaymentView  `json:"items"`
-		Totals []PaymentTotal `json:"totals" doc:"Применённые платежи за 30 дней"`
+		Items      []PaymentView  `json:"items"`
+		NextCursor *string        `json:"next_cursor,omitempty" doc:"cursor следующей страницы, только аддонам; нет поля — страница последняя"`
+		Totals     []PaymentTotal `json:"totals" doc:"Применённые платежи за 30 дней; аддону — только при охвате all, иначе пусто"`
 	}
 }
 
@@ -387,19 +390,31 @@ func (h *handlers) viewPayment(ctx context.Context, p db.Payment) PaymentView {
 	return v
 }
 
-func (h *handlers) listPayments(ctx context.Context, in *listPaymentsInput) (*paymentsOutput, error) {
+// paymentsPage reads the page: every payment for the admin, for an addon those its grant opens.
+func (h *handlers) paymentsPage(ctx context.Context, in *listPaymentsInput) (paymentsPage, error) {
+	if opens, ok := v3auth.ListFilterOf(ctx); ok {
+		return h.openPayments(ctx, in, opens)
+	}
+	if err := adminPage(in.Cursor); err != nil {
+		return paymentsPage{}, err
+	}
 	before := in.Before
 	if before == 0 {
 		before = 1 << 62
 	}
 	rows, err := h.d.Store.Q.ListPayments(ctx, db.ListPaymentsParams{BeforeID: before, Status: in.Status, Provider: in.Provider, UserID: in.UserID, Lim: in.Limit})
+	return paymentsPage{rows: rows}, err
+}
+
+func (h *handlers) listPayments(ctx context.Context, in *listPaymentsInput) (*paymentsOutput, error) {
+	page, err := h.paymentsPage(ctx, in)
 	if err != nil {
 		return nil, err
 	}
 	out := &paymentsOutput{}
-	out.Body.Items = make([]PaymentView, 0, len(rows))
-	tgIDs := make([]int64, 0, len(rows))
-	for _, r := range rows {
+	out.Body.Items, out.Body.NextCursor = make([]PaymentView, 0, len(page.rows)), page.next
+	tgIDs := make([]int64, 0, len(page.rows))
+	for _, r := range page.rows {
 		v := paymentView(r.Payment)
 		v.UserName, v.TgUsername = r.UserName, r.TgUsername
 		out.Body.Items = append(out.Body.Items, v)
@@ -412,11 +427,14 @@ func (h *handlers) listPayments(ctx context.Context, in *listPaymentsInput) (*pa
 	for i, v := range out.Body.Items {
 		out.Body.Items[i].Account = accounts[v.TgID]
 	}
+	out.Body.Totals = []PaymentTotal{}
+	if !seesWholeList(ctx) {
+		return out, nil
+	}
 	totals, err := h.d.Store.Q.PaymentTotals(ctx, sql.NullInt64{Int64: h.d.Now().Add(-30 * 24 * time.Hour).Unix(), Valid: true})
 	if err != nil {
 		return nil, err
 	}
-	out.Body.Totals = make([]PaymentTotal, 0, len(totals))
 	for _, t := range totals {
 		out.Body.Totals = append(out.Body.Totals, PaymentTotal{Currency: t.Currency, Count: t.N, Total: t.Total})
 	}

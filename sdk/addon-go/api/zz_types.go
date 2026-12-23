@@ -1690,8 +1690,9 @@ type PaymentView struct {
 }
 
 type PaymentsOutputBody struct {
-	Items  []PaymentView  `json:"items"`
-	Totals []PaymentTotal `json:"totals"`
+	Items      []PaymentView  `json:"items"`
+	NextCursor *string        `json:"next_cursor,omitzero"`
+	Totals     []PaymentTotal `json:"totals"`
 }
 
 type PlatformEdit struct {
@@ -1810,8 +1811,9 @@ type PromoCodeView struct {
 }
 
 type PromoListOutputBody struct {
-	Items []PromoCodeView `json:"items"`
-	Total int64           `json:"total"`
+	Items      []PromoCodeView `json:"items"`
+	NextCursor *string         `json:"next_cursor,omitzero"`
+	Total      int64           `json:"total"`
 }
 
 type PromoRedemptionView struct {
@@ -1833,8 +1835,9 @@ type PromoRedemptionView struct {
 }
 
 type PromoRedemptionsOutputBody struct {
-	Items []PromoRedemptionView `json:"items"`
-	Total int64                 `json:"total"`
+	Items      []PromoRedemptionView `json:"items"`
+	NextCursor *string               `json:"next_cursor,omitzero"`
+	Total      int64                 `json:"total"`
 }
 
 type PromoStatsView struct {
@@ -2741,8 +2744,9 @@ type TopupView struct {
 }
 
 type TopupsOutputBody struct {
-	Items   []TopupView `json:"items"`
-	Pending int64       `json:"pending"`
+	Items      []TopupView `json:"items"`
+	NextCursor *string     `json:"next_cursor,omitzero"`
+	Pending    int64       `json:"pending"`
 }
 
 type TorrentHitView struct {

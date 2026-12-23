@@ -80,8 +80,7 @@ func (w *walker) take(h *tar.Header) error {
 	}
 	path, ok := cleanPath(h.Name, dir)
 	if !ok {
-		return entryRefusal(h.Name, fmt.Sprintf("the path breaks the rules of names: the pattern %s (spec/addons/points.yaml, ui.pages), no segment %s, none that starts with %s, at most %d bytes",
-			namePattern, strings.Join(segmentsDenied, " or "), strings.Join(segmentPrefixesDenied, " or "), PathMax))
+		return nameRefusal(h.Name)
 	}
 	if err := w.claim(h.Name, path, dir); err != nil {
 		return err
@@ -147,14 +146,14 @@ func (w *walker) checkHeaders(h *tar.Header) error {
 // the header claims before a byte of it is read, then its data, counted as they come.
 func (w *walker) readFile(h *tar.Header, path string) error {
 	if len(w.files) == FilesMax {
-		return &Error{Value: valueFiles, Reason: fmt.Sprintf("more than %d files", FilesMax)}
+		return filesRefusal()
 	}
 	contentType, ok := typeOf(path)
 	if !ok {
-		return entryRefusal(h.Name, "the extension is not one of the closed list of types (spec/addons/points.yaml, ui.pages)")
+		return typeRefusal(h.Name)
 	}
 	if h.Size > UnpackedMax-w.size {
-		return &Error{Value: valueSize, Reason: fmt.Sprintf("the files hold more than %d bytes together", UnpackedMax)}
+		return sizeRefusal()
 	}
 	data := make([]byte, h.Size)
 	n, err := io.ReadFull(w.tr, data)

@@ -52,9 +52,14 @@ func openProject(dir string) (*project, error) {
 
 func (p *project) path(name string) string { return filepath.Join(p.dir, name) }
 
+// local says that the addon goes without a publisher and a signature (§2.5).
+func (p *project) local() bool {
+	return p.manifest.Publisher == nil || p.manifest.Publisher.NS == localNS
+}
+
 // publisher is the namespace and the key the manifest names; a local addon has none.
 func (p *project) publisher() (ns string, key ed25519.PublicKey, err error) {
-	if p.manifest.Publisher == nil || p.manifest.Publisher.NS == localNS {
+	if p.local() {
 		return "", nil, fmt.Errorf("%s is a local addon: it is installed without a signature, and only <ns>/<name> of a publisher is signed", p.manifest.Ref)
 	}
 	key, err = addontrust.ParsePublisherKey(p.manifest.Publisher.Key)

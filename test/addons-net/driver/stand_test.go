@@ -2,8 +2,8 @@
 
 // Package driver holds the checks of the addons' network (§16.12): real containers on the real
 // bridge, under the real nftables of this server. stand.sh makes the server ready and says where
-// everything is; the driver plays the panel, which does not run here, installs the probe as
-// addons and looks from inside of them at all that must be closed.
+// everything is; the driver plays the panel, or asks the one that runs here (run.sh --panel),
+// installs the probe as addons and looks from inside of them at all that must be closed.
 //
 // A check that something does not get through is worth as much as its control: the same attempt
 // from a place that nothing holds, which must pass. So the targets here are real: a listener on
@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"mikan/internal/panel/addons/v3host"
+	"mikan/test/addons-net/panelapi"
 )
 
 // The installations of the stand. Each is the probe, which listens on report.ListenAddr.
@@ -57,6 +58,8 @@ type site struct {
 	lacks  []string
 	bridge v3host.Bridge
 	subnet netip.Prefix
+	// panel is the one that runs on this server, nil where the driver plays it.
+	panel *panelapi.Site
 }
 
 // What a server may lack.
@@ -92,13 +95,17 @@ func setUp() (err error) {
 	if err = decoys.open(); err != nil {
 		return err
 	}
-	if registered, err = serveImages(); err != nil {
+	if registered, err = serveImages(here.panel != nil); err != nil {
 		return err
 	}
 	if err = startControls(registered); err != nil {
 		return err
 	}
-	ours = newDriverPanel(registered)
+	if here.panel == nil {
+		ours = newDriverPanel(registered)
+	} else if ours, err = newAdminPanel(*here.panel, registered); err != nil {
+		return err
+	}
 	return ours.install(installed()...)
 }
 
@@ -141,6 +148,9 @@ func readSite() (site, error) {
 			return site{}, fmt.Errorf("NETSTAND_SLACK is %q", text)
 		}
 		s.slack = time.Duration(times)
+	}
+	if panel, there := panelapi.FromEnv(); there {
+		s.panel = &panel
 	}
 	if len(missing) > 0 {
 		return site{}, fmt.Errorf("run it by run.sh: %s", strings.Join(missing, ", "))
