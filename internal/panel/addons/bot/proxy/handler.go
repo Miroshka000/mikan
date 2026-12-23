@@ -103,7 +103,10 @@ type answer struct {
 // ServeHTTP implements http.Handler. The path holds the token: nothing of it is told or logged. What the
 // call asks of the database, the look at its token too, goes by the connections of the addons.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	r = r.WithContext(store.ForAddon(r.Context()))
+	h.serveHTTP(w, r.WithContext(store.ForAddon(r.Context())))
+}
+
+func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	conn := http.NewResponseController(w)
 	_ = conn.SetWriteDeadline(time.Time{}) // a recorder of a test has no deadlines
 	if rest, ok := strings.CutPrefix(r.URL.Path, FilePrefix); ok {
@@ -178,7 +181,7 @@ func (h *Handler) serve(ctx context.Context, conn *http.ResponseController, r *h
 	face := faceOf(call)
 	var out *Outgoing
 	if err := h.workingApart(ctx, p.IID, func(at *place) (err error) {
-		if err = h.allowed(ctx, p, call); err != nil {
+		if err := h.allowed(ctx, p, call); err != nil {
 			return err
 		}
 		h.withCore(call)

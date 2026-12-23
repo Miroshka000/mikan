@@ -142,8 +142,8 @@ jobs:
         env:
           CGO_ENABLED: "1"
         run: |
-          packages=$(git grep -lE "^func ${BOT_TESTS#^}" -- '*_test.go' ':!sdk/' | xargs -n1 dirname | sort -u | sed 's|^|./|')
-          go test -race -timeout 30m -run "$BOT_TESTS" $packages
+          git grep -lE "^func ${BOT_TESTS#^}" -- '*_test.go' ':!sdk/' | xargs -n1 dirname | sort -u | sed 's|^|./|' |
+            xargs go test -race -timeout 30m -run "$BOT_TESTS"
       # The addon SDK is a module of its own (the panel takes it through replace in go.mod),
       # so ./... above stops at its go.mod: addonauth's decisions are tested from its folder.
       - name: go, sdk/addon-go

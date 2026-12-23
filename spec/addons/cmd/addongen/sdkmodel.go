@@ -193,14 +193,7 @@ func buildSDKModel(c *addonspec.Contract, doc []byte, released fs.FS) (*sdkModel
 				continue
 			}
 			out := sdkOperation{addonAuthOperation: mark, Since: since[op.ID],
-				Event: slices.Contains(c.Scopes.Scopes.Items[mark.Scope].Objects.Allowed, "event")}
-			if mark.Object != nil {
-				for _, field := range slices.Sorted(maps.Keys(mark.BodyScopes)) {
-					if len(c.Scopes.Scopes.Items[mark.BodyScopes[field]].Objects.Allowed) == 0 {
-						out.Quiet = append(out.Quiet, field)
-					}
-				}
-			}
+				Event: slices.Contains(c.Scopes.Scopes.Items[mark.Scope].Objects.Allowed, "event"), Quiet: quietFields(c, mark)}
 			if err := types.operation(&out, op); err != nil {
 				return nil, fmt.Errorf("%s: %w", op.ID, err)
 			}
@@ -215,6 +208,20 @@ func buildSDKModel(c *addonspec.Contract, doc []byte, released fs.FS) (*sdkModel
 		m.Types = append(m.Types, types.found[name])
 	}
 	return m, nil
+}
+
+// quietFields are the sdkOperation.Quiet of the operation of mark.
+func quietFields(c *addonspec.Contract, mark addonAuthOperation) []string {
+	if mark.Object == nil {
+		return nil
+	}
+	var out []string
+	for _, field := range slices.Sorted(maps.Keys(mark.BodyScopes)) {
+		if len(c.Scopes.Scopes.Items[mark.BodyScopes[field]].Objects.Allowed) == 0 {
+			out = append(out, field)
+		}
+	}
+	return out
 }
 
 // sdkClasses are the classes of the document's schemas, as addonapi.Rules has them.

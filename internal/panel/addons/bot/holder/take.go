@@ -246,23 +246,9 @@ func (h *Holder) Undo(ctx context.Context, q *db.Queries, grants *v3store.Grants
 	if err := forget(ctx, set); err != nil {
 		return err
 	}
-	to, former := e.Slot, e.Former
-	if e.Lost != nil {
-		returned, err := grants.ReturnHolder(ctx, q, e.Lost, by)
-		if err != nil {
-			return err
-		}
-		if !returned && to == e.Lost.IID {
-			to = ""
-		}
-		if !returned && e.Lost.Tier == addonauth.TierOfficial {
-			former.Official = &OfficialRights{IID: e.Lost.IID, Rights: e.Lost.Rights}
-		}
-		if returned {
-			if err := h.revive(ctx, q, grants, e.Lost, by); err != nil {
-				return err
-			}
-		}
+	to, former, err := h.giveBack(ctx, q, grants, e, by)
+	if err != nil {
+		return err
 	}
 	if err := v3store.DropBotUse(ctx, q, iid); err != nil {
 		return err
@@ -279,6 +265,29 @@ func (h *Holder) Undo(ctx context.Context, q *db.Queries, grants *v3store.Grants
 		return err
 	}
 	return h.stoppedSince(ctx, q, grants, to, by)
+}
+
+// giveBack returns the rights the bot was taken with to whoever lost them by e, and tells who the bot
+// goes to, "" for nobody, and what is kept of the former holders.
+func (h *Holder) giveBack(ctx context.Context, q *db.Queries, grants *v3store.Grants, e *Eviction, by int64) (to string, former Former, err error) {
+	to, former = e.Slot, e.Former
+	if e.Lost == nil {
+		return to, former, nil
+	}
+	returned, err := grants.ReturnHolder(ctx, q, e.Lost, by)
+	if err != nil {
+		return "", Former{}, err
+	}
+	if returned {
+		return to, former, h.revive(ctx, q, grants, e.Lost, by)
+	}
+	if to == e.Lost.IID {
+		to = ""
+	}
+	if e.Lost.Tier == addonauth.TierOfficial {
+		former.Official = &OfficialRights{IID: e.Lost.IID, Rights: e.Lost.Rights}
+	}
+	return to, former, nil
 }
 
 // stoppedSince has iid, which has the bot again by Undo, give it up when the admin has stopped it meanwhile:

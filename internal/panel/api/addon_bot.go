@@ -194,7 +194,7 @@ func (h *handlers) addonAnswers(ctx huma.Context, p v3auth.Principal, body []byt
 	}
 	var in addonSubscriptionLinkInput
 	if json.Unmarshal(body, &in.Body) != nil {
-		return false, nil // the schema refuses it
+		return false, nil //nolint:nilerr // the schema refuses it
 	}
 	itx, err := h.d.AddonGate.Tokens.Interaction(ctx.Context(), p, addonInteractionToken(ctx))
 	var refused *v3auth.Problem

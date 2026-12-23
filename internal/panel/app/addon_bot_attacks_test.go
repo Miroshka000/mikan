@@ -262,10 +262,13 @@ func (h *holderBot) losesTelegram(person telegram.Person, keeps func(what, raw s
 	h.w.must(json.Unmarshal(answer.Result, &file))
 
 	cut := func(telegram.Call) (any, *telegram.Refusal) { panic(http.ErrAbortHandler) }
-	for _, method := range []string{"sendMessage", "getChat", telegram.Download} {
-		h.w.tg.Answer(method, cut)
-		defer h.w.tg.Answer(method, nil)
+	answerBy := func(answer func(telegram.Call) (any, *telegram.Refusal)) {
+		for _, method := range []string{"sendMessage", "getChat", telegram.Download} {
+			h.w.tg.Answer(method, answer)
+		}
 	}
+	answerBy(cut)
+	defer answerBy(nil)
 	told := map[string]string{}
 	for method, params := range map[string]map[string]any{"sendMessage": sayText(person.ID, "x"), "getChat": {"chat_id": person.ID}} {
 		_, raw := h.post("/bot"+h.botToken+"/"+method, "", params)
