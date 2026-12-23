@@ -49,16 +49,30 @@ func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 }
 
 // addonHandshake lets a handshake through to its handler, which checks the bootstrap and counts the
-// session; from an address the host knows nobody at the bootstrap is none. A stopped installation
-// goes on: the handshake is what tells it why (§15).
+// session; from an address the host knows nobody at the bootstrap is none. It is counted among the
+// calls (rate: protocol) before its body is read: the handler refuses only what huma has decoded. A
+// stopped installation goes on: the handshake is what tells it why (§15).
 func (h *handlers) addonHandshake(ctx huma.Context, next func(huma.Context), addr netip.Addr) {
-	if _, known := h.d.AddonGate.peer(addr); !known {
+	gate := h.d.AddonGate
+	from, known := gate.peer(addr)
+	if !known {
 		h.addonRefuse(ctx, v3auth.NewProblem(addonauth.CodeBootstrapInvalid, addonLang(ctx)), 0)
 		return
 	}
-	if read, ok := h.addonBodyRead(ctx); ok {
-		next(read)
+	if limit, wait := gate.count(from, false, h.d.Now()); limit != "" {
+		h.addonRefuse(ctx, v3auth.RateLimitedProblem(limit, addonLang(ctx)), wait)
+		return
 	}
+	if !hasTokenForm(strings.TrimPrefix(ctx.Header("Authorization"), v3auth.BootstrapScheme), v3auth.BootstrapPrefix) {
+		h.addonRefuse(ctx, v3auth.NewProblem(addonauth.CodeBootstrapInvalid, addonLang(ctx)), 0)
+		return
+	}
+	h.addonBodyThen(ctx, next, from.IID)
+}
+
+// hasTokenForm: token is prefix and as many characters as a credential of the panel's has.
+func hasTokenForm(token, prefix string) bool {
+	return strings.HasPrefix(token, prefix) && len(token) == len(prefix)+v3auth.TokenChars
 }
 
 // addonPrincipal is the installation cred is of, which came from from; false: the request is answered.
@@ -111,7 +125,7 @@ func addonCredential(ctx huma.Context) (string, addonauth.Code) {
 	switch {
 	case bearer && (strings.HasPrefix(token, apiKeyPrefix) || strings.HasPrefix(token, support.TokenPrefix)):
 		return "", addonauth.CodeAdminCredentialRefused
-	case bearer && strings.HasPrefix(token, v3auth.AccessPrefix) && len(token) == len(v3auth.AccessPrefix)+v3auth.TokenChars:
+	case bearer && hasTokenForm(token, v3auth.AccessPrefix):
 		return token, ""
 	default:
 		return "", addonauth.CodeUnauthorized

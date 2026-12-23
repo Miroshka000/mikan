@@ -1,8 +1,6 @@
 package api
 
 import (
-	"bytes"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -62,35 +60,8 @@ func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth
 		h.addonIdempotent(ctx, next, p, mark)
 		return
 	}
-	if read, ok := h.addonBodyRead(ctx); ok {
-		next(read)
-	}
+	h.addonBodyThen(ctx, next, p.IID)
 }
-
-// addonBodyRead is ctx with its body read when huma decodes the operation's body (it sets
-// MaxBodyBytes then): one byte past the operation's limit is 413 body_too_large, as for a
-// mutation with a key (addonIdempotent), rather than huma's refusal, which carries no code of
-// errors.yaml. An operation that reads its body itself, to a limit and a refusal of its own
-// (put-addon-kv), goes as it is. false: the request is answered.
-func (h *handlers) addonBodyRead(ctx huma.Context) (huma.Context, bool) {
-	limit := ctx.Operation().MaxBodyBytes
-	if limit <= 0 {
-		return ctx, true
-	}
-	body, ok := h.readAddonBody(ctx, limit)
-	if !ok {
-		return nil, false
-	}
-	return &bufferedBody{humaContext: ctx, body: bytes.NewReader(body)}, true
-}
-
-// bufferedBody is a request whose body the middleware has read already.
-type bufferedBody struct {
-	humaContext
-	body io.Reader
-}
-
-func (r *bufferedBody) BodyReader() io.Reader { return r.body }
 
 // upfrontRefusal is the refusal no lookup can change, nil when there is none: an operation
 // never open to an addon or not marked at all, or an Idempotency-Key the panel cannot keep.

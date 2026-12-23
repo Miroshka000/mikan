@@ -39,7 +39,7 @@ func (h *handlers) registerAddonStatus() {
 		Summary: "Сообщить админу о состоянии аддона",
 		Description: "Только на слушателе аддонов. Админ видит отчёт на карточке аддона, пока не придёт следующий или не начнётся новая эпоха. " +
 			"Не чаще раза в 10 секунд, иначе 429 `rate_limited` со значением `status_reports`. Поле сверх пределов справочника очереди — 422 `problems_invalid` с указателем на него.",
-		Tags: []string{"addon"}, Security: []map[string][]string{{}}, DefaultStatus: http.StatusNoContent}, h.reportAddonStatus)
+		Tags: []string{"addon"}, Security: []map[string][]string{{}}, MaxBodyBytes: addonSmallBody, DefaultStatus: http.StatusNoContent}, h.reportAddonStatus)
 }
 
 func (h *handlers) reportAddonStatus(ctx context.Context, in *addonStatusInput) (*struct{}, error) {

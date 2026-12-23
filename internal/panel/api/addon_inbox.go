@@ -93,16 +93,18 @@ type addonAckOutput struct {
 func (h *handlers) registerAddonInbox() {
 	op := func(id, path, summary, description string, status int) huma.Operation {
 		return huma.Operation{OperationID: id, Method: http.MethodPost, Path: addonInboxPath + path, Summary: summary,
-			Description: "Только на слушателе аддонов. " + description, Tags: []string{"addon"}, Security: []map[string][]string{{}}, DefaultStatus: status}
+			Description: "Только на слушателе аддонов. " + description, Tags: []string{"addon"}, Security: []map[string][]string{{}}, DefaultStatus: status, MaxBodyBytes: addonSmallBody}
 	}
 	huma.Register(h.api, op("poll-addon-inbox", "/poll", "Взять элементы из очереди",
 		"Длинный опрос: ответ приходит с первым элементом, а без элементов — через `wait_ms` пустым списком. Ожидающих опросов у установки не больше 8, "+
 			"девятый получает 429 `rate_limited` со значением `pending_polls`. Приостановка, остановка и удаление установки заканчивают её опросы отказом.",
 		http.StatusOK), h.pollAddonInbox)
-	huma.Register(h.api, op("answer-addon-inbox", "/{lease}", "Ответить на элемент",
+	answer := op("answer-addon-inbox", "/{lease}", "Ответить на элемент",
 		"Аренда неизвестная, чужая или истёкшая — 404 `lease_unknown`: ответ не дошёл. Проблемы, код или сообщение сверх пределов справочника очереди — "+
 			"422 `problems_invalid` с указателем на поле: аренда жива до дедлайна, исправленный ответ можно отправить снова.",
-		http.StatusNoContent), h.answerAddonInbox)
+		http.StatusNoContent)
+	answer.MaxBodyBytes = addonBodyMax // a result is whatever the addon has to say
+	huma.Register(h.api, answer, h.answerAddonInbox)
 	huma.Register(h.api, op("extend-addon-inbox", "/{lease}/extend", "Продлить аренду элемента",
 		"Продлеваются аренды полосы `events` и элемента `lifecycle.migrate`, остальные — 409 `lease_not_extendable`. Аренды нет — 404 `lease_unknown`.",
 		http.StatusOK), h.extendAddonInbox)

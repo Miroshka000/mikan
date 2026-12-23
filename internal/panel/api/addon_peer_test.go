@@ -185,11 +185,10 @@ func TestAddonLocalRateIsEachInstallations(t *testing.T) {
 	expect(t, "past its own rate", w.get(peerLocal, token), http.StatusTooManyRequests, "rate_limited")
 }
 
-// A handshake is refused with no read of the database when its address is nobody's, its bootstrap is
-// none of the host's or another address's, or the sessions of the minute are spent. One of a stopped
-// installation goes on to its grant, which says why it does not run (§15).
-func TestAddonHandshakeIsCountedBeforeTheDatabase(t *testing.T) {
-	w := newPeerWorld(t)
+// handshakes is the addon listener of the whole API over w's gate, as a peer reaches it: the handler of
+// the handshake is the real one.
+func (w *peerWorld) handshakes(t *testing.T) func(peer string) http.Handler {
+	t.Helper()
 	st, err := storetest.Open(context.Background(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -200,11 +199,22 @@ func TestAddonHandshakeIsCountedBeforeTheDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	knock := func(peer, iid string) addonAnswer {
-		return call(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+	return func(peer string) http.Handler {
+		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 			r.RemoteAddr = peer
 			api.ServeHTTP(rw, r.WithContext(v3auth.WithAddonListener(r.Context())))
-		}), http.MethodPost, sessionPath, sessionBody, "Authorization", v3auth.BootstrapScheme+peerBootstrap(iid))
+		})
+	}
+}
+
+// A handshake is refused with no read of the database when its address is nobody's, its bootstrap is
+// none of the host's or another address's, or the sessions of the minute are spent. One of a stopped
+// installation goes on to its grant, which says why it does not run (§15).
+func TestAddonHandshakeIsCountedBeforeTheDatabase(t *testing.T) {
+	w := newPeerWorld(t)
+	api := w.handshakes(t)
+	knock := func(peer, iid string) addonAnswer {
+		return call(api(peer), http.MethodPost, sessionPath, sessionBody, "Authorization", v3auth.BootstrapScheme+peerBootstrap(iid))
 	}
 	for _, tc := range []struct{ name, peer, iid string }{
 		{"an address of nobody's", peerNobody, "runs"},

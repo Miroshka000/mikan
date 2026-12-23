@@ -22,9 +22,6 @@ import (
 	"mikan/internal/panel/store/db"
 )
 
-// addonBodyMax bounds what an addon sends in one request (§6.5).
-const addonBodyMax = 1 << 20
-
 // keptAnswerMax bounds an answer kept for a key: a larger one is not kept, and a retry
 // runs the action again.
 const keptAnswerMax = 1 << 20
@@ -49,10 +46,11 @@ func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p 
 		h.addonRefuse(ctx, decisionProblem(addonauth.Decision{Code: addonauth.CodeScopeDenied, Status: http.StatusForbidden, Value: mark.Scope}, addonLang(ctx)), 0)
 		return
 	}
-	body, ok := h.readAddonBody(ctx, addonBodyMax)
+	body, ok := h.readAddonBody(ctx, p.IID, addonBodyMax)
 	if !ok {
 		return
 	}
+	defer body.done()
 	key := ctx.Header(idempotencyHeader)
 	gate := h.d.AddonGate
 	if !gate.claim(p.IID, key) {
@@ -60,36 +58,19 @@ func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p 
 		return
 	}
 	defer gate.release(p.IID, key)
-	sum := sha256.Sum256(body)
+	sum := sha256.Sum256(body.raw)
 	call := keyedCall{iid: p.IID, key: key, sha: hex.EncodeToString(sum[:])}
 	spent, done := h.addonBeforeAction(ctx, p, mark.Scope, call)
 	if done {
 		return
 	}
 	outside := new(atomic.Bool)
-	rec := &answerRecorder{humaContext: huma.WithValue(ctx, keyOutsideWork, outside), body: bytes.NewReader(body)}
-	next(rec)
+	rec := &answerRecorder{humaContext: huma.WithValue(ctx, keyOutsideWork, outside)}
+	next(body.to(rec))
 	h.addonKeep(ctx, call, rec)
 	if !outside.Load() {
 		h.addonRefundRefusal(ctx, rec.Status(), spent)
 	}
-}
-
-// readAddonBody reads the body of an addon's request, no more than limit: one byte past it is
-// answered 413 body_too_large, a body that could not be read 400. false: the request is
-// answered.
-func (h *handlers) readAddonBody(ctx huma.Context, limit int64) ([]byte, bool) {
-	body, err := io.ReadAll(io.LimitReader(ctx.BodyReader(), limit+1))
-	switch {
-	case err != nil:
-		h.d.Log.Debug("addon body not read", "op", ctx.Operation().OperationID, "err", err)
-		_ = huma.WriteErr(h.api, ctx, http.StatusBadRequest, "the body could not be read")
-		return nil, false
-	case int64(len(body)) > limit:
-		_ = huma.WriteErr(h.api, ctx, http.StatusRequestEntityTooLarge, "body_too_large")
-		return nil, false
-	}
-	return body, true
 }
 
 // markOutsideWork says that the call's work went outside the panel (a probe of a node, a
@@ -236,17 +217,13 @@ func (h *handlers) addonKeep(ctx huma.Context, call keyedCall, rec *answerRecord
 	}
 }
 
-// answerRecorder gives the handler the body read for the key's hash and copies what it
-// answers, for the key.
+// answerRecorder copies what the handler answers, for the key.
 type answerRecorder struct {
 	humaContext
-	body     io.Reader
 	status   int
 	answer   bytes.Buffer
 	overflow bool
 }
-
-func (r *answerRecorder) BodyReader() io.Reader { return r.body }
 
 func (r *answerRecorder) SetStatus(code int) {
 	r.status = code

@@ -50,6 +50,9 @@ type AddonGate struct {
 	// uploads are the bundles read now (put-addon-ui-bundle).
 	uploads uploadSlots
 
+	// bodies are the turns of the large bodies huma decodes (readAddonBody).
+	bodies bodySlots
+
 	// inFlight are the (installation, key) pairs whose action runs now: a second request with
 	// the same key answers idempotency_in_progress rather than running the action twice. The
 	// panel is one process, as the rate counters of §4.6 are.

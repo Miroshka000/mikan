@@ -408,10 +408,38 @@ func withoutValues(errs []error) []error {
 	return out
 }
 
+// refusalErrorsMax is how many errors a refusal of huma's lists: it finds one in every element of a
+// list and every unknown field, as many as the request cares to send.
+const refusalErrorsMax = 20
+
+// briefErrors are the first of errs, a refusal of huma's, without the objects and lists of the
+// request: an unknown field quotes the whole object it is in, so a thousand of them would repeat it a
+// thousand times. The rest of errs is let go here, as huma keeps the list for the next request.
+func briefErrors(errs []error) []error {
+	if len(errs) > refusalErrorsMax {
+		clear(errs[refusalErrorsMax:])
+		errs = errs[:refusalErrorsMax:refusalErrorsMax]
+	}
+	out := make([]error, len(errs))
+	for i, err := range errs {
+		out[i] = err
+		var d *huma.ErrorDetail
+		if !errors.As(err, &d) {
+			continue
+		}
+		switch d.Value.(type) {
+		case map[string]any, []any:
+			out[i] = &huma.ErrorDetail{Location: d.Location, Message: d.Message}
+		}
+	}
+	return out
+}
+
 var hideInternalOnce sync.Once
 
 // hideInternal keeps the text of unexpected errors (SQL constraints, file paths) out of
-// responses: huma would put it into the 500 body. It is logged instead.
+// responses: huma would put it into the 500 body. It is logged instead. The refusals huma makes
+// itself it keeps short (briefErrors).
 func hideInternal(log *slog.Logger) {
 	hideInternalOnce.Do(func() {
 		base := huma.NewError
@@ -423,6 +451,7 @@ func hideInternal(log *slog.Logger) {
 			return base(status, msg, errs...)
 		}
 		huma.NewErrorWithContext = func(ctx huma.Context, status int, msg string, errs ...error) huma.StatusError {
+			errs = briefErrors(errs)
 			if hasSecretBody(ctx) {
 				errs = withoutValues(errs)
 			}

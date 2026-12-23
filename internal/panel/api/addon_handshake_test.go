@@ -193,7 +193,7 @@ func (w *v3World) handshake(epoch int, body string) addonAnswer {
 }
 
 // The body of the handshake comes from a foreign process: each field is held to its bounds, and a
-// body past a MiB is refused by the code of the contract before any credential is read.
+// body past the bound of the protocol is refused by the code of the contract before any credential is read.
 func TestAddonSessionBodyIsBounded(t *testing.T) {
 	w := newV3World(t)
 	long := func(n int) string { return `"` + strings.Repeat("x", n) + `"` }
@@ -230,7 +230,7 @@ func TestAddonSessionBodyIsBounded(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM addon_tokens`); n != 1 {
 		t.Errorf("%d tokens, want the one of the world", n)
 	}
-	expect(t, "a body past a MiB", w.handshake(1, `{"sdk": "go", "addon_api": ["3.0"], "pad": `+long(addonBodyMax)+`}`),
+	expect(t, "a body past 16 KiB", w.handshake(1, `{"sdk": "go", "addon_api": ["3.0"], "pad": `+long(addonSmallBody)+`}`),
 		http.StatusRequestEntityTooLarge, "body_too_large")
 	versions := `["` + strings.Repeat(strings.Repeat("9", 16)+`", "`, 63) + `3.0"]`
 	expect(t, "every field at its bound", w.handshake(1, `{"sdk": `+long(64)+`, "addon_api": `+versions+`, "ref": `+long(128)+`, "version": `+long(64)+
