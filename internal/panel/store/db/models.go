@@ -211,6 +211,13 @@ type AddonOrigin struct {
 	SourceID int64
 }
 
+type AddonPanelMediaSent struct {
+	ID        int64
+	ChatID    int64
+	UserID    int64
+	CreatedAt int64
+}
+
 type AddonPanelMedium struct {
 	UniqueID   string
 	FileSha256 string

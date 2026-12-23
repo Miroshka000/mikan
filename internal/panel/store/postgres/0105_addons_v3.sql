@@ -451,9 +451,22 @@ CREATE TABLE addon_panel_media (
 CREATE INDEX addon_panel_media_file ON addon_panel_media (file_sha256);
 CREATE INDEX addon_panel_media_user ON addon_panel_media (user_id);
 
+-- The same pictures on their way: a row is written before Telegram is asked and goes once the answer
+-- told the ids. One whose answer was lost stays: the picture may be in the chat, and nothing knows
+-- it by its ids.
+CREATE TABLE addon_panel_media_sent (
+  id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  chat_id    BIGINT NOT NULL,
+  user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX addon_panel_media_sent_chat ON addon_panel_media_sent (chat_id);
+CREATE INDEX addon_panel_media_sent_user ON addon_panel_media_sent (user_id);
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
+DROP TABLE IF EXISTS addon_panel_media_sent;
 DROP TABLE IF EXISTS addon_panel_media;
 DROP TABLE IF EXISTS addon_settings_v3;
 DROP TABLE IF EXISTS addon_grant_requests;

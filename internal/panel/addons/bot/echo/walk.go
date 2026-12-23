@@ -10,7 +10,8 @@ import (
 // walk goes over the strings of a document.
 type walk struct {
 	find  finder
-	media map[string]bool // unique ids of the pictures the panel sent
+	media map[string]bool   // unique ids of the pictures the panel sent
+	lost  map[int64][]int64 // when a picture went to a chat and no answer told its ids
 	// own are the messages, and the quotes of them, the bot itself sent: their texts went
 	// through tgtext.Defuse.
 	own map[*node]bool
@@ -25,9 +26,12 @@ func (w *walk) ask(n *node, c *candidates) {
 	case text:
 		f.spans(n.str)
 	case object:
+		if p, ok := pictureOf(n); ok {
+			c.chats[p.chat] = struct{}{}
+		}
 		for i, name := range n.names {
 			f.spans(name.str)
-			if name.str == fieldFileUnique && n.items[i].kind == text {
+			if name.str == fieldFileUnique && n.items[i].kind == text && possible(n.items[i].str) {
 				c.files[n.items[i].str] = struct{}{}
 			}
 		}
@@ -68,6 +72,11 @@ func (w *walk) value(n *node) {
 // object cleans an object, a message or any other.
 func (w *walk) object(n *node) {
 	own := w.own[n] || sentByBot(n)
+	if p, ok := pictureOf(n); ok && slices.ContainsFunc(w.lost[p.chat], p.couldBe) {
+		for _, field := range pictureFields {
+			withoutIDs(n.get(field))
+		}
+	}
 	reply := n.get(fieldReply)
 	if quote := n.get(fieldQuote); quote != nil {
 		w.own[quote] = sentByBot(reply)
@@ -86,15 +95,16 @@ func (w *walk) object(n *node) {
 	}
 	w.requote(n, reply, quoted)
 	if w.media[n.text(fieldFileUnique)] {
-		n.remove(func(name string) bool { return name == fieldFileID || name == fieldFileUnique })
-		n.add(fieldMedia, newText(mediaSubQR))
+		withoutIDs(n)
 	}
 }
 
 // sentByBot: message is of a bot, and a bot sees no messages of others.
-func sentByBot(message *node) bool {
-	isBot := message.get("from").get("is_bot")
-	return isBot != nil && string(isBot.raw) == "true"
+func sentByBot(message *node) bool { return isBot(message.get("from")) }
+
+func isBot(account *node) bool {
+	flag := account.get("is_bot")
+	return flag != nil && string(flag.raw) == "true"
 }
 
 // text cleans a string field of an object together with its entities.

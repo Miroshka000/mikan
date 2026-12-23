@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"mikan/internal/panel/addons/bot/rules"
 	"mikan/internal/panel/addons/credscan"
 )
 
@@ -36,7 +37,17 @@ const (
 const (
 	placeholderLink = "{{mikan:sub_link}}"
 	placeholderHapp = "{{mikan:happ_link}}"
+	placeholderApp  = "{{mikan:mini_app}}"
 	startCommand    = "/start"
+)
+
+const (
+	// SentenceEnd is the punctuation of the sentence an address is in, not of the address.
+	SentenceEnd = ".,;:!?"
+	// partEnds are the characters a part of an address's path ends at; the backslash is of JSON.
+	partEnds = `/?#&\`
+	// miniAppPath is the Mini App behind the path of the subscriptions (botpanel.Local.MiniAppURL).
+	miniAppPath = "/tg"
 )
 
 var (
@@ -128,15 +139,7 @@ func (f finder) inRun(run string, layers int, inBase64 bool) []span {
 			out = append(out, linkSpan(run, from, to))
 		}
 	}
-	for from, to := range segments(run) {
-		part := run[from:to]
-		if decoded, ok := credscan.PercentDecoded(part); ok {
-			part = decoded // 3x-ui's admin may have put a space into one
-		}
-		if f.judge.segment(run[:from], part) {
-			out = append(out, linkSpan(run, from, to))
-		}
-	}
+	out = append(out, f.inPath(run)...)
 	for from, to := range credscan.SignedTokens(run) {
 		if f.judge.signed(run[from:to]) {
 			out = append(out, linkSpan(run, from, to))
@@ -146,6 +149,27 @@ func (f finder) inRun(run string, layers int, inBase64 bool) []span {
 		return out
 	}
 	return append(out, f.encoded(run, layers, inBase64)...)
+}
+
+// inPath finds what the parts of an address's path give away in a run: the path of the panel's
+// subscriptions and the tokens of imported links.
+func (f finder) inPath(run string) []span {
+	var out []span
+	for from, to := range segments(run) {
+		part := run[from:to]
+		if decoded, ok := credscan.PercentDecoded(part); ok {
+			part = decoded // 3x-ui's admin may have put a space into one
+		}
+		if f.judge.path(part) {
+			if own, ok := ownSpan(run, from, to); ok {
+				out = append(out, own)
+			}
+		}
+		if f.judge.segment(run[:from], part) {
+			out = append(out, linkSpan(run, from, to))
+		}
+	}
+	return out
 }
 
 // encoded finds what a run holds escaped or in base64, by reading it decoded once more.
@@ -183,6 +207,21 @@ func linkSpan(run string, from, to int) span {
 	return span{start, end, with}
 }
 
+// ownSpan is the address around the path of the panel's subscriptions, whatever its host is: the
+// Mini App's, or any other with a path long enough to be a secret; behind a shorter one only
+// tokens are looked for.
+func ownSpan(run string, from, to int) (out span, ok bool) {
+	start, end := address(run, from, to)
+	if behind, ok := strings.CutPrefix(run[to:end], miniAppPath); ok && (behind == "" || strings.ContainsRune(partEnds, rune(behind[0]))) {
+		with := placeholderApp
+		if _, anchor, _ := strings.Cut(behind, "#"); rules.Placeholders["mini_app"].Anchor.MatchString(anchor) {
+			with = "{{mikan:mini_app#" + anchor + "}}"
+		}
+		return span{start, end, with}, true
+	}
+	return linkSpan(run, from, to), to-from >= credscan.MinSubPath
+}
+
 // address is the address a piece of a run is in: from its scheme, the first of the run as one
 // address may carry another, or without one from the start of the run, to the run's end. A piece
 // with nothing of an address before it stands alone.
@@ -199,7 +238,16 @@ func address(run string, from, to int) (start, end int) {
 // trimmed is the end of the run without the punctuation of the sentence it is in, not before
 // least.
 func trimmed(run string, least int) int {
-	return max(least, len(strings.TrimRight(run, ".,;:!?")))
+	return max(least, len(strings.TrimRight(run, SentenceEnd)))
+}
+
+// EndsValue: rest, what a text has right behind a value the panel puts in, does not go on with its
+// address: it is empty, or begins, past the punctuation of a sentence, with what is in no address.
+// A letter there makes another word of the token, and a value nobody named (Known) is known by its
+// words.
+func EndsValue(rest string) bool {
+	next, n := utf8.DecodeRuneInString(strings.TrimLeft(rest, SentenceEnd))
+	return n == 0 || !inAddress(next)
 }
 
 // linkCodes yields the words of a run that hold a code of the panel's, whatever is glued to it.
@@ -229,7 +277,8 @@ func codeSpan(s string, start, end, from, to int) span {
 }
 
 // words yields the words of a run a token could be: whole, without the "_" and "-" a markup may
-// have left around, and between them for the panel's own tokens, which have none.
+// have left around, and between them for the panel's own tokens, which have none. Behind a "/" also
+// the beginning of a longer one, as long as such a token: letters may be glued to its end.
 func words(run string) iter.Seq2[int, int] {
 	return func(yield func(from, to int) bool) {
 		fits := func(from, to int) bool { return to-from >= minToken && to-from <= maxToken }
@@ -242,8 +291,16 @@ func words(run string) iter.Seq2[int, int] {
 					return
 				}
 			}
+			if from > 0 && run[from-1] == '/' && glued(run[from:to]) && !yield(from, from+nativeToken) {
+				return
+			}
 		}
 	}
+}
+
+// glued: word begins with what could be the panel's own token and goes on with a letter or a digit.
+func glued(word string) bool {
+	return len(word) > nativeToken && strings.IndexFunc(word[:nativeToken+1], notAlnum) < 0
 }
 
 // marked yields the pieces of a word with "_" or "-" in it that a token could be: the word
@@ -275,7 +332,7 @@ func segments(run string) iter.Seq2[int, int] {
 			}
 			from := i + 1
 			var to int
-			if n := strings.IndexAny(run[from:], "/?#&\\"); n >= 0 {
+			if n := strings.IndexAny(run[from:], partEnds); n >= 0 {
 				to = from + n
 			} else {
 				to = trimmed(run, from)
