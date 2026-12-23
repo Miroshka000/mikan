@@ -3713,8 +3713,8 @@ const (
 
 // InactiveReasons say what each reason of the inactive list means, for the consent window.
 var InactiveReasons = map[string]Text{
-	"phase":       Text{Ru: "Панель знает этот вклад или область, но их фаза ещё не открыта: они заработают в следующих версиях панели, а включение потребует нового согласия", En: "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"},
-	"unsupported": Text{Ru: "Панель не знает этот вклад или область: в манифесте у них optional: true, поэтому установка идёт без них", En: "The panel does not know this contribution or scope: the manifest marks it optional: true, so the install goes on without it"},
+	"phase":       Text{Ru: "Эта версия панели их ещё не поддерживает. Они заработают в одной из следующих, и панель сначала спросит согласие", En: "This version of the panel does not support them yet. They start working in a later one, and the panel asks for consent first"},
+	"unsupported": Text{Ru: "Эта версия панели их не знает. Аддон работает и без них: автор отметил их как необязательные", En: "This version of the panel does not know them. The addon works without them: its author marked them as optional"},
 }
 
 // AddonAPI is the minor of the addon API this panel speaks (§14.1).

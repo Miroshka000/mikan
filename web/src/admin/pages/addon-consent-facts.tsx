@@ -130,12 +130,21 @@ export function ImageOrigin({ build }: { build: ConsentWindow["build"] }) {
   );
 }
 
-const CHANGES = ["added", "widened", "withheld", "narrowed", "removed"] as const;
+const CHANGES = ["replaced", "added", "widened", "withheld", "narrowed", "removed"] as const;
+
+/** The changes the admin's consent is asked for. */
+const ASKS: ReadonlySet<string> = new Set(["replaced", "added", "widened"]);
+
+/** The changes by what they do. A new key of the publisher asks for consent as what widens does, and widens nothing. */
+function changesOf(diff: ConsentWindow["diff"]) {
+  const isKey = (c: Schemas["ConsentChange"]) => c.axis === "publisher";
+  return { ...diff, replaced: diff.widened.filter(isKey), widened: diff.widened.filter((c) => !isKey(c)) };
+}
 
 /** What the version changes beside the one that works now. */
 export function Changes({ w }: { w: ConsentWindow }) {
   if (!w.installed_version) return null;
-  const { diff } = w;
+  const diff = changesOf(w.diff);
   const groups = CHANGES.filter((kind) => diff[kind].length > 0);
   return (
     <Section title={t("addonConsent.changes")}>
@@ -143,7 +152,7 @@ export function Changes({ w }: { w: ConsentWindow }) {
       {groups.length === 0 ? <p className="text-[var(--ink-500)]">{t("addonConsent.noChanges")}</p> : null}
       {groups.map((kind) => (
         <div key={kind} className="mb-3">
-          <p className={kind === "added" || kind === "widened" ? "mb-1 font-medium text-[var(--honey-600)]" : "mb-1 font-medium"}>{t(`addonConsent.diff.${kind}`)}</p>
+          <p className={ASKS.has(kind) ? "mb-1 font-medium text-[var(--honey-600)]" : "mb-1 font-medium"}>{t(`addonConsent.diff.${kind}`)}</p>
           <Lines items={diff[kind].map((c) => c.text)} />
         </div>
       ))}

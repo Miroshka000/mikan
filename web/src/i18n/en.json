@@ -6424,6 +6424,7 @@
     "noChanges": "The same permissions and access",
     "baseUnknown": "The panel no longer accepts the manifest of the previous version: all but the permissions is shown as new.",
     "diff": {
+      "replaced": "Replaced",
       "added": "Added",
       "widened": "Widened",
       "withheld": "The addon asks for it, you do not give it",

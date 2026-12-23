@@ -1241,7 +1241,7 @@ export const ADDON_SUSPEND_REASONS = ["admin", "emergency_stop", "revoked", "key
 export type AddonSuspendReason = (typeof ADDON_SUSPEND_REASONS)[number];
 
 /** What each reason of the inactive list means (§3.4). */
-export const ADDON_INACTIVE_REASON_TEXTS: Readonly<Record<AddonInactiveReason, AddonText>> = { phase: { ru: "Панель знает этот вклад или область, но их фаза ещё не открыта: они заработают в следующих версиях панели, а включение потребует нового согласия", en: "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent" }, unsupported: { ru: "Панель не знает этот вклад или область: в манифесте у них optional: true, поэтому установка идёт без них", en: "The panel does not know this contribution or scope: the manifest marks it optional: true, so the install goes on without it" } };
+export const ADDON_INACTIVE_REASON_TEXTS: Readonly<Record<AddonInactiveReason, AddonText>> = { phase: { ru: "Эта версия панели их ещё не поддерживает. Они заработают в одной из следующих, и панель сначала спросит согласие", en: "This version of the panel does not support them yet. They start working in a later one, and the panel asks for consent first" }, unsupported: { ru: "Эта версия панели их не знает. Аддон работает и без них: автор отметил их как необязательные", en: "This version of the panel does not know them. The addon works without them: its author marked them as optional" } };
 
 /** Extension points in the order of points.yaml (§8.0). */
 export const ADDON_POINTS = {
