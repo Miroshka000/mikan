@@ -3,7 +3,7 @@
 # for arm64 natively); only the small final stage runs under the target architecture.
 # Base images are pinned by digest next to their tag, so a rebuild takes the same bytes;
 # dependabot (.github/dependabot.yml) proposes the new digest when the tag moves.
-FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8 AS web
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS web
 WORKDIR /web
 RUN corepack enable
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --froze
 COPY web/ ./
 RUN pnpm build
 
-FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 # go.mod replaces the addon SDK with ./sdk/addon-go: go mod download reads its go.mod.
@@ -39,7 +39,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go run ./scripts/notices -platforms "$TARGETOS/$TARGETARCH" -cgo 0 -name mikan -o /licenses/THIRD-PARTY-NOTICES.txt \
       -exclude github.com/Miroshka000/mikan/sdk/addon-go ./cmd/mikan ./cmd/mikan-node ./cmd/mikan-sub ./cmd/mikan-egress
 
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 RUN apk add --no-cache ca-certificates tzdata libcap postgresql18-client && \
     addgroup -S -g 65532 mikan && adduser -S -D -H -u 65532 -G mikan mikan
 COPY --from=build /out/ /usr/local/bin/
