@@ -17,9 +17,13 @@ import (
 // addonListUnfiltered: the call reads or changes the objects of a scope at large (a list, an
 // order, stats) while the grant opens only some of them (own, contacts, segment). No handler
 // puts ObjectResolver.ListFilter into its SQL yet, so such a call is closed rather than shown
-// every object (§4.7). A create (POST without an object) names no object that exists.
+// every object (§4.7). A create (POST without an object) names no object that exists, and an
+// operation made for addons that lists none by the contract (get-bot-config) shows none.
 func addonListUnfiltered(op *huma.Operation, mark addonauth.Mark, p v3auth.Principal) bool {
 	if mark.Object != nil || mark.Interaction || mark.Scope == "" || op.Method == http.MethodPost {
+		return false
+	}
+	if mark.AddonOnly && mark.Lists == addonauth.ListsNone {
 		return false
 	}
 	if len(spec.Scopes[mark.Scope].Objects) == 0 {

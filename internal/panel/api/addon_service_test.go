@@ -15,7 +15,7 @@ const servicePath = "/api/v1/service"
 // bot uses while the admin set none; a support address Telegram would not open is none.
 func TestAddonReadsTheService(t *testing.T) {
 	w := newV3World(t)
-	w.grant(nil, nil)
+	w.grant(map[string]v3store.StoredPermission{}, nil)
 	expect(t, "without service:read", w.addon(http.MethodGet, servicePath, ""), http.StatusForbidden, "scope_denied")
 	w.grant(map[string]v3store.StoredPermission{"service:read": {}}, nil)
 	ctx, set := context.Background(), settings.New(w.st.Q)
