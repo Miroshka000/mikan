@@ -13,6 +13,7 @@ import (
 	"mikan/internal/egress"
 	"mikan/internal/panel/addons/credscan"
 	"mikan/internal/panel/addons/netfetch"
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/store/db"
 )
 
@@ -21,7 +22,7 @@ import (
 const (
 	ProblemControlCharacters = "control_characters" // a line break, say, in what goes into one line of a request
 	ProblemHostDenied        = "host_denied"        // an address of a host the secret may not go to
-	ProblemGuessable         = "guessable"          // a value the addon would find out by trying (netfetch.Secret.Weak)
+	ProblemGuessable         = "guessable"          // a value the addon would find out by trying (netfetch.Secret.Weak), or one that repeats itself
 )
 
 // Changes are the secrets an admin entered or cleared in the form of an installation and has not
@@ -76,10 +77,19 @@ func (c Changes) Problems(manifests []*manifest.Manifest, values map[string]any)
 	return problems
 }
 
+// DeclaredBy are the secrets of manifests by name, each as the first that declares it does.
+func DeclaredBy(manifests []*manifest.Manifest) map[string]manifest.Secret {
+	declared := map[string]manifest.Secret{}
+	for _, m := range slices.Backward(manifests) {
+		maps.Copy(declared, spec.UsableSecrets(m))
+	}
+	return declared
+}
+
 // Declaring is the first of manifests that declares the secret name, nil for none.
 func Declaring(manifests []*manifest.Manifest, name string) *manifest.Manifest {
 	for _, m := range manifests {
-		if _, ok := m.Secrets[name]; ok {
+		if _, ok := spec.UsableSecrets(m)[name]; ok {
 			return m
 		}
 	}
@@ -119,7 +129,7 @@ func problemOf(manifests []*manifest.Manifest, values map[string]any, name, valu
 		}
 	}
 	switch {
-	case byReferenceToHosts && secret.Weak():
+	case byReferenceToHosts && secret.Weak(), secret.Repeats():
 		return ProblemGuessable
 	case secret.Inject.Header != "" && !netfetch.HeaderFits(secret.Inject.Format, value):
 		return manifest.ProblemTooMany
@@ -176,24 +186,24 @@ func (s *Service) CanSave(c Changes) error {
 }
 
 // Save keeps the changes for iid in the caller's transaction q, by Put and Clear.
-func (s *Service) Save(ctx context.Context, q *db.Queries, iid string, c Changes, by int64) error {
-	if err := s.Put(ctx, q, iid, c.set, by); err != nil {
+func (s *Service) Save(ctx context.Context, q *db.Queries, iid string, c Changes, declared map[string]manifest.Secret, by int64) error {
+	if err := s.Put(ctx, q, iid, c.set, declared, by); err != nil {
 		return err
 	}
 	return s.Clear(ctx, q, iid, c.clear, by)
 }
 
-// SetWith are those of names that have a value to use for iid once the changes are saved, in their
-// order.
-func (s *Service) SetWith(ctx context.Context, iid string, names []string, c Changes) ([]string, error) {
-	if len(names) == 0 {
+// SetWith are the names of those of declared that have a value to use for iid once the changes are
+// saved, in order.
+func (s *Service) SetWith(ctx context.Context, iid string, declared map[string]manifest.Secret, c Changes) ([]string, error) {
+	if len(declared) == 0 {
 		return nil, nil
 	}
-	states, err := s.State(ctx, iid, names)
+	states, err := s.State(ctx, iid, declared)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(slices.Clone(names), func(name string) bool {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(declared)), func(name string) bool {
 		_, entered := c.set[name]
 		return !entered && (states[name].State != StateSet || slices.Contains(c.clear, name))
 	}), nil

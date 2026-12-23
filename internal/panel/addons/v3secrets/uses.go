@@ -9,6 +9,7 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/panel/addons/netfetch"
+	"mikan/internal/panel/addons/spec"
 )
 
 // Uses are the secrets as the addons use them: in a request of net/fetch, to check a signature, and
@@ -71,7 +72,7 @@ func (s userSecrets) Open(ctx context.Context, names []string) ([]netfetch.Secre
 	if err != nil {
 		return nil, err
 	}
-	ref, err := s.uses.secrets.ByReference(ctx, s.user.IID, s.user.Item, names)
+	ref, err := s.uses.secrets.ByReference(ctx, s.user.IID, s.user.Item, names, build.Manifest.Secrets)
 	if err != nil {
 		return nil, refusedUse(err)
 	}
@@ -99,21 +100,22 @@ func (u *Uses) Read(ctx context.Context, user User, name string) (string, error)
 	if build.Manifest.Secrets[name].Delivery != manifest.DeliveryValue {
 		return "", netfetch.RefOnly(name)
 	}
-	values, err := u.secrets.Values(ctx, user.IID, []string{name})
+	values, err := u.secrets.Values(ctx, user.IID, []string{name}, build.Manifest.Secrets)
 	if err != nil {
 		return "", refusedUse(err)
 	}
 	return values[0], nil
 }
 
-// declaring is the build of user, whose manifest declares names.
+// declaring is the build of user, whose manifest declares names (spec.UsableSecrets).
 func (u *Uses) declaring(ctx context.Context, user User, names ...string) (Build, error) {
 	build, err := u.builds.Build(ctx, user.IID, user.ManifestSHA256)
 	if err != nil {
 		return Build{}, fmt.Errorf("v3secrets: the build of %q: %w", user.IID, err)
 	}
+	usable := spec.UsableSecrets(build.Manifest)
 	for _, name := range names {
-		if _, ok := build.Manifest.Secrets[name]; !ok {
+		if _, ok := usable[name]; !ok {
 			return Build{}, netfetch.UnknownSecret(name)
 		}
 	}

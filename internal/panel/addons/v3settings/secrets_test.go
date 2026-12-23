@@ -19,6 +19,9 @@ const (
 	enteredToken = "a-value-to-look-for"
 )
 
+// declaredToken is token as tokenSecret has it.
+var declaredToken = map[string]manifest.Secret{"token": {Hosts: []manifest.Value{{Const: "api.acme.dev"}}, Inject: &manifest.Inject{Header: "X-Key", Format: "{}"}}}
+
 // withSecrets gives the build in force the form of fields and the secrets token and hook_key.
 func (w *world) withSecrets(fields string) {
 	w.t.Helper()
@@ -45,7 +48,7 @@ func TestSecretsAreSavedWithTheForm(t *testing.T) {
 	w := newWorld(t, daysField)
 	w.withSecrets(daysField)
 	byReference := func() string {
-		got, err := w.secrets.ByReference(t.Context(), iid, w.addon.last.ItemID, []string{"token"})
+		got, err := w.secrets.ByReference(t.Context(), iid, w.addon.last.ItemID, []string{"token"}, declaredToken)
 		if err != nil || text(t, got.Settings) != `{"days":9}` {
 			t.Errorf("by reference while the addon looks: %v, %v", got.Settings, err)
 			return ""
@@ -55,7 +58,7 @@ func TestSecretsAreSavedWithTheForm(t *testing.T) {
 	var seen string
 	w.addon.before = func() {
 		seen = byReference()
-		if _, err := w.secrets.Values(t.Context(), iid, []string{"token"}); err == nil {
+		if _, err := w.secrets.Values(t.Context(), iid, []string{"token"}, declaredToken); err == nil {
 			t.Error("the value itself is there before the save")
 		}
 	}
@@ -70,7 +73,7 @@ func TestSecretsAreSavedWithTheForm(t *testing.T) {
 	if w.secretRows() != 0 || w.count(`SELECT count(*) FROM audit_log`) != 0 || w.read().Saved.Rev != 0 {
 		t.Error("something is saved over the problems")
 	}
-	if _, err := w.secrets.ByReference(t.Context(), iid, w.addon.last.ItemID, []string{"token"}); err == nil {
+	if _, err := w.secrets.ByReference(t.Context(), iid, w.addon.last.ItemID, []string{"token"}, declaredToken); err == nil {
 		t.Error("the draft outlived the verdict")
 	}
 
@@ -86,7 +89,7 @@ func TestSecretsAreSavedWithTheForm(t *testing.T) {
 		if err != nil || saved.Verified != c.want {
 			t.Fatalf("%s: %+v, %v", c.want, saved, err)
 		}
-		if got, err := w.secrets.Values(t.Context(), iid, []string{"token"}); err != nil || got[0] != value {
+		if got, err := w.secrets.Values(t.Context(), iid, []string{"token"}, declaredToken); err != nil || got[0] != value {
 			t.Errorf("%s: kept %q, %v", c.want, got, err)
 		}
 	}

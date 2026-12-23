@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	stdhmac "crypto/hmac"
 	"crypto/sha256"
 	"crypto/x509"
@@ -55,13 +56,9 @@ func newFetchWorld(t *testing.T, host http.HandlerFunc) *fetchWorld {
 		t.Fatal(err)
 	}
 	w := &fetchWorld{v3World: newOwnerWorld(t), port: at.Port(), limit: fetchDayLimit}
-	m := toolManifest()
-	m["settings"] = json.RawMessage(`{"type": "object", "properties": {"days": {"type": "integer", "title": {"en": "Days"}}}}`)
-	m["egress"] = json.RawMessage(`[{"host": "` + fetchHost + `", "ports": [` + w.port + `]}]`)
-	m["secrets"] = json.RawMessage(`{"token": {"title": {"en": "Token"}, "hosts": ["` + fetchHost + `"], "inject": {"header": "X-Key", "format": "Key {}"}},
+	w.fetchManifest(`{"token": {"title": {"en": "Token"}, "hosts": ["` + fetchHost + `"], "inject": {"header": "X-Key", "format": "Key {}"}},
 		"unset": {"title": {"en": "Unset"}, "hosts": ["` + fetchHost + `"], "inject": {"header": "X-Key"}},
 		"socket": {"title": {"en": "Socket"}, "delivery": "value"}}`)
-	w.localManifest(m)
 	port, err := strconv.Atoi(w.port)
 	if err != nil {
 		t.Fatal(err)
@@ -86,6 +83,16 @@ func newFetchWorld(t *testing.T, host http.HandlerFunc) *fetchWorld {
 	w.outside.fetches = w.gate.NetFetch
 	expect(t, "the secrets", w.save(0, `{}`, `, "secrets": {"token": "`+secretValue+`", "socket": "`+socketValue+`"}`), http.StatusOK, "")
 	return w
+}
+
+// fetchManifest gives the addon a version with secrets.
+func (w *fetchWorld) fetchManifest(secrets string) {
+	w.t.Helper()
+	m := toolManifest()
+	m["settings"] = json.RawMessage(`{"type": "object", "properties": {"days": {"type": "integer", "title": {"en": "Days"}}}}`)
+	m["egress"] = json.RawMessage(`[{"host": "` + fetchHost + `", "ports": [` + w.port + `]}]`)
+	m["secrets"] = json.RawMessage(secrets)
+	w.localManifest(m)
 }
 
 // fetch is a request of the addon to a host of the server, with the members of more in the body.
@@ -227,6 +234,97 @@ func TestFetchTriesASecretBeforeItIsSaved(t *testing.T) {
 	expect(t, "after it", w.fetch(fetchHost, `, "secrets": ["token"]`), http.StatusOK, "")
 	if first, then := <-seen, <-seen; first != "Key "+typed || then != "Key "+secretValue {
 		t.Errorf("the host got %q, then %q", first, then)
+	}
+}
+
+// The addon gets the value of a secret once its line is in the journal and not before: of two requests
+// at a time the second does not outrun the line of the first, nor does the first one's going away take
+// the line back. When the line cannot be written neither the value nor a signature is given.
+func TestNoSecretBeforeItsLineOfTheJournal(t *testing.T) {
+	w := newFetchWorld(t, func(http.ResponseWriter, *http.Request) {})
+	lines := func() int64 { return w.count(`SELECT count(*) FROM audit_log WHERE action = 'addon.secret_read'`) }
+	w.exec(`ALTER TABLE audit_log RENAME TO audit_log_away`)
+	for _, got := range []addonAnswer{w.addon(http.MethodGet, secretsPath+"socket", ""),
+		w.addon(http.MethodPost, secretsPath+"socket/hmac", `{"data": "text", "alg": "hmac-sha256"}`)} {
+		if got.status != http.StatusInternalServerError || strings.Contains(got.body, socketValue) || strings.Contains(got.body, `"mac"`) {
+			t.Errorf("without a journal: %d %s", got.status, got.body)
+		}
+	}
+	w.exec(`ALTER TABLE audit_log_away RENAME TO audit_log`)
+
+	hold, err := w.st.DB.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback() }()
+	if _, err := hold.ExecContext(t.Context(), `LOCK TABLE audit_log IN EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	read := func(ctx context.Context) <-chan addonAnswer {
+		answer := make(chan addonAnswer, 1)
+		h := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			w.via(v3Peer, true).ServeHTTP(rw, r.WithContext(ctx))
+		})
+		go func() {
+			answer <- call(h, http.MethodGet, secretsPath+"socket", "", "Authorization", bearerAccess+w.token)
+		}()
+		return answer
+	}
+	ctx, giveUp := context.WithCancel(t.Context())
+	defer giveUp()
+	first := read(ctx)
+	for deadline := time.Now().Add(5 * time.Second); w.count(`SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = 'audit_log'::regclass AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`) == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("the first request writes no line")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	second := read(t.Context())
+	select {
+	case got := <-second:
+		t.Fatalf("an answer before the line: %d %s", got.status, got.body)
+	case <-time.After(300 * time.Millisecond):
+	}
+	giveUp()
+	if err := hold.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	<-first
+	if got := <-second; got.status != http.StatusOK || !strings.Contains(got.body, socketValue) {
+		t.Errorf("after the line: %d %s", got.status, got.body)
+	}
+	if n := lines(); n != 1 {
+		t.Errorf("%d lines", n)
+	}
+}
+
+// An update that makes a secret one of OAuth 2, which waits for its phase, asked the admin nothing about
+// it: the value he entered for the version before goes nowhere, and the form has no such field.
+func TestASecretOfALaterPhaseIsNotThere(t *testing.T) {
+	w := newFetchWorld(t, func(http.ResponseWriter, *http.Request) { t.Error("the host got a request") })
+	secret := `"hosts": ["` + fetchHost + `"], "inject": {"header": "X-Key"}, "delivery": "value"`
+	w.fetchManifest(`{"token": {"title": {"en": "Token"}, ` + secret + `, "oauth2": {"authorize_url": "https://acme.dev/a", "token_url": "https://acme.dev/t"}},
+		"plain": {"title": {"en": "Plain"}, ` + secret + `}}`)
+	w.run(2)
+	w.token = w.session(v3Peer, v3Bootstrap(2))
+	for name, got := range map[string]addonAnswer{
+		"the value":   w.addon(http.MethodGet, secretsPath+"token", ""),
+		"a signature": w.addon(http.MethodPost, secretsPath+"token/hmac", `{"data": "", "alg": "hmac-sha256"}`),
+		"a check":     w.addon(http.MethodPost, secretsPath+"token/verify", `{"data": "text", "alg": "hmac-sha256", "mac": "00"}`),
+		"a request":   w.fetch(fetchHost, `, "secrets": ["token"]`),
+	} {
+		expect(t, name, got, http.StatusNotFound, "secret_unknown")
+		w.wantNoValue(got)
+	}
+	form := decoded[AddonSettingsView](t, w.admin(http.MethodGet, v3SettingsPath, ""))
+	if _, ok := form.Secrets["token"]; ok || len(form.Secrets) != 1 {
+		t.Errorf("the form has %+v", form.Secrets)
+	}
+	if got := w.addon(http.MethodGet, "/api/v1/addon/settings", ""); strings.Contains(got.body, `"token"`) || !strings.Contains(got.body, `"plain"`) {
+		t.Errorf("the addon reads %d %s", got.status, got.body)
+	}
+	if got := w.save(1, `{}`, `, "secrets": {"token": "another-long-value"}`); got.status != http.StatusUnprocessableEntity {
+		t.Errorf("the admin enters it: %d %s", got.status, got.body)
 	}
 }
 

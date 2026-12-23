@@ -106,8 +106,11 @@ func (p *planted) under(w writing, text string) string {
 var pieces = []string{
 	" ", "\n", "\r\n", "\t", ",", ";", ":", "=", "/", "//", "https://", "http://h.example.com/", "?q=", "&", "#", ".", "-", "_", "+", "%", "%2", "%25", "%2F", "%00", "\\", `\\`, `\"`, `\n`, `\u00`, `\u0041`, "&amp;", "&#",
 	"a", "Z9", "sub_", "mk_", "mikan1.", "bot", "привет", "—", "\"", "'", "<", ">", "{", "}", "[", "]", `{"a":"`, `"}`, `","b":`, "123456789012345678901234", "550e8400-e29b-41d4-a716-446655440000", Marker, Marker + " #2", "=====",
-	strings.Repeat("ab", 20), strings.Repeat("0f", 600), "\x00", "\x01", "\xe9", "\xf0\x9f\x98\x80", "eyJhbGciOiJIUzI1NiJ9.",
+	strings.Repeat("ab", 20), strings.Repeat("0f", 600), "\x00", "\x01", "\xe9", "\xf0\x9f\x98\x80", "eyJhbGciOiJIUzI1NiJ9.", `{"n":` + numberOfHex + `}`,
 }
+
+// numberOfHex is a number that is hex of a word long enough to be a token.
+const numberOfHex = "3132333435363738393031323334353637383930"
 
 // compose is a value the dice make: a text of pieces and credentials, JSON of such, or one of
 // them written in another, depth deep.
@@ -257,6 +260,7 @@ func FuzzRedact(f *testing.F) {
 		"\x80\x02X\x18\x00\x00\x00\xff\x0a\x00q\x01.", "<b>\xff\x07\x07</b> \xff\x08\x06 \xff\x09\x16", "'\xff\x0a\x0a' \xff\x0b\x09 (\xff\x0c\x0b)", "\xff\x0d\x08 \xff\x0e\x05", "\xff\x0f\x39 \xff\x10\xa3",
 		"sub_\xff\x0a\x00_3d mk_\xff\x11\x00%3D\xff\x0f\x00", `{"a":"{\"b\":\"` + "\xff\x0b\x11" + `\",\"c\":123456789012345678901234}"}`, "\xff\x0a\x00\xff\x0b\x00\xff\x0c\x00\xff\x0f\x00", `\` + "\xff\x0a\x00" + `\n` + "\xff\x0f\x00",
 		`["` + "\xe9\xff\x0a\x00" + `",1]`, "clash://install-config?url=\xff\x09\x03&name=VPN", "line\n\xff\x0f\x0a\nline", Marker + "\xff\x0a\x00" + Marker, "%\xff\x0a\x00%41\\u0041&#65;",
+		`{"balance":` + numberOfHex + `,"note":"keep me"}`,
 	} {
 		f.Add([]byte(seed), uint64(0))
 		f.Add([]byte(seed), uint64(i+1))
@@ -269,9 +273,9 @@ func FuzzRedact(f *testing.F) {
 		value, put := w.place(given)
 		if seed != 0 {
 			composed, more := w.compose(rand.New(rand.NewPCG(seed, 0)), 3)
-			value, put = composed+value, more
-			if len(given) > 0 {
-				put = nil // what the given stands beside is not known to end anything
+			value, put = composed+value, append(put, more...)
+			for i := range put {
+				put[i].alone = put[i].alone && len(given) == 0 // what the given stands beside is not known to end anything
 			}
 		}
 		clean, removed := redacted(t, value, w.loaded(t, []byte(value)))
@@ -302,7 +306,8 @@ func TestRedactComposedValues(t *testing.T) {
 
 // judge says what is wrong with what is left of a value: something of a credential with ends
 // around it that an addon can put together; or that not all else is left, the parts of a text in
-// their order, of JSON each string that had no credential.
+// their order, of JSON each string that had no credential. The values given are far within the limits
+// of a scan, so one with nothing put into it is never too large.
 func judge(value, clean string, removed []Removed, put []planted) error {
 	sure := !slices.ContainsFunc(put, func(p planted) bool { return !p.sure() })
 	for _, p := range put {
@@ -310,7 +315,11 @@ func judge(value, clean string, removed []Removed, put []planted) error {
 			return fmt.Errorf("something of %.12s… is left", p.secret)
 		}
 	}
-	if isBinary(value) || slices.ContainsFunc(removed, func(r Removed) bool { return r.Kind == KindTooLarge }) {
+	tooLarge := slices.ContainsFunc(removed, func(r Removed) bool { return r.Kind == KindTooLarge })
+	if tooLarge && len(put) == 0 {
+		return errors.New("it was not checked to its end")
+	}
+	if isBinary(value) || tooLarge {
 		return nil
 	}
 	if !json.Valid([]byte(value)) {

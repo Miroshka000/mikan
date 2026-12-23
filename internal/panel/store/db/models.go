@@ -282,6 +282,7 @@ type AddonSecret struct {
 	KeyID      string
 	Nonce      []byte
 	Ciphertext []byte
+	Terms      string
 	SetAt      int64
 	SetBy      sql.NullInt64
 }

@@ -80,7 +80,10 @@ func (d *draft) placeOne(s *Secret, now time.Time) ([]string, error) {
 	if err != nil || s.short() {
 		return nil, err
 	}
-	return append(wire, s.Value), nil
+	if wire = append(wire, s.Value); slices.ContainsFunc(wire, repeats) {
+		return nil, errUnfit // the text of the manifest around it may be what repeats
+	}
+	return wire, nil
 }
 
 // inOnePiece refuses a request for a range along with a secret the answer must not show: the addon

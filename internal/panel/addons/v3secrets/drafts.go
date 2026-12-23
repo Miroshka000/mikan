@@ -55,8 +55,9 @@ func (s *Service) Offer(iid, item string, settings map[string]any, opened []mani
 
 // ByReference is what a request of iid that names the secrets names goes by, for net/fetch and
 // /verify: the draft of item (Mikan-Item) when there is one, and what is saved for the rest, or
-// for all with an item without a draft or none (""). A secret without a value is an *UnsetError.
-func (s *Service) ByReference(ctx context.Context, iid, item string, names []string) (Reference, error) {
+// for all with an item without a draft or none (""), as far as it is for what declared does with it
+// (Values). A secret without a value is an *UnsetError.
+func (s *Service) ByReference(ctx context.Context, iid, item string, names []string, declared map[string]manifest.Secret) (Reference, error) {
 	s.draftsMu.Lock()
 	d := s.drafts[draftKey{iid, item}]
 	s.draftsMu.Unlock()
@@ -73,7 +74,7 @@ func (s *Service) ByReference(ctx context.Context, iid, item string, names []str
 	var kept []string
 	if len(saved) > 0 {
 		var err error
-		if kept, err = s.Values(ctx, iid, saved); err != nil {
+		if kept, err = s.Values(ctx, iid, saved, declared); err != nil {
 			return Reference{}, err
 		}
 	}

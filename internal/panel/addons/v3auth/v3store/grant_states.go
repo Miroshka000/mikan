@@ -317,6 +317,9 @@ func (s *Grants) Exchange(ctx context.Context, q *db.Queries, inst v3auth.Instal
 		if err := startEvents(ctx, q, fresh.IID, slots.current, *fresh.Next, now); err != nil {
 			return v3auth.Install{}, err
 		}
+		if err := carrySecretTerms(ctx, q, fresh.IID, slots.current, fresh.Next.ManifestSHA256); err != nil {
+			return v3auth.Install{}, err
+		}
 		return s.makeNextCurrent(ctx, q, fresh, slots.nextRev(), now)
 	}
 	if fresh.State == v3auth.InstallInstalling {

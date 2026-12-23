@@ -84,7 +84,7 @@ func buildsOf(state v3store.FormState) ([]build, error) {
 	if err != nil {
 		return nil, err
 	}
-	asks := inForce.Settings != nil || len(inForce.Secrets) > 0
+	asks := inForce.Settings != nil || len(spec.UsableSecrets(inForce)) > 0
 	builds := []build{{install: state.Install, manifest: inForce}}
 	if !state.Install.Next.Waits() {
 		if !asks {
@@ -96,7 +96,7 @@ func buildsOf(state v3store.FormState) ([]build, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !asks && len(next.Secrets) == 0 {
+	if !asks && len(spec.UsableSecrets(next)) == 0 {
 		return nil, ErrNoSettings
 	}
 	update := state.Install
@@ -194,7 +194,7 @@ func (s *Service) Build(ctx context.Context, iid, manifestSHA256 string) (v3secr
 type fitted struct {
 	values  map[string]any // those the form takes
 	opened  []manifest.OpenedHost
-	secrets []string // the names of the manifest's, in order
+	secrets map[string]manifest.Secret // the manifest's
 	read    *manifest.Manifest
 }
 
@@ -220,7 +220,7 @@ func (s *Service) fitAnew(ctx context.Context, iid string, running v3store.Runni
 	// A manifest this panel no longer reads, as its rules are stricter than those of the panel that
 	// took it, has no say in the values: the addon runs on with them as they were saved.
 	if m, err := manifest.Parse(body); err == nil {
-		now.values, now.secrets, now.read = m.Settings.Fitting(values), slices.Sorted(maps.Keys(m.Secrets)), m
+		now.values, now.secrets, now.read = m.Settings.Fitting(values), spec.UsableSecrets(m), m
 		now.opened = m.Settings.OpenedHosts(now.values)
 	}
 	return now, nil
@@ -246,9 +246,10 @@ type Change struct {
 	form   *manifest.Settings
 	values map[string]any
 	opened []manifest.OpenedHost // all the values open by form
-	// secrets are what he entered of the secrets, and declared the names of those the build in force has.
-	secrets  v3secrets.Changes
-	declared []string
+	// secrets are what he entered of the secrets, declared those of the build in force, and asked those of
+	// the form, an approved update's among them.
+	secrets         v3secrets.Changes
+	declared, asked map[string]manifest.Secret
 	// opens are the hosts the values open that the installation had not, all of them approved.
 	opens []string
 	// Danger is the level the admin confirms as he opens them, 0 when there are none: a critical one
@@ -292,7 +293,7 @@ func (s *Service) Propose(ctx context.Context, p Proposal) (*Change, error) {
 		return nil, &HostsError{Hosts: waiting}
 	}
 	c := &Change{state: state, form: builds[0].manifest.Settings, values: values, opened: checked.Hosts, opens: hostNames(opened),
-		secrets: p.Secrets, declared: slices.Sorted(maps.Keys(builds[0].manifest.Secrets))}
+		secrets: p.Secrets, declared: spec.UsableSecrets(builds[0].manifest), asked: v3secrets.DeclaredBy(manifestsOf(builds))}
 	c.Danger, err = hostDanger(opening)
 	return c, err
 }
@@ -341,7 +342,7 @@ func (s *Service) Save(ctx context.Context, c *Change, by int64, force bool) (v3
 		if saved, err = s.settings.Save(ctx, q, save); err != nil {
 			return err
 		}
-		return s.secrets.Save(ctx, q, iid, c.secrets, by)
+		return s.secrets.Save(ctx, q, iid, c.secrets, c.asked, by)
 	})
 	if err != nil {
 		return v3auth.SavedSettings{}, err

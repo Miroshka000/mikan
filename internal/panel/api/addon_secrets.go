@@ -2,11 +2,14 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
+	"golang.org/x/sync/singleflight"
 
 	"mikan/internal/panel/addons/netfetch"
 	"mikan/internal/panel/addons/v3auth"
@@ -149,44 +152,66 @@ func (h *handlers) getAddonSecret(ctx context.Context, in *addonSecretInput) (*a
 }
 
 // auditSecretRead has the journal say once an epoch that the addon p got the value of the secret name,
-// or a signature by it, which is as good. Without the line it does not get it.
+// or a signature by it, which is as good. Until the line is written it does not get it. The addon can
+// hang up on the request, so the line does not go by its context.
 func (h *handlers) auditSecretRead(ctx context.Context, p v3auth.Principal, name string) error {
-	reads := &h.d.AddonGate.reads
-	if !reads.first(p.IID, name, p.Epoch) {
-		return nil
-	}
-	err := audit.Write(ctx, h.d.Store.Q, h.d.Now(), audit.Entry{Action: "addon.secret_read", TargetType: "addon", TargetID: p.IID, IP: clientOf(ctx).IP,
-		Details: withAuditActor(map[string]any{"secret": name, "epoch": p.Epoch}, addonAuditActor(p))})
-	if err != nil {
-		reads.forget(p.IID, name)
-	}
-	return err
+	return h.d.AddonGate.reads.tell(secretRead{iid: p.IID, name: name, epoch: p.Epoch}, func() error {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), secretReadLineTimeout)
+		defer cancel()
+		return audit.Write(ctx, h.d.Store.Q, h.d.Now(), audit.Entry{Action: "addon.secret_read", TargetType: "addon", TargetID: p.IID, IP: clientOf(ctx).IP,
+			Details: withAuditActor(map[string]any{"secret": name, "epoch": p.Epoch}, addonAuditActor(p))})
+	})
+}
+
+// secretReadLineTimeout bounds the writing of a line of the journal about a secret read.
+const secretReadLineTimeout = 10 * time.Second
+
+// secretRead is that an installation read a secret in an epoch of its own.
+type secretRead struct {
+	iid, name string
+	epoch     int64
 }
 
 // secretReads are the epochs of the installations in which the journal was last told that they read a
 // secret. The names are those of their manifests, so there are few.
 type secretReads struct {
-	mu    sync.Mutex
+	lines singleflight.Group  // the lines written now
+	mu    sync.Mutex          // guards epoch alone, never the writing
 	epoch map[[2]string]int64 // by iid and name
 }
 
-// first says whether iid has not read the secret name in epoch, and remembers that it has.
-func (r *secretReads) first(iid, name string, epoch int64) bool {
+// tell has write tell the journal of read unless it has. Of the requests at a time one writes and the
+// others wait for what comes of it; a line that was not written is told of again.
+func (r *secretReads) tell(read secretRead, write func() error) error {
+	if r.told(read) {
+		return nil
+	}
+	_, err, _ := r.lines.Do(fmt.Sprintf("%s/%d/%s", read.iid, read.epoch, read.name), func() (any, error) {
+		// One that looked before the line was written may come after its writing is over.
+		if r.told(read) {
+			return nil, nil
+		}
+		if err := write(); err != nil {
+			return nil, err
+		}
+		r.keep(read)
+		return nil, nil
+	})
+	return err
+}
+
+func (r *secretReads) told(read secretRead) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	key := [2]string{iid, name}
-	if told, ok := r.epoch[key]; ok && told == epoch {
-		return false
-	}
+	epoch, ok := r.epoch[[2]string{read.iid, read.name}]
+	return ok && epoch == read.epoch
+}
+
+func (r *secretReads) keep(read secretRead) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.epoch == nil {
 		r.epoch = map[[2]string]int64{}
 	}
-	r.epoch[key] = epoch
-	return true
-}
-
-func (r *secretReads) forget(iid, name string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.epoch, [2]string{iid, name})
+	r.epoch[[2]string{read.iid, read.name}] = read.epoch
 }

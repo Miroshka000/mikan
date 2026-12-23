@@ -13,6 +13,7 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/egress"
+	"mikan/internal/panel/addons/spec"
 )
 
 // Secrets are the secrets of one installation, by the manifest of the build that runs now.
@@ -38,7 +39,7 @@ type Secret struct {
 // opened, the hosts these open by it (manifest.Settings.Check): the caller works them out once, as it
 // may take long. A field without a value leaves its host out and its place empty, which Prepare refuses.
 func SecretOf(m *manifest.Manifest, values map[string]any, opened []manifest.OpenedHost, name string) (Secret, error) {
-	declared, ok := m.Secrets[name]
+	declared, ok := spec.UsableSecrets(m)[name]
 	if !ok {
 		return Secret{}, UnknownSecret(name)
 	}
@@ -122,6 +123,19 @@ func (s *Secret) Weak() bool {
 		}
 	}
 	return egress.SecretWeak(s.Value) || s.Inject.URL && egress.AddressWeak(s.Value)
+}
+
+// Repeats: the value, with what the manifest puts around it, repeats itself, and Prepare refuses it
+// (repeats). s has an Inject.
+func (s *Secret) Repeats() bool {
+	switch {
+	case s.Inject.Header != "":
+		header, _ := formatted(s.Inject.Format, s.Value)
+		return repeats(header) || repeats(s.Value)
+	case s.Inject.Basic != nil:
+		return repeats(s.Inject.Basic.User.Const+":"+s.Value) || repeats(s.Value)
+	}
+	return repeats(s.Value)
 }
 
 // short: the value is not looked for, as it would be found where it is not meant.
