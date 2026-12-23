@@ -838,6 +838,18 @@ func TestBotMethodChats(t *testing.T) {
 	}
 }
 
+// An attribute of a rule written without a value would read as one that is not there, and granted
+// that is not there leaves everything open.
+func TestBotRuleRefusesEmptyAttributes(t *testing.T) {
+	for _, empty := range []string{"[]", "{}", "", "~"} {
+		var r BotRule
+		err := yaml.Unmarshal([]byte("kind: object\ntype: object\nfields: {text: plain}\ngranted: "+empty+"\n"), &r)
+		if err == nil || !strings.Contains(err.Error(), "granted has no value") {
+			t.Errorf("granted: %s: got %v", empty, err)
+		}
+	}
+}
+
 // The official bot's ceiling stays within what scopes.yaml gives an official addon.
 func TestOfficialCeilingWithinScopes(t *testing.T) {
 	c := load(t)

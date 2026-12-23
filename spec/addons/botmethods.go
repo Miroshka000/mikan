@@ -207,12 +207,34 @@ func (r *BotRule) UnmarshalYAML(n *yaml.Node) error {
 		r.Name = n.Value
 		return nil
 	}
+	if err := checkBotRuleAttributes(n); err != nil {
+		return err
+	}
 	type plain BotRule
 	var p plain
 	if err := decodeStrict(n, &p); err != nil {
 		return err
 	}
 	*r = BotRule(p)
+	return nil
+}
+
+// checkBotRuleAttributes refuses an attribute written without a value. Once decoded it is the same
+// as one that is not there, and a granted that is not there leaves everything open.
+func checkBotRuleAttributes(n *yaml.Node) error {
+	if n.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		name, value := n.Content[i], n.Content[i+1]
+		empty := len(value.Content) == 0
+		if value.Kind == yaml.ScalarNode {
+			empty = value.Value == "" || value.Tag == "!!null"
+		}
+		if empty && value.Kind != yaml.AliasNode {
+			return fmt.Errorf("line %d: %s has no value", name.Line, name.Value)
+		}
+	}
 	return nil
 }
 
