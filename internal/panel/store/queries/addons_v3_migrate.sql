@@ -123,3 +123,16 @@ FROM (
   ) f
 ) n
 WHERE c.iid = sqlc.arg(iid)::TEXT;
+
+-- name: ListMovedAddonsNotStarted :many
+-- The addons that went over to v3 with their grant and whose build the host never brought up: no
+-- handshake was made, nobody stopped or suspended them, and the grant is the one of the move, not of an
+-- installation from the catalog since. failed_* say of the last try, zero where nothing is noted.
+SELECT i.iid, COALESCE(r.failed_version, '')::TEXT AS failed_version, COALESCE(r.failed_code, '')::TEXT AS failed_code,
+  COALESCE(r.failed_error, '')::TEXT AS failed_error, COALESCE(r.failed_at, 0)::BIGINT AS failed_at
+FROM addon_migrations m
+JOIN addon_installs i ON i.iid = m.iid AND i.protocol = 3 AND i.state = 'stopped' AND i.state_reason = 'start_failed'
+JOIN addon_grants_v3 g ON g.iid = m.iid AND g.slot = 'current' AND g.state = 'active' AND g.approval <> 'admin'
+LEFT JOIN addon_runtime r ON r.iid = m.iid
+WHERE m.outcome = 'moved' AND COALESCE(r.last_session_at, 0) = 0
+ORDER BY i.iid;

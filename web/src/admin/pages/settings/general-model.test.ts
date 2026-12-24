@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Schemas } from "../../../api/client";
 import { t } from "../../../i18n";
-import { lastRunText, releasePill, updateWait } from "./general-model";
+import { lastRunText, lastRunWarning, releasePill, updateWait } from "./general-model";
 
 type UpdatesView = Schemas["UpdatesView"];
 type HostStatus = Schemas["HostStatus"];
@@ -118,6 +118,14 @@ describe("the host updater's last run in words", () => {
     expect(lastRunText(host(), "0.5.4")).toBe(t("settings.updatesLastOk", { v: "0.5.2", from: "0.5.1", ago: t("time.minAgo", { n: 5 }) }));
     expect(lastRunText(host({ version: "" }), "0.5.4")).toBe(t("settings.updatesLastOk", { v: "", from: "0.5.1", ago: t("time.minAgo", { n: 5 }) }));
     expect(lastRunText(host({ state: "running" }), "0.5.4")).toBe(t("settings.updatesLastOk", { v: "0.5.2", from: "0.5.1", ago: t("time.minAgo", { n: 5 }) }));
+  });
+
+  it("tells the warnings of a run that went through, and those alone", () => {
+    expect(lastRunWarning(host({ error: "crm: no handshake\n" }))).toBe(t("settings.updatesLastWarning", { e: "crm: no handshake" }));
+    expect(lastRunWarning(host())).toBe("");
+    expect(lastRunWarning(host({ error: " \n" }))).toBe("");
+    expect(lastRunWarning(host({ state: "failed", error: "no space left" }))).toBe("");
+    expect(lastRunWarning(host({ state: "running", error: "of before" }))).toBe("");
   });
 
   it("says no time for a run without one", () => {

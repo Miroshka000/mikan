@@ -37,6 +37,8 @@ type addonHostWords struct {
 	back, nothing  string // the version the server goes back to, or that none runs
 	startFailed    string
 	startAgain     string
+	movedFailed    string
+	movedTried     string // how often the panel tried
 	isolationLost  string
 	allStopped     string
 	comeBack       string
@@ -59,6 +61,8 @@ var (
 		back: "Сервер возвращает прежнюю версию: %s.", nothing: "Прежняя версия тоже не работает: аддон остановлен или приостановлен.",
 		startFailed:   "⚠️ <b>Аддон не запустился снова и остановлен</b>",
 		startAgain:    "Права и данные целы. Запустить аддон снова можно на его странице.",
+		movedFailed:   "⚠️ <b>Аддон перешёл на v3, но не запускается</b>",
+		movedTried:    "Панель сама запускала его ещё раз, попыток: %d. Больше она пробовать не будет.",
 		isolationLost: "⛔ <b>Сеть аддонов не изолирована, аддоны остановлены</b>",
 		allStopped: "На сервере пропали правила nftables, которые отделяют аддоны друг от друга и от сервера, и вернуть их не удалось. " +
 			"Сервер остановил все контейнеры аддонов. Права и данные целы.",
@@ -80,6 +84,8 @@ var (
 		back: "The server goes back to the version before: %s.", nothing: "The version before does not run either: the addon is stopped or suspended.",
 		startFailed:   "⚠️ <b>An addon did not start again and is stopped</b>",
 		startAgain:    "Its permissions and data are intact. The addon can be started again on its page.",
+		movedFailed:   "⚠️ <b>An addon went over to v3 but does not start</b>",
+		movedTried:    "The panel started it again by itself, attempts: %d. It will not try any more.",
 		isolationLost: "⛔ <b>The addons' network is not isolated, and the addons are stopped</b>",
 		allStopped: "The nftables rules that keep the addons apart from each other and from the server are gone, and the server could not put them back. " +
 			"It has stopped every addon's container. Their permissions and data are intact.",
@@ -93,10 +99,7 @@ var (
 // own, for a reason the panel has no words for as well.
 func addonHostText(lang string, n v3host.Notice) string {
 	w := textutil.ByLang(lang, addonHostRu, addonHostEn)
-	addon := fmt.Sprintf(w.addon, html.EscapeString(n.IID))
-	if n.Version != "" {
-		addon += fmt.Sprintf(w.version, html.EscapeString(n.Version))
-	}
+	addon := w.named(n.IID, n.Version)
 	var lines []string
 	switch n.Kind {
 	case v3host.NoticeStop:
@@ -120,6 +123,15 @@ func addonHostText(lang string, n v3host.Notice) string {
 		lines = []string{w.isolationBack, w.allStart}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// named is the line of a notice that names the addon, with its version if that is known.
+func (w addonHostWords) named(iid, version string) string {
+	addon := fmt.Sprintf(w.addon, html.EscapeString(iid))
+	if version != "" {
+		addon += fmt.Sprintf(w.version, html.EscapeString(version))
+	}
+	return addon
 }
 
 // reasons are the lines of a notice that say why a build, or a table, did not come up.
