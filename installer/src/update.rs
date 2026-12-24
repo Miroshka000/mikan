@@ -44,7 +44,7 @@ use crate::panelfs;
 use crate::transition::before::{self, Before};
 use crate::transition::confirm::{self, Answer, Crossing, Decision, Start, Who};
 use crate::transition::stage::{self, Stage};
-use crate::transition::{adopt, facts, outcome, plan, prepare, processes, survey, text};
+use crate::transition::{adopt, facts, images, outcome, plan, prepare, processes, survey, text};
 use crate::{DIR, addon, backup, docker, host, ops, release, setup, signals, terminal, tui};
 
 mod exchange;
@@ -309,8 +309,11 @@ fn update_to(a: &UpdateArgs, say: &mut dyn FnMut(&str), progress: &mut dyn FnMut
     if crosses && crossing.is_none() {
         return Ok(());
     }
-    if let Some(told) = crossing.as_ref().and_then(|crossing| text::confirmed(&crossing.survey, crossing.go.holder)) {
-        say(&told);
+    if let Some(crossing) = &crossing {
+        if let Some(told) = text::confirmed(&crossing.survey, crossing.go.holder) {
+            say(&told);
+        }
+        images::ready(&install, &target.version, crossing, say, progress)?;
     }
     target.moves_from = crossing.as_ref().map(|crossing| crossing.survey.schema);
     carry_out(install, target, &current, daily, at, say, progress)

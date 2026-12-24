@@ -375,6 +375,16 @@ impl Plan {
     }
 }
 
+/// Whether source is one of the state's: the catalog has none.
+pub(super) fn is_source(source: &str) -> bool {
+    ["", CUSTOM, EXTERNAL].contains(&source)
+}
+
+/// Whether kind is one of protocols 1 and 2, or none.
+pub(super) fn is_kind(kind: &str) -> bool {
+    ["", "payment", "bot", "ui", "generic"].contains(&kind)
+}
+
 impl Item {
     fn check(&self, at: &str) -> Result<()> {
         form::hold(is_ref(&self.r#ref), &format!("{at}/ref"), "a ref")?;
@@ -391,7 +401,7 @@ impl Entry {
     /// Holds what the state said of an addon of protocol 1 or 2 to its form.
     fn check(&self, at: &str) -> Result<()> {
         form::hold(matches!(self.protocol, 1 | 2), &format!("{at}/protocol"), "1 or 2")?;
-        form::hold(["", CUSTOM, EXTERNAL].contains(&self.source.as_str()), &format!("{at}/source"), "a source")?;
+        form::hold(is_source(&self.source), &format!("{at}/source"), "a source")?;
         form::hold(form::or_none(&self.image, valid_reference), &format!("{at}/image"), "an image without a tag")?;
         form::hold(form::or_none(&self.version, form::is_v2_version), &format!("{at}/version"), VERSION)?;
         form::hold(form::or_none(&self.digest, valid_digest), &format!("{at}/digest"), DIGEST)
@@ -402,8 +412,7 @@ impl Stop {
     fn check(&self, at: &str) -> Result<()> {
         let Self { protocol, source, image, version, digest, .. } = self.clone();
         Entry { protocol, source, image, version, digest }.check(at)?;
-        let kind = ["", "payment", "bot", "ui", "generic"].contains(&self.kind.as_str());
-        form::hold(kind, &format!("{at}/kind"), "a kind of protocol 1 or 2")?;
+        form::hold(is_kind(&self.kind), &format!("{at}/kind"), "a kind of protocol 1 or 2")?;
         form::hold(form::or_none(&self.listen, loopback), &format!("{at}/listen"), "127.0.0.1 and a port")
     }
 }
