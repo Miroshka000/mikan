@@ -10,7 +10,7 @@ import { TierPill } from "./addon-consent-facts";
 import { reasonsOf, sourceOf, stateOf, updatesTo } from "./addon-install-model";
 import { Group, Row } from "./addon-row";
 
-/** The installed addons of protocol v3, a row each that leads to its card. Nothing on a panel without any. */
+/** The installed addons of protocol v3, with those of v1 and v2 that have no version of v3 yet, a row each that leads to its card. Nothing on a panel without any. */
 export function InstalledV3({ installs }: { installs: ReturnType<typeof useAddonInstalls> }) {
   const unread = useUnreadAlerts()?.installs;
   if (installs.isError && !installs.data) {
@@ -54,7 +54,7 @@ function InstallRow({ install, alerts }: { install: AddonBrief; alerts: number }
           ) : null}
         </>
       }
-      sub={`${install.ref} · v${install.version} · ${sourceOf(install)}`}
+      sub={[install.ref, install.version && `v${install.version}`, sourceOf(install)].filter(Boolean).join(" · ")}
       error={works ? null : reasonsOf(install).join(" ")}
       state={stateOf(install)}
       actions={

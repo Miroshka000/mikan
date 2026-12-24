@@ -6,6 +6,7 @@ import type { Approval } from "../../api/hooks/addons-v3";
 import { t } from "../../i18n";
 import { same } from "../../lib/draft";
 import { GiB } from "../../lib/format";
+import { awaitsData, dataAnswer, type DataChoice } from "./addon-previous-model";
 
 export type ConsentWindow = Schemas["ConsentWindow"];
 export type ConsentScope = Schemas["ConsentScope"];
@@ -215,11 +216,8 @@ function readRanges(s: ConsentScope, texts: Record<string, Record<string, PriceT
 
 // The approval.
 
-/** What becomes of the data a removed addon of the same name left. */
-export type KeptChoice = "transfer" | "discard";
-
-/** What the admin says besides his choices. `left` is the removed installation whose data are kept, `holder` the addon that has the bot. */
-export type Answers = { ack: boolean; password: string; totp: string; left?: string; kept?: KeptChoice; holder?: string; takeHolder?: boolean };
+/** What the admin says besides his choices. `data` is his word on what installations of before left, `holder` the addon that has the bot. */
+export type Answers = { ack: boolean; password: string; totp: string; data?: DataChoice; holder?: string; takeHolder?: boolean };
 
 export const NO_ANSWERS: Answers = { ack: false, password: "", totp: "" };
 
@@ -237,15 +235,14 @@ export function approvalOf(w: ConsentWindow, choices: ConsentChoices, a: Answers
     ack: w.requires_ack ? a.ack : undefined,
     password: a.password || undefined,
     totp: a.totp || undefined,
-    transfer_data: a.left && a.kept === "transfer" ? a.left : undefined,
-    discard_data: a.left && a.kept === "discard" ? true : undefined,
+    ...dataAnswer(w.previous, a.data),
     take_holder: a.holder && a.takeHolder ? true : undefined,
   };
 }
 
 /** Whether the admin has said all the panel asks him for. The password is asked too where a refusal wanted it. */
 export function isAnswered(w: ConsentWindow, a: Answers, withPassword: boolean): boolean {
-  return w.ready && (!w.requires_ack || a.ack) && (!withPassword || a.password !== "") && (!a.left || a.kept !== undefined) && (!a.holder || a.takeHolder === true);
+  return w.ready && (!w.requires_ack || a.ack) && (!withPassword || a.password !== "") && !awaitsData(w.previous, a.data) && (!a.holder || a.takeHolder === true);
 }
 
 /** What a refusal of a window or of its approval says. */
@@ -254,8 +251,6 @@ export type ConsentRefusal = {
   choices: Record<string, string>;
   reauth: { password?: string; totp?: string };
   ack?: string;
-  /** The removed installation whose data wait for a decision. */
-  left?: string;
   /** The addon that holds the bot, which this one asks for. */
   holder?: string;
   /** The version, the grant in force or the settings are no longer those of the window. */
@@ -284,7 +279,6 @@ export function consentRefusalOf(e: unknown): ConsentRefusal {
     if (field.startsWith(CHOICES)) out.choices[field.slice(CHOICES.length)] = text;
     else if (field === "password" || field === "totp") out.reauth[field] = text;
     else if (field === "ack") out.ack = text;
-    else if (field === "transfer_data" && code === "addon_not_confirmed" && typeof value === "string") out.left = value;
     else if (code === "holder_taken" && typeof value === "string") out.holder = value;
     // The panel refuses this where another addon has the bot, and a stopped one cannot take it.
     else loose.push(code === STOPPED ? t("addonConsent.stopped") : text);

@@ -22,10 +22,11 @@ import { InstallActions } from "./addon-install-actions";
 import { FactsCard } from "./addon-install-facts";
 import { RightsCard } from "./addon-install-grant";
 import { HealthCard, Outcome } from "./addon-install-health";
-import { reasonsOf, stateOf, tabsOf } from "./addon-install-model";
+import { isFormer, reasonsOf, stateOf, tabsOf } from "./addon-install-model";
 import { UpdateCard, VersionButtons } from "./addon-install-update";
 import { BackToAddons } from "./addon-row";
 import { AddonSettingsCard } from "./addon-settings-v3";
+import { FormerAddon } from "./addon-stopped";
 import { ADDON_ID_RE } from "./market-common";
 import { PaymentMethodSettings } from "./payment-method-v3";
 
@@ -36,6 +37,7 @@ const TAB_ICONS = { overview: LayoutDashboard, rights: KeyRound, activity: Activ
 export function AddonInstallPage() {
   const { iid = "" } = useParams({ strict: false }) as { iid?: string };
   const isHere = useAddonsV3() && ADDON_ID_RE.test(iid);
+  const readOnly = useSupportMode() !== undefined;
   const card = useAddonInstall(iid, isHere);
   const isGone = !isHere || (card.error instanceof ApiError && card.error.status === 404);
   const view = isGone ? undefined : card.data;
@@ -44,10 +46,10 @@ export function AddonInstallPage() {
     <>
       <PageHeader
         title={name}
-        sub={view ? `${view.ref} · v${view.version}` : undefined}
+        sub={view ? [view.ref, view.version && `v${view.version}`].filter(Boolean).join(" · ") : undefined}
         actions={
           <>
-            {view?.state === "running" || view?.state === "degraded" ? <PageLinks iid={iid} /> : null}
+            {view && !isFormer(view) && (view.state === "running" || view.state === "degraded") ? <PageLinks iid={iid} /> : null}
             <BackToAddons />
           </>
         }
@@ -58,7 +60,7 @@ export function AddonInstallPage() {
         </section>
       ) : (
         <QueryBoundary query={card} pending={<Skeleton style={{ height: 240, borderRadius: 16 }} />} wrap={(state) => <section className="card glass">{state}</section>}>
-          {(installed) => <InstallTabs key={iid} view={installed} name={name} />}
+          {(installed) => (isFormer(installed) ? <FormerAddon key={iid} view={installed} name={name} readOnly={readOnly} /> : <InstallTabs key={iid} view={installed} name={name} />)}
         </QueryBoundary>
       )}
     </>

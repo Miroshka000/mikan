@@ -32,7 +32,7 @@ const grantOf = (g: Partial<GrantView> = {}): GrantView => ({
 const suspended = (reason: GrantView["reason"], more: Partial<GrantView> = {}) => grantOf({ state: "suspended", reason, ...more });
 
 describe("the actions", () => {
-  it.each<[string, Parameters<typeof actionsOf>[0], string[]]>([
+  it.each<[string, Omit<Parameters<typeof actionsOf>[0], "protocol"> & { protocol?: 2 }, string[]]>([
     ["one that runs", { state: "running", grant: grantOf() }, ["stop", "suspend", "emergency_stop", "remove"]],
     ["one the admin stopped", { state: "stopped", grant: grantOf() }, ["start", "suspend", "emergency_stop", "remove"]],
     ["one that crashes", { state: "crashloop", grant: grantOf() }, ["start", "stop", "suspend", "emergency_stop", "remove"]],
@@ -43,8 +43,9 @@ describe("the actions", () => {
     ["one stopped with a revoked update, whose build in force starts", { state: "stopped", grant: grantOf(), next_grant: suspended("revoked") }, ["start", "suspend", "emergency_stop", "remove"]],
     ["one stopped whose approved update alone may run", { state: "stopped", grant: suspended("revoked"), next_grant: grantOf() }, ["start", "emergency_stop", "remove"]],
     ["one never approved", { state: "pending_consent" }, ["stop", "remove"]],
+    ["an addon of v2 that did not go over", { protocol: 2, state: "degraded" }, ["remove"]],
   ])("of %s", (_, held, actions) => {
-    expect(actionsOf(held)).toEqual(actions);
+    expect(actionsOf({ protocol: 3, ...held })).toEqual(actions);
   });
 
   it("ask the password for critical permissions that come back, the update's too", () => {
@@ -91,6 +92,7 @@ describe("the state", () => {
   it("does not call an addon running whose container the server has stopped", () => {
     expect(stateOf({ state: "degraded", degraded: ["restarts"] })).toEqual({ tone: "warn", text: t("addonInstall.state.degraded") });
     expect(stateOf({ state: "degraded", degraded: ["session_stale", "not_isolated"] })).toEqual({ tone: "bad", text: t("addonInstall.state.not_isolated") });
+    expect(stateOf({ state: "degraded", degraded: ["adoption_failed"] })).toEqual({ tone: "bad", text: t("addonInstall.state.adoption_failed") });
   });
 });
 

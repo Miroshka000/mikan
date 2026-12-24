@@ -71,7 +71,7 @@ export function useAddonBuilds() {
   });
 }
 
-/** The admin's word on a window; the data of a removed addon are asked about for one of his own alone. */
+/** The admin's word on a window. */
 export type Approval = Omit<Schemas["AddonLocalInstallInputBody"], "manifest" | "sig" | "iid" | "$schema">;
 
 function approve(target: ConsentTarget, body: Approval): Promise<Schemas["AddonInstallView"]> {
@@ -83,9 +83,9 @@ function approve(target: ConsentTarget, body: Approval): Promise<Schemas["AddonI
   return unwrap(api.POST("/api/v1/marketplace/{ns}/{name}/install", { params: { path: pathOf(ref) }, body: { ...body, version, iid, from, source_id } }));
 }
 
-/** Reads again what an installation of v3 shows in: the catalog, the installations, the menu of the addons' pages, who holds the bot and the payment methods. */
-function addonInstallsChanged(qc: QueryClient) {
-  for (const queryKey of [qk.addonCatalog, qk.addonInstalls, qk.addonMenu, qk.botSlot, qk.paymentMethods]) void qc.invalidateQueries({ queryKey });
+/** Reads again what an installation of v3 shows in: the catalog, the installations, what came of the move to v3, the menu of the addons' pages, who holds the bot and the payment methods. */
+export function addonInstallsChanged(qc: QueryClient) {
+  for (const queryKey of [qk.addonCatalog, qk.addonInstalls, qk.addonMigration, qk.addonMenu, qk.botSlot, qk.paymentMethods]) void qc.invalidateQueries({ queryKey });
 }
 
 /**

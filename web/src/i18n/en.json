@@ -6627,12 +6627,44 @@
       "other": "This addon is by a third-party author: mikan has not checked its code."
     },
     "ack": "I understand that mikan has not checked the code, and I trust the author",
-    "kept": {
-      "title": "Data of the previous installation",
-      "text": "A removed addon of the same name ({iid}) left its data. Without a signature there is no way to tell that the new addon is by the same author.",
-      "transfer": "Give it to this addon",
-      "discard": "Delete it for good. It cannot be restored, even if the addon does not start"
+    "previous": {
+      "title": "Earlier installations",
+      "stopped": "stopped, an earlier protocol",
+      "removed": "removed, its data are still kept",
+      "otherKey": "signed with another key of the publisher",
+      "keeps": "Data in storage: {size}",
+      "grantKeys": "keys of days and traffic given: {n}",
+      "proof": {
+        "publisher_key": "The publisher's key is the same.",
+        "registry": "The repository and its owner are the same.",
+        "source_key": "The source's key and the addon's name are the same.",
+        "admin": "Nothing can prove that the author is the same: it is for you to decide."
+      },
+      "reason": {
+        "repo_unknown": "The data cannot be given: the repository's number on GitHub is not known.",
+        "owner_unknown": "The data cannot be given: the owner of the repository is not known.",
+        "repo_other": "The data cannot be given: it is another repository of the same name.",
+        "owner_other": "The data cannot be given: the repository has another owner now.",
+        "source_unsigned": "The data cannot be given: the source had no key before.",
+        "source_key_other": "The data cannot be given: the source has another key now.",
+        "origin_other": "The data cannot be given: the earlier addon was installed from another place.",
+        "unproven": "The data cannot be given: nothing proves that the author is the same."
+      },
+      "rights": "Was in v2 → becomes in v3",
+      "notAsked": "the new version does not ask for it",
+      "choice": "What to do with the earlier data",
+      "give": "Give this addon the data of {iid} ({size})",
+      "sends": "The addon can send them to: {hosts}",
+      "sendsNowhere": "The addon itself does not connect to the internet.",
+      "lost": {
+        "v2": "It takes the place of the earlier one, whose permissions and settings are erased.",
+        "v3": "It takes the place of the earlier one, whose secrets, contacts and permissions are erased; enter the secrets again."
+      },
+      "apart": "Do not give them: the addon is installed separately, the earlier data stay where they are",
+      "discard": "Delete them for good. They cannot be brought back, even if the addon does not start",
+      "erases": "The data left by the last installation of this addon ({iid}) are erased with that."
     },
+    "anew": "Install as new and decide what to do with the data",
     "takeHolder": "Take the bot from {holder}: it will no longer answer subscribers and loses the chats granted to it.",
     "takeHolderAck": "Hand the bot to this addon",
     "stopped": "The addon is stopped, so it cannot take the bot from another one. Start it first, then install again.",
@@ -6665,6 +6697,7 @@
       "running": "running",
       "degraded": "running with errors",
       "not_isolated": "stopped by the server",
+      "adoption_failed": "did not move to v3",
       "suspended": "suspended",
       "stopped": "stopped",
       "crashloop": "crashing",
@@ -6820,7 +6853,8 @@
       },
       "remove": {
         "title": "Remove {name}?",
-        "text": "The permissions, secrets and settings are erased at once. The addon's data are kept for 30 more days: installing the same addon by the same publisher brings them back."
+        "text": "The permissions, secrets and settings are erased at once. The addon's data are kept for 30 more days: installing the same addon by the same publisher brings them back.",
+        "formerText": "Its permissions and settings are erased at once. The addon's data are kept for 30 more days: until then they can be given to its version of v3."
       }
     },
     "warn": {
@@ -6894,6 +6928,113 @@
       "payment_api_hosts": "Host of the payment system",
       "payment_checkout_hosts": "Checkout page",
       "payment_capabilities": "Payment capability"
+    }
+  },
+  "addonStopped": {
+    "kept": "Data",
+    "retrying": "{name}: the panel tries to move the addon again",
+    "looking": "Looking for a version of v3…",
+    "none": "There is no version of v3 yet.",
+    "unknown": "Whether there is a version of v3 cannot be told now: the catalog was not read, or the addon's repository is not known.",
+    "own": "This is your own addon: you build its version of v3 yourself. You can give it the data when you install it.",
+    "install": "Install the version of v3 ({version})",
+    "dataMayGo": "There is a version of v3 for the addon. You decide in the window of permissions whether it gets the data.",
+    "dataStay": "There is a version of v3 for the addon, but the earlier data do not go to it."
+  },
+  "addonsMoved": {
+    "title": "The move of addons to v3",
+    "notice": "The addons have moved to v3. Read what came of it: something may wait for your decision.",
+    "noticeOpen": "Open the summary",
+    "state": {
+      "waiting_host": "The earlier addons wait to move to v3: the server has not sent a plan yet. If this lasts longer than a few minutes, run mikan update on the server.",
+      "running": "The addons are moving to v3. The summary will appear here."
+    },
+    "group": {
+      "failed": "Did not move",
+      "pending": "Still moving",
+      "moved": "Moved to v3",
+      "stopped": "Stopped: the earlier protocol was removed",
+      "removed": "Removed"
+    },
+    "stoppedText": "Their data are intact. A version of v3, where there is one, can be installed from the addon's card.",
+    "replaced": "the version of v3 is installed",
+    "orphan": "it was not on the server",
+    "warnings": {
+      "grant_missing": "The panel does not know what permissions the addon had: approve them on its card",
+      "grant_unreadable": "The addon's earlier permissions cannot be read: approve them on its card",
+      "right_unknown": "There was no permission \"{field}\" in v2, and it was not moved",
+      "scope_withheld": "The permission \"{field}\" waits for your approval",
+      "settings_unreadable": "The earlier settings cannot be read: the payment method is off, fill in the settings again",
+      "setting_not_moved": "The setting \"{field}\" was not moved: fill it in again",
+      "secret_not_moved": "The secret \"{field}\" was not moved: enter it again"
+    },
+    "warningReason": {
+      "credential": "it held credentials of the panel",
+      "in_form": "this can only be chosen in the form"
+    },
+    "leftover": {
+      "title": "Settings of payment methods removed long ago",
+      "text": "The addons themselves are not on the server, but their settings with the provider's keys are still in the panel. Such an addon gets them if you install it again.",
+      "ask": "Delete the settings of {iid}?",
+      "askText": "The payment provider's keys are erased with them. They cannot be brought back."
+    },
+    "webhooks": {
+      "title": "Webhooks to the addresses of stopped addons",
+      "text": "The panel switched them off: nobody answers at these addresses any more.",
+      "unresolved": "The name did not answer and the webhook stays on: check where it leads",
+      "open": "Open the webhooks"
+    },
+    "keys": {
+      "title": "API keys",
+      "text": "The addons had these keys. The panel has taken them out of the addons' data, but the addons could have read them. Decide which to revoke.",
+      "nameless": "A key without a name",
+      "revoke": "Revoke the ticked",
+      "keep": "Keep the others",
+      "revoked": "The keys are revoked",
+      "keptAll": "The keys are kept",
+      "ask": "Revoke the ticked keys?",
+      "askText": "Whatever uses the API with these keys loses access at once. A key cannot be brought back, only a new one made.",
+      "state": {
+        "pending": "waits for a decision",
+        "open": "works",
+        "revoked": "revoked",
+        "kept": "kept",
+        "gone": "already deleted"
+      }
+    },
+    "found": {
+      "kv": "in the data of the addon {name}",
+      "settings": "in the settings of the addon {name}",
+      "address": "it was used from this server: it may be your own script"
+    },
+    "others": {
+      "title": "Other credentials of the panel",
+      "text": "The addons had these too. The panel has taken them out, but they still work.",
+      "botToken": "Reissue the token in @BotFather and enter the new one on the bot's page.",
+      "webhookSecret": "Replace the webhook's secret."
+    },
+    "kind": {
+      "support_token": "A support operator's token",
+      "webhook_secret": "A webhook secret",
+      "bot_token": "The Telegram bot's token",
+      "addon_token": "An addon's token",
+      "subscription_link": "A subscription link",
+      "subscription_token": "A subscription token",
+      "node_key": "A node's key",
+      "backup_password": "The password of backups",
+      "too_large": "A value too large to be checked to its end"
+    },
+    "backups": "Old backups",
+    "backupsText": "Backups made before the move hold the keys of payment providers in plain text. Delete them once you no longer need them.",
+    "hidden": "Not shown to a support operator: {what}.",
+    "hiddenPart": {
+      "found": "the credentials found",
+      "webhooks": "the webhooks"
+    },
+    "dismiss": "Close the summary",
+    "open": {
+      "keys": "First decide what to do with the API keys.",
+      "moving": "The move is not over yet."
     }
   },
   "paymentMethod": {

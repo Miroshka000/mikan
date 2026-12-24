@@ -20,6 +20,7 @@ import { StorageRow } from "./addons-storage";
 import { useInstallMarket, useInstallPayment, useRemoveAddon, useRequested } from "./market-dialogs";
 import { KIND_ICONS, botStatus, entryOf, hasPages, installMarket, installPayment, marketName, marketReady, pagesPath, paymentState, queuedIds, sourceLabel, unofficial, type BotPhase, type Market, type MarketEntry, type MarketInstalled } from "./market-common";
 import { OriginMark, ShieldBanner } from "./market-parts";
+import { AddonsMovedNotice } from "./settings/addons-moved";
 
 type Payments = Schemas["AddonsView"];
 type Payment = Schemas["AddonView"];
@@ -60,6 +61,7 @@ export function InstalledTab({ market, pay, act }: { market: UseQueryResult<Mark
       <Updates m={m} p={p} ready={ready} queued={queued} />
       {botOrphaned(tg, slotView) ? <NoBotBanner m={m} ready={ready} queued={queued} act={act} /> : null}
       {loading ? <GroupSkeleton /> : null}
+      <AddonsMovedNotice />
       <InstalledV3 installs={v3} />
       <OwnBotHint />
       {empty && !v3.isLoading && !v3.isError && !v3.data?.length ? <NothingInstalled onCatalog={() => act.catalog()} /> : null}
