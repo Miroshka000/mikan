@@ -21,7 +21,7 @@ import { useSaveSettings } from "./shared";
 import { certRefusal } from "./cert-refusal";
 import { CertRefusalNote, FormerDomains } from "./former-domains";
 import { Select } from "../../../components/select";
-import { lastRunText, releasePill, updateWait } from "./general-model";
+import { lastRunText, lastRunWarning, releasePill, updateWait } from "./general-model";
 
 const serviceForm = (s: Schemas["SettingsView"]) => ({ brand: s.brand, public_host: s.public_host, domain: s.domain, support_url: s.support_url, quiet_hour_utc: s.quiet_hour_utc });
 
@@ -384,6 +384,7 @@ export function UpdatesCard() {
     );
   }
   const { waiting, stale } = updateWait(v);
+  const lastRunNote = v.host && !waiting ? lastRunWarning(v.host) : "";
   return (
     <section id="updates" className="card glass reveal">
       {u.isError ? <StaleNotice onRetry={() => void u.refetch()} retrying={u.isFetching} /> : null}
@@ -400,6 +401,7 @@ export function UpdatesCard() {
       {v.host && !waiting ? (
         <p className={clsx("mt-3 text-xs", v.host.state === "failed" ? "text-[var(--berry-600)]" : "text-[var(--ink-500)]")}>{lastRunText(v.host, v.latest)}</p>
       ) : null}
+      {lastRunNote ? <p className="mt-1 break-words text-xs text-[var(--honey-600)]">{lastRunNote}</p> : null}
       <UpdateSwitches v={v} patch={patch} />
       <Confirm
         open={confirm}

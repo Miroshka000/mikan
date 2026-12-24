@@ -3261,6 +3261,7 @@
     "updatesStale": "The server has not taken the request in two minutes. Update on the server with mikan update: the old installer cannot update from the button.",
     "updatesLastOk": "Updated: {from} → {v}, {ago}",
     "updatesLastFailed": "Could not update to {v}, {from} runs: {e}",
+    "updatesLastWarning": "Warnings of the last update: {e}",
     "updatesAuto": "Update automatically",
     "updatesAutoSub": "Once a day at night. A backup first, and the current version comes back if the new one does not start.",
     "updatesConfirmTitle": "Update mikan to {v}?",

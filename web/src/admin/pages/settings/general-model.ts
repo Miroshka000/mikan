@@ -34,3 +34,9 @@ export function lastRunText(host: Schemas["HostStatus"], latest: string): string
   if (host.state === "failed") return t("settings.updatesLastFailed", { v: host.version || latest, from: host.from, e: host.error.split("\n")[0] ?? "" });
   return t("settings.updatesLastOk", { v: host.version, from: host.from, ago: host.at ? ago(host.at) : "" });
 }
+
+/** What an update that went through left for the admin to do, as an addon that did not start: the host says it in the error of a run that is ok. Empty when there is nothing. */
+export function lastRunWarning(host: Schemas["HostStatus"]): string {
+  const left = host.state === "ok" ? host.error.trim() : "";
+  return left && t("settings.updatesLastWarning", { e: left });
+}

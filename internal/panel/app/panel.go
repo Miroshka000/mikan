@@ -290,6 +290,7 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	w.addonsV3()
 	w.addonInstaller()
 	w.addonMigration()
+	w.addonStartRetry()
 	w.addonTrust()
 	w.billing()
 	w.telegram()
