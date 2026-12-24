@@ -8,6 +8,7 @@
 #   docker/database      its line "schema <n>" is the version of the schema
 #   docker/legacy/<id>   a container of an addon of protocol 1 or 2 that runs
 #   ports                what the panel says of the ports it answers on
+#   self-check           what the image of any addon says is in it; without it, what its manifest has
 #   facts                what the database says of the addons (src/transition/facts.sql); without it, that
 #                        there is nothing in it
 . "$TEST_STATE/common"
@@ -56,6 +57,23 @@ migrate() {
   echo "PostgreSQL schema version: $before -> $after"
 }
 
+# self_check IMAGE: what an image says to --mikan-self-check, by the catalog it is in.
+self_check() {
+  [ ! -e "$TEST_STATE/self-check" ] || { cat "$TEST_STATE/self-check"; return; }
+  python3 - "$TEST_STATE/www/github.com/getmikan/marketplace/releases/latest/download" "$1" <<'ANSWER'
+import json, sys
+from pathlib import Path
+
+for file in Path(sys.argv[1]).glob("manifest.*.json"):
+    manifest = json.loads(file.read_bytes())
+    if f"{manifest['runtime']['image']}@{manifest['runtime']['digest']}" == sys.argv[2]:
+        said = {"ref": manifest["ref"], "version": manifest["version"], "addon_api": manifest["engines"]["addon-api"]}
+        print(json.dumps(said))
+        sys.exit()
+sys.exit(f"no addon has the image {sys.argv[2]}")
+ANSWER
+}
+
 # legacy ARGUMENTS: the compose project of protocols 1 and 2.
 legacy() {
   file=/opt/mikan/addons/compose.yml
@@ -78,6 +96,10 @@ case "$*" in
     version=$(release 2 "$1")
     [ "$version" ] || fail "Unable to find image '$1' locally"
     echo "$version" ;;
+  'run --rm '*' --pull never --name mikan-self-check-'*' --mikan-self-check')
+    trace "docker $*"
+    while [ $# -gt 2 ]; do shift; done
+    self_check "$1" ;;
   'pull '*)
     [ $# = 2 ] || [ "$2" = --quiet ] || unexpected "docker $*"
     case "$2" in
@@ -92,6 +114,10 @@ case "$*" in
     esac ;;
   'version --format {{.Server.Version}}') echo 28.0.1 ;;
   'stats --no-stream --format {{json .}} '*) ;;
+  # The archive of an image is a file with the name the image gets.
+  'load -i '*)
+    trace "docker $*"
+    echo "Loaded image: $(cat "$3")" ;;
   'rm -f mikan-database-'*) trace "docker $*" ;;
   'network rm mikan-addons')
     [ -z "$(ls "$state/legacy" 2>/dev/null)" ] || { trace "docker $*"; fail "Error response from daemon: network $3 has active endpoints"; }

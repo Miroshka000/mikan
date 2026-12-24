@@ -13,7 +13,9 @@ import (
 // answers 429 with how long to wait, and a bot that keeps pushing risks its limits.
 //
 //   - A reply to someone looking at the chat goes first; notices next; a broadcast gets
-//     what is left, below the total, so it never makes a reply wait.
+//     what is left, below the total, so it never makes a reply wait. Notices without end
+//     leave a broadcast every third turn: a call of an addon waits for it no longer than
+//     its answer may take.
 //   - A newer screen for the same menu message replaces an older one not yet sent: a
 //     user tapping fast sees the last screen, at most one edit a second, and no error.
 //   - A 429 is waited out and the message sent then; nothing is dropped for it.
@@ -46,6 +48,12 @@ type Limits struct {
 // Telegram may take its time over a call of an addon, as it fetches the file of an address: two
 // requests are left to the panel's own messages.
 var DefaultLimits = Limits{Total: 28, Bulk: 20, PerChat: 1, PerGroup: 20.0 / 60, Burst: 3, Workers: 6, Addon: 4, MaxTries: 5}
+
+// noticesInARow is how many notices go while a broadcast waits; then one message of it does.
+const noticesInARow = 2
+
+// lanes are the priorities in the order they are looked at, and those once the notices have had their row.
+var lanes, lanesOfBulk = [prioCount]priority{prioReply, prioNotice, prioBulk}, [prioCount]priority{prioReply, prioBulk, prioNotice}
 
 // turnCost is what a chat and the bot must have for the next message to go, however many it makes: were an
 // album to wait for all its tokens, each later message would take the one that came. What it takes past
@@ -111,6 +119,7 @@ type Outbox struct {
 	chats    map[int64]*bucket
 	busy     map[int64]bool // a job of the chat is being sent
 	addons   int            // the calls of a bot addon that are being sent
+	row      int            // the notices sent since a broadcast that waits had its turn
 	total    *bucket
 	bulk     *bucket
 	paused   time.Time           // a 429 on a notice or a broadcast stops everything until then
@@ -224,7 +233,11 @@ func (o *Outbox) next() (*job, time.Duration) {
 	if now.Before(o.paused) {
 		return nil, o.paused.Sub(now)
 	}
-	for p := range prioCount {
+	order := lanes
+	if o.row >= noticesInARow {
+		order = lanesOfBulk
+	}
+	for _, p := range order {
 		for e := o.queues[p].Front(); e != nil; e = e.Next() {
 			j := e.Value.(*job)
 			if j.addon && o.lim.Addon > 0 && o.addons >= o.lim.Addon {
@@ -259,6 +272,12 @@ func (o *Outbox) next() (*job, time.Duration) {
 			}
 			o.queues[p].Remove(e)
 			j.at = nil
+			switch {
+			case p == prioBulk || o.queues[prioBulk].Len() == 0:
+				o.row = 0
+			case p == prioNotice:
+				o.row++
+			}
 			if j.key != "" && o.byKey[j.key] == j {
 				delete(o.byKey, j.key)
 			}

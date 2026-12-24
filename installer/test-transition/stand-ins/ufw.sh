@@ -14,6 +14,11 @@ case "$*" in
       echo 'Status: inactive'
     fi ;;
   'allow '*) echo "$*" >>"$rules" ;;
+  # ufw matches a rule without its comment.
+  'prepend allow '*)
+    rule=${*#prepend }
+    { echo "${rule% comment *}"; cat "$rules"; } >"$rules.new"
+    mv "$rules.new" "$rules" ;;
   '--force delete allow '* | 'delete allow '*)
     rule=$*
     rule="allow ${rule#*delete allow }"

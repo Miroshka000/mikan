@@ -275,6 +275,43 @@ func TestNoticeOnce(t *testing.T) {
 	s.tell("3", expired)
 }
 
+// Many reminders at once read the admin's setup and the service once a second: nothing gives the bot those
+// calls, so they count in the rate of the addon. What the subscriber did reads them as it is told.
+func TestRemindersShareTheSetup(t *testing.T) {
+	s, _ := noticeStage(t)
+	now := time.Now()
+	s.bot.d.Now = func() time.Time { return now }
+	reads := func() (n int) {
+		for _, call := range s.panel.made() {
+			if call == "config" || call == "service" {
+				n++
+			}
+		}
+		return n
+	}
+	remind := func(id string) {
+		t.Helper()
+		if sent := s.tell(id, `"type": "user.expired", "user": 1, "vars": {"name": "Anna"}`); len(sent) != 1 {
+			t.Fatalf("the messages are %v", sent)
+		}
+	}
+	for i := range 20 {
+		remind(strconv.Itoa(i))
+	}
+	if n := reads(); n != 2 {
+		t.Errorf("20 reminders make %d calls, want 2", n)
+	}
+	now = now.Add(setupFresh)
+	remind("later")
+	if n := reads(); n != 4 {
+		t.Errorf("a second later there are %d calls, want 4", n)
+	}
+	s.tell("paid", opened+`"type": "payment.paid", "user": 1, "vars": {"kind": "renew"}`)
+	if n := reads(); n <= 4 {
+		t.Error("the menu after a payment is drawn from the setup of before")
+	}
+}
+
 func TestToldNoticesAreBounded(t *testing.T) {
 	var n toldNotices
 	for i := range toldMax + 1 {

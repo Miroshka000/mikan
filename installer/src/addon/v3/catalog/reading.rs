@@ -283,19 +283,25 @@ fn chain<'c>(site: &Site, origins: &'c Origins, docs: &'c [Doc]) -> Chain<'c> {
 /// The image an official addon runs, None for one made for a later addon API. Its manifest has passed the
 /// chain.
 fn image_of(manifest: &[u8]) -> anyhow::Result<Option<String>> {
-    let fields: BTreeMap<String, Raw> = decode(manifest, manifest.len())?;
-    let text = |object: &str, key: &str| -> anyhow::Result<String> {
-        let of: BTreeMap<String, Raw> = fields.get(object).with_context(|| format!("the manifest has no {object}"))?.decode()?;
-        Ok(of.get(key).with_context(|| format!("the manifest has no {object}.{key}"))?.decode()?)
-    };
-    if !api_range::takes(&text("engines", "addon-api")?)? {
+    if !api_range::takes(&addon_api_of(manifest)?)? {
         return Ok(None);
     }
-    let image = text("runtime", "image")?;
+    let image = text_of(manifest, "runtime", "image")?;
     if !valid_image(&image) {
         bail!("its image {image:?} is outside {IMAGE_PREFIX}");
     }
     Ok(Some(image))
+}
+
+/// The range of the addon API a manifest is made for.
+pub fn addon_api_of(manifest: &[u8]) -> anyhow::Result<String> {
+    text_of(manifest, "engines", "addon-api")
+}
+
+fn text_of(manifest: &[u8], object: &str, key: &str) -> anyhow::Result<String> {
+    let fields: BTreeMap<String, Raw> = decode(manifest, manifest.len())?;
+    let of: BTreeMap<String, Raw> = fields.get(object).with_context(|| format!("the manifest has no {object}"))?.decode()?;
+    Ok(of.get(key).with_context(|| format!("the manifest has no {object}.{key}"))?.decode()?)
 }
 
 /// A document of a site with its signature.

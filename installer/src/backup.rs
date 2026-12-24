@@ -19,7 +19,7 @@ mod archive;
 mod check;
 mod restore;
 
-pub use archive::{archive_stopped, backup, backup_as, backups};
+pub use archive::{archive_stopped, backup, backup_as, backups, room_for};
 pub use restore::restore;
 
 /// The kinds of archive mikan makes on its own; the admin's are "mikan".

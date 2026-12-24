@@ -108,6 +108,11 @@ impl Survey {
         }
     }
 
+    /// The versions of v3 the move brings where the bot goes to holder.
+    pub fn brings(&self, holder: Holder) -> Vec<&Build> {
+        self.moves.iter().map(|moving| &moving.to).chain(self.bot_to_install(holder)).collect()
+    }
+
     /// The official bot, where holder needs it installed: it is not among the addons that go over.
     pub fn bot_to_install(&self, holder: Holder) -> Option<&Build> {
         match &self.bot {
@@ -277,16 +282,16 @@ pub mod tests {
         }
     }
 
-    fn state() -> BTreeMap<String, Value> {
+    pub fn state() -> BTreeMap<String, Value> {
         serde_json::from_value(serde_json::from_str::<Value>(STATE).unwrap()["adapters"].take()).unwrap()
     }
 
     /// Those of state-v2.json with these ids.
-    fn only(ids: &[&str]) -> BTreeMap<String, Value> {
+    pub fn only(ids: &[&str]) -> BTreeMap<String, Value> {
         state().into_iter().filter(|(iid, _)| ids.contains(&iid.as_str())).collect()
     }
 
-    fn held_by(iid: &str) -> Facts {
+    pub fn held_by(iid: &str) -> Facts {
         Facts { schema: 98, bot_on: true, bot_auto: true, holder: Some(iid.into()), ..Facts::default() }
     }
 
@@ -299,7 +304,12 @@ pub mod tests {
     }
 
     fn survey(left: &BTreeMap<String, Value>, facts: Facts) -> Survey {
-        take_by(left, facts, false, |_| Ok(catalog()), unasked).unwrap()
+        take_with(left, facts, catalog())
+    }
+
+    /// The lists of a server with these entries, by this catalog; none of them is of the registry.
+    pub fn take_with(left: &BTreeMap<String, Value>, facts: Facts, catalog: Catalog) -> Survey {
+        take_by(left, facts, false, |_| Ok(catalog), unasked).unwrap()
     }
 
     fn stops(survey: &Survey) -> Vec<(&str, &str, &Origin)> {

@@ -12,6 +12,7 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::form;
 use crate::addon::v3::bridge;
 use crate::addon::{Installed, ROOT_STATE, sync_doors, valid_id};
 use crate::docker;
@@ -66,6 +67,13 @@ pub fn take_down(root: &Path) -> Result<()> {
     let path = file.to_str().context("the path of the compose file")?;
     docker::run(&["compose", "-p", PROJECT, "-f", path, "down", "--remove-orphans"], DOWN_LIMIT)?;
     fs::remove_file(&file).with_context(|| format!("remove {}", file.display()))
+}
+
+/// The IPv4 subnet of their network, None where there is no such network: the plan names it, for the panel to
+/// turn off the webhooks that go there.
+pub fn subnet() -> Result<Option<String>> {
+    let network = bridge::named(NETWORK)?;
+    Ok(network.and_then(|network| network.subnets().find(|subnet| form::is_bridge(subnet)).map(str::to_owned)))
 }
 
 /// Takes their network away, unless somebody else's containers are on it: then it stays, and these are their

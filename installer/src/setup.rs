@@ -24,7 +24,7 @@ pub use addons::Addons;
 pub use files::{addon_master_key_env, postgres_env};
 pub use plan::{Event, Options, Outcome, Plan, Step, check_host, check_port, ports_allowed};
 pub use random::{free_port, token, urandom};
-pub use sandbox::{image_version, node_port};
+pub use sandbox::{SelfCheck, image_version, node_port, self_check};
 
 use files::write_files;
 use random::{ALNUM, LOWER, LOWER_DIGITS};
