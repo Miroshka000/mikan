@@ -1,66 +1,30 @@
 package manifest
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"testing"
 )
 
 // A range of the addon API is comparisons of 3.N: its lower bound says the panel, its only
-// upper bound is <4 (§14.2, Р29). -1 is a range every panel refuses.
+// upper bound is <4 (§14.2, Р29). null is a range every panel refuses. The host reads the same ones.
 func TestOldestMinor(t *testing.T) {
-	for text, want := range map[string]int{
-		">=3.0 <4":          0,
-		">=3.1 <4":          1,
-		"<4 >=3.12":         12,
-		">=3.0":             0,
-		">=3":               0,
-		">=3 <4":            0,
-		"<4":                0,
-		"<4.0":              0,
-		"<4.0.0":            0,
-		">=3.0<4":           0,
-		">= 3.2 < 4":        2,
-		"\t>=3.2\n<4 ":      2,
-		">=3.0 >=3.2 <4":    2,
-		">3.0 <4":           1, // the API has no patches: the first version above 3.0 is 3.1
-		">3.0.5 <4":         1,
-		">=3.2.0 <4":        2,
-		">=3.2.1 <4":        3,
-		"^3.1":              1,
-		"^3":                0,
-		"":                  -1,
-		" ":                 -1,
-		"3.0":               -1, // =3.0, so below 3.1
-		"=3.0":              -1,
-		"~3.0":              -1,
-		"~3":                -1,
-		">=3.0 <3.2":        -1,
-		">=3.0 <=3.5":       -1,
-		">=3.0 <=4":         -1,
-		">=3.0 <4.1":        -1,
-		">=3.0 <4.0.1":      -1,
-		">=3.0 <5":          -1,
-		">=3.0 4":           -1,
-		">=2.0 <4":          -1,
-		">=4":               -1,
-		">=4.0 <4":          -1,
-		"^2.9":              -1,
-		">3":                -1, // 3.0.1 or 4 by the reader
-		">=3.01 <4":         -1,
-		">=03.1 <4":         -1,
-		">=3.0.0.0 <4":      -1,
-		">=3. <4":           -1,
-		">=.1 <4":           -1,
-		">=3.0 || <4":       -1,
-		">=3.x":             -1,
-		"=>3.0":             -1,
-		">=3.0 - 3.5":       -1,
-		">=3.0-beta":        -1,
-		"*":                 -1,
-		"latest":            -1,
-		">=3.99999999999":   -1,
-		"\u00a0>=\u00a03.0": -1,
-	} {
+	raw, err := os.ReadFile("../../../testdata/addons-v3/api-ranges.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table struct {
+		Ranges map[string]*int `json:"ranges"`
+	}
+	if err := json.Unmarshal(raw, &table); err != nil || len(table.Ranges) == 0 {
+		t.Fatalf("api-ranges.json: %d ranges (%v)", len(table.Ranges), err)
+	}
+	for text, minor := range table.Ranges {
+		want := -1
+		if minor != nil {
+			want = *minor
+		}
 		got, err := oldestMinor(text)
 		if err != nil {
 			got = -1

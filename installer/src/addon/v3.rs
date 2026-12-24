@@ -40,6 +40,8 @@
 //!   features        what this host was seen to do, for the panel (host_features)
 //!   support         what a server has to have for addons v3
 //!   trust           the signed documents
+//!   catalog         the catalog of the official addons and the registry, read by the host itself
+//!   api_range       whether an addon is made for the addon API of this build
 //!
 //! What must not wait for the shared lock (crate::lock), an emergency stop first of all, goes by a
 //! narrow one, stops::LOCK. A build is started under the shared one, on the bridge that has just
@@ -50,11 +52,13 @@ use crate::config::{ADDONS_V3, Config, Kind};
 
 mod addresses;
 pub mod alloc;
+mod api_range;
 pub mod apply;
 mod before;
 pub mod boot;
 pub mod bridge;
 mod build;
+pub mod catalog;
 pub mod compose;
 pub mod creds;
 pub mod enable;

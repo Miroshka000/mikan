@@ -54,6 +54,11 @@ impl Seen {
         Ok(())
     }
 
+    /// Whether a document of place was ever taken here.
+    pub fn knows(&self, place: &str) -> bool {
+        self.before.contains_key(place)
+    }
+
     /// Refuses a document of place that is older than the one seen of its signer, or another one under its
     /// seq.
     pub fn check(&self, place: &str, kind: &TrustDocument, mark: &Mark) -> fault::Result<()> {
