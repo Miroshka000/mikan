@@ -174,7 +174,7 @@ func (s *Server) answer(r *http.Request, call Call) (any, *Refusal) {
 		if refused := s.asked(call.Method); refused != nil {
 			return nil, refused
 		}
-		return s.cfg.Bot.bot(), nil
+		return s.cfg.Bot.me(), nil
 	case "getUpdates":
 		return s.poll(r.Context(), call)
 	}

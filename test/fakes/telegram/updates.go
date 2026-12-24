@@ -35,6 +35,22 @@ func (p Person) bot() map[string]any {
 	return u
 }
 
+// ofBots is what getMe alone says of a bot. aiogram takes no answer without all of it.
+var ofBots = [...]string{
+	"can_join_groups", "can_read_all_group_messages", "supports_guest_queries", "supports_inline_queries",
+	"needs_inline_query_location", "can_connect_to_business", "has_main_web_app", "has_topics_enabled",
+	"allows_users_to_create_topics", "has_topic_sidebar", "can_manage_bots", "supports_join_request_queries",
+}
+
+// me is the bot as getMe tells it of itself.
+func (p Person) me() map[string]any {
+	u := p.bot()
+	for _, field := range ofBots {
+		u[field] = field == "can_join_groups"
+	}
+	return u
+}
+
 // update is an update as getUpdates hands it out.
 type update struct {
 	id  int64
