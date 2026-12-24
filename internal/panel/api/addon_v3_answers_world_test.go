@@ -90,7 +90,18 @@ type answersWorld struct {
 
 func newAnswersWorld(t *testing.T) *answersWorld {
 	t.Helper()
-	w := &answersWorld{v3World: newV3World(t), secrets: map[string]string{
+	w := answersOver(newV3World(t), (*answersWorld).wholePanel)
+	// Official is getmikan/* of the catalog alone (§2.1, §2.5); it may hold every scope.
+	w.exec(`UPDATE addon_installs SET ref = 'getmikan/' || iid, tier = 'official', source_kind = 'catalog' WHERE iid = $1`, v3IID)
+	w.full, w.nameless = everyScope(true), everyScope(false)
+	w.grantAll(w.full)
+	return w
+}
+
+// answersOver fills the panel of v; behind gives it what stands behind the API once the nodes are there.
+func answersOver(v *v3World, behind func(w *answersWorld)) *answersWorld {
+	v.t.Helper()
+	w := &answersWorld{v3World: v, secrets: map[string]string{
 		"the node's API address":           answersNodeAPI,
 		"the node's host":                  answersNodeHost,
 		"the node's domain":                answersNodeDomain,
@@ -110,18 +121,14 @@ func newAnswersWorld(t *testing.T) *answersWorld {
 		"the name of a banned device":       answersBanned,
 		"the network the subscriber is in":  strings.TrimSuffix(v3OnlineIPs[0], "77"),
 	}, lists: map[string]bool{}}
-	// Official is getmikan/* of the catalog alone (§2.1, §2.5); it may hold every scope.
-	w.exec(`UPDATE addon_installs SET ref = 'getmikan/' || iid, tier = 'official', source_kind = 'catalog' WHERE iid = $1`, v3IID)
 	w.addNodes()
-	w.wholePanel()
+	behind(w)
 	w.addSubscriber()
 	w.addTraffic()
 	w.addHistory()
 	w.addMoney()
 	w.addAdminsLists()
 	w.addAdminsTexts()
-	w.full, w.nameless = everyScope(true), everyScope(false)
-	w.grantAll(w.full)
 	return w
 }
 

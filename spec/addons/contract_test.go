@@ -796,6 +796,30 @@ func TestErrorHintPlaceholders(t *testing.T) {
 	}
 }
 
+// keyFamily is a family of idempotency keys where the SDK makes them.
+var keyFamily = regexp.MustCompile(`(?m)^\tfamily\w+ += "(\w+)"`)
+
+// An author without an SDK makes his keys by the hint. A family no SDK has misleads him: a key of the
+// interaction, which goes on for half an hour, gives a second purchase the answer to the first.
+func TestIdempotencyHintNamesTheKeysOfTheSDK(t *testing.T) {
+	source, err := os.ReadFile("../../sdk/addon-go/internal/item/item.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var made []string
+	for _, m := range keyFamily.FindAllStringSubmatch(string(source), -1) {
+		made = append(made, m[1]+":")
+	}
+	if len(made) == 0 {
+		t.Fatal("item.go of the Go SDK has no family of keys where this test looks for them")
+	}
+	for lang, hint := range load(t).Errors.Errors.Items["idempotency_required"].Hint {
+		if _, named, _ := strings.Cut(strings.TrimSuffix(hint, ")"), "("); named != strings.Join(made, ", ") {
+			t.Errorf("the %s hint names the keys %q, the SDK makes %q", lang, named, made)
+		}
+	}
+}
+
 // chats of a method is [contacts] or [contacts, granted]; only sending, editing and
 // deleting own messages reach the chats the admin granted.
 func TestBotMethodChats(t *testing.T) {

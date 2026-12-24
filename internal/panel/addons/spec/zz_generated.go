@@ -1048,7 +1048,7 @@ var Errors = map[string]ErrorCode{
 		Hint: Text{Ru: "Ключ уже использован с другим методом, адресом или телом запроса. Для нового действия возьмите новый ключ", En: "The key was already used with another method, address or body. Use a new key for a new action"}},
 	"idempotency_required": {Code: "idempotency_required", Status: 428, Value: "", Values: nil,
 		Text: Text{Ru: "Нужен Idempotency-Key", En: "Idempotency-Key required"},
-		Hint: Text{Ru: "Изменяющая операция требует заголовок Idempotency-Key; SDK ставит его сам (evt:, itx:, job:)", En: "A mutating operation needs the Idempotency-Key header; the SDK sets it (evt:, itx:, job:)"}},
+		Hint: Text{Ru: "Изменяющая операция требует заголовок Idempotency-Key; SDK ставит его сам (evt:, upd:, item:, run:)", En: "A mutating operation needs the Idempotency-Key header; the SDK sets it (evt:, upd:, item:, run:)"}},
 	"inject_invalid": {Code: "inject_invalid", Status: 422, Value: "pointer", Values: nil,
 		Text: Text{Ru: "Запрос не подходит под inject", En: "The request does not fit inject"},
 		Hint: Text{Ru: "{pointer} запроса net/fetch не подходит: аддон не заполняет место, куда inject манифеста подставляет секрет, и не ставит заголовки, которые ставит сама панель, а рядом с секретом по ссылке — и Range", En: "{pointer} of the net/fetch request does not fit: the addon does not fill the place inject of the manifest puts the secret in, nor sets the headers the panel sets itself, nor Range next to a secret by reference"}},

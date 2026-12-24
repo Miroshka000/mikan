@@ -246,7 +246,7 @@ func (r *bufferedBody) SetStatus(code int) {
 // The key is refused before anything reads it (the event of evt:, the kept answer) or spends
 // a budget: one past the index's 2704 bytes would never be kept, so each retry would run the
 // action again, and a byte outside ASCII fails the lookup as the panel's own 500. 255 bytes
-// is far more than the SDK's evt:, itx: and job: keys take.
+// is far more than the SDK's evt:, upd:, item: and run: keys take.
 func upfrontRefusal(ctx huma.Context, mark addonauth.Mark, marked bool) *v3auth.Problem {
 	if !marked || mark.Never != "" {
 		return decisionProblem(addonauth.Decision{Code: addonauth.CodeScopeNever, Status: http.StatusForbidden, Value: mark.Never}, addonLang(ctx))
@@ -261,7 +261,7 @@ func upfrontRefusal(ctx huma.Context, mark addonauth.Mark, marked bool) *v3auth.
 }
 
 // keepableKey: key is 1 to idempotencyKeyMax visible ASCII characters, as the SDK's evt:,
-// itx: and job: keys are.
+// upd:, item: and run: keys are.
 func keepableKey(key string) bool {
 	if key == "" || len(key) > idempotencyKeyMax {
 		return false
