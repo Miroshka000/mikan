@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks the packages for the authors of addons (sdk/addon-*) and builds them for a release.
 #
-#   sh sdk/addon-build.sh check [go|node|python|templates]...   their tests, all without a name
+#   sh sdk/addon-build.sh check [go|node|python|templates|docs]...   their tests, all without a name
 #   sh sdk/addon-build.sh version <tag>                         the version of sdk/addon-go/v1.0.0
 #   sh sdk/addon-build.sh npm|pypi|cli <version>                the packages, into sdk/dist/addon
 #   sh sdk/addon-build.sh try <version>                         what those three made, as an author has it
@@ -10,7 +10,7 @@
 # the module. Nothing here publishes: addon-sdk.yml does that from the files in sdk/dist/addon.
 #
 # It needs a Linux with Go of sdk/addon-go/go.mod and a C compiler (the race detector), Node 22.18
-# or later with pnpm, and Python 3.11 or later. templates runs with what node and python leave.
+# or later with pnpm, and Python 3.11 or later. templates and docs run with what node and python leave.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -104,21 +104,63 @@ check_python() {
   PYTHONPATH=../.. python -m unittest discover -s tests
 }
 
-# What mikan-addon init writes: the projects in TypeScript and Python against the SDKs here.
-check_templates() {
-  [ -d "$here/addon-typescript/dist" ] || fail "templates needs check node first"
-  [ -d "$venv" ] || fail "templates needs check python first"
+# built_sdks has a part work with what check node and check python have left.
+built_sdks() {
+  [ -d "$here/addon-typescript/dist" ] || fail "$1 needs check node first"
+  [ -d "$venv" ] || fail "$1 needs check python first"
   # shellcheck disable=SC1091 # made by check_python
   . "$venv/bin/activate"
+}
+
+# What mikan-addon init writes: the projects in TypeScript and Python against the SDKs here.
+check_templates() {
+  built_sdks templates
   cd "$here/addon-go"
   MIKAN_TEMPLATE_TOOLS=1 go test -count=1 -run '^TestInit' ./internal/cli
 }
 
+# The programs of the documentation's pages, which authors copy, against the SDKs here.
+check_docs() {
+  built_sdks docs
+  projects="$build/docs"
+  rm -rf "$projects"
+  node "$here/addon-docs.mjs" "$projects"
+
+  cd "$projects/sdk/go"
+  cp "$here/addon-go/go.mod" .
+  go mod edit -module=docs -require=github.com/Miroshka000/mikan/sdk/addon-go@v0.0.0 \
+    -replace=github.com/Miroshka000/mikan/sdk/addon-go="$here/addon-go"
+  unformatted=$(gofmt -l .)
+  [ -z "$unformatted" ] || fail "gofmt has something to say of $unformatted in the documentation"
+  GOWORK=off go vet .
+  # It prints nothing for a manifest that is none.
+  GOWORK=off go run . --mikan-self-check | grep -q '"ref"' || fail "the manifest in the documentation is not valid"
+
+  cd "$projects/sdk/ts"
+  echo '{ "type": "module" }' >package.json
+  cat >tsconfig.json <<JSON
+{
+  "extends": "$here/addon-go/internal/cli/templates/ts/common/tsconfig.json",
+  "compilerOptions": {
+    "typeRoots": ["$here/addon-typescript/node_modules/@types"],
+    "paths": { "@getmikan/addon-sdk": ["$here/addon-typescript/dist/index.d.ts"] }
+  },
+  "include": ["*.ts"]
+}
+JSON
+  node "$here/addon-typescript/node_modules/typescript/bin/tsc" -p .
+
+  cd "$projects/sdk/python"
+  PYTHONPATH="$here/addon-python" python -W error -c "import main; assert main.addon"
+  cd "$projects/relay/python"
+  python -W error -c "import app"
+}
+
 check() {
-  [ $# -gt 0 ] || set -- go node python templates
+  [ $# -gt 0 ] || set -- go node python templates docs
   for part in "$@"; do
     case "$part" in
-      go | node | python | templates) ;;
+      go | node | python | templates | docs) ;;
       *) usage ;;
     esac
   done

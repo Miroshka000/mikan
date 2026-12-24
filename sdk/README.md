@@ -55,7 +55,7 @@ Their clients (`zz_*`, `gen/`) are made from `spec/addons` by `spec/addons/cmd/a
 
 `addon-build.sh` checks and builds them:
 
-- `sh sdk/addon-build.sh check` runs all the tests: Go with the race detector, TypeScript, Python, the examples, and the projects `mikan-addon init` makes. `check go`, `node`, `python` and `templates` are its parts.
+- `sh sdk/addon-build.sh check` runs all the tests: Go with the race detector, TypeScript, Python, the examples, the projects `mikan-addon init` makes, and the programs on the pages of the documentation (`addon-docs.mjs` takes them out). `check go`, `node`, `python`, `templates` and `docs` are its parts.
 - `sh sdk/addon-build.sh npm|pypi|cli <version>` makes the packages in `sdk/dist/addon`, `cli` for six platforms, twice, to see that the bytes are the same.
 - `sh sdk/addon-build.sh try <version>` installs what those three made as an author does.
 

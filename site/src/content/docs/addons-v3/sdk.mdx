@@ -1,0 +1,498 @@
+---
+title: SDK
+description: Как написать аддон v3 на Go, TypeScript или Python. Обработчики событий, настроек и страниц, вызовы API панели, KV, секреты, держатель бота и пакет addon-ui для страниц админки.
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+
+:::caution[Предварительно]
+Аддоны v3 ещё не вышли. Это документация по утверждённой спецификации для тех, кто готовит аддон заранее. До беты детали могут уточняться; изменения записываются в [историю изменений](/mikan/addons-v3/changelog/).
+:::
+
+С SDK вы пишете только обработчики: что делать на оплату, на сохранение настроек, на запрос страницы. Вход в панель, очередь, повторы и ключи идемпотентности SDK берёт на себя. Как это устроено внутри, описано на странице [как работает аддон](/mikan/addons-v3/runtime/).
+
+| Пакет | Для чего | Что нужно |
+|---|---|---|
+| `github.com/Miroshka000/mikan/sdk/addon-go` | аддон на Go; зависимостей, кроме стандартной библиотеки, нет | Go 1.27.5 |
+| `@getmikan/addon-sdk` | аддон на TypeScript или JavaScript | Node 22 |
+| `mikan-addon-sdk` | аддон на Python, на asyncio | Python 3.11 |
+| `@getmikan/addon-ui` | [страница аддона](#страница-в-браузере) в админке | браузер; к серверной части не привязан |
+
+Язык другой или приложение уже готово — SDK не обязателен: его заменяет [relay](/mikan/addons-v3/relay/).
+
+## Установка
+
+Проект с манифестом, кодом, `Dockerfile` и выпуском в GitHub Actions создаёт [`mikan-addon init`](/mikan/addons-v3/cli/#init). В готовый проект SDK ставится так:
+
+<Tabs syncKey="addon-sdk">
+<TabItem label="Go">
+
+```sh
+go get github.com/Miroshka000/mikan/sdk/addon-go@v<версия>
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```sh
+npm install @getmikan/addon-sdk@<версия>
+```
+
+SDK — модуль ES: в `package.json` нужна строка `"type": "module"`.
+
+</TabItem>
+<TabItem label="Python">
+
+```sh
+pip install mikan-addon-sdk==<версия>
+```
+
+На PyPI ставьте именно `mikan-addon-sdk`: пакета `mikan-addon` мы там не выпускаем.
+
+</TabItem>
+</Tabs>
+
+Все пакеты и CLI выходят вместе, под одним номером. С номером панели он не связан: SDK сам договаривается с ней о версии API. Первая предварительная версия — `1.0.0-rc.1`, на PyPI она пишется `1.0.0rc1`. Вышедшие версии — на [странице релизов](https://github.com/Miroshka000/mikan/releases) под тегами `sdk/addon-go/v…`. Без номера `npm install` и `pip install` предварительную версию не берут.
+
+:::note
+`@getmikan/sdk` и `mikan-sdk` — другие пакеты: [клиенты API для админа](/mikan/api/sdk/) с ключом `mk_`. В аддоне v3 они не работают: ключ `mk_` слушатель аддонов отвергает.
+:::
+
+## Первый аддон
+
+Аддон дарит дни за оплату. Сколько дней, решает админ в настройках. Ещё у аддона есть страница со сводкой. Права, форма и страница объявлены в [манифесте](/mikan/addons-v3/manifest/):
+
+```json title="mikan.addon.json"
+{
+  "manifest": 3,
+  "ref": "local/bonus",
+  "version": "0.1.0",
+  "name": {"ru": "Бонус за оплату", "en": "Payment bonus"},
+  "description": {"ru": "Дарит дни за оплату", "en": "Gives days for a payment"},
+  "engines": {"addon-api": ">=3.0 <4"},
+  "runtime": {"type": "external"},
+  "permissions": [
+    {"scope": "events.payments:read", "objects": "all",
+     "why": {"ru": "Узнавать об оплатах", "en": "Learn of payments"}},
+    {"scope": "users:grant", "objects": "event", "limits": {"days_per_day": 300},
+     "why": {"ru": "Дарить дни тому, кто оплатил", "en": "Give days to the one who has paid"}},
+    {"scope": "stats:read",
+     "why": {"ru": "Показать сводку на странице", "en": "Show the overview on the page"}}
+  ],
+  "settings": {
+    "type": "object",
+    "properties": {
+      "bonus_days": {"type": "integer", "minimum": 1, "maximum": 30, "default": 3,
+                     "title": {"ru": "Дней за оплату", "en": "Days for a payment"}}
+    }
+  },
+  "contributes": {
+    "events": {"subscribe": ["payment.paid"]},
+    "ui": {
+      "bundle": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "pages": [{"id": "overview", "title": {"ru": "Сводка", "en": "Overview"}, "nav": true}]
+    }
+  }
+}
+```
+
+Хэш в `contributes.ui.bundle` вписывает [`mikan-addon pack`](/mikan/addons-v3/cli/#pack). Код аддона:
+
+<Tabs syncKey="addon-sdk">
+<TabItem label="Go">
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	_ "embed"
+	"fmt"
+	"os"
+
+	addon "github.com/Miroshka000/mikan/sdk/addon-go"
+	"github.com/Miroshka000/mikan/sdk/addon-go/api"
+	"github.com/Miroshka000/mikan/sdk/addon-go/events"
+	"github.com/Miroshka000/mikan/sdk/addon-go/settings"
+)
+
+//go:embed mikan.addon.json
+var manifest []byte
+
+const defaultDays = 3
+
+type form struct {
+	BonusDays int64 `json:"bonus_days"`
+}
+
+func main() {
+	// Хост спрашивает образ, что в нём, ещё до запуска.
+	if addon.SelfCheck(manifest) {
+		return
+	}
+	a := addon.New(addon.WithManifest(manifest))
+	addon.On(a, events.PaymentPaid, bonus)
+	addon.Settings(a, check)
+	a.PageRPC(pages())
+	if a.Run(context.Background()) != nil {
+		os.Exit(1) // причину Run уже написал в stderr
+	}
+}
+
+func bonus(c *addon.Ctx, e events.Event[events.PaymentPaidData]) error {
+	days := int64(defaultDays)
+	if c.Settings.Has("bonus_days") {
+		days = c.Settings.Int("bonus_days")
+	}
+	if _, err := c.API.Users.ExtendUser(c, e.Subject.User, api.ExtendInputBody{Days: &days}); err != nil {
+		return fmt.Errorf("the bonus is not given: %w", err)
+	}
+	c.Log.Info("the bonus is given", "days", days)
+	return nil
+}
+
+func check(_ *addon.Ctx, f form) []settings.Problem {
+	if f.BonusDays <= 14 {
+		return nil
+	}
+	return []settings.Problem{{Field: "bonus_days", Code: "too_generous",
+		Message: map[string]string{"ru": "Больше двух недель за одну оплату", "en": "Over two weeks for one payment"}}}
+}
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```ts title="main.ts"
+import { defineAddon } from "@getmikan/addon-sdk";
+import manifest from "./mikan.addon.json" with { type: "json" };
+import { pages } from "./pages.ts";
+
+const DEFAULT_DAYS = 3;
+
+// В угловых скобках — поля формы настроек.
+const addon = defineAddon<{ bonus_days: number }>(manifest, {
+  events: {
+    "payment.paid": async (event, ctx) => {
+      if (event.subject.user === undefined) return;
+      const days = ctx.settings.bonus_days ?? DEFAULT_DAYS;
+      await ctx.api.users.extendUser(event.subject.user, { days });
+      ctx.log.info("the bonus is given", { days });
+    },
+  },
+  settings: {
+    check: (values) => {
+      if ((values.bonus_days ?? 0) <= 14) return;
+      const message = { ru: "Больше двух недель за одну оплату", en: "Over two weeks for one payment" };
+      return [{ field: "bonus_days", code: "too_generous", message }];
+    },
+  },
+  pageRpc: pages,
+});
+
+process.exit(await addon.run()); // причину отказа run уже написал в stderr
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python title="main.py"
+from mikan_addon import Addon, Problem
+from mikan_addon.gen.api import ExtendInputBody
+
+from pages import app
+
+DEFAULT_DAYS = 3
+
+addon = Addon()  # читает mikan.addon.json рядом с программой
+addon.page_rpc(app)
+
+
+@addon.on("payment.paid")
+async def bonus(event, ctx):
+    days = ctx.settings.bonus_days or DEFAULT_DAYS
+    await ctx.api.users.extend_user(event.subject.user, ExtendInputBody(days=days))
+    ctx.log.info("the bonus is given: %d days", days)
+
+
+@addon.settings_check
+async def check(values, ctx):
+    if (values.get("bonus_days") or 0) > 14:
+        message = {"ru": "Больше двух недель за одну оплату", "en": "Over two weeks for one payment"}
+        return [Problem(field="bonus_days", code="too_generous", message=message)]
+
+
+if __name__ == "__main__":
+    addon.run()  # причину отказа пишет в stderr и выходит с кодом 1
+```
+
+</TabItem>
+</Tabs>
+
+`default` из манифеста только подставляется в форму. Пока админ форму не сохранил, значения у аддона нет, поэтому запасное держите в коде.
+
+## Обработчики
+
+| Когда | Go | TypeScript | Python |
+|---|---|---|---|
+| событие из `contributes.events.subscribe` | `addon.On(a, events.PaymentPaid, h)` | `events: { "payment.paid": h }` | `@addon.on("payment.paid")` |
+| уведомление подписчику, у [держателя бота](/mikan/addons-v3/bot/#уведомления-botnotices) | `a.Notice(h)` | `notice` | `@addon.notice` |
+| аддон не работал дольше недели, часть событий пропала | `a.Gap(h)` | `gap` | `@addon.gap` |
+| админ сохраняет настройки | `addon.Settings(a, check)` | `settings.check` | `@addon.settings_check` |
+| настройки сохранены | `a.Handle("settings.changed", h)` | `settings.changed` | `@addon.settings_changed` |
+| кнопка «Проверить» на странице аддона | `a.Check(h)` | `check` | `@addon.check` |
+| изменились права или выданные чаты | `a.GrantChanged(h)` | `grantChanged` | `@addon.grant_changed` |
+| аддон обновили или откатили | `a.OnMigrate(h)` | `migrate` | `@addon.migrate` |
+| запрос [страницы](#страница-в-админке) | `a.PageRPC(handler)` | `pageRpc` | `addon.page_rpc(app)` |
+| своя работа рядом с очередью | `a.Go(name, f)` | `background: { name: f }` | `@addon.background` |
+| элемент любого другого вида | `a.Handle(kind, h)` | `handle` | `@addon.handle(kind)` |
+
+- События, уведомления и `gap` приходят по одному, в порядке ленты. Остальное выполняется параллельно.
+- Вид, для которого обработчика нет, очередь не останавливает: событие подтверждается, проверка настроек отвечает «в порядке».
+- `configure` и `check` ждёт админ, страницу — открытый браузер. Долгую работу уносите в фоновую задачу.
+- Обработчик переноса данных (`OnMigrate`, `migrate`) может работать до 10 минут. После ошибки он приходит снова, всего до трёх раз, поэтому должен уметь продолжить с места остановки.
+- Ошибка фоновой задачи останавливает аддон, а хост запускает его снова.
+- В Python обработчики — `async def` в одном цикле событий. Блокирующий вызов (`requests`, `time.sleep`) останавливает и очередь панели: запускайте его через `asyncio.to_thread`.
+
+## Что есть в обработчике
+
+Обработчик получает контекст: в Go это `*addon.Ctx`, в TypeScript и Python — `ctx`.
+
+| Что | Go | TypeScript | Python |
+|---|---|---|---|
+| операции панели | `c.API.Users.ExtendUser` | `ctx.api.users.extendUser` | `ctx.api.users.extend_user` |
+| своё хранилище | `c.KV.Get`, `Put`, `Delete`, `Incr`, `All`, `Batch` | `ctx.kv.get`, `put`, … | `ctx.kv.get`, `put`, … |
+| настройки | `c.Settings.Int("days")`, `Has`, `Decode` | `ctx.settings.days` | `ctx.settings.days` |
+| запрос с секретом | `c.Secrets.Fetch(req, "token")` | `ctx.secrets.fetch(url, { secrets: ["token"] })` | `ctx.secrets.fetch(…)` |
+| подпись партнёра | `c.Secrets.Verify` | `ctx.secrets.verify` | `ctx.secrets.verify` |
+| выход в интернет | `c.Net` | глобальный `fetch` | `ctx.net` |
+| подписчик взаимодействия | `c.Subject` | `ctx.subject` | `ctx.subject` |
+| админ, который открыл страницу | `c.Caller` | `ctx.caller` | `request.scope["mikan"].caller` |
+| есть ли право | `c.Can("bot:send")` | `ctx.can("bot:send")` | `ctx.can("bot:send")` |
+| проблема на карточке аддона | `c.Degraded`, `c.Recovered` | `ctx.degraded`, `ctx.recovered` | `ctx.degraded`, `ctx.recovered` |
+| журнал | `c.Log` | `ctx.log` | `ctx.log` |
+
+**Операции.** Метод называется по `operationId` из [справочника операций](/mikan/addons-v3/reference/operations/): `extend-user` — это `ExtendUser`, `extendUser` и `extend_user`, группа — раздел API.
+
+- Операция вне прав возвращает ошибку сразу, без запроса: `api.ErrScope`, `ScopeError`. Операция новее панели — `api.ErrUnsupported`, `UnsupportedError`.
+- Отказ панели — `*api.Error` или `ApiError` с полем `Code` (`code`) из [справочника ошибок](/mikan/addons-v3/reference/errors/).
+- Поле, которое права не открывают, приходит пустым: `nil`, `undefined`, `None`. Это не ноль: пустой срок подписки может значить, что аддон его не видит.
+- Значений перечисления со временем становится больше. Незнакомое значение пропускайте, а не считайте ошибкой.
+
+**Настройки.** Имя, которого нет в форме манифеста, — ошибка, а не пустое значение: в Go паника, в Python исключение.
+
+**KV.** Значение — до 64 КиБ. Условная запись (`IfAbsent`, `IfVersion`), которая не прошла, возвращает `kv.ErrConflict`, `ConflictError` или `KvConflict`. Секреты в KV не храните: значения лежат там открыто.
+
+**Секреты.** Значение аддон обычно не видит: запрос с ним делает панель ([подробнее](/mikan/addons-v3/proxy/#секреты-inject-и-hosts)).
+
+**Сеть.** Из контейнера выход есть только через прокси и только на хосты из `egress`. `c.Net`, глобальный `fetch` и `ctx.net` уже настроены, [остальные клиенты](/mikan/addons-v3/proxy/) настройте сами.
+
+## Повторы и ошибки
+
+Событие может прийти ещё раз: после сбоя, перезапуска или обрыва связи. Поэтому к каждому изменяющему вызову SDK добавляет ключ из id события, и панель не выполняет действие дважды. От вас нужно одно: при повторе делать те же вызовы в том же порядке.
+
+- **Порядок может меняться** — назовите ключ сами: `api.WithKey(c, "bonus")` в Go, `{ key: "bonus" }` последним аргументом в TypeScript, `key="bonus"` в Python. Одно имя — одно действие.
+- **Право выдано с `objects: event`**, как `users:grant` в примере, — имя такому вызову дать нельзя, SDK откажет. Панель открывает подписку из события только первому такому вызову.
+- **Фоновая задача** — имя действует на всю установку, и повтор с ним в течение суток ничего не делает. Добавьте в него дату: `daily_2026_12_23`. Без имени каждый вызов — новое действие.
+
+Какие ключи получаются, описано в разделе [идемпотентность](/mikan/addons-v3/runtime/#идемпотентность).
+
+| Чем закончился обработчик события | Что дальше |
+|---|---|
+| без ошибки | событие подтверждено |
+| отказ панели, который повтор не исправит, или своя ошибка без повтора | запись в журнал, событие пропущено |
+| исчерпан бюджет | событие ждёт, пока бюджет откроется |
+| любая другая ошибка | событие приходит снова через минуту, до 10 попыток или часа; следующие события ждут |
+
+Свою ошибку с кодом дают `addon.Fail("partner_down", true, err)` в Go, `throw new Failure("partner_down", { retry: true })` в TypeScript и `raise Fail("partner_down", retry=True)` в Python.
+
+По SIGTERM и по просьбе панели SDK перестаёт брать работу и даёт обработчикам 8 секунд, чтобы закончить. Если работать аддон не может, в stderr остаётся строка `mikan: <код>: <подсказка>`, а код выхода — 1.
+
+## Страница в админке
+
+Страница аддона открывается в кадре без сети и спрашивает данные у аддона через панель. На стороне аддона это обычные HTTP-запросы к вашему приложению, но порт для них открывать не нужно.
+
+<Tabs syncKey="addon-sdk">
+<TabItem label="Go">
+
+Любой `http.Handler`:
+
+```go title="pages.go"
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+
+	addon "github.com/Miroshka000/mikan/sdk/addon-go"
+)
+
+func pages() http.Handler {
+	routes := http.NewServeMux()
+	routes.HandleFunc("GET /overview", overview)
+	return routes
+}
+
+func overview(w http.ResponseWriter, r *http.Request) {
+	c := addon.FromRequest(r)
+	stats, err := c.API.Stats.StatsOverview(c)
+	if err != nil {
+		c.Log.Error("the panel gives no statistics", "reason", err)
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(`{"code": "no_stats"}`))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]int64{"total": stats.UsersTotal, "active": stats.UsersActive})
+}
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+Функция из `Request` в `Response`. Для Hono это `(request) => app.fetch(request)`, для Express — `nodeHandler(app)`, а контекст в маршруте даёт `fromRequest(req)`:
+
+```ts title="pages.ts"
+import { ApiError, type Ctx } from "@getmikan/addon-sdk";
+
+export async function pages(request: Request, ctx: Ctx<{ bonus_days: number }>): Promise<Response> {
+  const { pathname } = new URL(request.url);
+  if (request.method !== "GET" || pathname !== "/overview") {
+    return Response.json({ code: "not_found" }, { status: 404 });
+  }
+  try {
+    const stats = await ctx.api.stats.statsOverview();
+    return Response.json({ total: stats.users_total, active: stats.users_active });
+  } catch (reason) {
+    if (!(reason instanceof ApiError)) throw reason;
+    ctx.log.error("the panel gives no statistics", { reason });
+    return Response.json({ code: "no_stats" }, { status: 502 });
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+Любое приложение ASGI: FastAPI, Starlette, Quart. Контекст лежит в `scope["mikan"]`. Событий `lifespan` приложение не получает, поэтому всё нужное открывайте до `run()`. Без фреймворка:
+
+```python title="pages.py"
+import json
+
+from mikan_addon import AddonError
+
+
+async def app(scope, receive, send):
+    ctx = scope["mikan"]
+    status, body = 404, {"code": "not_found"}
+    if (scope["method"], scope["path"]) == ("GET", "/overview"):
+        try:
+            stats = await ctx.api.stats.stats_overview()
+            status, body = 200, {"total": stats.users_total, "active": stats.users_active}
+        except AddonError as err:
+            ctx.log.error("the panel gives no statistics: %s", err)
+            status, body = 502, {"code": "no_stats"}
+    headers = [(b"content-type", b"application/json")]
+    await send({"type": "http.response.start", "status": status, "headers": headers})
+    await send({"type": "http.response.body", "body": json.dumps(body).encode()})
+```
+
+</TabItem>
+</Tabs>
+
+- Вызов страницы `panel.fetch("/overview")` приходит как `GET /overview`, вызов `panel.call("rules.list", params)` — как `POST /rules.list` с `params` в теле.
+- Ответ 2xx — результат вызова, до 1 МиБ. Любой другой статус — ошибка с кодом из `{"code": …}` в теле, без кода — `http_<статус>`.
+- Кто открыл страницу, говорят заголовки `Mikan-Page`, `Mikan-Admin-Ref`, `Mikan-Role` и `Accept-Language`. Их ставит SDK со слов панели, страница их подделать не может. `support` в роли — оператор поддержки: решите, что ему можно.
+
+Полные правила пути — в разделе [вызов аддона](/mikan/addons-v3/runtime/#страницы-админки).
+
+## Страница в браузере
+
+`@getmikan/addon-ui` — вторая половина: мост к панели, цвета её темы и несколько компонентов в виде CSS-классов. Работает с любым фреймворком и без него.
+
+Сборщик не нужен: `addon-ui.js` и `addon-ui.css` лежат в папке `dist` пакета, а `mikan-addon init --template page` кладёт их в проект сам. Скопируйте их к странице:
+
+```html title="ui/index.html"
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="addon-ui.css" />
+<div class="card" id="overview"></div>
+<button class="btn primary" id="refresh">↻</button>
+<script type="module" src="app.js"></script>
+```
+
+```js title="ui/app.js"
+import { connect, PanelError } from "./addon-ui.js";
+
+const panel = await connect();
+
+async function load() {
+  try {
+    const { total, active } = await panel.fetch("/overview");
+    document.querySelector("#overview").textContent = `${active} / ${total}`;
+  } catch (err) {
+    panel.toast(err instanceof PanelError ? err.code : String(err), "error");
+  }
+  panel.resize(document.documentElement.offsetHeight);
+}
+
+document.querySelector("#refresh").onclick = load;
+await load();
+```
+
+Со сборщиком: `npm install @getmikan/addon-ui`, затем `import { connect } from "@getmikan/addon-ui"` и `import "@getmikan/addon-ui/addon-ui.css"`. Импортируйте пакет обычным `import` в скрипте из `index.html`, а не через `import()`: панель обращается к странице один раз, сразу после загрузки.
+
+| Что даёт `panel` | |
+|---|---|
+| `page`, `role`, `caps`, `lang`, `theme` | какая страница открыта, кем, что умеет панель, язык и тема; `on("lang", f)` и `on("theme", f)` сообщают о смене |
+| `fetch(path, { method, body })`, `call(method, params)` | запросы к аддону; `fetch` отдаёт сразу JSON ответа, а не `Response` |
+| `toast`, `confirm`, `resize` | сообщение, вопрос в диалоге панели, высота страницы |
+| `navigate`, `copy`, `download`, `openExternal` | другая страница, буфер обмена, файл, внешняя ссылка; работают только сразу после клика |
+
+Отказ — `PanelError` с полями `code`, `status` и `retry`. `confirm`, `navigate`, `copy`, `download` и `openExternal` возвращают `false`, если админ отказался. Классы в `addon-ui.css`: `btn`, `input`, `select`, `switch`, `card`, `table`, `badge`, `empty`. Сообщения моста и пределы — в [справочнике моста](/mikan/addons-v3/reference/bridge/).
+
+## Держатель бота
+
+SDK не заменяет Telegram-фреймворк. Он отдаёт ему адрес и токен прокси, а каждому апдейту — контекст, с которым вызовы идут от имени собеседника:
+
+| | Go | TypeScript | Python |
+|---|---|---|---|
+| адрес и токен | `base, token := a.BotAPI()` | `addon.botApi()` → `{ base, token }` | `base, token = addon.bot_api()` |
+| контекст апдейта | `a.FromUpdate(raw)` | `await addon.fromUpdate(update)` | `await addon.from_update(update)` |
+| где крутить `getUpdates` | `a.Go("updates", f)` | `background` | `@addon.background` |
+
+Например, с grammY:
+
+```ts
+const addon = defineAddon(manifest, {
+  background: {
+    bot: async ({ signal }) => {
+      const api = addon.botApi();
+      if (!api) return; // бота держит кто-то другой, в журнале написано почему
+      const bot = new Bot(api.token, { client: { apiRoot: api.base } });
+      bot.command("start", async (c) => {
+        const ctx = await addon.fromUpdate(c.update);
+        if (!ctx.subject) return; // сообщение из группы
+        const account = await ctx.api.accounts.getAccount(ctx.subject.account, { expand: "subscriptions" });
+        await c.reply(`Подписок: ${account.subscriptions?.length ?? 0}`);
+      });
+      signal.addEventListener("abort", () => void bot.stop());
+      await bot.start();
+    },
+  },
+});
+```
+
+Ключи вызовов из апдейта строятся по `update_id`: повтор того же апдейта ничего не делает дважды, а второе нажатие кнопки — новое действие. Готовые боты на трёх языках — на странице [примеры](/mikan/addons-v3/examples/), правила прокси — на странице [бот](/mikan/addons-v3/bot/).
+
+## Без контейнера
+
+Аддон с `"runtime": {"type": "external"}` — ваш процесс на сервере панели. Файлы для входа выдаёт `mikan addon credentials <iid> --owner <uid>` ([по шагам](/mikan/addons-v3/own-bot/#подключить)), а SDK находит их по переменным:
+
+| Переменная | Что в ней |
+|---|---|
+| `MIKAN_API` | адрес слушателя аддонов |
+| `MIKAN_BOOTSTRAP_FILE` | путь к файлу `bootstrap` |
+| `MIKAN_BOT_API`, `MIKAN_BOT_TOKEN_FILE` | только держателю бота; без них SDK берёт адрес из `MIKAN_API`, а файл `bot_token` ищет рядом с `bootstrap` |
+
+В контейнере эти значения задаёт хост, писать их самому не нужно.
