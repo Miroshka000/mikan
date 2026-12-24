@@ -102,7 +102,7 @@ fn firewall_plan(have: &[Door], want: &[Door]) -> Vec<Vec<String>> {
 /// other rule alone. Does nothing without an active ufw, or when the install keeps mikan out of
 /// it (MIKAN_UFW=0). A rule that cannot be made is told, not fatal: the addons run and only
 /// cannot reach the panel, which doctor says.
-pub(super) fn sync_doors(iface: &'static str, want: &[Door], say: &mut dyn FnMut(&str)) {
+pub fn sync_doors(iface: &'static str, want: &[Door], say: &mut dyn FnMut(&str)) {
     if crate::ops::Install::load().is_ok_and(|i| !i.ufw()) {
         return;
     }

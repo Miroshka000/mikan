@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -326,7 +327,11 @@ func credentials(t *testing.T, iid string) map[string]string {
 			env["MIKAN_BOT_TOKEN_FILE"] = line
 		}
 	}
-	for _, name := range []string{"MIKAN_API", "MIKAN_BOT_API", "MIKAN_BOOTSTRAP_FILE", "MIKAN_BOT_TOKEN_FILE"} {
+	needed := []string{"MIKAN_API", "MIKAN_BOOTSTRAP_FILE"}
+	if cardOf(t, iid).Holder {
+		needed = append(needed, "MIKAN_BOT_API", "MIKAN_BOT_TOKEN_FILE")
+	}
+	for _, name := range needed {
 		if env[name] == "" {
 			t.Fatalf("mikan addon credentials does not tell %s:\n%s", name, told)
 		}
@@ -334,8 +339,52 @@ func credentials(t *testing.T, iid string) map[string]string {
 	return env
 }
 
-// begin runs a program of the stand as the admin's own user, until the test is over.
-func begin(t *testing.T, env map[string]string, dir, name string, args ...string) {
+// journal is what a program says, which a test may read while it runs.
+type journal struct {
+	mu   sync.Mutex
+	said strings.Builder
+}
+
+func (j *journal) Write(p []byte) (int, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.said.Write(p)
+}
+
+func (j *journal) String() string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.said.String()
+}
+
+// program is one begin has started.
+type program struct {
+	cmd  *exec.Cmd
+	said *journal
+	over chan struct{} // closed once it has ended
+}
+
+// ends waits until the program ends by itself, and gives its exit code.
+func (p *program) ends(t *testing.T) int {
+	t.Helper()
+	select {
+	case <-p.over:
+	case <-time.After(startWait):
+		t.Fatal("the program goes on")
+	}
+	return p.cmd.ProcessState.ExitCode()
+}
+
+// stop has the program end as the host ends a container, with its time to finish.
+func (p *program) stop() {
+	_ = p.cmd.Process.Signal(syscall.SIGTERM)
+	over := time.AfterFunc(15*time.Second, func() { _ = p.cmd.Process.Kill() })
+	defer over.Stop()
+	<-p.over
+}
+
+// begin runs a program of the stand as the admin's own user, until the test is over at the latest.
+func begin(t *testing.T, env map[string]string, dir, name string, args ...string) *program {
 	t.Helper()
 	cmd := exec.Command(name, args...)
 	cmd.Dir = filepath.Join(here.dir, dir)
@@ -343,23 +392,25 @@ func begin(t *testing.T, env map[string]string, dir, name string, args ...string
 	for name, value := range env {
 		cmd.Env = append(cmd.Env, name+"="+value)
 	}
-	var said strings.Builder
-	cmd.Stdout, cmd.Stderr = &said, &said
+	p := &program{cmd: cmd, said: &journal{}, over: make(chan struct{})}
+	cmd.Stdout, cmd.Stderr = p.said, p.said
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: here.owner, Gid: here.owner}}
 	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		_ = cmd.Process.Signal(syscall.SIGTERM)
-		over := time.AfterFunc(15*time.Second, func() { _ = cmd.Process.Kill() })
-		defer over.Stop()
+	go func() {
+		defer close(p.over)
 		_ = cmd.Wait() // a bot told to end has an exit code of its own
-		here.journals = append(here.journals, said.String())
+	}()
+	t.Cleanup(func() {
+		p.stop()
+		here.journals = append(here.journals, p.said.String())
 		if t.Failed() {
-			t.Logf("%s said:\n%s", name, said.String())
+			t.Logf("%s said:\n%s", name, p.said)
 		}
 	})
+	return p
 }
 
 // secret is the form of every credential of an addon and of the admin's API.
