@@ -201,6 +201,12 @@ func checkVersion(at, value string) *flaw {
 	return firstFlaw(matches(at, value, formVersion), need(len(value) <= versionMax, at, "want at most 64 characters"))
 }
 
+// ValidRef says whether ref has the form of an addon's, <ns>/<name>.
+func ValidRef(ref string) bool { return formRef.MatchString(ref) }
+
+// ValidVersion says whether version has the form of an addon's of protocol 3.
+func ValidVersion(version string) bool { return checkVersion("", version) == nil }
+
 func checkText(at, text string, limit int) *flaw {
 	n := utf8.RuneCountInString(text)
 	return need(n >= 1 && n <= limit, at, "want 1 to "+strconv.Itoa(limit)+" characters")

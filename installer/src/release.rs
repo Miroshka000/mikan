@@ -983,6 +983,9 @@ mod tests {
             pairs: Vec<Pair>,
             valid: Vec<String>,
             invalid: Vec<String>,
+            first_v3: String,
+            v3: Vec<String>,
+            before_v3: Vec<String>,
         }
         let table: Table = serde_json::from_str(include_str!("../../testdata/versions.json")).unwrap();
         assert!(!table.pairs.is_empty() && !table.valid.is_empty() && !table.invalid.is_empty());
@@ -995,6 +998,13 @@ mod tests {
         }
         for v in &table.invalid {
             assert!(semver(v).is_none(), "{v:?} accepted");
+        }
+        assert_eq!(FIRST_V3, table.first_v3);
+        assert!(!table.v3.is_empty() && !table.before_v3.is_empty());
+        for (versions, v3) in [(&table.v3, true), (&table.before_v3, false)] {
+            for v in versions {
+                assert_eq!(is_v3(v), v3, "is_v3({v:?})");
+            }
         }
     }
 

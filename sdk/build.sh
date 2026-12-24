@@ -5,7 +5,7 @@
 #   sh sdk/build.sh python [version]
 #
 # The version is the panel release the SDK is built for, as its tag says it without the v
-# (0.5.2.0). Without one the build is only a check, and says 0.0.0. The packages land in
+# (3.0.0). Without one the build is only a check, and says 0.0.0. The packages land in
 # sdk/dist; nothing here publishes, release.yml does that from those files.
 #
 # It needs node (the spec step), and for typescript pnpm, for python python 3.11 or later.
@@ -26,14 +26,8 @@ case "$target" in
     exit 2
     ;;
 esac
-# The spec first: spec.mjs takes a panel release (0.5.2.0, or 0.4.5 on the older tags with
-# three numbers) or a beta of one (0.5.2.1-rc.2), whose SDK is a pre-release, and nothing else.
+# The spec first: spec.mjs takes a panel release or a beta of one, and nothing else (version.mjs).
 node "$here/spec.mjs" "$version" "$build/openapi.json"
-release="${version%%-*}"
-rc=""
-case "$version" in
-  *-rc.*) rc="${version##*-rc.}" ;;
-esac
 
 # The files of a package that a registry shows beside the code.
 stage_docs() {
@@ -41,37 +35,8 @@ stage_docs() {
 }
 
 build_typescript() {
-  # npm versions have three numbers, a panel release four: the last two make npm's third
-  # (0.5.2.1 is 0.5.201 there, 0.5.3.0 is 0.5.300), a plain version that orders as the
-  # panel's releases do and that npm update follows. A hyphen would make every version a
-  # pre-release to npm. The fourth number must stay under 100 for this. A beta keeps its
-  # rc after a hyphen, the one place npm's pre-release is meant (0.5.2.1-rc.2 is
-  # 0.5.201-rc.2), and comes before its release there as on the panel.
-  case "$release" in
-    *.*.*.*)
-      head="${release%.*}"
-      patch="${head##*.}"
-      rev="${release##*.}"
-      if [ "$rev" -ge 100 ]; then
-        echo "sdk: $version: npm takes the fourth number into the third, it must be under 100" >&2
-        exit 1
-      fi
-      npm_version="${head%.*}.$((patch * 100 + rev))"
-      ;;
-    *)
-      # Only the check build (0.0.0) has three numbers: a release with three would take the
-      # npm version of the four-number one after it (0.5.2 and 0.5.2.0 both make 0.5.200),
-      # and npm never takes a version twice.
-      if [ "$version" != 0.0.0 ]; then
-        echo "sdk: $version: npm takes releases with four numbers only (like 0.5.2.0)" >&2
-        exit 1
-      fi
-      npm_version=0.0.0
-      ;;
-  esac
-  if [ -n "$rc" ]; then
-    npm_version="$npm_version-rc.$rc"
-  fi
+  # A release npm has no number for stops the build here.
+  npm_version="$(node "$here/number.mjs" npm "$version")"
 
   cd "$here/typescript"
   pnpm install --frozen-lockfile
@@ -114,10 +79,7 @@ build_python() {
   # The types are inline: this tells type checkers to read them (PEP 561).
   touch "$stage/mikan_sdk/py.typed"
 
-  # PyPI takes the release's four numbers as they are; a beta's rc is written the way
-  # Python versions write a release candidate (0.5.2.1-rc.2 is 0.5.2.1rc2), which pip
-  # installs only when asked for pre-releases.
-  py_version="$release${rc:+rc$rc}"
+  py_version="$(node "$here/number.mjs" pypi "$version")"
   cp "$here/python/pyproject.toml" "$stage/"
   stage_docs "$here/python" "$stage"
   sed "s/^version = \"0.0.0\"\$/version = \"$py_version\"/" "$stage/pyproject.toml" > "$stage/pyproject.new"

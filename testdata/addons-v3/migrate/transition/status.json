@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "state": "done",
+  "plan_id": "64879f7d6b960a01909762d911a32d45",
+  "at": 1799924404246,
+  "want_gen": 1799924404123,
+  "installs": {
+    "crm": {"outcome": "stopped"},
+    "cryptobot": {"outcome": "failed", "code": "secret_not_declared"},
+    "shop-bot": {"outcome": "stopped"},
+    "telegram": {"outcome": "pending_consent"},
+    "yookassa": {"outcome": "moved"}
+  }
+}

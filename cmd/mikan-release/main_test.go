@@ -167,6 +167,26 @@ func TestManifestReadsTheInstallerRequirementFromAFile(t *testing.T) {
 	}
 }
 
+// A host that could not replace its installer goes on with the old one unless the manifest says it
+// may not, and the image of v3 would start past every check of the move.
+func TestManifestOfV3NamesItsInstaller(t *testing.T) {
+	f := newFixture(t, "## 3.0.0\n### en\n- v3\n\n### ru\n- v3\n\n## 0.5.4.0\n### en\n- before\n\n### ru\n- до\n")
+	for _, args := range [][]string{
+		f.args("3.0.0-rc.1"),
+		f.args("3.0.0-rc.1", "-min-installer", "0.5.3.1"),
+		f.args("3.0.0", "-min-installer-file", f.write("min-installer", "0.5.4.0\n")),
+	} {
+		if err := makeManifest(args); err == nil || !strings.Contains(err.Error(), "needs -min-installer") {
+			t.Errorf("%q: %v", args[1], err)
+		}
+	}
+	for version, installer := range map[string]string{"3.0.0-rc.1": "3.0.0-rc.1", "3.0.0": "3.0.0-rc.1", "0.5.4.0": ""} {
+		if m, err := f.manifest(f.args(version, "-min-installer", installer)); err != nil || m.MinInstaller != installer {
+			t.Errorf("%s with the installer %q: %+v %v", version, installer, m, err)
+		}
+	}
+}
+
 // A release without an architecture's installer would strand those servers on the old
 // one; notes missing a language would show the panel nothing in it.
 func TestManifestRequiresEveryArchitectureAndLanguage(t *testing.T) {

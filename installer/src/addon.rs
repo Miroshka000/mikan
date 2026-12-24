@@ -43,13 +43,13 @@ mod validate;
 
 pub use archive::load;
 pub use firewall::{Door, door, parse_doors};
-pub use validate::port_ok;
+pub use validate::{loopback, port_ok, valid_digest, valid_id, valid_reference};
 
 use catalog::catalog;
 use firewall::sync_firewall;
 use project::{fetch, up, wait_started};
 use queue::{REQUESTS, Request, drain, queue_dir};
-use validate::{bridge_api, external_listen, loopback, sound, valid_id};
+use validate::{bridge_api, external_listen, sound};
 
 /// The payment adapters' protocol (internal/panel/addons).
 const PROTOCOL: u32 = 1;
@@ -57,12 +57,12 @@ const PROTOCOL: u32 = 1;
 const PROTOCOL_2: u32 = 2;
 /// Sources besides the catalog ("" in the state): an image the admin named, a process of
 /// theirs. Protocol 2 only: a payment adapter decides where the money goes.
-const CUSTOM: &str = "custom";
-const EXTERNAL: &str = "external";
+pub const CUSTOM: &str = "custom";
+pub const EXTERNAL: &str = "external";
 /// Where the panel and this command meet, below DIR; the panel sees it as
 /// /data/panel/addons. What lies there is the panel's to write: root reads only its
 /// requests from there, through panelfs, and keeps its own copy of the state.
-const PANEL_DIR: &str = "data/panel/addons";
+pub const PANEL_DIR: &str = "data/panel/addons";
 const COMPOSE_DIR: &str = "/opt/mikan/addons";
 /// The state root trusts, below DIR: the panel cannot see or change it.
 const ROOT_STATE: &str = "addons/state.json";

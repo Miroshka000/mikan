@@ -37,6 +37,7 @@ mod terminal;
 mod testdir;
 mod text;
 mod timesync;
+mod transition;
 mod tui;
 mod ufw;
 mod update;
