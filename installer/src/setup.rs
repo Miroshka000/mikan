@@ -477,11 +477,12 @@ pub fn install(mut opts: Options) -> Result<()> {
             bail!("this server runs a mikan panel: a node of another panel needs a server of its own");
         }
         resolve_join(&mut opts)?;
-        if opts.join.is_none() && crate::tui::interactive() && !opts.yes {
+        // The menu would lose the answer.
+        if opts.join.is_none() && crate::tui::interactive() && !opts.yes && !opts.answer.stop_addons {
             return crate::tui::menu();
         }
         crate::out(&format!("mikan is already installed in {DIR}: updating it."));
-        let args = crate::update::UpdateArgs { image: opts.image, image_tar: opts.image_tar, ..Default::default() };
+        let args = crate::update::UpdateArgs { image: opts.image, image_tar: opts.image_tar, answer: opts.answer, ..Default::default() };
         crate::update::update(&args, &mut crate::out, &mut |_| {})?;
         // The panel's node command run again on a node (a second try, a new key): the key
         // it carries is the one the panel now waits for, and an update alone would keep the

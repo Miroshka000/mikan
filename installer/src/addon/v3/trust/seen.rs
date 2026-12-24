@@ -81,6 +81,11 @@ impl Seen {
         }
     }
 
+    /// Holds what comes from now on to what this command has taken as well.
+    pub fn hold_to_newest(&mut self) {
+        self.before.clone_from(&self.newest);
+    }
+
     /// Lets go of what was seen of place by this command.
     pub fn forget_new(&mut self, place: &str) {
         match self.before.get(place) {

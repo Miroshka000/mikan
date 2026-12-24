@@ -24,6 +24,10 @@
 //! never goes back, and never past the version asked for (hop by hop, when that release
 //! cannot be reached at once). The daily timer on a node does nothing unless its root-owned
 //! .env says MIKAN_AUTO_UPDATE=1: nodes follow their panel.
+//!
+//! The update of a panel that crosses to addons v3 stops the addons that have no way there, which its
+//! admin confirms first: in a terminal, before anything is downloaded, or with --stop-addons
+//! (transition/confirm.rs).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -36,8 +40,9 @@ use crate::config::{Config, Kind};
 use crate::lock::{self, Wait};
 use crate::ops::Install;
 use crate::panelfs;
-use crate::transition::stage;
-use crate::{DIR, addon, backup, docker, host, release, setup, signals, terminal};
+use crate::transition::confirm::{self, Answer, Crossing, Decision, Start, Who};
+use crate::transition::{plan, stage, survey, text};
+use crate::{DIR, addon, backup, docker, host, ops, release, setup, signals, terminal, tui};
 
 mod exchange;
 mod hops;
@@ -70,8 +75,14 @@ pub struct UpdateArgs {
     #[arg(long, hide = true)]
     pub requested: bool,
     /// Say what is out, change nothing
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["stop_addons", "bot"])]
     pub check: bool,
+    #[command(flatten)]
+    pub answer: Answer,
+    /// Whether the admin of a terminal is asked here what only they can confirm. Who runs an update for its
+    /// own purpose asks before it, or lets it refuse.
+    #[arg(skip = true)]
+    pub asks: bool,
 }
 
 /// What the admin named instead of the latest release.
@@ -96,6 +107,18 @@ impl UpdateArgs {
         let target = self.target.as_deref()?;
         Some(if !target.contains("@sha256:") && Path::new(target).is_file() { Named::Archive(target) } else { Named::Image(target) })
     }
+
+    /// Who runs this, for the addons that stop with the move to v3.
+    fn who(&self) -> Who {
+        Who::of(Start {
+            support: terminal::is_support(),
+            requested: self.requested,
+            auto: self.auto,
+            asks: self.asks,
+            held: std::env::var_os(lock::HELD_ENV).is_some(),
+            terminal: tui::interactive(),
+        })
+    }
 }
 
 /// What an update has told the panel so far.
@@ -110,6 +133,22 @@ struct Attempt {
     skipped: Option<String>,
     /// The release a node's panel asked for, which the update goes to and no further.
     upto: Option<String>,
+}
+
+impl Attempt {
+    /// Tells the panel, once, that the update runs: from here on it is told how it ends as well.
+    fn begin(&mut self, install: &Install) {
+        if !self.started {
+            self.started = true;
+            report(install, Phase::Running, &self.version, &self.from, "");
+        }
+    }
+
+    /// Leaves the update for a later night, for this reason.
+    fn skip(&mut self, why: String, say: &mut dyn FnMut(&str)) {
+        say(&format!("No update tonight: {why}"));
+        self.skipped = Some(why);
+    }
 }
 
 /// Updates to the latest release (or target), upgrading the installer first when needed.
@@ -218,7 +257,7 @@ struct Plan {
 }
 
 fn update_to(a: &UpdateArgs, say: &mut dyn FnMut(&str), progress: &mut dyn FnMut(f64), at: &mut Attempt) -> Result<()> {
-    let mut install = Install::load()?;
+    let install = Install::load()?;
     let daily = a.auto && !a.requested;
     if daily && !auto_on(&install) {
         return Ok(());
@@ -226,26 +265,52 @@ fn update_to(a: &UpdateArgs, say: &mut dyn FnMut(&str), progress: &mut dyn FnMut
     let current = install.version();
     at.from.clone_from(&current);
     at.version.clone_from(&current);
-    let Some(target) = resolve_target(a, &install, &current, say, progress, at)? else { return Ok(()) };
-    // A server still on SQLite goes through the last release that moves it, where the release
-    // index sends it. A release that came another way is checked here, before anything
-    // changes: an image named by hand, or the latest release, which answers when that
-    // release's manifest is refused (it is signed with the retired first release key).
-    if !install.node && install.config.get("MIKAN_DATABASE_URL").is_none() && !release::moves_sqlite(&target.version) {
-        bail!(
-            "mikan {} no longer moves the database from SQLite: update to mikan {} first, it moves it to PostgreSQL ({KEY_CHANGE_GUIDE} says how since the release key change); nothing was changed",
-            target.version,
-            release::LAST_SQLITE_MOVE
-        );
-    }
+    let Some(target) = resolve_target(a, &install, &current, say, progress, at.upto.as_deref())? else { return Ok(()) };
     at.version.clone_from(&target.version);
-    if !at.started {
-        at.started = true;
-        report(&install, Phase::Running, &target.version, &current, "");
+    let who = a.who();
+    // Ctrl+C at a question ends the command: the card of the panel would say "running" for good.
+    let asks = who == Who::Admin && !a.answer.stop_addons && stage::waits(&install.config);
+    if !asks {
+        at.begin(&install);
     }
-    if hand_off(&target, daily, at, say)? {
+    refuse_sqlite(&install, &target.version)?;
+    let crosses = match stage::crosses(&install.config, &target.version) {
+        Err(why) if daily => {
+            at.skip(format!("{why:#}"), say);
+            return Ok(());
+        }
+        crosses => crosses?,
+    };
+    let asked = if asks { cross(&install, a.answer, who, at, say)? } else { None };
+    if asks && asked.is_none() {
+        return Ok(());
+    }
+    at.begin(&install);
+    pull_release(&target, progress)?;
+    let answer = asked.as_ref().map_or(a.answer, |crossing| crossing.answer);
+    if hand_off(&target, daily, answer, at, say)? {
         return next_hop(target.ahead.as_deref(), daily, at, say);
     }
+    let crossing = if crosses && !asks { cross(&install, a.answer, who, at, say)? } else { asked };
+    if crosses && crossing.is_none() {
+        return Ok(());
+    }
+    if let Some(told) = crossing.and_then(|crossing| text::confirmed(&crossing.survey, crossing.go.holder)) {
+        say(&told);
+    }
+    carry_out(install, target, &current, daily, at, say, progress)
+}
+
+/// Goes to target once nothing is left to ask, and back when a step of it fails.
+fn carry_out(
+    mut install: Install,
+    target: Target,
+    current: &str,
+    daily: bool,
+    at: &mut Attempt,
+    say: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(f64),
+) -> Result<()> {
     let Some(plan) = preflight(&install, daily, at, say, progress)? else { return Ok(()) };
     let was_postgres = plan.was_postgres;
     let outcome = {
@@ -258,12 +323,69 @@ fn update_to(a: &UpdateArgs, say: &mut dyn FnMut(&str), progress: &mut dyn FnMut
             Outcome::Failed(failure) => {
                 let _back = signals::steadfast();
                 let footing = Footing { node: install.node, was_postgres, daily, schema: failure.schema };
-                Err(recover(&mut install, &target.version, &current, failure, &footing, say))
+                Err(recover(&mut install, &target.version, current, failure, &footing, say))
             }
         }
     };
     outcome?;
     finish(&install, target, daily, at, say)
+}
+
+/// A server still on SQLite goes through the last release that moves it, where the release index sends it. A
+/// release that came another way is refused before anything changes: an image named by hand, or the latest
+/// release, which answers when that release's manifest is refused (it is signed with the retired first
+/// release key).
+fn refuse_sqlite(install: &Install, version: &str) -> Result<()> {
+    if install.node || install.config.get("MIKAN_DATABASE_URL").is_some() || release::moves_sqlite(version) {
+        return Ok(());
+    }
+    bail!(
+        "mikan {version} no longer moves the database from SQLite: update to mikan {} first, it moves it to PostgreSQL ({KEY_CHANGE_GUIDE} says how since the release key change); nothing was changed",
+        release::LAST_SQLITE_MOVE
+    )
+}
+
+/// Settles whether an update that crosses to v3 may go on with what becomes of the addons, with the admin
+/// where one can be asked. None when it may not and has said so.
+fn cross(install: &Install, answer: Answer, who: Who, at: &mut Attempt, say: &mut dyn FnMut(&str)) -> Result<Option<Crossing>> {
+    // It knows where the addons are from, and the server may be one its admin has stopped.
+    docker::postgres_ready().context("start the database, which knows what the addons are")?;
+    let survey = survey::here(install, true)?;
+    let earlier = plan::read(Path::new(DIR))?;
+    if confirm::ignores_bot(&survey, answer) {
+        say("--bot is ignored: the addon that has the bot does not stop.");
+    }
+    let decision = confirm::decide(&survey, answer, who, earlier.as_ref());
+    if matches!(decision, Decision::Go(_) | Decision::Ask) && !(survey.moves.is_empty() && survey.stops.is_empty()) {
+        say(&text::full(&survey));
+    }
+    let (go, answer) = match decision {
+        Decision::Go(go) => (go, answer),
+        Decision::Ask => {
+            let Some(go) = confirm::ask(&survey, answer.bot, say, &mut ops::confirm) else {
+                say("Nothing was changed.");
+                return Ok(None);
+            };
+            (go, go.answer())
+        }
+        Decision::Skip(why) => {
+            at.skip(why, say);
+            return Ok(None);
+        }
+        Decision::Refuse(why) => bail!(why),
+    };
+    Ok(Some(Crossing { survey, go, answer }))
+}
+
+/// Says what an update to version would do with the addons of a server that waits for the move to v3. Nothing
+/// is started or written for it.
+fn show_crossing(install: &Install, version: &str, say: &mut dyn FnMut(&str)) {
+    let lists = match stage::crosses(&install.config, version) {
+        Ok(false) => return,
+        Ok(true) => survey::here(install, false).map(|survey| text::full(&survey)),
+        Err(why) => Err(why),
+    };
+    say(&lists.unwrap_or_else(|why| format!("{why:#}")));
 }
 
 /// Settles what the update goes to: a signed release found in the index (or the newest one
@@ -276,12 +398,12 @@ fn resolve_target(
     current: &str,
     say: &mut dyn FnMut(&str),
     progress: &mut dyn FnMut(f64),
-    at: &mut Attempt,
+    upto: Option<&str>,
 ) -> Result<Option<Target>> {
     // What a node's panel asked for (or an earlier hop of that) is only ever a step up.
     let named = a.named();
-    let upto = named.is_none().then(|| at.upto.clone()).flatten();
-    if let Some(upto) = &upto {
+    let upto = upto.filter(|_| named.is_none());
+    if let Some(upto) = upto {
         match upto_step(current, upto) {
             Step::Refuse(why) => bail!(why),
             Step::Already => {
@@ -304,7 +426,7 @@ fn resolve_target(
             Target { image: t.to_owned(), version: setup::image_version(t)?, manifest: None, ahead: None }
         }
         None => {
-            let found = match &upto {
+            let found = match upto {
                 Some(upto) => {
                     let channel = upto_channel(channel(install), upto);
                     retry_refused(INDEX_TRIES, &mut || std::thread::sleep(INDEX_WAIT), say, upto, || {
@@ -344,30 +466,31 @@ fn resolve_target(
                 if let Some(notes) = m.notes.get("en") {
                     say(notes);
                 }
+                show_crossing(install, &m.version, say);
                 return Ok(None);
             }
-            let ahead = found.newest;
             say(&format!("Updating mikan {current} → {}", m.version));
-            at.version.clone_from(&m.version);
-            at.started = true;
-            report(install, Phase::Running, &m.version, current, "");
-            let reference = m.reference();
-            docker::pull(&reference, &mut *progress)?;
-            // The release names its version: an image that says another is not the one
-            // that was signed for.
-            let v = setup::image_version(&reference)?;
-            if v.trim_start_matches('v') != m.version {
-                bail!("the image is mikan {v}, the signed release says {}", m.version);
-            }
-            let version = m.version.clone();
-            Target { image: reference, version, manifest: Some(m), ahead }
+            Target { image: m.reference(), version: m.version.clone(), manifest: Some(m), ahead: found.newest }
         }
     };
     if a.check {
         say(&format!("{} is mikan {}; this server runs {current}.", target.image, target.version));
+        show_crossing(install, &target.version, say);
         return Ok(None);
     }
     Ok(Some(target))
+}
+
+/// Pulls the image of a signed release; one the admin named is here already. The release names its version:
+/// an image that says another is not the one that was signed for.
+fn pull_release(target: &Target, progress: &mut dyn FnMut(f64)) -> Result<()> {
+    let Some(m) = &target.manifest else { return Ok(()) };
+    docker::pull(&target.image, progress)?;
+    let v = setup::image_version(&target.image)?;
+    if v.trim_start_matches('v') != m.version {
+        bail!("the image is mikan {v}, the signed release says {}", m.version);
+    }
+    Ok(())
 }
 
 /// Everything that can be refused before anything stops: the room for the move from SQLite
@@ -388,9 +511,7 @@ fn preflight(
     if moving && let Err(why) = room_to_move(root) {
         let footing = Footing { node: install.node, was_postgres, daily, schema: None };
         if decide_recovery(Failed::Room, &footing) == Recovery::Skip {
-            let why = format!("the move to PostgreSQL waits for room: {why}");
-            say(&format!("No update tonight: {why}"));
-            at.skipped = Some(why);
+            at.skip(format!("the move to PostgreSQL waits for room: {why}"), say);
             return Ok(None);
         }
         bail!("the move to PostgreSQL needs more room, nothing was changed: {why}");

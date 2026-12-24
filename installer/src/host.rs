@@ -435,7 +435,7 @@ pub fn units_current(panel: bool) -> bool {
 
 /// The support terminal's units, which a server with MIKAN_SUPPORT_ACCESS=off in its settings
 /// does not have: nothing there can start a shell for an operator.
-const TERMINAL_UNITS: [&str; 2] = ["mikan-terminal-request.service", "mikan-terminal-request.path"];
+pub const TERMINAL_UNITS: [&str; 2] = ["mikan-terminal-request.service", "mikan-terminal-request.path"];
 
 /// The setting of support access in config.json: "off", or no key for on.
 pub const SUPPORT_ACCESS: &str = "MIKAN_SUPPORT_ACCESS";

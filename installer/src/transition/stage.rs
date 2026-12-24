@@ -19,7 +19,7 @@ use super::plan::{self, Phase};
 use super::status::{self, State};
 use crate::addon::ROOT_STATE;
 use crate::config::{Config, Kind};
-use crate::release::is_v3;
+use crate::release::{install_command, is_v3, valid_version};
 
 /// Why nothing changes the addons of protocols 1 and 2 before the move. The panel shows it as well.
 pub const ADDONS_WAIT: &str = "addons v1 and v2 do not change until the move to v3: run mikan update on the server";
@@ -99,6 +99,27 @@ pub fn waits(config: &Config) -> bool {
     by_versions(crate::version(), config) == Stage::Waiting
 }
 
+/// Whether an update of the server of config to version makes the move. A server that waits for it goes to
+/// nothing from before v3 any more: this command cannot set such a panel up.
+pub fn crosses(config: &Config, version: &str) -> Result<bool> {
+    crosses_by(crate::version(), config, version)
+}
+
+fn crosses_by(command: &str, config: &Config, version: &str) -> Result<bool> {
+    if by_versions(command, config) != Stage::Waiting {
+        return Ok(false);
+    }
+    if is_v3(version) {
+        return Ok(true);
+    }
+    let back = if valid_version(version) {
+        format!(". To go back to the command of that release: {}", install_command(version))
+    } else {
+        String::new()
+    };
+    bail!("nothing was changed: this mikan command is {command}, which installs releases of v3 alone and not mikan {version}{back}")
+}
+
 /// The version of the panel by the settings, empty where they are from before they had one. Docker is not
 /// asked: this is a question of every command, and of one that has to work without Docker.
 fn panel_of(config: &Config) -> &str {
@@ -151,9 +172,14 @@ pub fn keeps_state_by(command: &str, root: &Path) -> Result<bool> {
     }
 }
 
-/// Whether root's state has an entry of protocol 1 or 2 that is not stopped. The entries are taken as they
-/// are: one that addon::load_state would leave out may run all the same.
+/// Whether root's state has an entry of protocol 1 or 2 that is not stopped.
 fn any_left(root: &Path) -> Result<bool> {
+    Ok(!left(root)?.is_empty())
+}
+
+/// The entries of protocol 1 or 2 in root's state that are not stopped, by their ids. They are as the file has
+/// them: one that addon::load_state would leave out may run all the same.
+pub fn left(root: &Path) -> Result<BTreeMap<String, Value>> {
     #[derive(Deserialize)]
     struct Entries {
         #[serde(default)]
@@ -161,11 +187,12 @@ fn any_left(root: &Path) -> Result<bool> {
     }
     let text = match fs::read(root.join(ROOT_STATE)) {
         Ok(text) => text,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(BTreeMap::new()),
         Err(e) => return Err(e).with_context(|| format!("read {ROOT_STATE}")),
     };
-    let state: Entries = serde_json::from_slice(&text).with_context(|| format!("{ROOT_STATE} is malformed"))?;
-    Ok(state.adapters.values().any(|entry| entry.get("status").and_then(Value::as_str) != Some("stopped")))
+    let mut state: Entries = serde_json::from_slice(&text).with_context(|| format!("{ROOT_STATE} is malformed"))?;
+    state.adapters.retain(|_, entry| entry.get("status").and_then(Value::as_str) != Some("stopped"));
+    Ok(state.adapters)
 }
 
 #[cfg(test)]
@@ -240,6 +267,26 @@ mod tests {
         assert!(refuse_by("0.5.4.0", &panel("0.5.3.1"), "mikan restore").is_ok());
         let node = Config::from_env_text("x", "MIKAN_MODE=node\nMIKAN_VERSION=0.5.3.1\n").unwrap();
         assert!(refuse_by(COMMAND, &node, "mikan cert proxy").is_ok());
+    }
+
+    #[test]
+    fn a_server_that_waits_goes_to_v3_alone() {
+        for (command, now, to, want) in [
+            (COMMAND, "0.5.3.1", COMMAND, true),
+            ("3.0.0", "0.5.4.0-rc.1", "3.1.0", true),
+            (COMMAND, COMMAND, "3.0.0-rc.2", false),
+            ("0.5.4.0", "0.5.3.1", COMMAND, false),
+            ("dev", "0.5.3.1", "0.5.4.0", false),
+            (COMMAND, "dev", "0.5.4.0", false),
+        ] {
+            assert_eq!(crosses_by(command, &panel(now), to).unwrap(), want, "{command}: {now} to {to}");
+        }
+        let node = Config::from_env_text("x", "MIKAN_MODE=node\nMIKAN_VERSION=0.5.3.1\n").unwrap();
+        assert!(!crosses_by(COMMAND, &node, COMMAND).unwrap() && !crosses_by(COMMAND, &node, "0.5.4.0").unwrap());
+        let e = crosses_by(COMMAND, &panel("0.5.3.1"), "0.5.3.2").unwrap_err().to_string();
+        assert!(e.contains(COMMAND) && e.ends_with("/download/v0.5.3.2/install.sh | sudo bash -s -- --release 0.5.3.2"), "{e}");
+        let e = crosses_by(COMMAND, &panel("0.5.3.1"), "dev").unwrap_err().to_string();
+        assert!(e.ends_with("not mikan dev"), "no release has it: {e}");
     }
 
     // In the move the state is written again once nothing of protocols 1 and 2 is left to lose, also when

@@ -15,7 +15,8 @@ case "$*" in
     fi ;;
   'allow '*) echo "$*" >>"$rules" ;;
   '--force delete allow '* | 'delete allow '*)
-    rule="allow ${*#*delete allow }"
+    rule=$*
+    rule="allow ${rule#*delete allow }"
     grep -vxF -- "$rule" "$rules" >"$rules.left" || true
     mv "$rules.left" "$rules" ;;
   *) unexpected "ufw $*" ;;

@@ -358,6 +358,18 @@ fn a_release_that_changes_while_it_is_read_is_read_once_more() {
     assert_eq!((got.index.bytes, server.readings()), (after[&at("index.v3.json")].clone(), 2));
 }
 
+// The second reading may come from a server of the site that still has the release before.
+#[test]
+fn a_second_reading_gives_nothing_older_than_the_first_has_noted() {
+    let server = world("behind");
+    let (before, mut after) = (plain().files(), Release { seq: 6, stamp_seq: NOW, ..plain() }.files());
+    after.get_mut(&at("addon.getmikan.telegram.json")).unwrap().push(b' ');
+    let got = server.ask(&after, Some(&before), |ask| load_by(&server.origins, ask, Wanted::Newest(&[REF])));
+    let said = got.unwrap_err().to_string();
+    assert!(said.contains("catalog_index: it is older than one seen before: its seq is 5 after 6"), "{said}");
+    assert_eq!(server.readings(), 2);
+}
+
 #[test]
 fn an_older_catalog_is_not_taken_again() {
     let mut server = world("seen");
