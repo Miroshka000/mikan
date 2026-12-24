@@ -1,7 +1,7 @@
 {
   "name": "@getmikan/sdk",
   "version": "0.0.0",
-  "description": "Typed TypeScript client for the mikan panel API",
+  "description": "Typed TypeScript client for the mikan panel API, by an admin's API key. Addons take @getmikan/addon-sdk",
   "license": "GPL-3.0-only",
   "homepage": "https://miroshka000.github.io/mikan/api/sdk/",
   "repository": {

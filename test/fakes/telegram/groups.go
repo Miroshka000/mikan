@@ -1,8 +1,8 @@
 package telegram
 
 import (
+	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -17,10 +17,10 @@ type Group struct {
 	Members map[int64]map[string]any
 }
 
-// isCalled says whether asked, a chat_id, means the group: its number or any of its names.
-func (g Group) isCalled(asked string) bool {
-	named := func(name string) bool { return name != "" && strings.EqualFold("@"+name, asked) }
-	return strconv.FormatInt(g.ID, 10) == asked || named(g.Username) || slices.ContainsFunc(g.Names, named)
+// isCalled says whether the group has the public name.
+func (g Group) isCalled(name string) bool {
+	named := func(own string) bool { return own != "" && strings.EqualFold(own, name) }
+	return named(g.Username) || slices.ContainsFunc(g.Names, named)
 }
 
 // info is the answer of getChat.
@@ -38,27 +38,62 @@ func (g Group) info() map[string]any {
 	return info
 }
 
-// AddGroups puts the bot into groups and has the fake tell of them, by their number or any of their
-// names, and of who is in them: getChat, getChatMember and getChatMemberCount.
+// AddGroups puts the bot into groups, and has getChat, getChatMember and getChatMemberCount tell of
+// them. A group with no word of the bot in Members has it as an administrator.
 func (s *Server) AddGroups(groups ...Group) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for _, g := range groups {
-		s.AddChat(g.Chat)
+		s.addGroup(g)
 	}
-	of := func(answer func(g Group, call Call) (any, *Refusal)) func(Call) (any, *Refusal) {
-		return func(call Call) (any, *Refusal) {
-			i := slices.IndexFunc(groups, func(g Group) bool { return g.isCalled(call.Str("chat_id")) })
-			if i < 0 {
-				return nil, badRequest("chat not found")
-			}
-			return answer(groups[i], call)
-		}
+}
+
+func getChat(s *Server, call Call) (any, *Refusal) {
+	c := s.asks(call)
+	switch {
+	case c == nil:
+		return nil, badRequest("chat not found")
+	case c.group != nil:
+		return c.group.info(), nil
 	}
-	s.Answer("getChat", of(func(g Group, _ Call) (any, *Refusal) { return g.info(), nil }))
-	s.Answer("getChatMember", of(func(g Group, call Call) (any, *Refusal) {
-		if m, ok := g.Members[call.Int("user_id")]; ok {
-			return m, nil
-		}
-		return nil, badRequest("user not found")
-	}))
-	s.Answer("getChatMemberCount", of(func(g Group, _ Call) (any, *Refusal) { return len(g.Members), nil }))
+	return c.fields, nil
+}
+
+// getChatMember answers by what the bot is in the chat: an administrator learns of anyone, a member
+// of a group too, but not one of a channel, and a bot that is not there learns nothing.
+func getChatMember(s *Server, call Call) (any, *Refusal) {
+	c := s.asks(call)
+	if c == nil || c.group == nil {
+		return nil, badRequest("chat not found")
+	}
+	g, user := c.group, call.Int("user_id")
+	bot, told := g.Members[s.cfg.Bot.ID]
+	if !told {
+		bot = map[string]any{"status": "administrator"}
+	}
+	switch status := bot["status"]; {
+	case status == "left":
+		return nil, &Refusal{Code: http.StatusForbidden, Description: "Forbidden: bot is not a member of the " + g.Kind + " chat"}
+	case status == "kicked":
+		return nil, &Refusal{Code: http.StatusForbidden, Description: "Forbidden: bot was kicked from the " + g.Kind + " chat"}
+	case g.Kind == "channel" && status != "administrator":
+		return nil, badRequest("member list is inaccessible")
+	case user == s.cfg.Bot.ID:
+		return bot, nil
+	}
+	if m, ok := g.Members[user]; ok {
+		return m, nil
+	}
+	if s.chats[user] != nil { // an account Telegram showed the bot
+		return map[string]any{"status": "left"}, nil
+	}
+	return nil, badRequest("user not found")
+}
+
+func getChatMemberCount(s *Server, call Call) (any, *Refusal) {
+	c := s.asks(call)
+	if c == nil || c.group == nil {
+		return nil, badRequest("chat not found")
+	}
+	return len(c.group.Members), nil
 }

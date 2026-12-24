@@ -14,6 +14,7 @@ import { ToastProvider } from "../components/toast";
 import { startWithTexts } from "../components/boot";
 import { adminDicts } from "../i18n/admin";
 import { registerWorker, watchInstall } from "../lib/pwa";
+import { pauseOnReturn } from "./pages/addon-click-pause";
 import { createAppRouter } from "./router";
 
 // The panel as an installed app: the browser's install offer comes once per load, long before
@@ -32,6 +33,7 @@ const queryClient = new QueryClient({
 });
 
 const router = createAppRouter(queryClient);
+pauseOnReturn(router);
 
 // Apply the saved theme before the first render so navigation never resets it.
 setTheme(getTheme(), { keep: false });

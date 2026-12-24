@@ -400,6 +400,10 @@ var (
 		Kind:  KindArray,
 		Items: &rulePlain,
 	}
+	ruleButtonStyle = Param{
+		Kind: KindString,
+		Enum: []string{"primary", "success", "danger"},
+	}
 	ruleButtonURL = Param{
 		Kind:  KindLink,
 		Whole: []string{"sub_link", "import"},
@@ -514,6 +518,7 @@ var (
 			"callback_data":        ruleCallbackData,
 			"copy_text":            ruleCopyText,
 			"icon_custom_emoji_id": ruleCustomEmoji,
+			"style":                ruleButtonStyle,
 			"text":                 rulePlain,
 			"url":                  ruleButtonURL,
 			"web_app":              ruleWebApp,
@@ -522,12 +527,11 @@ var (
 			"callback_game":                    "игры не поддерживаются",
 			"login_url":                        "Telegram дописывает к адресу подписанный вход аккаунта, той же подписью админ входит в панель",
 			"pay":                              "оплату ведёт панель; sendInvoice в never",
-			"style":                            "вне закрытого списка полей кнопки 3.0",
 			"switch_inline_query":              "inline-режим закрыт",
 			"switch_inline_query_chosen_chat":  "inline-режим закрыт",
 			"switch_inline_query_current_chat": "inline-режим закрыт",
 		},
-		Granted: []string{"text", "icon_custom_emoji_id", "url", "callback_data", "copy_text"},
+		Granted: []string{"text", "icon_custom_emoji_id", "style", "url", "callback_data", "copy_text"},
 	}
 	ruleInlineRows = Param{
 		Kind:  KindRows,
@@ -736,6 +740,7 @@ var (
 		Kind: KindObject,
 		Fields: map[string]Param{
 			"icon_custom_emoji_id": ruleCustomEmoji,
+			"style":                ruleButtonStyle,
 			"text":                 ruleSaid,
 			"web_app":              ruleWebApp,
 		},
@@ -745,7 +750,6 @@ var (
 			"request_location": "геопозиция подписчика мимо областей и согласия",
 			"request_poll":     "опросы не в списке методов",
 			"request_users":    "id других аккаунтов мимо областей",
-			"style":            "вне закрытого списка полей кнопки 3.0",
 		},
 	}
 	ruleReplyMessage = Param{

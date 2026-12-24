@@ -2,6 +2,8 @@
 
 A typed Python client for the API of the [mikan](https://github.com/Miroshka000/mikan) panel, generated from the panel's own OpenAPI spec with [openapi-python-client](https://github.com/openapi-generators/openapi-python-client). Every operation of the API is a function with typed parameters and typed answers, in a blocking and an asyncio version.
 
+**Not for addons.** An addon of protocol v3 has no API key: the panel refuses `mk_` from it with 403 `admin_credential_refused`. Take [`mikan-addon-sdk`](https://pypi.org/project/mikan-addon-sdk/) for one. This package is for scripts and services of the panel's admin.
+
 Every stable release of the panel has an SDK of the same number: install the one that matches your panel (Settings → System → Updates shows it), for a panel 0.5.3.0 that is `0.5.3.0`. The client reads answers strictly, so one that does not match its panel can refuse an answer: a value of an enumeration it does not know yet, or a required field the panel does not send.
 
 ## Install
