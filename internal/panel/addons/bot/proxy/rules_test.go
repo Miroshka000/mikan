@@ -157,6 +157,45 @@ func TestClosedFieldsOfButtons(t *testing.T) {
 	}
 }
 
+// The colour of a button is one of Telegram's three and goes on as it came, in a granted chat too.
+func TestStylesOfButtons(t *testing.T) {
+	const oneOf = "it is one of primary, success, danger"
+	p := parser(t)
+	for _, c := range []struct {
+		style  string // as JSON
+		status int    // 0 when it goes through
+		code   addonauth.Code
+		hint   string
+	}{
+		{style: `"primary"`},
+		{style: `"success"`},
+		{style: `"danger"`},
+		{`"secondary"`, http.StatusForbidden, addonauth.CodeBotMethodDenied, oneOf},
+		{`"Primary"`, http.StatusForbidden, addonauth.CodeBotMethodDenied, oneOf},
+		{`""`, http.StatusForbidden, addonauth.CodeBotMethodDenied, oneOf},
+		{`1`, http.StatusForbidden, addonauth.CodeBotMethodDenied, oneOf},
+		{`true`, http.StatusBadRequest, "", "style must be a string"},
+		{`["primary"]`, http.StatusBadRequest, "", "style must be a string"},
+	} {
+		for _, to := range []struct {
+			keyboard string
+			chat     int64
+		}{{"inline_keyboard", owner}, {"inline_keyboard", -100500}, {"keyboard", owner}} {
+			name := fmt.Sprintf("%s in %s of %d", c.style, to.keyboard, to.chat)
+			markup := fmt.Sprintf(`{%q:[[{"style":%s,"text":"a"}]]}`, to.keyboard, c.style)
+			got, err := send(t, p, "sendMessage", post(jsonBody, fmt.Sprintf(`{"chat_id":%d,"text":"a","reply_markup":%s}`, to.chat, markup)))
+			switch {
+			case c.status != 0:
+				refused(t, name, err, c.status, c.code, c.hint)
+			case err != nil:
+				t.Errorf("%s: %v", name, err)
+			case markupOf(t, got.fields["reply_markup"]) != markupOf(t, markup):
+				t.Errorf("%s: Telegram gets %s", name, got.fields["reply_markup"])
+			}
+		}
+	}
+}
+
 func TestRules(t *testing.T) {
 	const (
 		method      = addonauth.CodeBotMethodDenied
