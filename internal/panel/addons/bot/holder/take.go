@@ -2,6 +2,7 @@ package holder
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -368,10 +369,14 @@ func (h *Holder) dismiss(ctx context.Context, q *db.Queries, iid, slot string, f
 		return nil
 	}
 	row, err := q.GetAddonInstallRow(ctx, iid)
+	official := addonauth.Tier(row.Tier) == addonauth.TierOfficial
+	if errors.Is(err, sql.ErrNoRows) { // a bot of v2 whose move to v3 failed, and had stored nothing
+		official, err = iid == addons.OfficialBotID, nil
+	}
 	if err != nil {
 		return fmt.Errorf("holder: the removed %q: %w", iid, err)
 	}
-	if addonauth.Tier(row.Tier) != addonauth.TierOfficial {
+	if !official {
 		return nil
 	}
 	return settings.Set(ctx, settings.New(q), AutoBotKey, false)

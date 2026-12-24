@@ -82,6 +82,7 @@ const DEGRADED = Object.keys({
   restarts: 0,
   out_of_memory: 0,
   not_isolated: 0,
+  adoption_failed: 0,
 } satisfies Record<Degraded, 0>) as Degraded[];
 /** A code of a later panel. */
 const OF_TOMORROW = "of_tomorrow" as Degraded;

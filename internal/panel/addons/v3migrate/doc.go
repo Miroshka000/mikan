@@ -84,6 +84,13 @@
 // panel's: only one that is such a token stays behind, and is counted as above. An adapter that was removed
 // in v1 left its setting too: installed from the catalog again, it finds it (v3install.Deps.Seed).
 //
+// # What the admin sees and does
+//
+// Desk is his side of it: the summary of all the runs together, his word on each key found, another try at
+// what failed, and the end of an addon that has no version of v3. An addon that did not go over has no
+// installation, so its card is made of its row here (Desk.Unmoved). The summary names a key by what the list
+// of keys shows of it, and no value.
+//
 // # What goes with the package
 //
 // It is all of one use and leaves in the first release no server from before v3 updates to
