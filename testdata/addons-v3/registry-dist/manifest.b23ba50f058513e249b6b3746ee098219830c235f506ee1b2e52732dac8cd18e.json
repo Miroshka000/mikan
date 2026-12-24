@@ -1,0 +1,38 @@
+{
+  "manifest": 3,
+  "ref": "beta/notes",
+  "version": "2.0.0",
+  "name": {
+    "ru": "Дополнение «notes»",
+    "en": "notes"
+  },
+  "description": {
+    "ru": "Скидки <5 % & бонусы",
+    "en": "Discounts <5 % & bonuses"
+  },
+  "source": {
+    "repo": "github.com/beta/notes",
+    "commit": "abd983131b7f4779f8a586a66b0bace472ad178a"
+  },
+  "publisher": {
+    "ns": "beta",
+    "key": "ed25519:MCowBQYDK2VwAyEAe3QGM1KvnIHAglrY7h+uTYM/u2d/av6yBYaH0sBKpvs="
+  },
+  "engines": {
+    "addon-api": ">=3.0 <4"
+  },
+  "runtime": {
+    "type": "container",
+    "image": "ghcr.io/beta/notes",
+    "digest": "sha256:3b7080759ca489a633696d3d9c946f6610f24e3737f6415e91576352834fb514"
+  },
+  "permissions": [
+    {
+      "scope": "catalog:read",
+      "why": {
+        "ru": "Знать, что продаётся",
+        "en": "Know what is on sale"
+      }
+    }
+  ]
+}

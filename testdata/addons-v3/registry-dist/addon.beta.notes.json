@@ -1,0 +1,56 @@
+{
+  "format": 3,
+  "ref": "beta/notes",
+  "publisher": {
+    "ns": "beta",
+    "key": "ed25519:MCowBQYDK2VwAyEAe3QGM1KvnIHAglrY7h+uTYM/u2d/av6yBYaH0sBKpvs=",
+    "doc": "publisher.beta.json",
+    "doc_sha256": "bea0f47fcc12b5962023627e87403646992ae9ac2b31deff8ad26cb048f22043"
+  },
+  "versions": [
+    {
+      "version": "2.0.0",
+      "manifest_sha256": "b23ba50f058513e249b6b3746ee098219830c235f506ee1b2e52732dac8cd18e",
+      "manifest_sig": "BfpIyknarnEHqHDbrD2UtgJYXmvzNL9FRn2lPKSw3lVQuwGW5y8Nwe6FqTwBCrGygTxKUAOLWP2BP4vcYmJnAw==",
+      "digest": "sha256:3b7080759ca489a633696d3d9c946f6610f24e3737f6415e91576352834fb514",
+      "published_at": "2026-12-24T14:16:36Z",
+      "source": {
+        "repo": "github.com/beta/notes",
+        "commit": "abd983131b7f4779f8a586a66b0bace472ad178a"
+      }
+    },
+    {
+      "version": "2.0.0-rc.2",
+      "manifest_sha256": "bb60ffc72573ea3a9c2660bbd2818c4a7d891316acec77ddaac9bbfd7e13ce9d",
+      "manifest_sig": "vf/OQ7Er3wfPFbGt7gGPr3hrutIix8BCd4kNTYOb+sHM1q9zJypb8zS1JnNUgIQR6eBq1mKTA49Jjqjla+EyAA==",
+      "digest": "sha256:9e86d84782cf238462497e2933f6f289b8ef41fd9a16648384c23c3b90a29eb3",
+      "published_at": "2026-12-24T14:16:36Z",
+      "source": {
+        "repo": "github.com/beta/notes",
+        "commit": "64a2ddcba155a08ffb7ecb9d747d104c7f85ff68"
+      }
+    },
+    {
+      "version": "1.9.0",
+      "manifest_sha256": "7e572c2addcecf747ff01cddd8bf391821c4e553c51e75368b563f677c344b8b",
+      "manifest_sig": "QAuDaJQUvzJRfJclUx1osbjDp9OGCP+p8t+C9txbTpTHQ9gk30WU102mjTtqi7OPHZWu6X+1HJ9TUoc9UOkSDw==",
+      "digest": "sha256:c0a5f73e50f7532e0df7b5887e524e88b2f23fef264667a6c3c361f7d6245447",
+      "published_at": "2026-12-24T14:16:36Z",
+      "source": {
+        "repo": "github.com/beta/notes",
+        "commit": "1a6dd5498345582e6d9a6d94b4e308661886fcad"
+      }
+    }
+  ],
+  "min_safe_version": "2.0.0-rc.1",
+  "revoked": [
+    {
+      "version": "2.0.0-rc.2",
+      "reason": "lost data",
+      "at": "2026-12-24T14:16:36Z"
+    }
+  ],
+  "repo": "github.com/beta/notes",
+  "repo_id": 2,
+  "owner_id": 102
+}

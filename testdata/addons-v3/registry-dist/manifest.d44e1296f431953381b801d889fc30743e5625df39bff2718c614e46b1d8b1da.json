@@ -1,0 +1,38 @@
+{
+  "manifest": 3,
+  "ref": "acme/referrals",
+  "version": "1.2.0",
+  "name": {
+    "ru": "Дополнение «referrals»",
+    "en": "referrals"
+  },
+  "description": {
+    "ru": "Скидки <5 % & бонусы",
+    "en": "Discounts <5 % & bonuses"
+  },
+  "source": {
+    "repo": "github.com/acme/referrals",
+    "commit": "6ad75c451a01d17554efa5abe2e91f810223892a"
+  },
+  "publisher": {
+    "ns": "acme",
+    "key": "ed25519:MCowBQYDK2VwAyEATk/RY/Liv7yx5d5wVl9aXzuUJh04wgxB3wNOQRfyVwo="
+  },
+  "engines": {
+    "addon-api": ">=3.0 <4"
+  },
+  "runtime": {
+    "type": "container",
+    "image": "ghcr.io/acme/referrals",
+    "digest": "sha256:edc65e5fc227037197084320a600d4b93cc48c183495dff4465148f679e51312"
+  },
+  "permissions": [
+    {
+      "scope": "catalog:read",
+      "why": {
+        "ru": "Знать, что продаётся",
+        "en": "Know what is on sale"
+      }
+    }
+  ]
+}

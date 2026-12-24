@@ -1,0 +1,1651 @@
+{
+ "_comment": "The verdicts of the panel and of the host on what the commands of getmikan/marketplace publish, as chains.json has them on the fixtures and in its form: the catalog and the registry of catalog-dist and registry-dist, whole, with any one part of them changed or gone, and by other clocks. marketplace/origins.json says how they were made. Written by go test ./internal/panel/addons/v3trust -run TestMarketplaceVectors -update-vectors.",
+ "origins": {
+  "catalog": {
+   "key": "ed25519:MCowBQYDK2VwAyEA4bH/c1R+JnyMjMyNDhKIl9C9VZrwfo9lzFa/eVQdC54=",
+   "publisher": "ed25519:MCowBQYDK2VwAyEASbNFntsEJrLtMVb0f9hPQIZJyyFzfCDQDUA8OJ9Hwbc="
+  },
+  "registry": {
+   "key": "ed25519:MCowBQYDK2VwAyEACq1YV8Ap8CDooiZiYCQldZfK8kf3sskcgxxFJaJ5hus="
+  }
+ },
+ "documents": {
+  "0c44a5c8c70f0c50bfcb1fe9359652865a805ba517c7442ee047af9be7331c57": "{\n  \"format\": 3,\n  \"seq\": 1798121796,\n  \"expires\": \"2026-12-31T14:16:36Z\",\n  \"index_seq\": 2,\n  \"index_sha256\": \"74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628\"\n}\n",
+  "1f27793ad760ffaa8b69cc5b0b6df84c27f326e4423a4f4de5967491cf0f4419": "{\n  \"format\": 3,\n  \"seq\": 1798125456,\n  \"expires\": \"2026-12-31T14:16:36Z\",\n  \"index_seq\": 3,\n  \"index_sha256\": \"74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628\"\n}\n",
+  "1f302e600cbf036ed79b95d929cc0bdcd579dd29ce32e175011e21f6bad88bf6": "{\n  \"manifest\": 3,\n  \"ref\": \"acme/referrals\",\n  \"version\": \"1.4.0\",\n  \"name\": {\n    \"ru\": \"Дополнение «referrals»\",\n    \"en\": \"referrals\"\n  },\n  \"description\": {\n    \"ru\": \"Скидки <5 % & бонусы\",\n    \"en\": \"Discounts <5 % & bonuses\"\n  },\n  \"source\": {\n    \"repo\": \"github.com/acme/referrals\",\n    \"commit\": \"6517534c1b57ee1fd0673e7c11a1ac674737e9c8\"\n  },\n  \"publisher\": {\n    \"ns\": \"acme\",\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAlP4ZO4uBLaUPLC9HKzEff9KlC7jXBqkPdzS8U2mcP5g=\"\n  },\n  \"engines\": {\n    \"addon-api\": \">=3.0 <4\"\n  },\n  \"runtime\": {\n    \"type\": \"container\",\n    \"image\": \"ghcr.io/acme/referrals\",\n    \"digest\": \"sha256:3c0a905eb6511e4ee116b34a411a0a07b213000ebff22bf8a0cace2b5f61cb6c\"\n  },\n  \"permissions\": [\n    {\n      \"scope\": \"catalog:read\",\n      \"why\": {\n        \"ru\": \"Знать, что продаётся\",\n        \"en\": \"Know what is on sale\"\n      }\n    }\n  ]\n}\n",
+  "288375a97f0e6997761de49a7fe3e3be7585562670848018030ad90a10eea491": "{\n  \"manifest\": 3,\n  \"ref\": \"getmikan/telegram\",\n  \"version\": \"3.0.1\",\n  \"name\": {\"ru\": \"Бот Telegram\", \"en\": \"Telegram bot\"},\n  \"description\": {\n    \"ru\": \"Бот подписчиков: меню, подписка и устройства, магазин, баланс и уведомления\",\n    \"en\": \"The subscribers' bot: the menu, the subscription and its devices, the shop, the balance and the notices\"\n  },\n  \"homepage\": \"https://github.com/Miroshka000/mikan\",\n  \"source\": {\"repo\": \"github.com/Miroshka000/mikan\", \"commit\": \"89abcdef0123456789abcdef0123456789abcdef\"},\n  \"publisher\": {\"ns\": \"getmikan\", \"key\": \"ed25519:MCowBQYDK2VwAyEA/bjMmWsDexwQrJwgusvwK+27ey4rDpp55Lc6VKSsWyU=\"},\n  \"engines\": {\"addon-api\": \">=3.0 <4\"},\n  \"runtime\": {\n    \"type\": \"container\",\n    \"image\": \"ghcr.io/getmikan/tool-telegram\",\n    \"digest\": \"sha256:1addb8122b3cbceae7f3a3193b2865b01628ec215c39bcba747dd7fd20b0e505\",\n    \"mem_mb\": 128,\n    \"cpus\": 0.25\n  },\n  \"permissions\": [\n    {\"scope\": \"bot:holder\",\n     \"why\": {\"ru\": \"Вести бота сервиса: меню, экраны и ответы подписчикам\", \"en\": \"Run the service's bot: the menu, the screens and the answers to subscribers\"}},\n    {\"scope\": \"bot:notices\",\n     \"why\": {\"ru\": \"Сообщать об оплате, сроке и трафике\", \"en\": \"Tell subscribers of payments, expiry and traffic\"}},\n    {\"scope\": \"accounts:read\", \"objects\": \"subject\",\n     \"why\": {\"ru\": \"Показать собеседнику его подписки, предложения и баланс\", \"en\": \"Show subscribers their own subscriptions, offers and balance\"}},\n   !{\"scope\": \"accounts:act\", \"objects\": \"subject\",\n     \"why\": {\"ru\": \"Выбрать подписку, отвязать устройство и перевыпустить ссылку по кнопке подписчика\", \"en\": \"Pick a subscription, unbind a device and reissue the link when the subscriber asks\"}},\n    {\"scope\": \"accounts:link\", \"objects\": \"subject\",\n     \"why\": {\"ru\": \"Привязать или убрать подписку: панель переспросит владельца\", \"en\": \"Link or remove a subscription: the panel asks its owner first\"}},\n    {\"scope\": \"billing:invoice\", \"objects\": \"subject\",\n     \"why\": {\"ru\": \"Выставить счёт через кассу панели по кнопке подписчика\", \"en\": \"Make an invoice of the panel when the subscriber asks\"}},\n    {\"scope\": \"service:read\",\n     \"why\": {\"ru\": \"Подставить название сервиса и ссылку на поддержку\", \"en\": \"Show the service's name and the link to support\"}},\n    {\"scope\": \"catalog:read\",\n     \"why\": {\"ru\": \"Знать, что сейчас продаётся\", \"en\": \"Know what is on sale\"}},\n    {\"scope\": \"users:read\", \"objects\": \"subject\", \"fields\": [\"pii\"],\n     \"why\": {\"ru\": \"Показать подписчику имя его подписки\", \"en\": \"Show subscribers the name of their subscription\"}},\n    {\"scope\": \"devices:read\", \"objects\": \"subject\", \"fields\": [\"pii\"],\n     \"why\": {\"ru\": \"Показать подписчику его устройства\", \"en\": \"Show subscribers their devices\"}}\n  ],\n  \"contributes\": {\n    \"bot\": {\"holder\": true}\n  }\n}\n",
+  "48efc6bf0647681d344fdca5a6b69e79437380ada14ae4422695354a0498fb58": "{\n  \"format\": 3,\n  \"ref\": \"beta/notes\",\n  \"publisher\": {\n    \"ns\": \"beta\",\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAe3QGM1KvnIHAglrY7h+uTYM/u2d/av6yBYaH0sBKpvs=\",\n    \"doc\": \"publisher.beta.json\",\n    \"doc_sha256\": \"bea0f47fcc12b5962023627e87403646992ae9ac2b31deff8ad26cb048f22043\"\n  },\n  \"versions\": [\n    {\n      \"version\": \"2.0.0\",\n      \"manifest_sha256\": \"b23ba50f058513e249b6b3746ee098219830c235f506ee1b2e52732dac8cd18e\",\n      \"manifest_sig\": \"BfpIyknarnEHqHDbrD2UtgJYXmvzNL9FRn2lPKSw3lVQuwGW5y8Nwe6FqTwBCrGygTxKUAOLWP2BP4vcYmJnAw==\",\n      \"digest\": \"sha256:3b7080759ca489a633696d3d9c946f6610f24e3737f6415e91576352834fb514\",\n      \"published_at\": \"2026-12-24T14:16:36Z\",\n      \"source\": {\n        \"repo\": \"github.com/beta/notes\",\n        \"commit\": \"abd983131b7f4779f8a586a66b0bace472ad178a\"\n      }\n    },\n    {\n      \"version\": \"2.0.0-rc.2\",\n      \"manifest_sha256\": \"bb60ffc72573ea3a9c2660bbd2818c4a7d891316acec77ddaac9bbfd7e13ce9d\",\n      \"manifest_sig\": \"vf/OQ7Er3wfPFbGt7gGPr3hrutIix8BCd4kNTYOb+sHM1q9zJypb8zS1JnNUgIQR6eBq1mKTA49Jjqjla+EyAA==\",\n      \"digest\": \"sha256:9e86d84782cf238462497e2933f6f289b8ef41fd9a16648384c23c3b90a29eb3\",\n      \"published_at\": \"2026-12-24T14:16:36Z\",\n      \"source\": {\n        \"repo\": \"github.com/beta/notes\",\n        \"commit\": \"64a2ddcba155a08ffb7ecb9d747d104c7f85ff68\"\n      }\n    },\n    {\n      \"version\": \"1.9.0\",\n      \"manifest_sha256\": \"7e572c2addcecf747ff01cddd8bf391821c4e553c51e75368b563f677c344b8b\",\n      \"manifest_sig\": \"QAuDaJQUvzJRfJclUx1osbjDp9OGCP+p8t+C9txbTpTHQ9gk30WU102mjTtqi7OPHZWu6X+1HJ9TUoc9UOkSDw==\",\n      \"digest\": \"sha256:c0a5f73e50f7532e0df7b5887e524e88b2f23fef264667a6c3c361f7d6245447\",\n      \"published_at\": \"2026-12-24T14:16:36Z\",\n      \"source\": {\n        \"repo\": \"github.com/beta/notes\",\n        \"commit\": \"1a6dd5498345582e6d9a6d94b4e308661886fcad\"\n      }\n    }\n  ],\n  \"min_safe_version\": \"2.0.0-rc.1\",\n  \"revoked\": [\n    {\n      \"version\": \"2.0.0-rc.2\",\n      \"reason\": \"lost data\",\n      \"at\": \"2026-12-24T14:16:36Z\"\n    }\n  ],\n  \"repo\": \"github.com/beta/notes\",\n  \"repo_id\": 2,\n  \"owner_id\": 102\n}\n",
+  "4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255": "{\n  \"manifest\": 3,\n  \"ref\": \"getmikan/telegram\",\n  \"version\": \"3.0.1\",\n  \"name\": {\"ru\": \"Бот Telegram\", \"en\": \"Telegram bot\"},\n  \"description\": {\n    \"ru\": \"Бот подписчиков: меню, подписка и устройства, магазин, баланс и уведомления\",\n    \"en\": \"The subscribers' bot: the menu, the subscription and its devices, the shop, the balance and the notices\"\n  },\n  \"homepage\": \"https://github.com/Miroshka000/mikan\",\n  \"source\": {\"repo\": \"github.com/Miroshka000/mikan\", \"commit\": \"89abcdef0123456789abcdef0123456789abcdef\"},\n  \"publisher\": {\"ns\": \"getmikan\", \"key\": \"ed25519:MCowBQYDK2VwAyEA/bjMmWsDexwQrJwgusvwK+27ey4rDpp55Lc6VKSsWyU=\"},\n  \"engines\": {\"addon-api\": \">=3.0 <4\"},\n  \"runtime\": {\n    \"type\": \"container\",\n    \"image\": \"ghcr.io/getmikan/tool-telegram\",\n    \"digest\": \"sha256:1addb8122b3cbceae7f3a3193b2865b01628ec215c39bcba747dd7fd20b0e505\",\n    \"mem_mb\": 128,\n    \"cpus\": 0.25\n  },\n  \"permissions\": [\n    {\"scope\": \"bot:holder\",\n     \"why\": {\"ru\": \"Вести бота сервиса: меню, экраны и ответы подписчикам\", \"en\": \"Run the service's bot: the menu, the screens and the answers to subscribers\"}},\n    {\"scope\": \"bot:notices\",\n     \"why\": {\"ru\": \"Сообщать об оплате, сроке и трафике\", \"en\": \"Tell subscribers of payments, expiry and traffic\"}},\n    {\"scope\": \"accounts:read\", \"objects\": \"subject\",\n     \"why\": {\"ru\": \"Показать собеседнику его подписки, предложения и баланс\", \"en\": \"Show subscribers their own subscriptions, offers and balance\"}},\n    {\"scope\": \"accounts:act\", \"objects\": \"subject\",\n     \"why\": {\"ru\": \"Выбрать подписку, отвязать устройство и перевыпустить ссылку по кнопке подписчика\", \"en\": \"Pick a subscription, unbind a device and reissue the link when the subscriber asks\"}},\n    {\"scope\": \"accounts:link\", \"objects\": \"subject\",\n     \"why\": {\"ru\": \"Привязать или убрать подписку: панель переспросит владельца\", \"en\": \"Link or remove a subscription: the panel asks its owner first\"}},\n    {\"scope\": \"billing:invoice\", \"objects\": \"subject\",\n     \"why\": {\"ru\": \"Выставить счёт через кассу панели по кнопке подписчика\", \"en\": \"Make an invoice of the panel when the subscriber asks\"}},\n    {\"scope\": \"service:read\",\n     \"why\": {\"ru\": \"Подставить название сервиса и ссылку на поддержку\", \"en\": \"Show the service's name and the link to support\"}},\n    {\"scope\": \"catalog:read\",\n     \"why\": {\"ru\": \"Знать, что сейчас продаётся\", \"en\": \"Know what is on sale\"}},\n    {\"scope\": \"users:read\", \"objects\": \"subject\", \"fields\": [\"pii\"],\n     \"why\": {\"ru\": \"Показать подписчику имя его подписки\", \"en\": \"Show subscribers the name of their subscription\"}},\n    {\"scope\": \"devices:read\", \"objects\": \"subject\", \"fields\": [\"pii\"],\n     \"why\": {\"ru\": \"Показать подписчику его устройства\", \"en\": \"Show subscribers their devices\"}}\n  ],\n  \"contributes\": {\n    \"bot\": {\"holder\": true}\n  }\n}\n",
+  "5fce35356d2451dd96af68ebb644f07774aa2f77fe5de0a12d8c4ad2e9829698": "{\n  \"format\": 3,\n  \"seq\": 3,\n  \"expires\": \"2027-06-22T14:16:36Z\",\n  \"timestamp_keys\": [\n    \"ed25519:MCowBQYDK2VwAyEAHpQixlqqumXLcFl4xM8uamag6MYYsjP4mJOOYz4VX7w=\"\n  ],\n  \"addons\": [\n    {\n      \"ref\": \"getmikan/telegram\",\n      \"iid\": \"telegram\",\n      \"tier\": \"official\",\n      \"doc\": \"addon.getmikan.telegram.json\",\n      \"doc_sha256\": \"e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c\",\n      \"summary\": {\n        \"name\": {\n          \"en\": \"Telegram bot\",\n          \"ru\": \"Бот Telegram\"\n        },\n        \"description\": {\n          \"en\": \"The subscribers' bot: the menu, the subscription and its devices, the shop, the balance and the notices\",\n          \"ru\": \"Бот подписчиков: меню, подписка и устройства, магазин, баланс и уведомления\"\n        },\n        \"vershon\": \"3.0.2\"\n      }\n    },\n    {\n      \"ref\": \"getmikan/yookassa\",\n      \"iid\": \"yookassa\",\n      \"tier\": \"official\",\n      \"doc\": \"addon.getmikan.yookassa.json\",\n      \"doc_sha256\": \"67bc35420ea3f5c7511db07ce521820e6403ddc3d7b1ca9bc075a5fbaf8b2f2b\",\n      \"summary\": {\n        \"name\": {\n          \"en\": \"YooKassa\",\n          \"ru\": \"ЮKassa\"\n        },\n        \"description\": {\n          \"en\": \"Bank cards and SBP\",\n          \"ru\": \"Банковские карты и СБП\"\n        },\n        \"version\": \"3.0.0\"\n      }\n    }\n  ],\n  \"revoked_keys\": [\n    {\n      \"fp\": \"SHA256:2l4Kk2RHi5ST4rpKzopgEA1iuzQ+/Oce1UnRfQXs3ZA\",\n      \"reason\": \"key leaked\",\n      \"at\": \"2026-12-24T14:16:35Z\"\n    }\n  ],\n  \"revoked_refs\": [\n    {\n      \"ref\": \"getmikan/rollypay\",\n      \"reason\": \"the provider closed\",\n      \"at\": \"2026-12-24T14:16:35Z\"\n    }\n  ]\n}\n",
+  "611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304": "{\n  \"format\": 3,\n  \"ref\": \"acme/referrals\",\n  \"publisher\": {\n    \"ns\": \"acme\",\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAlP4ZO4uBLaUPLC9HKzEff9KlC7jXBqkPdzS8U2mcP5g=\",\n    \"doc\": \"publisher.acme.json\",\n    \"doc_sha256\": \"a5803bdef48ef958b1aaab304725e3698df540c6c0bf1891544a901d342f4e36\"\n  },\n  \"versions\": [\n    {\n      \"version\": \"1.4.0\",\n      \"manifest_sha256\": \"1f302e600cbf036ed79b95d929cc0bdcd579dd29ce32e175011e21f6bad88bf6\",\n      \"manifest_sig\": \"igx80l7+6QqzON9b79VNCtJeRtwj2ScRyRSlK8qdgFBS8Qd/Q3q9vQN8Cq4ijeD5TcqLUlAf4aoV99i4s6y0DA==\",\n      \"digest\": \"sha256:3c0a905eb6511e4ee116b34a411a0a07b213000ebff22bf8a0cace2b5f61cb6c\",\n      \"published_at\": \"2026-12-24T14:16:37Z\",\n      \"source\": {\n        \"repo\": \"github.com/acme/referrals\",\n        \"commit\": \"6517534c1b57ee1fd0673e7c11a1ac674737e9c8\"\n      }\n    },\n    {\n      \"version\": \"1.3.0\",\n      \"manifest_sha256\": \"856d89d3134e7fb586fc2fc5d63885f7634dade1d4f73cd6863f5b2fef5a61b5\",\n      \"manifest_sig\": \"zMWBpUlcKp2b9P+eNJurNPLFouR4gzv/dO4qZ7kAHHsru8V2Zvgdy9YyLhn6SIL5lcp40MPJWTm2itxbHurpBg==\",\n      \"digest\": \"sha256:738a25185165464f999a24b054c0dc25d4bcdf532d866454a3c55ac08d9980c5\",\n      \"published_at\": \"2026-12-24T14:16:37Z\",\n      \"source\": {\n        \"repo\": \"github.com/acme/referrals\",\n        \"commit\": \"53d1ef9a1d09f986560d95bc52050e5e82cc6bec\"\n      }\n    },\n    {\n      \"version\": \"1.2.0\",\n      \"manifest_sha256\": \"d44e1296f431953381b801d889fc30743e5625df39bff2718c614e46b1d8b1da\",\n      \"manifest_sig\": \"1FNIvXuCIncfHHdqQOPcHb9OOtpQs+LMj4PdC8iwe8H8ryDLVGTJ/FavdGuXqzUzbJufJEx9Ty9d4TlNMRZ0Cg==\",\n      \"digest\": \"sha256:edc65e5fc227037197084320a600d4b93cc48c183495dff4465148f679e51312\",\n      \"published_at\": \"2026-12-24T14:16:37Z\",\n      \"source\": {\n        \"repo\": \"github.com/acme/referrals\",\n        \"commit\": \"6ad75c451a01d17554efa5abe2e91f810223892a\"\n      }\n    }\n  ],\n  \"repo\": \"github.com/acme/referrals\",\n  \"repo_id\": 1,\n  \"owner_id\": 101\n}\n",
+  "6215ab64581fc71237fbf233986c2e37196f3f5d7eaaf232c3085f6b7dd22b24": "{\n  \"format\": 3,\n  \"ns\": \"acme\",\n  \"key\": \"ed25519:MCowBQYDK2VwAyEAlP4ZO4uBLaUPLC9HKzEff9KlC7jXBqkPdzS8U2mcP5g=\",\n  \"rotations\": [\n    {\n      \"doc\": \"eyJmb3JtYXQiOiAzLCAibnMiOiAiYWNtZSIsICJvbGRfZnAiOiAiU0hBMjU2Om1kQ1F0NDEvNkEzM3YwVGZoQXdabXFVdG9iU2lUYUNXT3o3LzFwSlpZeHciLCAibmV3X2tleSI6ICJlZDI1NTE5Ok1Db3dCUVlESzJWd0F5RUF3ZmtnOTUwU21ZVTlKOC84aVlFS25FT3VVYmJocXU2cHRzdGVnYlJJT0FrPSIsICJzZXEiOiAxLCAiYXQiOiAiMjAyNi0xMi0yNFQxNDoxNjozN1oifQ==\",\n      \"sig\": \"g8aQ8TDaR2CPqplthgd0c3CZggJYLlRa24DVM2D6PHYOYJRfJKneg+WGdp6vuVhBr7HC/pgcNpnpqrUy7T4nAg==\"\n    },\n    {\n      \"doc\": \"eyJmb3JtYXQiOiAzLCAibnMiOiAiYWNtZSIsICJvbGRfZnAiOiAiU0hBMjU2OjRzRm10aDVRNjFtNXhTS0V0emxmVi93bzgzTWRCUHZ4bEZWNFNKekNscmMiLCAibmV3X2tleSI6ICJlZDI1NTE5Ok1Db3dCUVlESzJWd0F5RUFsUDRaTzR1QkxhVVBMQzlIS3pFZmY5S2xDN2pYQnFrUGR6UzhVMm1jUDVnPSIsICJzZXEiOiAyLCAiYXQiOiAiMjAyNi0xMi0yNFQxNDoxNjozN1oifQ==\",\n      \"sig\": \"XlRxubG7m8mENmlOeo62Zmc9Z3RZkyyLMFvEasZVYOghs7jvKSgcDK0PdpZuuU+0KFltIFCNzsMx4N5UDkWXBQ==\"\n    }\n  ],\n  \"owner_id\": 101\n}\n",
+  "6589fad2765a7682eb02c982e718f6f7b805adfac88ef56260cfb632254a847c": "{\n  \"manifest\": 3,\n  \"ref\": \"acme/referrals\",\n  \"version\": \"1.3.0\",\n  \"name\": {\n    \"ru\": \"Дополнение «referrals»\",\n    \"en\": \"referrals\"\n  },\n  \"description\": {\n    \"ru\": \"Скидки <5 % & бонусы\",\n    \"en\": \"Discounts <5 % & bonuses\"\n  },\n  \"source\": {\n    \"repo\": \"github.com/acme/referrals\",\n    \"commit\": \"53d1ef9a1d09f986560d95bc52050e5e82cc6bec\"\n  },\n  \"publisher\": {\n    \"ns\": \"acme\",\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAwfjg950SmYU9J8/8iYEKnEOuUbbhqu6ptstegbRIOAk=\"\n  },\n  \"engines\": {\n    \"addon-api\": \">=3.0 <4\"\n  },\n  \"runtime\": {\n    \"type\": \"container\",\n    \"image\": \"ghcr.io/acme/referrals\",\n    \"digest\": \"sha256:738a25185165464f999a24b054c0dc25d4bcdf532d866454a3c55ac08d9980c5\"\n  },\n  \"permissions\": [\n    {\n      \"scope\": \"catalog:read\",\n      \"why\": {\n        \"ru\": \"Знать, что продаётся\",\n        \"en\": \"Know what is on sale\"\n      }\n    }\n  ]\n}\n",
+  "67bc35420ea3f5c7511db07ce521820e6403ddc3d7b1ca9bc075a5fbaf8b2f2b": "{\n  \"format\": 3,\n  \"ref\": \"getmikan/yookassa\",\n  \"publisher\": {\n    \"ns\": \"getmikan\",\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAkqsnY1ZF9MJgvG4VAOzxj+917o1xNwAMUIyQegS/QiA=\",\n    \"doc\": \"publisher.getmikan.json\",\n    \"doc_sha256\": \"c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9\"\n  },\n  \"versions\": [\n    {\n      \"version\": \"3.0.0\",\n      \"manifest_sha256\": \"e10cda0f5ede82a7d63d22fdf7cf3df509e68e184f7d0db8de4d935684d73378\",\n      \"manifest_sig\": \"dEh8gzC5RJyhDDa8+fVnb4R7pSxd77+fGDkYNOygquYn+AkVU2lyeQZzdIrFz3KPdIev/Ve+qPvhnDqbMH4jAA==\",\n      \"digest\": \"sha256:17c0672bc3d69fba1fc39d29ee5dd74af12e256d8b21abe1727c095ec94cadf6\",\n      \"published_at\": \"2026-12-24T14:16:34Z\",\n      \"source\": {\n        \"repo\": \"github.com/getmikan/marketplace\",\n        \"commit\": \"0123456789abcdef0123456789abcdef01234567\"\n      }\n    }\n  ]\n}\n",
+  "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628": "{\n  \"format\": 3,\n  \"seq\": 3,\n  \"expires\": \"2027-06-22T14:16:36Z\",\n  \"timestamp_keys\": [\n    \"ed25519:MCowBQYDK2VwAyEAHpQixlqqumXLcFl4xM8uamag6MYYsjP4mJOOYz4VX7w=\"\n  ],\n  \"addons\": [\n    {\n      \"ref\": \"getmikan/telegram\",\n      \"iid\": \"telegram\",\n      \"tier\": \"official\",\n      \"doc\": \"addon.getmikan.telegram.json\",\n      \"doc_sha256\": \"e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c\",\n      \"summary\": {\n        \"name\": {\n          \"en\": \"Telegram bot\",\n          \"ru\": \"Бот Telegram\"\n        },\n        \"description\": {\n          \"en\": \"The subscribers' bot: the menu, the subscription and its devices, the shop, the balance and the notices\",\n          \"ru\": \"Бот подписчиков: меню, подписка и устройства, магазин, баланс и уведомления\"\n        },\n        \"version\": \"3.0.2\"\n      }\n    },\n    {\n      \"ref\": \"getmikan/yookassa\",\n      \"iid\": \"yookassa\",\n      \"tier\": \"official\",\n      \"doc\": \"addon.getmikan.yookassa.json\",\n      \"doc_sha256\": \"67bc35420ea3f5c7511db07ce521820e6403ddc3d7b1ca9bc075a5fbaf8b2f2b\",\n      \"summary\": {\n        \"name\": {\n          \"en\": \"YooKassa\",\n          \"ru\": \"ЮKassa\"\n        },\n        \"description\": {\n          \"en\": \"Bank cards and SBP\",\n          \"ru\": \"Банковские карты и СБП\"\n        },\n        \"version\": \"3.0.0\"\n      }\n    }\n  ],\n  \"revoked_keys\": [\n    {\n      \"fp\": \"SHA256:2l4Kk2RHi5ST4rpKzopgEA1iuzQ+/Oce1UnRfQXs3ZA\",\n      \"reason\": \"key leaked\",\n      \"at\": \"2026-12-24T14:16:35Z\"\n    }\n  ],\n  \"revoked_refs\": [\n    {\n      \"ref\": \"getmikan/rollypay\",\n      \"reason\": \"the provider closed\",\n      \"at\": \"2026-12-24T14:16:35Z\"\n    }\n  ]\n}\n",
+  "7e572c2addcecf747ff01cddd8bf391821c4e553c51e75368b563f677c344b8b": "{\n  \"manifest\": 3,\n  \"ref\": \"beta/notes\",\n  \"version\": \"1.9.0\",\n  \"name\": {\n    \"ru\": \"Дополнение «notes»\",\n    \"en\": \"notes\"\n  },\n  \"description\": {\n    \"ru\": \"Скидки <5 % & бонусы\",\n    \"en\": \"Discounts <5 % & bonuses\"\n  },\n  \"source\": {\n    \"repo\": \"github.com/beta/notes\",\n    \"commit\": \"1a6dd5498345582e6d9a6d94b4e308661886fcad\"\n  },\n  \"publisher\": {\n    \"ns\": \"beta\",\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAe3QGM1KvnIHAglrY7h+uTYM/u2d/av6yBYaH0sBKpvs=\"\n  },\n  \"engines\": {\n    \"addon-api\": \">=3.0 <4\"\n  },\n  \"runtime\": {\n    \"type\": \"container\",\n    \"image\": \"ghcr.io/beta/notes\",\n    \"digest\": \"sha256:c0a5f73e50f7532e0df7b5887e524e88b2f23fef264667a6c3c361f7d6245447\"\n  },\n  \"permissions\": [\n    {\n      \"scope\": \"catalog:read\",\n      \"why\": {\n        \"ru\": \"Знать, что продаётся\",\n        \"en\": \"Know what is on sale\"\n      }\n    }\n  ]\n}\n",
+  "856d89d3134e7fb586fc2fc5d63885f7634dade1d4f73cd6863f5b2fef5a61b5": "{\n  \"manifest\": 3,\n  \"ref\": \"acme/referrals\",\n  \"version\": \"1.3.0\",\n  \"name\": {\n    \"ru\": \"Дополнение «referrals»\",\n    \"en\": \"referrals\"\n  },\n  \"description\": {\n    \"ru\": \"Скидки <5 % & бонусы\",\n    \"en\": \"Discounts <5 % & bonuses\"\n  },\n  \"source\": {\n    \"repo\": \"github.com/acme/referrals\",\n    \"commit\": \"53d1ef9a1d09f986560d95bc52050e5e82cc6bec\"\n  },\n  \"publisher\": {\n    \"ns\": \"acme\",\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAwfkg950SmYU9J8/8iYEKnEOuUbbhqu6ptstegbRIOAk=\"\n  },\n  \"engines\": {\n    \"addon-api\": \">=3.0 <4\"\n  },\n  \"runtime\": {\n    \"type\": \"container\",\n    \"image\": \"ghcr.io/acme/referrals\",\n    \"digest\": \"sha256:738a25185165464f999a24b054c0dc25d4bcdf532d866454a3c55ac08d9980c5\"\n  },\n  \"permissions\": [\n    {\n      \"scope\": \"catalog:read\",\n      \"why\": {\n        \"ru\": \"Знать, что продаётся\",\n        \"en\": \"Know what is on sale\"\n      }\n    }\n  ]\n}\n",
+  "8aa43ba63ced10325ca1c999873e5cab7e20e4a7e8f79c43fd9c9946a4c7f4f3": "{\n  \"format\": 3,\n  \"seq\": 1798121795,\n  \"expires\": \"2026-12-31T14:16:35Z\",\n  \"index_seq\": 2,\n  \"index_sha256\": \"cf6a754fe31132eb1f86ddc4613c56a6c19574d06eb8b21d3995b7df8e6cdc64\"\n}\n",
+  "8c5f4a2aac09d80e097b11de38b68e837e603dfe3d80c2c64df0539544c8783d": "{\n  \"format\": 3,\n  \"seq\": 9007199254740991,\n  \"expires\": \"2026-12-31T14:16:36Z\",\n  \"index_seq\": 3,\n  \"index_sha256\": \"74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628\"\n}\n",
+  "a5803bdef48ef958b1aaab304725e3698df540c6c0bf1891544a901d342f4e36": "{\n  \"format\": 3,\n  \"ns\": \"acme\",\n  \"key\": \"ed25519:MCowBQYDK2VwAyEAlP4ZO4uBLaUPLC9HKzEff9KlC7jXBqkPdzS8U2mcP5g=\",\n  \"rotations\": [\n    {\n      \"doc\": \"eyJmb3JtYXQiOiAzLCAibnMiOiAiYWNtZSIsICJvbGRfZnAiOiAiU0hBMjU2Om1kQ1F0NDEvNkEzM3YwVGZoQXdabXFVdG9iU2lUYUNXT3o3LzFwSlpZeHciLCAibmV3X2tleSI6ICJlZDI1NTE5Ok1Db3dCUVlESzJWd0F5RUF3ZmtnOTUwU21ZVTlKOC84aVlFS25FT3VVYmJocXU2cHRzdGVnYlJJT0FrPSIsICJzZXEiOiAxLCAiYXQiOiAiMjAyNi0xMi0yNFQxNDoxNjozN1oifQ==\",\n      \"sig\": \"g8aQ8TDaR2CPqplthgd0c3CZggJYLlRa24DVM2D6PHYNYJRfJKneg+WGdp6vuVhBr7HC/pgcNpnpqrUy7T4nAg==\"\n    },\n    {\n      \"doc\": \"eyJmb3JtYXQiOiAzLCAibnMiOiAiYWNtZSIsICJvbGRfZnAiOiAiU0hBMjU2OjRzRm10aDVRNjFtNXhTS0V0emxmVi93bzgzTWRCUHZ4bEZWNFNKekNscmMiLCAibmV3X2tleSI6ICJlZDI1NTE5Ok1Db3dCUVlESzJWd0F5RUFsUDRaTzR1QkxhVVBMQzlIS3pFZmY5S2xDN2pYQnFrUGR6UzhVMm1jUDVnPSIsICJzZXEiOiAyLCAiYXQiOiAiMjAyNi0xMi0yNFQxNDoxNjozN1oifQ==\",\n      \"sig\": \"XlRxubG7m8mENmlOeo62Zmc9Z3RZkyyLMFvEasZVYOghs7jvKSgcDK0PdpZuuU+0KFltIFCNzsMx4N5UDkWXBQ==\"\n    }\n  ],\n  \"owner_id\": 101\n}\n",
+  "a93b80d4264f4216ccac83524ad79801fa8e52ba7c3840b150589032aff7715c": "{\n  \"format\": 3,\n  \"ref\": \"getmikan/telegram\",\n  \"publisher\": {\n    \"ns\": \"getmikan\",\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAkqsnY1ZF9MJgvG4VAOzxj+917o1xNwAMUIyQegS/QiA=\",\n    \"doc\": \"publisher.getmikan.json\",\n    \"doc_sha256\": \"c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9\"\n  },\n  \"versions\": [\n    {\n      \"version\": \"3.0.2\",\n      \"manifest_sha256\": \"caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199\",\n      \"manifest_sig\": \"mNS23wKuffgOksDO4Ss/mEV5B8/kVTesSBZ4mPzMdcFya8fW0HG1Ec2wtSVWlKzZxQtcnKYzy04nY1zszHxnCA==\",\n      \"digest\": \"sha256:23eac7587c85f91502b4bbca58195771c7879435a1f9cfd3a3cba3ac3d3af427\",\n      \"published_at\": \"2026-12-24T14:16:36Z\",\n      \"source\": {\n        \"repo\": \"github.com/Miroshka000/mikan\",\n        \"commit\": \"89abcdef0123456789abcdef0123456789abcdef\"\n      }\n    },\n    {\n      \"version\": \"3.0.1\",\n      \"manifest_sha256\": \"4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255\",\n      \"manifest_sig\": \"GElj7p8cARZb7mRI+KmeS33hbz6NAXvsrZEmviGLTyH8mCijVYWilLQU5zl0Lj3tId6L6ve5wkVP6ma10mb9DA==\",\n      \"digest\": \"sha256:1addb8122b3cbceae7f3a3193b2865b01628ec215c39bcba747dd7fd20b0e505\",\n      \"published_at\": \"2026-12-24T14:16:35Z\",\n      \"source\": {\n        \"repo\": \"github.com/Miroshka000/mikan\",\n        \"commit\": \"89abcdef0123456789abcdef0123456789abcdef\"\n      }\n    },\n    {\n      \"versinn\": \"3.0.0\",\n      \"manifest_sha256\": \"be3cafb933dc42ce33f2520832afc69d5743a936a565db0ed03d0434dbdac750\",\n      \"manifest_sig\": \"gA+Wyz6xAorvhzF2a7Fa/lh9voRMaddvxuzXRPCtK1wsR29ORDTo3wJ1bHX8WOgIrdqvjmtI3rmvH1Wo9kUcBA==\",\n      \"digest\": \"sha256:aa7681c81f7ebc5a4790873ae37203715e65f9fc2cb28b068da2202a5d82cc25\",\n      \"published_at\": \"2026-12-24T14:16:34Z\",\n      \"source\": {\n        \"repo\": \"github.com/Miroshka000/mikan\",\n        \"commit\": \"89abcdef0123456789abcdef0123456789abcdef\"\n      }\n    }\n  ],\n  \"min_safe_version\": \"3.0.1\",\n  \"revoked\": [\n    {\n      \"version\": \"3.0.0\",\n      \"reason\": \"token in the log\",\n      \"at\": \"2026-12-24T14:16:35Z\"\n    }\n  ],\n  \"auto_install\": {\n    \"scopes\": [\n      \"bot:holder\",\n      \"bot:notices\",\n      {\n        \"objects\": \"subject\",\n        \"scope\": \"accounts:read\"\n      },\n      {\n        \"objects\": \"subject\",\n        \"scope\": \"accounts:act\"\n      },\n      {\n        \"objects\": \"subject\",\n        \"scope\": \"accounts:link\"\n      },\n      {\n        \"objects\": \"subject\",\n        \"scope\": \"billing:invoice\"\n      },\n      \"service:read\",\n      \"catalog:read\",\n      {\n        \"fields\": [\n          \"pii\"\n        ],\n        \"objects\": \"subject\",\n        \"scope\": \"users:read\"\n      },\n      {\n        \"fields\": [\n          \"pii\"\n        ],\n        \"objects\": \"subject\",\n        \"scope\": \"devices:read\"\n      }\n    ]\n  }\n}\n",
+  "b23ba50f058513e249b6b3746ee098219830c235f506ee1b2e52732dac8cd18e": "{\n  \"manifest\": 3,\n  \"ref\": \"beta/notes\",\n  \"version\": \"2.0.0\",\n  \"name\": {\n    \"ru\": \"Дополнение «notes»\",\n    \"en\": \"notes\"\n  },\n  \"description\": {\n    \"ru\": \"Скидки <5 % & бонусы\",\n    \"en\": \"Discounts <5 % & bonuses\"\n  },\n  \"source\": {\n    \"repo\": \"github.com/beta/notes\",\n    \"commit\": \"abd983131b7f4779f8a586a66b0bace472ad178a\"\n  },\n  \"publisher\": {\n    \"ns\": \"beta\",\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAe3QGM1KvnIHAglrY7h+uTYM/u2d/av6yBYaH0sBKpvs=\"\n  },\n  \"engines\": {\n    \"addon-api\": \">=3.0 <4\"\n  },\n  \"runtime\": {\n    \"type\": \"container\",\n    \"image\": \"ghcr.io/beta/notes\",\n    \"digest\": \"sha256:3b7080759ca489a633696d3d9c946f6610f24e3737f6415e91576352834fb514\"\n  },\n  \"permissions\": [\n    {\n      \"scope\": \"catalog:read\",\n      \"why\": {\n        \"ru\": \"Знать, что продаётся\",\n        \"en\": \"Know what is on sale\"\n      }\n    }\n  ]\n}\n",
+  "bb60ffc72573ea3a9c2660bbd2818c4a7d891316acec77ddaac9bbfd7e13ce9d": "{\n  \"manifest\": 3,\n  \"ref\": \"beta/notes\",\n  \"version\": \"2.0.0-rc.2\",\n  \"name\": {\n    \"ru\": \"Дополнение «notes»\",\n    \"en\": \"notes\"\n  },\n  \"description\": {\n    \"ru\": \"Скидки <5 % & бонусы\",\n    \"en\": \"Discounts <5 % & bonuses\"\n  },\n  \"source\": {\n    \"repo\": \"github.com/beta/notes\",\n    \"commit\": \"64a2ddcba155a08ffb7ecb9d747d104c7f85ff68\"\n  },\n  \"publisher\": {\n    \"ns\": \"beta\",\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAe3QGM1KvnIHAglrY7h+uTYM/u2d/av6yBYaH0sBKpvs=\"\n  },\n  \"engines\": {\n    \"addon-api\": \">=3.0 <4\"\n  },\n  \"runtime\": {\n    \"type\": \"container\",\n    \"image\": \"ghcr.io/beta/notes\",\n    \"digest\": \"sha256:9e86d84782cf238462497e2933f6f289b8ef41fd9a16648384c23c3b90a29eb3\"\n  },\n  \"permissions\": [\n    {\n      \"scope\": \"catalog:read\",\n      \"why\": {\n        \"ru\": \"Знать, что продаётся\",\n        \"en\": \"Know what is on sale\"\n      }\n    }\n  ]\n}\n",
+  "be3cafb933dc42ce33f2520832afc69d5743a936a565db0ed03d0434dbdac750": "{\n  \"manifest\": 3,\n  \"ref\": \"getmikan/telegram\",\n  \"version\": \"3.0.0\",\n  \"name\": {\"ru\": \"Бот Telegram\", \"en\": \"Telegram bot\"},\n  \"description\": {\n    \"ru\": \"Бот подписчиков: меню, подписка и устройства, магазин, баланс и уведомления\",\n    \"en\": \"The subscribers' bot: the menu, the subscription and its devices, the shop, the balance and the notices\"\n  },\n  \"homepage\": \"https://github.com/Miroshka000/mikan\",\n  \"source\": {\"repo\": \"github.com/Miroshka000/mikan\", \"commit\": \"89abcdef0123456789abcdef0123456789abcdef\"},\n  \"publisher\": {\"ns\": \"getmikan\", \"key\": \"ed25519:MCowBQYDK2VwAyEASbNFntsEJrLtMVb0f9hPQIZJyyFzfCDQDUA8OJ9Hwbc=\"},\n  \"engines\": {\"addon-api\": \">=3.0 <4\"},\n  \"runtime\": {\n    \"type\": \"container\",\n    \"image\": \"ghcr.io/getmikan/tool-telegram\",\n    \"digest\": \"sha256:aa7681c81f7ebc5a4790873ae37203715e65f9fc2cb28b068da2202a5d82cc25\",\n    \"mem_mb\": 128,\n    \"cpus\": 0.25\n  },\n  \"permissions\": [\n    {\"scope\": \"bot:holder\",\n     \"why\": {\"ru\": \"Вести бота сервиса: меню, экраны и ответы подписчикам\", \"en\": \"Run the service's bot: the menu, the screens and the answers to subscribers\"}},\n    {\"scope\": \"bot:notices\",\n     \"why\": {\"ru\": \"Сообщать об оплате, сроке и трафике\", \"en\": \"Tell subscribers of payments, expiry and traffic\"}},\n    {\"scope\": \"accounts:read\", \"objects\": \"subject\",\n     \"why\": {\"ru\": \"Показать собеседнику его подписки, предложения и баланс\", \"en\": \"Show subscribers their own subscriptions, offers and balance\"}},\n    {\"scope\": \"accounts:act\", \"objects\": \"subject\",\n     \"why\": {\"ru\": \"Выбрать подписку, отвязать устройство и перевыпустить ссылку по кнопке подписчика\", \"en\": \"Pick a subscription, unbind a device and reissue the link when the subscriber asks\"}},\n    {\"scope\": \"accounts:link\", \"objects\": \"subject\",\n     \"why\": {\"ru\": \"Привязать или убрать подписку: панель переспросит владельца\", \"en\": \"Link or remove a subscription: the panel asks its owner first\"}},\n    {\"scope\": \"billing:invoice\", \"objects\": \"subject\",\n     \"why\": {\"ru\": \"Выставить счёт через кассу панели по кнопке подписчика\", \"en\": \"Make an invoice of the panel when the subscriber asks\"}},\n    {\"scope\": \"service:read\",\n     \"why\": {\"ru\": \"Подставить название сервиса и ссылку на поддержку\", \"en\": \"Show the service's name and the link to support\"}},\n    {\"scope\": \"catalog:read\",\n     \"why\": {\"ru\": \"Знать, что сейчас продаётся\", \"en\": \"Know what is on sale\"}},\n    {\"scope\": \"users:read\", \"objects\": \"subject\", \"fields\": [\"pii\"],\n     \"why\": {\"ru\": \"Показать подписчику имя его подписки\", \"en\": \"Show subscribers the name of their subscription\"}},\n    {\"scope\": \"devices:read\", \"objects\": \"subject\", \"fields\": [\"pii\"],\n     \"why\": {\"ru\": \"Показать подписчику его устройства\", \"en\": \"Show subscribers their devices\"}}\n  ],\n  \"contributes\": {\n    \"bot\": {\"holder\": true}\n  }\n}\n",
+  "bea0f47fcc12b5962023627e87403646992ae9ac2b31deff8ad26cb048f22043": "{\n  \"format\": 3,\n  \"ns\": \"beta\",\n  \"key\": \"ed25519:MCowBQYDK2VwAyEAe3QGM1KvnIHAglrY7h+uTYM/u2d/av6yBYaH0sBKpvs=\",\n  \"rotations\": [],\n  \"owner_id\": 102\n}\n",
+  "c5e69ce14865b8bd8f6c44fe1dc77b9fbcd7dea5fa26e912e01e634fa30d0956": "{\n  \"format\": 3,\n  \"ns\": \"getmikan\",\n  \"key\": \"ed25519:MCowBQYDK2VwAyEAkqsnY1ZF9MJgvG4VAOzxj+917o1xNwAMUIyQegS/QiA=\",\n  \"rotations\": [\n    {\n      \"doc\": \"eyJmb3JtYXQiOiAzLCAibnMiOiAiZ2V0bWlrYW4iLCAib2xkX2ZwIjogIlNIQTI1NjpvQWV4OFNveTlGeG5Md2dUUkppWnYxWEc2MXBuZVZKWTdkVGhhMjhOTk40IiwgIm5ld19rZXkiOiAiZWQyNTUxOTpNQ293QlFZREsyVndBeUVBL2JqTW1Xc0RleHdRckp3Z3VzdndLKzI3ZXk0ckRwcDU1TGM2VktTc1d5VT0iLCAic2VxIjogMSwgImF0IjogIjIwMjYtMTItMjRUMTQ6MTY6MzVaIn0=\",\n      \"sig\": \"ThH2vqdwkkuQ8FEDXOk8MtZwiFwrHNHC0DvHITCMQJwHelOftRJX/QYdmqQV79VKTwIwY5CxzVOiE2GzfesEBA==\"\n    },\n    {\n      \"doc\": \"eyJmb3JtYXQiOiAzLCAibnMiOiAiZ2V0bWlrYW4iLCAib2xkX2ZwIjogIlNIQTI1Njp2YnVBejcxLzlyZDMzeVUzMDcrT3dTL21kNS83ekhPTWxpRU8yaFllZmU0IiwgIm5ld19rZXkiOiAiZWQyNTUxOTpNQ293QlFZREsyVndBeUVBa3FzblkxWkY5TUpndkc0VkFPenhqKzkxN28xeE53QU1VSXlRZWdTL1FpQT0iLCAic2VxIjogMiwgImF0IjogIjIwMjYtMTItMjRUMTQ6MTY6MzVaIn0=\",\n      \"sig\": \"C1E1ZK7BRour/f9lEfa6HtbZ+tLnODWvPm1kmQ5TvrBAieTaQ/jvLrDrSJzS2nQccNnmHE4wK3RFApUHlsifAg==\"\n    }\n  ]\n}\n",
+  "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9": "{\n  \"format\": 3,\n  \"ns\": \"getmikan\",\n  \"key\": \"ed25519:MCowBQYDK2VwAyEAkqsnY1ZF9MJgvG4VAOzxj+917o1xNwAMUIyQegS/QiA=\",\n  \"rotations\": [\n    {\n      \"doc\": \"eyJmb3JtYXQiOiAzLCAibnMiOiAiZ2V0bWlrYW4iLCAib2xkX2ZwIjogIlNIQTI1NjpvQWV4OFNveTlGeG5Md2dUUkppWnYxWEc2MXBuZVZKWTdkVGhhMjhOTk40IiwgIm5ld19rZXkiOiAiZWQyNTUxOTpNQ293QlFZREsyVndBeUVBL2JqTW1Xc0RleHdRckp3Z3VzdndLKzI3ZXk0ckRwcDU1TGM2VktTc1d5VT0iLCAic2VxIjogMSwgImF0IjogIjIwMjYtMTItMjRUMTQ6MTY6MzVaIn0=\",\n      \"sig\": \"ThH2vqdwkkuQ8FEDXOk8MtZwiFwrHNHC1DvHITCMQJwHelOftRJX/QYdmqQV79VKTwIwY5CxzVOiE2GzfesEBA==\"\n    },\n    {\n      \"doc\": \"eyJmb3JtYXQiOiAzLCAibnMiOiAiZ2V0bWlrYW4iLCAib2xkX2ZwIjogIlNIQTI1Njp2YnVBejcxLzlyZDMzeVUzMDcrT3dTL21kNS83ekhPTWxpRU8yaFllZmU0IiwgIm5ld19rZXkiOiAiZWQyNTUxOTpNQ293QlFZREsyVndBeUVBa3FzblkxWkY5TUpndkc0VkFPenhqKzkxN28xeE53QU1VSXlRZWdTL1FpQT0iLCAic2VxIjogMiwgImF0IjogIjIwMjYtMTItMjRUMTQ6MTY6MzVaIn0=\",\n      \"sig\": \"C1E1ZK7BRour/f9lEfa6HtbZ+tLnODWvPm1kmQ5TvrBAieTaQ/jvLrDrSJzS2nQccNnmHE4wK3RFApUHlsifAg==\"\n    }\n  ]\n}\n",
+  "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199": "{\n  \"manifest\": 3,\n  \"ref\": \"getmikan/telegram\",\n  \"version\": \"3.0.2\",\n  \"name\": {\"ru\": \"Бот Telegram\", \"en\": \"Telegram bot\"},\n  \"description\": {\n    \"ru\": \"Бот подписчиков: меню, подписка и устройства, магазин, баланс и уведомления\",\n    \"en\": \"The subscribers' bot: the menu, the subscription and its devices, the shop, the balance and the notices\"\n  },\n  \"homepage\": \"https://github.com/Miroshka000/mikan\",\n  \"source\": {\"repo\": \"github.com/Miroshka000/mikan\", \"commit\": \"89abcdef0123456789abcdef0123456789abcdef\"},\n  \"publisher\": {\"ns\": \"getmikan\", \"key\": \"ed25519:MCowBQYDK2VwAyEAkqsnY1ZF9MJgvG4VAOzxj+917o1xNwAMUIyQegS/QiA=\"},\n  \"engines\": {\"addon-api\": \">=3.0 <4\"},\n  \"runtime\": {\n    \"type\": \"container\",\n    \"image\": \"ghcr.io/getmikan/tool-telegram\",\n    \"digest\": \"sha256:23eac7587c85f91502b4bbca58195771c7879435a1f9cfd3a3cba3ac3d3af427\",\n    \"mem_mb\": 128,\n    \"cpus\": 0.25\n  },\n  \"permissions\": [\n    {\"scope\": \"bot:holder\",\n     \"why\": {\"ru\": \"Вести бота сервиса: меню, экраны и ответы подписчикам\", \"en\": \"Run the service's bot: the menu, the screens and the answers to subscribers\"}},\n    {\"scope\": \"bot:notices\",\n     \"why\": {\"ru\": \"Сообщать об оплате, сроке и трафике\", \"en\": \"Tell subscribers of payments, expiry and traffic\"}},\n    {\"scope\": \"accounts:read\", \"objects\": \"subject\",\n     \"why\": {\"ru\": \"Показать собеседнику его подписки, предложения и баланс\", \"en\": \"Show subscribers their own subscriptions, offers and balance\"}},\n    {\"scope\": \"accounts:act\", \"objects\": \"subject\",\n     \"why\": {\"ru\": \"Выбрать подписку, отвязать устройство и перевыпустить ссылку по кнопке подписчика\", \"en\": \"Pick a subscription, unbind a device and reissue the link when the subscriber asks\"}},\n    {\"scope\": \"accounts:link\", \"objects\": \"subject\",\n     \"why\": {\"ru\": \"Привязать или убрать подписку: панель переспросит владельца\", \"en\": \"Link or remove a subscription: the panel asks its owner first\"}},\n    {\"scope\": \"billing:invoice\", \"objects\": \"subject\",\n     \"why\": {\"ru\": \"Выставить счёт через кассу панели по кнопке подписчика\", \"en\": \"Make an invoice of the panel when the subscriber asks\"}},\n    {\"scope\": \"service:read\",\n     \"why\": {\"ru\": \"Подставить название сервиса и ссылку на поддержку\", \"en\": \"Show the service's name and the link to support\"}},\n    {\"scope\": \"catalog:read\",\n     \"why\": {\"ru\": \"Знать, что сейчас продаётся\", \"en\": \"Know what is on sale\"}},\n    {\"scope\": \"users:read\", \"objects\": \"subject\", \"fields\": [\"pii\"],\n     \"why\": {\"ru\": \"Показать подписчику имя его подписки\", \"en\": \"Show subscribers the name of their subscription\"}},\n    {\"scope\": \"devices:read\", \"objects\": \"subject\", \"fields\": [\"pii\"],\n     \"why\": {\"ru\": \"Показать подписчику его устройства\", \"en\": \"Show subscribers their devices\"}}\n  ],\n  \"contributes\": {\n    \"bot\": {\"holder\": true}\n  }\n}\n",
+  "cf6a754fe31132eb1f86ddc4613c56a6c19574d06eb8b21d3995b7df8e6cdc64": "{\n  \"format\": 3,\n  \"seq\": 2,\n  \"expires\": \"2027-06-22T14:16:35Z\",\n  \"timestamp_keys\": [\n    \"ed25519:MCowBQYDK2VwAyEAs3SBHlJZkR4pifzeMRZ7FCBJc5iufRbG132UizUfvyE=\",\n    \"ed25519:MCowBQYDK2VwAyEAHpQixlqqumXLcFl4xM8uamag6MYYsjP4mJOOYz4VX7w=\"\n  ],\n  \"addons\": [\n    {\n      \"ref\": \"getmikan/rollypay\",\n      \"iid\": \"rollypay\",\n      \"tier\": \"official\",\n      \"doc\": \"addon.getmikan.rollypay.json\",\n      \"doc_sha256\": \"599783674e9b1a4c5c7afe7c53d3538e6cdeea86d9b98edb5c7e9b6f9e09eb7a\",\n      \"summary\": {\n        \"name\": {\n          \"en\": \"RollyPay\",\n          \"ru\": \"RollyPay\"\n        },\n        \"description\": {\n          \"en\": \"SBP, cards and crypto through RollyPay\",\n          \"ru\": \"СБП, карты и криптовалюта через RollyPay\"\n        },\n        \"version\": \"3.0.0\"\n      }\n    },\n    {\n      \"ref\": \"getmikan/telegram\",\n      \"iid\": \"telegram\",\n      \"tier\": \"official\",\n      \"doc\": \"addon.getmikan.telegram.json\",\n      \"doc_sha256\": \"fcfad9e5ec7bab645a3ac70c58521afa323426d6d981fb665a3fc0fa9235480b\",\n      \"summary\": {\n        \"name\": {\n          \"en\": \"Telegram bot\",\n          \"ru\": \"Бот Telegram\"\n        },\n        \"description\": {\n          \"en\": \"The subscribers' bot: the menu, the subscription and its devices, the shop, the balance and the notices\",\n          \"ru\": \"Бот подписчиков: меню, подписка и устройства, магазин, баланс и уведомления\"\n        },\n        \"version\": \"3.0.1\"\n      }\n    },\n    {\n      \"ref\": \"getmikan/yookassa\",\n      \"iid\": \"yookassa\",\n      \"tier\": \"official\",\n      \"doc\": \"addon.getmikan.yookassa.json\",\n      \"doc_sha256\": \"2f8468fbed4e1384d6fd0a941e36d3b2665d24f435aee3b0a67f6ad5ceb6411d\",\n      \"summary\": {\n        \"name\": {\n          \"en\": \"YooKassa\",\n          \"ru\": \"ЮKassa\"\n        },\n        \"description\": {\n          \"en\": \"Bank cards and SBP\",\n          \"ru\": \"Банковские карты и СБП\"\n        },\n        \"version\": \"3.0.0\"\n      }\n    }\n  ]\n}\n",
+  "d44e1296f431953381b801d889fc30743e5625df39bff2718c614e46b1d8b1da": "{\n  \"manifest\": 3,\n  \"ref\": \"acme/referrals\",\n  \"version\": \"1.2.0\",\n  \"name\": {\n    \"ru\": \"Дополнение «referrals»\",\n    \"en\": \"referrals\"\n  },\n  \"description\": {\n    \"ru\": \"Скидки <5 % & бонусы\",\n    \"en\": \"Discounts <5 % & bonuses\"\n  },\n  \"source\": {\n    \"repo\": \"github.com/acme/referrals\",\n    \"commit\": \"6ad75c451a01d17554efa5abe2e91f810223892a\"\n  },\n  \"publisher\": {\n    \"ns\": \"acme\",\n    \"key\": \"ed25519:MCowBQYDK2VwAyEATk/RY/Liv7yx5d5wVl9aXzuUJh04wgxB3wNOQRfyVwo=\"\n  },\n  \"engines\": {\n    \"addon-api\": \">=3.0 <4\"\n  },\n  \"runtime\": {\n    \"type\": \"container\",\n    \"image\": \"ghcr.io/acme/referrals\",\n    \"digest\": \"sha256:edc65e5fc227037197084320a600d4b93cc48c183495dff4465148f679e51312\"\n  },\n  \"permissions\": [\n    {\n      \"scope\": \"catalog:read\",\n      \"why\": {\n        \"ru\": \"Знать, что продаётся\",\n        \"en\": \"Know what is on sale\"\n      }\n    }\n  ]\n}\n",
+  "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce": "{\n  \"format\": 3,\n  \"seq\": 1798121796,\n  \"expires\": \"2026-12-31T14:16:36Z\",\n  \"index_seq\": 3,\n  \"index_sha256\": \"74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628\"\n}\n",
+  "e10cda0f5ede82a7d63d22fdf7cf3df509e68e184f7d0db8de4d935684d73378": "{\n  \"manifest\": 3,\n  \"ref\": \"getmikan/yookassa\",\n  \"version\": \"3.0.0\",\n  \"name\": {\n    \"ru\": \"ЮKassa\",\n    \"en\": \"YooKassa\"\n  },\n  \"description\": {\n    \"ru\": \"Банковские карты и СБП\",\n    \"en\": \"Bank cards and SBP\"\n  },\n  \"homepage\": \"https://github.com/getmikan/marketplace/tree/main/addons/payments/yookassa\",\n  \"source\": {\n    \"repo\": \"github.com/getmikan/marketplace\",\n    \"commit\": \"0123456789abcdef0123456789abcdef01234567\"\n  },\n  \"publisher\": {\n    \"ns\": \"getmikan\",\n    \"key\": \"ed25519:MCowBQYDK2VwAyEASbNFntsEJrLtMVb0f9hPQIZJyyFzfCDQDUA8OJ9Hwbc=\"\n  },\n  \"engines\": {\n    \"addon-api\": \">=3.0 <4\"\n  },\n  \"runtime\": {\n    \"type\": \"container\",\n    \"image\": \"ghcr.io/getmikan/adapter-yookassa\",\n    \"digest\": \"sha256:17c0672bc3d69fba1fc39d29ee5dd74af12e256d8b21abe1727c095ec94cadf6\",\n    \"mem_mb\": 64,\n    \"cpus\": 0.25\n  },\n  \"secrets\": {\n    \"secret_key\": {\n      \"title\": {\n        \"ru\": \"Секретный ключ\",\n        \"en\": \"Secret key\"\n      },\n      \"hosts\": [\n        \"api.yookassa.ru\"\n      ],\n      \"inject\": {\n        \"basic\": {\n          \"user\": {\n            \"setting\": \"shop_id\"\n          }\n        }\n      }\n    }\n  },\n  \"settings\": {\n    \"type\": \"object\",\n    \"properties\": {\n      \"shop_id\": {\n        \"type\": \"string\",\n        \"pattern\": \"^[0-9]{1,20}$\",\n        \"title\": {\n          \"ru\": \"shopId\",\n          \"en\": \"Shop ID\"\n        }\n      },\n      \"receipt_vat_code\": {\n        \"type\": \"string\",\n        \"enum\": [\n          \"1\",\n          \"2\",\n          \"3\",\n          \"4\",\n          \"5\",\n          \"6\",\n          \"7\",\n          \"8\",\n          \"9\",\n          \"10\",\n          \"11\",\n          \"12\"\n        ],\n        \"title\": {\n          \"ru\": \"Код НДС для чеков с сайта\",\n          \"en\": \"VAT code for website receipts\"\n        }\n      }\n    },\n    \"required\": [\n      \"shop_id\"\n    ]\n  },\n  \"contributes\": {\n    \"payment\": {\n      \"currencies\": [\n        \"RUB\"\n      ],\n      \"capabilities\": [\n        \"webhook\",\n        \"refund\",\n        \"receipt_email\"\n      ],\n      \"api_hosts\": [\n        \"api.yookassa.ru\"\n      ],\n      \"checkout_hosts\": [\n        \"yoomoney.ru\"\n      ],\n      \"help\": {\n        \"ru\": \"shopId и секретный ключ — в личном кабинете ЮKassa → Интеграция → Ключи API. Адрес для уведомлений из панели укажите там же, в разделе HTTP-уведомления, с событиями payment.succeeded и payment.canceled.\",\n        \"en\": \"The shop ID and the secret key are in the YooKassa dashboard → Integration → API keys. Enter the panel's notification URL under Integration → HTTP notifications, with the events payment.succeeded and payment.canceled.\"\n      }\n    }\n  }\n}\n",
+  "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c": "{\n  \"format\": 3,\n  \"ref\": \"getmikan/telegram\",\n  \"publisher\": {\n    \"ns\": \"getmikan\",\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAkqsnY1ZF9MJgvG4VAOzxj+917o1xNwAMUIyQegS/QiA=\",\n    \"doc\": \"publisher.getmikan.json\",\n    \"doc_sha256\": \"c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9\"\n  },\n  \"versions\": [\n    {\n      \"version\": \"3.0.2\",\n      \"manifest_sha256\": \"caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199\",\n      \"manifest_sig\": \"mNS23wKuffgOksDO4Ss/mEV5B8/kVTesSBZ4mPzMdcFya8fW0HG1Ec2wtSVWlKzZxQtcnKYzy04nY1zszHxnCA==\",\n      \"digest\": \"sha256:23eac7587c85f91502b4bbca58195771c7879435a1f9cfd3a3cba3ac3d3af427\",\n      \"published_at\": \"2026-12-24T14:16:36Z\",\n      \"source\": {\n        \"repo\": \"github.com/Miroshka000/mikan\",\n        \"commit\": \"89abcdef0123456789abcdef0123456789abcdef\"\n      }\n    },\n    {\n      \"version\": \"3.0.1\",\n      \"manifest_sha256\": \"4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255\",\n      \"manifest_sig\": \"GElj7p8cARZb7mRI+KmeS33hbz6NAXvsrZEmviGLTyH8mCijVYWilLQU5zl0Lj3tId6L6ve5wkVP6ma10mb9DA==\",\n      \"digest\": \"sha256:1addb8122b3cbceae7f3a3193b2865b01628ec215c39bcba747dd7fd20b0e505\",\n      \"published_at\": \"2026-12-24T14:16:35Z\",\n      \"source\": {\n        \"repo\": \"github.com/Miroshka000/mikan\",\n        \"commit\": \"89abcdef0123456789abcdef0123456789abcdef\"\n      }\n    },\n    {\n      \"version\": \"3.0.0\",\n      \"manifest_sha256\": \"be3cafb933dc42ce33f2520832afc69d5743a936a565db0ed03d0434dbdac750\",\n      \"manifest_sig\": \"gA+Wyz6xAorvhzF2a7Fa/lh9voRMaddvxuzXRPCtK1wsR29ORDTo3wJ1bHX8WOgIrdqvjmtI3rmvH1Wo9kUcBA==\",\n      \"digest\": \"sha256:aa7681c81f7ebc5a4790873ae37203715e65f9fc2cb28b068da2202a5d82cc25\",\n      \"published_at\": \"2026-12-24T14:16:34Z\",\n      \"source\": {\n        \"repo\": \"github.com/Miroshka000/mikan\",\n        \"commit\": \"89abcdef0123456789abcdef0123456789abcdef\"\n      }\n    }\n  ],\n  \"min_safe_version\": \"3.0.1\",\n  \"revoked\": [\n    {\n      \"version\": \"3.0.0\",\n      \"reason\": \"token in the log\",\n      \"at\": \"2026-12-24T14:16:35Z\"\n    }\n  ],\n  \"auto_install\": {\n    \"scopes\": [\n      \"bot:holder\",\n      \"bot:notices\",\n      {\n        \"objects\": \"subject\",\n        \"scope\": \"accounts:read\"\n      },\n      {\n        \"objects\": \"subject\",\n        \"scope\": \"accounts:act\"\n      },\n      {\n        \"objects\": \"subject\",\n        \"scope\": \"accounts:link\"\n      },\n      {\n        \"objects\": \"subject\",\n        \"scope\": \"billing:invoice\"\n      },\n      \"service:read\",\n      \"catalog:read\",\n      {\n        \"fields\": [\n          \"pii\"\n        ],\n        \"objects\": \"subject\",\n        \"scope\": \"users:read\"\n      },\n      {\n        \"fields\": [\n          \"pii\"\n        ],\n        \"objects\": \"subject\",\n        \"scope\": \"devices:read\"\n      }\n    ]\n  }\n}\n",
+  "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64": "{\n  \"format\": 3,\n  \"seq\": 2,\n  \"expires\": \"2026-12-31T14:16:37Z\",\n  \"addons\": [\n    {\n      \"ref\": \"acme/referrals\",\n      \"tier\": \"community\",\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304\",\n      \"summary\": {\n        \"name\": {\n          \"en\": \"referrals\",\n          \"ru\": \"Дополнение «referrals»\"\n        },\n        \"description\": {\n          \"en\": \"Discounts \\u003c5 % \\u0026 bonuses\",\n          \"ru\": \"Скидки \\u003c5 % \\u0026 бонусы\"\n        },\n        \"version\": \"1.4.0\"\n      }\n    },\n    {\n      \"ref\": \"beta/notes\",\n      \"tier\": \"community\",\n      \"doc\": \"addon.beta.notes.json\",\n      \"doc_sha256\": \"48efc6bf0647681d344fdca5a6b69e79437380ada14ae4422695354a0498fb58\",\n      \"summary\": {\n        \"name\": {\n          \"en\": \"notes\",\n          \"ru\": \"Дополнение «notes»\"\n        },\n        \"description\": {\n          \"en\": \"Discounts \\u003c5 % \\u0026 bonuses\",\n          \"ru\": \"Скидки \\u003c5 % \\u0026 бонусы\"\n        },\n        \"version\": \"2.0.0\"\n      }\n    }\n  ],\n  \"revoked_keys\": [\n    {\n      \"fp\": \"SHA256:2l4Kk2RHi5ST4rpKzopgEA1iuzQ+/Oce1UnRfQXs3ZA\",\n      \"reason\": \"key leaked\",\n      \"at\": \"2026-12-24T14:16:36Z\"\n    }\n  ],\n  \"revoked_refs\": [\n    {\n      \"ref\": \"evil/stealer\",\n      \"reason\": \"sends subscription links away\",\n      \"at\": \"2026-12-24T14:16:36Z\"\n    }\n  ]\n}\n",
+  "f6e55ea9a55df4ff1c6f8c0f5c46e7e302868c3df7c63c84d595a66482a859b9": "{\n  \"format\": 3,\n  \"seq\": 2,\n  \"expires\": \"2026-12-31T14:16:37Z\",\n  \"addons\": [\n    {\n      \"ref\": \"acme/referrals\",\n      \"tier\": \"community\",\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304\",\n      \"summary\": {\n        \"name\": {\n          \"en\": \"referrals\",\n          \"ru\": \"Дополнение «referrals»\"\n        },\n        \"description\": {\n          \"en\": \"Discounts \\u003c5 % \\u0026 bonuses\",\n          \"ru\": \"Скидки \\u003c5 % \\u0026 бонусы\"\n        },\n        \"version\": \"1.4.0\"\n      }\n    },\n    {\n      \"ref\": \"beta/notes\",\n      \"tier\": \"community\",\n      \"doc\": \"addon.beta.notes.json\",\n      \"doc_sha246\": \"48efc6bf0647681d344fdca5a6b69e79437380ada14ae4422695354a0498fb58\",\n      \"summary\": {\n        \"name\": {\n          \"en\": \"notes\",\n          \"ru\": \"Дополнение «notes»\"\n        },\n        \"description\": {\n          \"en\": \"Discounts \\u003c5 % \\u0026 bonuses\",\n          \"ru\": \"Скидки \\u003c5 % \\u0026 бонусы\"\n        },\n        \"version\": \"2.0.0\"\n      }\n    }\n  ],\n  \"revoked_keys\": [\n    {\n      \"fp\": \"SHA256:2l4Kk2RHi5ST4rpKzopgEA1iuzQ+/Oce1UnRfQXs3ZA\",\n      \"reason\": \"key leaked\",\n      \"at\": \"2026-12-24T14:16:36Z\"\n    }\n  ],\n  \"revoked_refs\": [\n    {\n      \"ref\": \"evil/stealer\",\n      \"reason\": \"sends subscription links away\",\n      \"at\": \"2026-12-24T14:16:36Z\"\n    }\n  ]\n}\n",
+  "f85d899c171bba526c92ca5c82969565b85673984295bea8c2b1e629464f6bf6": "{\n  \"format\": 3,\n  \"ref\": \"acme/referrals\",\n  \"publisher\": {\n    \"ns\": \"acme\",\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAlP4ZO4uBLaUPLC9HKzEff9KlC7jXBqkPdzS8U2mcP5g=\",\n    \"doc\": \"publisher.acme.json\",\n    \"doc_sha256\": \"a5803bdef48ef958b1aaab304725e3698df540c6c0bf1891544a901d342f4e36\"\n  },\n  \"versions\": [\n    {\n      \"version\": \"1.4.0\",\n      \"manifest_sha256\": \"1f302e600cbf036ed79b95d929cc0bdcd579dd29ce32e175011e21f6bad88bf6\",\n      \"manifest_sig\": \"igx80l7+6QqzON9b79VNCtJeRtwj2ScRyRSlK8qdgFBS8Qd/Q3q9vQN8Cq4ijeD5TcqLUlAf4aoV99i4s6y0DA==\",\n      \"digest\": \"sha256:3c0a905eb6511e4ee116b34a411a0a07b213000ebff22bf8a0cace2b5f61cb6c\",\n      \"published_at\": \"2026-12-24T14:16:37Z\",\n      \"source\": {\n        \"repo\": \"github.com/acme/referrals\",\n        \"commit\": \"6517534c1b57ee1fd0673e7c11a1ac674737e9c8\"\n      }\n    },\n    {\n      \"version\": \"1.3.0\",\n      \"manifest_sha256\": \"856d89d3134e7fb586fc2fc5d63885f7634dade1d4f73cd6863f5b2fef5a61b5\",\n      \"manifest_sig\":!\"zMWBpUlcKp2b9P+eNJurNPLFouR4gzv/dO4qZ7kAHHsru8V2Zvgdy9YyLhn6SIL5lcp40MPJWTm2itxbHurpBg==\",\n      \"digest\": \"sha256:738a25185165464f999a24b054c0dc25d4bcdf532d866454a3c55ac08d9980c5\",\n      \"published_at\": \"2026-12-24T14:16:37Z\",\n      \"source\": {\n        \"repo\": \"github.com/acme/referrals\",\n        \"commit\": \"53d1ef9a1d09f986560d95bc52050e5e82cc6bec\"\n      }\n    },\n    {\n      \"version\": \"1.2.0\",\n      \"manifest_sha256\": \"d44e1296f431953381b801d889fc30743e5625df39bff2718c614e46b1d8b1da\",\n      \"manifest_sig\": \"1FNIvXuCIncfHHdqQOPcHb9OOtpQs+LMj4PdC8iwe8H8ryDLVGTJ/FavdGuXqzUzbJufJEx9Ty9d4TlNMRZ0Cg==\",\n      \"digest\": \"sha256:edc65e5fc227037197084320a600d4b93cc48c183495dff4465148f679e51312\",\n      \"published_at\": \"2026-12-24T14:16:37Z\",\n      \"source\": {\n        \"repo\": \"github.com/acme/referrals\",\n        \"commit\": \"6ad75c451a01d17554efa5abe2e91f810223892a\"\n      }\n    }\n  ],\n  \"repo\": \"github.com/acme/referrals\",\n  \"repo_id\": 1,\n  \"owner_id\": 101\n}\n"
+ },
+ "cases": [
+  {
+   "name": "catalog: signed by the last of three keys",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.2",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+   "verdict": "ok SHA256:9sPtF1v+XunKJ3Eb1ER5olw5SxPnv0+dQ8z0iYrRQI4"
+  },
+  {
+   "name": "catalog: signed by the second of three keys",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.1",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255",
+   "verdict": "ok SHA256:vbuAz71/9rd33yU307+OwS/md5/7zHOMliEO2hYefe4"
+  },
+  {
+   "name": "catalog: signed by the first of three keys",
+   "kind": "catalog",
+   "ref": "getmikan/yookassa",
+   "version": "3.0.0",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "67bc35420ea3f5c7511db07ce521820e6403ddc3d7b1ca9bc075a5fbaf8b2f2b"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "e10cda0f5ede82a7d63d22fdf7cf3df509e68e184f7d0db8de4d935684d73378",
+   "verdict": "ok SHA256:oAex8Soy9FxnLwgTRJiZv1XG61pneVJY7dTha28NNN4"
+  },
+  {
+   "name": "catalog: revoked",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.0",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "be3cafb933dc42ce33f2520832afc69d5743a936a565db0ed03d0434dbdac750",
+   "verdict": "refused addon_revoked"
+  },
+  {
+   "name": "catalog: revoked and installed",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.0",
+   "now": 1798121796,
+   "installed": true,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "be3cafb933dc42ce33f2520832afc69d5743a936a565db0ed03d0434dbdac750",
+   "verdict": "refused addon_revoked"
+  },
+  {
+   "name": "catalog: installed",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.2",
+   "now": 1798121796,
+   "installed": true,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+   "verdict": "ok"
+  },
+  {
+   "name": "registry: signed by the last of three keys",
+   "kind": "registry",
+   "ref": "acme/referrals",
+   "version": "1.4.0",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64",
+     "sig": "+JhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "a5803bdef48ef958b1aaab304725e3698df540c6c0bf1891544a901d342f4e36"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    }
+   ],
+   "manifest": "1f302e600cbf036ed79b95d929cc0bdcd579dd29ce32e175011e21f6bad88bf6",
+   "verdict": "ok SHA256:iIvSNFNDbxsV3gQAGBiwuadIrx0pJ8vw8h34I/+TU6M"
+  },
+  {
+   "name": "registry: signed by the second of three keys",
+   "kind": "registry",
+   "ref": "acme/referrals",
+   "version": "1.3.0",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64",
+     "sig": "+JhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "a5803bdef48ef958b1aaab304725e3698df540c6c0bf1891544a901d342f4e36"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    }
+   ],
+   "manifest": "856d89d3134e7fb586fc2fc5d63885f7634dade1d4f73cd6863f5b2fef5a61b5",
+   "verdict": "ok SHA256:4sFmth5Q61m5xSKEtzlfV/wo83MdBPvxlFV4SJzClrc"
+  },
+  {
+   "name": "registry: signed by the first of three keys",
+   "kind": "registry",
+   "ref": "acme/referrals",
+   "version": "1.2.0",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64",
+     "sig": "+JhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "a5803bdef48ef958b1aaab304725e3698df540c6c0bf1891544a901d342f4e36"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    }
+   ],
+   "manifest": "d44e1296f431953381b801d889fc30743e5625df39bff2718c614e46b1d8b1da",
+   "verdict": "ok SHA256:mdCQt41/6A33v0TfhAwZmqUtobSiTaCWOz7/1pJZYxw"
+  },
+  {
+   "name": "registry: a publisher of one key",
+   "kind": "registry",
+   "ref": "beta/notes",
+   "version": "2.0.0",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64",
+     "sig": "+JhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "48efc6bf0647681d344fdca5a6b69e79437380ada14ae4422695354a0498fb58"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "bea0f47fcc12b5962023627e87403646992ae9ac2b31deff8ad26cb048f22043"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    }
+   ],
+   "manifest": "b23ba50f058513e249b6b3746ee098219830c235f506ee1b2e52732dac8cd18e",
+   "verdict": "ok SHA256:bkI9ikcDbXCjbSFZsYRWtA0KHTXaI2OAoMXtbnrWFhM"
+  },
+  {
+   "name": "registry: revoked",
+   "kind": "registry",
+   "ref": "beta/notes",
+   "version": "2.0.0-rc.2",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64",
+     "sig": "+JhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "48efc6bf0647681d344fdca5a6b69e79437380ada14ae4422695354a0498fb58"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "bea0f47fcc12b5962023627e87403646992ae9ac2b31deff8ad26cb048f22043"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    }
+   ],
+   "manifest": "bb60ffc72573ea3a9c2660bbd2818c4a7d891316acec77ddaac9bbfd7e13ce9d",
+   "verdict": "refused addon_revoked"
+  },
+  {
+   "name": "registry: below the safe one",
+   "kind": "registry",
+   "ref": "beta/notes",
+   "version": "1.9.0",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64",
+     "sig": "+JhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "48efc6bf0647681d344fdca5a6b69e79437380ada14ae4422695354a0498fb58"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "bea0f47fcc12b5962023627e87403646992ae9ac2b31deff8ad26cb048f22043"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    }
+   ],
+   "manifest": "7e572c2addcecf747ff01cddd8bf391821c4e553c51e75368b563f677c344b8b",
+   "verdict": "refused version_unsafe 2.0.0-rc.1"
+  },
+  {
+   "name": "catalog: catalog_index changed",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.1",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "5fce35356d2451dd96af68ebb644f07774aa2f77fe5de0a12d8c4ad2e9829698",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255",
+   "verdict": "document catalog_index signature"
+  },
+  {
+   "name": "catalog: catalog_index with another signature",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.1",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "AbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255",
+   "verdict": "document catalog_index signature"
+  },
+  {
+   "name": "catalog: catalog_index gone",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.1",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255",
+   "verdict": "document catalog_index incomplete"
+  },
+  {
+   "name": "catalog: catalog_timestamp changed",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.1",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "0c44a5c8c70f0c50bfcb1fe9359652865a805ba517c7442ee047af9be7331c57",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255",
+   "verdict": "document catalog_timestamp signature"
+  },
+  {
+   "name": "catalog: catalog_timestamp with another signature",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.1",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "Aw5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255",
+   "verdict": "document catalog_timestamp signature"
+  },
+  {
+   "name": "catalog: catalog_timestamp gone",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.1",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255",
+   "verdict": "refused catalog_stale catalog_timestamp"
+  },
+  {
+   "name": "catalog: addon_doc changed",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.1",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "a93b80d4264f4216ccac83524ad79801fa8e52ba7c3840b150589032aff7715c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255",
+   "verdict": "document addon_doc hash"
+  },
+  {
+   "name": "catalog: addon_doc gone",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.1",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255",
+   "verdict": "document addon_doc incomplete"
+  },
+  {
+   "name": "catalog: publisher_doc changed",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.1",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c5e69ce14865b8bd8f6c44fe1dc77b9fbcd7dea5fa26e912e01e634fa30d0956"
+    }
+   ],
+   "manifest": "4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255",
+   "verdict": "document publisher_doc hash"
+  },
+  {
+   "name": "catalog: publisher_doc gone",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.1",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    }
+   ],
+   "manifest": "4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255",
+   "verdict": "document publisher_doc incomplete"
+  },
+  {
+   "name": "catalog: manifest changed",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.1",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "288375a97f0e6997761de49a7fe3e3be7585562670848018030ad90a10eea491",
+   "verdict": "document manifest hash"
+  },
+  {
+   "name": "registry: community_index changed",
+   "kind": "registry",
+   "ref": "acme/referrals",
+   "version": "1.3.0",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f6e55ea9a55df4ff1c6f8c0f5c46e7e302868c3df7c63c84d595a66482a859b9",
+     "sig": "+JhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "a5803bdef48ef958b1aaab304725e3698df540c6c0bf1891544a901d342f4e36"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    }
+   ],
+   "manifest": "856d89d3134e7fb586fc2fc5d63885f7634dade1d4f73cd6863f5b2fef5a61b5",
+   "verdict": "document community_index signature"
+  },
+  {
+   "name": "registry: community_index with another signature",
+   "kind": "registry",
+   "ref": "acme/referrals",
+   "version": "1.3.0",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64",
+     "sig": "AJhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "a5803bdef48ef958b1aaab304725e3698df540c6c0bf1891544a901d342f4e36"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    }
+   ],
+   "manifest": "856d89d3134e7fb586fc2fc5d63885f7634dade1d4f73cd6863f5b2fef5a61b5",
+   "verdict": "document community_index signature"
+  },
+  {
+   "name": "registry: community_index gone",
+   "kind": "registry",
+   "ref": "acme/referrals",
+   "version": "1.3.0",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "addon_doc",
+     "sha256": "611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "a5803bdef48ef958b1aaab304725e3698df540c6c0bf1891544a901d342f4e36"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    }
+   ],
+   "manifest": "856d89d3134e7fb586fc2fc5d63885f7634dade1d4f73cd6863f5b2fef5a61b5",
+   "verdict": "document community_index incomplete"
+  },
+  {
+   "name": "registry: addon_doc changed",
+   "kind": "registry",
+   "ref": "acme/referrals",
+   "version": "1.3.0",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64",
+     "sig": "+JhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "f85d899c171bba526c92ca5c82969565b85673984295bea8c2b1e629464f6bf6"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "a5803bdef48ef958b1aaab304725e3698df540c6c0bf1891544a901d342f4e36"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    }
+   ],
+   "manifest": "856d89d3134e7fb586fc2fc5d63885f7634dade1d4f73cd6863f5b2fef5a61b5",
+   "verdict": "document addon_doc hash"
+  },
+  {
+   "name": "registry: addon_doc gone",
+   "kind": "registry",
+   "ref": "acme/referrals",
+   "version": "1.3.0",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64",
+     "sig": "+JhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "a5803bdef48ef958b1aaab304725e3698df540c6c0bf1891544a901d342f4e36"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    }
+   ],
+   "manifest": "856d89d3134e7fb586fc2fc5d63885f7634dade1d4f73cd6863f5b2fef5a61b5",
+   "verdict": "document addon_doc incomplete"
+  },
+  {
+   "name": "registry: publisher_doc changed",
+   "kind": "registry",
+   "ref": "acme/referrals",
+   "version": "1.3.0",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64",
+     "sig": "+JhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "6215ab64581fc71237fbf233986c2e37196f3f5d7eaaf232c3085f6b7dd22b24"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    }
+   ],
+   "manifest": "856d89d3134e7fb586fc2fc5d63885f7634dade1d4f73cd6863f5b2fef5a61b5",
+   "verdict": "document publisher_doc hash"
+  },
+  {
+   "name": "registry: publisher_doc gone",
+   "kind": "registry",
+   "ref": "acme/referrals",
+   "version": "1.3.0",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64",
+     "sig": "+JhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    }
+   ],
+   "manifest": "856d89d3134e7fb586fc2fc5d63885f7634dade1d4f73cd6863f5b2fef5a61b5",
+   "verdict": "document publisher_doc incomplete"
+  },
+  {
+   "name": "registry: manifest changed",
+   "kind": "registry",
+   "ref": "acme/referrals",
+   "version": "1.3.0",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64",
+     "sig": "+JhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "a5803bdef48ef958b1aaab304725e3698df540c6c0bf1891544a901d342f4e36"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    }
+   ],
+   "manifest": "6589fad2765a7682eb02c982e718f6f7b805adfac88ef56260cfb632254a847c",
+   "verdict": "document manifest hash"
+  },
+  {
+   "name": "clock: the end of the freshness",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.2",
+   "now": 1798730196,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+   "verdict": "ok SHA256:9sPtF1v+XunKJ3Eb1ER5olw5SxPnv0+dQ8z0iYrRQI4"
+  },
+  {
+   "name": "clock: past the freshness",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.2",
+   "now": 1798730197,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+   "verdict": "refused catalog_stale catalog_timestamp"
+  },
+  {
+   "name": "clock: past the catalog's root",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.2",
+   "now": 1813677397,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+   "verdict": "refused catalog_stale catalog_index"
+  },
+  {
+   "name": "clock: before the catalog's root",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.2",
+   "now": 1798118195,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+   "verdict": "document catalog_index term"
+  },
+  {
+   "name": "clock: the end of the registry's root",
+   "kind": "registry",
+   "ref": "acme/referrals",
+   "version": "1.4.0",
+   "now": 1798730197,
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64",
+     "sig": "+JhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "a5803bdef48ef958b1aaab304725e3698df540c6c0bf1891544a901d342f4e36"
+    }
+   ],
+   "manifest": "1f302e600cbf036ed79b95d929cc0bdcd579dd29ce32e175011e21f6bad88bf6",
+   "verdict": "ok SHA256:iIvSNFNDbxsV3gQAGBiwuadIrx0pJ8vw8h34I/+TU6M"
+  },
+  {
+   "name": "clock: past the registry's root",
+   "kind": "registry",
+   "ref": "acme/referrals",
+   "version": "1.4.0",
+   "now": 1798730198,
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64",
+     "sig": "+JhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "a5803bdef48ef958b1aaab304725e3698df540c6c0bf1891544a901d342f4e36"
+    }
+   ],
+   "manifest": "1f302e600cbf036ed79b95d929cc0bdcd579dd29ce32e175011e21f6bad88bf6",
+   "verdict": "refused catalog_stale community_index"
+  },
+  {
+   "name": "clock: before the registry's root",
+   "kind": "registry",
+   "ref": "acme/referrals",
+   "version": "1.4.0",
+   "now": 1798118196,
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64",
+     "sig": "+JhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "a5803bdef48ef958b1aaab304725e3698df540c6c0bf1891544a901d342f4e36"
+    }
+   ],
+   "manifest": "1f302e600cbf036ed79b95d929cc0bdcd579dd29ce32e175011e21f6bad88bf6",
+   "verdict": "document community_index term"
+  },
+  {
+   "name": "seen: the root before",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.2",
+   "now": 1798121796,
+   "seen": {
+    "catalog": {
+     "key": "SHA256:jjsK7EQ1C63Vudcn42V8hQLhiJOhZZvUJR4JKolGg+s",
+     "seq": 2,
+     "sha256": "cf6a754fe31132eb1f86ddc4613c56a6c19574d06eb8b21d3995b7df8e6cdc64"
+    }
+   },
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+   "verdict": "ok SHA256:9sPtF1v+XunKJ3Eb1ER5olw5SxPnv0+dQ8z0iYrRQI4"
+  },
+  {
+   "name": "seen: the same root",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.2",
+   "now": 1798121796,
+   "seen": {
+    "catalog": {
+     "key": "SHA256:jjsK7EQ1C63Vudcn42V8hQLhiJOhZZvUJR4JKolGg+s",
+     "seq": 3,
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628"
+    }
+   },
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+   "verdict": "ok SHA256:9sPtF1v+XunKJ3Eb1ER5olw5SxPnv0+dQ8z0iYrRQI4"
+  },
+  {
+   "name": "seen: the last root, and now the one before",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.1",
+   "now": 1798121796,
+   "seen": {
+    "catalog": {
+     "key": "SHA256:jjsK7EQ1C63Vudcn42V8hQLhiJOhZZvUJR4JKolGg+s",
+     "seq": 3,
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628"
+    }
+   },
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "cf6a754fe31132eb1f86ddc4613c56a6c19574d06eb8b21d3995b7df8e6cdc64",
+     "sig": "klQJeL06Et0f1wKiXcEk7UFoRYAYCBtACy0N2SBMDYavTjDoH5AhClyjvyFQmCufk0iltXflkKXdLquSZOKFAA=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "8aa43ba63ced10325ca1c999873e5cab7e20e4a7e8f79c43fd9c9946a4c7f4f3",
+     "sig": "zVuPZV53eNbjhNooiptOeBZXgLnoUqwX7FfCeDgz/q+wmHUep+0p5IGbsqAuBHYMvpPmcsu9GYSrBl54/mhVAA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255",
+   "verdict": "document catalog_index rolled_back"
+  },
+  {
+   "name": "seen: a later root of the registry",
+   "kind": "registry",
+   "ref": "acme/referrals",
+   "version": "1.4.0",
+   "now": 1798121796,
+   "seen": {
+    "registry": {
+     "key": "SHA256:k3gBB4+rWe44eUxZBdZqRuFXqn6j4khyRDfiF+oVW6A",
+     "seq": 3,
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64"
+    }
+   },
+   "docs": [
+    {
+     "doc": "community_index",
+     "sha256": "f4d46f3b235a5fd43b92486eb03a867a094da7c7d38e6f2d3373ef6183701d64",
+     "sig": "+JhHiDYILCi0ItlQ9k1W55GxhjK5wDDsdvqNA8alSdN2AZrpi0Z1mmgDnniLKqXNmoXkKWlzVPvN2/DvbTzhDg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "a5803bdef48ef958b1aaab304725e3698df540c6c0bf1891544a901d342f4e36"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    }
+   ],
+   "manifest": "1f302e600cbf036ed79b95d929cc0bdcd579dd29ce32e175011e21f6bad88bf6",
+   "verdict": "document community_index rolled_back"
+  },
+  {
+   "name": "floor: the last root",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.2",
+   "now": 1798121796,
+   "origins": {
+    "catalog": {
+     "key": "ed25519:MCowBQYDK2VwAyEA4bH/c1R+JnyMjMyNDhKIl9C9VZrwfo9lzFa/eVQdC54=",
+     "publisher": "ed25519:MCowBQYDK2VwAyEASbNFntsEJrLtMVb0f9hPQIZJyyFzfCDQDUA8OJ9Hwbc=",
+     "seq_floor": 3
+    }
+   },
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+   "verdict": "ok SHA256:9sPtF1v+XunKJ3Eb1ER5olw5SxPnv0+dQ8z0iYrRQI4"
+  },
+  {
+   "name": "floor: the last root, and now the one before",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.1",
+   "now": 1798121796,
+   "origins": {
+    "catalog": {
+     "key": "ed25519:MCowBQYDK2VwAyEA4bH/c1R+JnyMjMyNDhKIl9C9VZrwfo9lzFa/eVQdC54=",
+     "publisher": "ed25519:MCowBQYDK2VwAyEASbNFntsEJrLtMVb0f9hPQIZJyyFzfCDQDUA8OJ9Hwbc=",
+     "seq_floor": 3
+    }
+   },
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "cf6a754fe31132eb1f86ddc4613c56a6c19574d06eb8b21d3995b7df8e6cdc64",
+     "sig": "klQJeL06Et0f1wKiXcEk7UFoRYAYCBtACy0N2SBMDYavTjDoH5AhClyjvyFQmCufk0iltXflkKXdLquSZOKFAA=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "8aa43ba63ced10325ca1c999873e5cab7e20e4a7e8f79c43fd9c9946a4c7f4f3",
+     "sig": "zVuPZV53eNbjhNooiptOeBZXgLnoUqwX7FfCeDgz/q+wmHUep+0p5IGbsqAuBHYMvpPmcsu9GYSrBl54/mhVAA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255",
+   "verdict": "document catalog_index rolled_back"
+  },
+  {
+   "name": "freshness: an hour and a minute ahead",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.2",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "1f27793ad760ffaa8b69cc5b0b6df84c27f326e4423a4f4de5967491cf0f4419",
+     "sig": "Wsd2RrC8+FLo+MSGIagEnoEqUi5aC0xseKVDpHckGp0fOCuTnYBZQjfvVTL4rB+MLBjxlJUFoIB9EqYofSJDDQ=="
+    }
+   ],
+   "manifest": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+   "verdict": "document catalog_timestamp term"
+  },
+  {
+   "name": "freshness: an hour ahead",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.2",
+   "now": 1798121856,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "1f27793ad760ffaa8b69cc5b0b6df84c27f326e4423a4f4de5967491cf0f4419",
+     "sig": "Wsd2RrC8+FLo+MSGIagEnoEqUi5aC0xseKVDpHckGp0fOCuTnYBZQjfvVTL4rB+MLBjxlJUFoIB9EqYofSJDDQ=="
+    }
+   ],
+   "manifest": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+   "verdict": "ok SHA256:9sPtF1v+XunKJ3Eb1ER5olw5SxPnv0+dQ8z0iYrRQI4"
+  },
+  {
+   "name": "freshness: years ahead",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.2",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "8c5f4a2aac09d80e097b11de38b68e837e603dfe3d80c2c64df0539544c8783d",
+     "sig": "wLYcZ3hy/Dj6oRI4pgGD4di91pxPSBAMOphLkGSIRgowcayKWNF0gZUQ18Xrd0xmgsKVlVZK8U6SGB/ZvvDwDw=="
+    }
+   ],
+   "manifest": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+   "verdict": "document catalog_timestamp term"
+  },
+  {
+   "name": "freshness: a new key after the greatest seq of the former",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.2",
+   "now": 1798121796,
+   "seen": {
+    "timestamp": {
+     "key": "SHA256:IMZ02KnpcvG7nSi6JuBfUnBKuPmatbw30A/us3qTu0k",
+     "seq": 9007199254740991,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+   },
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+   "verdict": "ok SHA256:9sPtF1v+XunKJ3Eb1ER5olw5SxPnv0+dQ8z0iYrRQI4"
+  },
+  {
+   "name": "freshness: the former key after the change",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.2",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "8phHZwmanXx9XgTi2MTQadVeksZ+vI1PSziRQKrvKxPLN+3IPUzX8FkyPERvXocJJ5AvXlk1mwE2gL2SVaiSDA=="
+    }
+   ],
+   "manifest": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+   "verdict": "document catalog_timestamp signature"
+  },
+  {
+   "name": "freshness: the former key after its greatest seq",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.2",
+   "now": 1798121796,
+   "seen": {
+    "timestamp": {
+     "key": "SHA256:IMZ02KnpcvG7nSi6JuBfUnBKuPmatbw30A/us3qTu0k",
+     "seq": 9007199254740991,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+   },
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "8phHZwmanXx9XgTi2MTQadVeksZ+vI1PSziRQKrvKxPLN+3IPUzX8FkyPERvXocJJ5AvXlk1mwE2gL2SVaiSDA=="
+    }
+   ],
+   "manifest": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+   "verdict": "document catalog_timestamp signature"
+  },
+  {
+   "name": "freshness: the same key after its greatest seq",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.2",
+   "now": 1798121796,
+   "seen": {
+    "timestamp": {
+     "key": "SHA256:5TlSZ6U4JfhqnMiCsHiv4v9v7NOqvzjQwKukRKXfS50",
+     "seq": 9007199254740991,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+   },
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "74e8158bfdfe8a308b68f8f0279d5ed036e2c603813b6eaaca052936bd726628",
+     "sig": "UbQbIKpe2jFkAFu7v7Nkdei5mFldlNFRmw4WO/o2LgL/GmOPcbSnVyPYkNER4ai6nOPakg2HK7jkDKf4BzkhCQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+   "verdict": "document catalog_timestamp rolled_back"
+  },
+  {
+   "name": "freshness: of the last root, with the one before",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.1",
+   "now": 1798121796,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "cf6a754fe31132eb1f86ddc4613c56a6c19574d06eb8b21d3995b7df8e6cdc64",
+     "sig": "klQJeL06Et0f1wKiXcEk7UFoRYAYCBtACy0N2SBMDYavTjDoH5AhClyjvyFQmCufk0iltXflkKXdLquSZOKFAA=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "e109f2108fe1d3c8732a8b311de3556e28b99d3337f14b6cdf29c8903b3f14ce",
+     "sig": "0w5c1oF6M9MURbGtmEAT7MedJ1k4cgKiOHsFu64t0E+0qStokrxZSlBD+KqSXA3tkl5YQG/UmaTZaOqAZ5X9DA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+    }
+   ],
+   "manifest": "4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255",
+   "verdict": "document catalog_timestamp other_root"
+  }
+ ]
+}

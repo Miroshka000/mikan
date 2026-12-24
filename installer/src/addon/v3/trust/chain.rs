@@ -295,8 +295,12 @@ pub mod tests {
 
     impl Vectors {
         pub fn read() -> Self {
-            let v: Self = serde_json::from_str(include_str!("../../../../../testdata/addons-v3/chains.json")).unwrap();
-            assert!(!v.cases.is_empty(), "chains.json has no cases");
+            Self::parse(include_str!("../../../../../testdata/addons-v3/chains.json"))
+        }
+
+        fn parse(text: &str) -> Self {
+            let v: Self = serde_json::from_str(text).unwrap();
+            assert!(!v.cases.is_empty(), "the vectors have no cases");
             v
         }
 
@@ -325,12 +329,13 @@ pub mod tests {
         }
 
         fn verdict(&self, case: &Case) -> String {
-            let (origins, source) = (self.origins(case), self.origin(case, "source"));
+            let origins = self.origins(case);
+            let source = self.origins.contains_key("source").then(|| self.origin(case, "source"));
             let doc = |doc: &DocCase| Doc { doc: doc.doc.clone(), bytes: self.text(&doc.sha256).into(), sig: doc.sig.clone() };
             let docs: Vec<Doc> = case.docs.iter().map(doc).collect();
             let raw = Raw {
                 origins: &origins,
-                source: Some(&source),
+                source: source.as_ref(),
                 kind: case.kind,
                 r#ref: &case.r#ref,
                 version: &case.version,
@@ -342,6 +347,19 @@ pub mod tests {
                 return shown(judge(&raw, case.now, &mut seen).map(|()| String::new()));
             }
             shown(verify(&raw, case.now, &mut seen).map(|signer| signer.fingerprint()))
+        }
+
+        /// Fails unless this host says of every case what the panel does.
+        fn hold(&self) {
+            let wrong: Vec<String> = self
+                .cases
+                .iter()
+                .filter_map(|case| {
+                    let verdict = self.verdict(case);
+                    (verdict != case.verdict).then(|| format!("{}: {verdict}, and the panel says {}", case.name, case.verdict))
+                })
+                .collect();
+            assert!(wrong.is_empty(), "{}", wrong.join("\n"));
         }
     }
 
@@ -369,16 +387,14 @@ pub mod tests {
     // Whatever link of the chain is another one, the host says of it what the panel does.
     #[test]
     fn chain_vectors() {
-        let v = Vectors::read();
-        let wrong: Vec<String> = v
-            .cases
-            .iter()
-            .filter_map(|case| {
-                let verdict = v.verdict(case);
-                (verdict != case.verdict).then(|| format!("{}: {verdict}, and the panel says {}", case.name, case.verdict))
-            })
-            .collect();
-        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        Vectors::read().hold();
+    }
+
+    // What the commands of the marketplace publish, whole and with any part of it another one: written by
+    // TestMarketplaceVectors of v3trust.
+    #[test]
+    fn marketplace_vectors() {
+        Vectors::parse(include_str!("../../../../../testdata/addons-v3/marketplace.json")).hold();
     }
 
     #[test]
