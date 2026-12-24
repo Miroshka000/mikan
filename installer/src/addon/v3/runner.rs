@@ -205,22 +205,32 @@ impl<'a> Runner<'a> {
     /// Whether a start of build has to pull nothing.
     pub fn has_image(&self, build: &Build) -> Result<bool> {
         match &build.runtime {
-            Runtime::Container { image, .. } => self.tools.engine.image_present(image),
+            Runtime::Container { image, .. } => {
+                let engine = self.tools.engine;
+                engine.image_present(&image::on_server(engine, self.root, image)?)
+            }
             Runtime::External => Ok(true),
         }
     }
 
-    /// Has the image here, and gives its VOLUME paths. One of this server's own is taken only if mikan built
-    /// it: docker load gives any image any name. A pull that is not done when the time for pulls is over
-    /// is the fault of its registry when it had nearly all of that time, as the first of a command has. Any
-    /// other is left for the next command, which begins with it.
-    fn image(&mut self, iid: &str, image: &RunRef, seen: Option<&Stop>, say: &mut dyn FnMut(&str)) -> Result<Vec<VolumePath>, Trouble> {
+    /// Has the image here, and gives what it is run by with its VOLUME paths. One of this server's own is
+    /// taken only if mikan built it: docker load gives any image any name. A pull that is not done when the
+    /// time for pulls is over is the fault of its registry when it had nearly all of that time, as the first
+    /// of a command has. Any other is left for the next command, which begins with it.
+    fn image(
+        &mut self,
+        iid: &str,
+        image: &RunRef,
+        seen: Option<&Stop>,
+        say: &mut dyn FnMut(&str),
+    ) -> Result<(RunRef, Vec<VolumePath>), Trouble> {
         if let RunRef::Local { id } = image
             && !self.host.v3.builds.contains_key(id)
         {
             let why = format!("the image {id} is none that mikan addon build made on this server, as its records go: build it again");
             return Err(ImageFault::Unavailable(why).into());
         }
+        let image = image::on_server(self.tools.engine, self.root, image)?;
         let Tools { engine, marks, clock, .. } = &self.tools;
         let (pulls_until, mut own) = (&mut self.pulls_until, None);
         let mut cut = || {
@@ -239,7 +249,8 @@ impl<'a> Runner<'a> {
                 ImageFault::Server(format!("the pulls have taken {PULLS_MINUTES} min, and the image is left for the next time"))
             })
         };
-        Ok(image::ready(*engine, image, &mut cut, say)?)
+        let volumes = image::ready(*engine, &image, &mut cut, say)?;
+        Ok((image, volumes))
     }
 
     /// Starts a build in the place of what ran before, a container in an epoch of its own. false when
@@ -254,7 +265,7 @@ impl<'a> Runner<'a> {
     fn start_container(&mut self, launch: &Launch, image: &RunRef, limits: Limits, say: &mut dyn FnMut(&str)) -> Result<bool, Trouble> {
         let (iid, holder) = (launch.iid, launch.holder);
         self.ground()?;
-        let volumes = match self.image(iid, image, None, say) {
+        let (image, volumes) = match self.image(iid, image, None, say) {
             Err(_) if self.held(iid) => {
                 self.halt(iid)?;
                 return Ok(false);
@@ -270,7 +281,7 @@ impl<'a> Runner<'a> {
         self.make_way(launch)?;
         let entry = StateInstall { status: launch.status, ..of_container(launch, place) };
         let epoch = self.issue(iid, entry, holder, place.uid)?;
-        let spec = ContainerSpec { iid: iid.to_owned(), epoch, place, holder, image: image.clone(), limits, volumes };
+        let spec = ContainerSpec { iid: iid.to_owned(), epoch, place, holder, image, limits, volumes };
         compose::write(self.root, &self.net, &[spec])?;
         self.tools.engine.up(iid).map_err(|e| Failure::of_start(&e))?;
         if self.held(iid) {

@@ -186,6 +186,10 @@ compose_mikan() {
     'up -d panel') start_services panel ;;
     # shellcheck disable=SC2046 # a service's name has no space
     'up -d') start_services $(sed -n 's/^  \([a-z]*\):$/\1/p' /opt/mikan/compose.yaml) ;;
+    'restart')
+      for service in "$state"/services/*; do
+        [ ! -e "$service" ] || echo running >"$service"
+      done ;;
     'stop')
       for service in "$state"/services/*; do
         [ ! -e "$service" ] || echo exited >"$service"

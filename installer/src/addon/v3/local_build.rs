@@ -30,6 +30,7 @@ use crate::docker::{self, ASK_LIMIT, COMPOSE_LIMIT};
 use crate::lock::{self, Wait};
 use crate::panelfs::{Dir, Owner};
 use crate::terminal::GRANT_ENV;
+use crate::transition::stage;
 
 mod builder;
 mod context;
@@ -75,9 +76,10 @@ fn not_for_support(grant: Option<&OsStr>) -> Result<()> {
     Ok(())
 }
 
-/// The settings, where addons v3 are on.
+/// The settings, where addons v3 are on and their state may be written.
 fn settings(root: &Path) -> Result<Config> {
     let config = Config::load(root)?;
+    stage::refuse_addons(root)?;
     if !enabled(&config) {
         bail!("addons v3 are off on this server ({ADDONS_V3} is not \"on\")");
     }

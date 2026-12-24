@@ -38,6 +38,7 @@ use crate::doctor;
 use crate::host::{self, addon_units};
 use crate::lock::{self, Wait};
 use crate::nft::Nft;
+use crate::transition::stage;
 use crate::{setup, signals};
 
 /// The panel's service in compose.yaml.
@@ -76,6 +77,7 @@ pub fn switch_off(say: &mut dyn FnMut(&str)) -> Result<()> {
 /// move: until then .env is what counts, and this release's compose.yaml is not for its database.
 fn current() -> Result<Config> {
     let config = Config::load(DIR)?;
+    stage::refuse(&config, "mikan addon v3")?;
     if config.legacy() || (config.kind() != Kind::Node && config.get("MIKAN_DATABASE_URL").is_none()) {
         bail!("this server still has the settings of an older mikan: run mikan update first");
     }

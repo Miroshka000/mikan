@@ -15,6 +15,7 @@ use super::archive::loaded;
 use super::firewall::sync_firewall;
 use super::validate::{bridge_api, gateway_ok, loopback, port_of, sound};
 use super::{COMPOSE_DIR, CUSTOM, EXTERNAL, Installed, NETWORK, PROTOCOL, PROTOCOL_2, State, compose, docker, docker_output};
+use crate::DIR;
 
 const DEFAULT_MEM_MB: u32 = 128;
 
@@ -146,7 +147,7 @@ pub(super) fn fetch(a: &Installed, say: &mut dyn FnMut(&str)) -> Result<Option<S
     }
     // Only the catalog's images are ever loaded from an archive and run by their ID.
     if a.source.is_empty()
-        && let Some(id) = loaded(&a.digest)
+        && let Some(id) = loaded(Path::new(DIR), &a.digest)
         && docker::image_present(&id)
     {
         return Ok(Some(id));

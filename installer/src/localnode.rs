@@ -17,6 +17,7 @@ use anyhow::{Context, Result, bail};
 use crate::config::{Kind, LOCAL_NODE};
 use crate::lock::{self, Wait};
 use crate::ops::Install;
+use crate::transition::stage;
 use crate::{DIR, docker, host, panelfs, setup, signals};
 
 /// The command, for the texts that name it (concat! takes no const).
@@ -52,7 +53,9 @@ const NODE_LOOK: Duration = Duration::from_secs(2);
 
 /// `mikan local-node add`: what refuses comes before the question, which yes answers.
 pub fn add(yes: bool) -> Result<()> {
-    refuse(Install::load()?.kind())?;
+    let install = Install::load()?;
+    stage::refuse(&install.config, COMMAND)?;
+    refuse(install.kind())?;
     if !yes && !crate::ops::confirm(QUESTION) {
         return Ok(());
     }
@@ -76,6 +79,7 @@ pub fn add_here(say: &mut dyn FnMut(&str)) -> Result<()> {
     let _lock = lock::acquire(Wait::Block, say)?;
     // Read under the lock: an update or a restore may have changed the settings meanwhile.
     let mut install = Install::load()?;
+    stage::refuse(&install.config, COMMAND)?;
     refuse(install.kind())?;
     let root = Path::new(DIR);
     install.config.remove(LOCAL_NODE);
@@ -108,7 +112,9 @@ pub fn add_here(say: &mut dyn FnMut(&str)) -> Result<()> {
 
 /// `mikan local-node remove`: what refuses comes before the question, which yes answers.
 pub fn remove(yes: bool) -> Result<()> {
-    refuse_remove(Install::load()?.kind())?;
+    let install = Install::load()?;
+    stage::refuse(&install.config, REMOVE_COMMAND)?;
+    refuse_remove(install.kind())?;
     if !yes && !crate::ops::confirm(REMOVE_QUESTION) {
         return Ok(());
     }
@@ -131,6 +137,7 @@ pub fn remove_here(say: &mut dyn FnMut(&str)) -> Result<()> {
     let _lock = lock::acquire(Wait::Block, say)?;
     // Read under the lock: an update or a restore may have changed the settings meanwhile.
     let mut install = Install::load()?;
+    stage::refuse(&install.config, REMOVE_COMMAND)?;
     refuse_remove(install.kind())?;
     let root = Path::new(DIR);
     install.config.set(LOCAL_NODE, "off")?;

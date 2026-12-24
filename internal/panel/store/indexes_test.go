@@ -175,6 +175,12 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"UPDATE addon_grants_v3 g SET state = 'suspended', suspend_reason = 'dev_mode', suspended_at = 1 WHERE g.dev_until IS NOT NULL AND (g.approved_by = NULL OR g.dev_until <= 1) AND g.state = 'active'", "addon_grants_v3", "addon_grants_v3_dev_until"},
 		// A page of the addons' store reads the keys of its prefix alone: the range is the index's.
 		{"SELECT key FROM addon_kv WHERE addon_id = 'a' AND key >= 'zzz' AND key < 'zzz' || '{' AND key > '' ORDER BY key LIMIT 1", "addon_kv", "addon_kv_pkey"},
+		// The move of v1 and v2 to v3: a page of the KV searched for the panel's credentials, and what
+		// refers to a run, to a key of the API and to an admin as one of those goes.
+		{"SELECT key, value, version FROM addon_kv WHERE addon_id = 'a' AND key > 'k' ORDER BY key LIMIT 100", "addon_kv", "addon_kv_pkey"},
+		{"SELECT 1 FROM addon_migrations WHERE run_id = 'a'", "addon_migrations", "addon_migrations_run"},
+		{"UPDATE addon_found_credentials SET api_key_id = NULL WHERE api_key_id = 1", "addon_found_credentials", "addon_found_credentials_key"},
+		{"UPDATE addon_found_credentials SET decided_by = NULL WHERE decided_by = 1", "addon_found_credentials", "addon_found_credentials_admin"},
 		// The journal without the lines of addons, however many of those lie between.
 		{"SELECT * FROM audit_log WHERE id < 9 AND COALESCE(strpos(details, '\"actor\":\"addon:'), 0) = 0 ORDER BY id DESC LIMIT 5", "audit_log", "audit_log_not_addons"},
 		// What the addons that poll the control lane are to be told, looked for every 5 seconds.

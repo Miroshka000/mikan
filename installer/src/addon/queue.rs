@@ -11,22 +11,22 @@ use super::validate::valid_id;
 use crate::panelfs::Dir;
 
 /// The queue below PANEL_DIR.
-pub(super) const REQUESTS: &str = "requests";
+const REQUESTS: &str = "requests";
 /// The largest request: one with an image, a URL and every permission is a few hundred bytes.
 const REQUEST_LIMIT: u64 = 4096;
 /// Requests taken in one run; the rest wait for the panel's next wake-up.
 const REQUESTS_PER_RUN: usize = 64;
 
 /// The panel's queue of requests; None while it has queued nothing.
-pub(super) fn queue_dir() -> Result<Option<Dir>> {
+fn queue_dir() -> Result<Option<Dir>> {
     Dir::open(Path::new(crate::DIR), &format!("{PANEL_DIR}/{REQUESTS}"), false)
 }
 
 /// What the panel asks for. The fields after id come only with an addon of the admin's own.
 #[derive(Deserialize, Debug, Default)]
-pub(super) struct Request {
-    pub(super) action: String,
-    pub(super) id: String,
+pub struct Request {
+    pub action: String,
+    pub id: String,
     #[serde(default)]
     pub(super) source: String,
     #[serde(default)]
@@ -85,12 +85,26 @@ fn request_name(name: &str) -> Option<(u64, &str)> {
     Some((seq.parse().ok()?, id))
 }
 
-type Handler<'a> = &'a mut dyn FnMut(&Request, &mut dyn FnMut(&str)) -> Result<()>;
+pub type Handler<'a> = &'a mut dyn FnMut(&Request, &mut dyn FnMut(&str)) -> Result<()>;
+
+/// Hands what the panel at root has queued to handle, as drain does. The id of a request is its name's,
+/// which request_name checked. Whatever lies there in place of the queue goes.
+pub fn take_all(root: &Path, say: &mut dyn FnMut(&str), handle: Handler) -> Result<()> {
+    let Some(dir) = Dir::open(root, PANEL_DIR, false)? else { return Ok(()) };
+    match dir.sub(REQUESTS) {
+        Ok(Some(queue)) => drain(&queue, say, handle),
+        Ok(None) => Ok(()),
+        Err(e) => {
+            say(&format!("addons/{REQUESTS} is not a directory, removed: {e:#}"));
+            dir.discard(REQUESTS)
+        }
+    }
+}
 
 /// Hands the queue's requests to handle, oldest first, at most REQUESTS_PER_RUN. Each is
 /// removed before it is handled, so one that fails is not tried again and again. Fails with
 /// the first request that failed, after the rest were handled.
-pub(super) fn drain(queue: &Dir, say: &mut dyn FnMut(&str), handle: Handler) -> Result<()> {
+fn drain(queue: &Dir, say: &mut dyn FnMut(&str), handle: Handler) -> Result<()> {
     let mut results = Vec::new();
     for _ in 0..REQUESTS_PER_RUN {
         let (requests, junk) = sort_queue(queue.names()?);
