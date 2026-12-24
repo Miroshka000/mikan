@@ -127,11 +127,14 @@ fn in_registry_by(origins: &Origins, ask: &Ask, repos: &[&str]) -> Vec<InRegistr
 }
 
 /// Reads a site by what the server has seen of it, and once more when what comes looks torn: the files of a
-/// release are replaced one by one. What has been verified is noted whatever becomes of the rest.
+/// release are replaced one by one. What has been verified is noted whatever becomes of the rest, so the
+/// second reading gives nothing older than the first has verified: the servers of a site do not all change
+/// at once, and this host would refuse the documents it had been given here itself.
 fn read<T>(site: &Site, ask: &Ask, mut reading: impl FnMut(&mut Seen) -> Result<T, Unread>) -> Result<T> {
     let mut seen = Seen::load(ask.root)?;
     let mut read = reading(&mut seen);
     if read.as_ref().is_err_and(Unread::is_torn) {
+        seen.hold_to_newest();
         read = reading(&mut seen);
     }
     let noted = if ask.note { seen.save(ask.root) } else { Ok(()) };
