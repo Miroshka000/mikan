@@ -15,7 +15,6 @@ import (
 	"net/netip"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -53,7 +52,7 @@ func newPartner(t *testing.T) *partner {
 		}
 	}))
 	t.Cleanup(server.Close)
-	t.Cleanup(sync.OnceFunc(func() { close(over) }))
+	t.Cleanup(func() { close(over) })
 	p.roots.AddCert(server.Certificate())
 	dnstest.Resolve(t, map[string]string{providerHost: "127.0.0.1"})
 	_, port, err := net.SplitHostPort(server.Listener.Addr().String())
