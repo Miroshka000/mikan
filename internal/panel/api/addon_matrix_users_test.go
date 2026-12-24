@@ -72,6 +72,7 @@ func accountsInReach(w *matrixWorld) matrixObjects {
 	return accounts
 }
 
+// peopleInReach are usersInReach and accountsInReach of the same two subscribers.
 func peopleInReach(w *matrixWorld) (users, accounts matrixObjects) {
 	in, out := w.addUser("in", matrixTag), w.addUser("out")
 	// Room for the devices of several calls, and a speed a boost has something to add to.
