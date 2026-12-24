@@ -14,6 +14,7 @@ import (
 
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store/db"
 )
 
 // The adapters of protocol v1, which the marketplace (addons.Manager) installs and runs: their
@@ -32,6 +33,9 @@ type AddonConfig struct {
 type AddonSettingError struct{ Key string }
 
 func (e *AddonSettingError) Error() string { return "addon_setting: " + e.Key }
+
+// ErrAddonMoved: protocol v3 has the adapter, and its settings with it.
+var ErrAddonMoved = errors.New("addon_moved")
 
 func addonKey(id string) string { return "addon." + id }
 
@@ -68,7 +72,23 @@ func (s *Service) SetAddonConfig(ctx context.Context, id string, enabled bool, v
 			return AddonConfig{}, err
 		}
 	}
-	return next, settings.Set(ctx, s.d.Settings, addonKey(id), next)
+	return next, s.saveAddonConfig(ctx, id, next)
+}
+
+// saveAddonConfig keeps c for the adapter id unless protocol v3 has it by now: the move sealed the provider's
+// keys, and here they would lie in the open again. It is asked in the transaction that writes, as the move
+// may come while the provider looks at the settings.
+func (s *Service) saveAddonConfig(ctx context.Context, id string, c AddonConfig) error {
+	return s.d.Store.Tx(ctx, func(q *db.Queries) error {
+		moved, err := q.AddonIIDInstalled(ctx, id)
+		if err != nil {
+			return fmt.Errorf("the protocol of the payment adapter %s: %w", id, err)
+		}
+		if moved {
+			return ErrAddonMoved
+		}
+		return settings.Set(ctx, settings.New(q), addonKey(id), c)
+	})
 }
 
 // mergedSettings are the settings to keep: the values given, each checked by the adapter's

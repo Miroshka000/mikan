@@ -19,7 +19,7 @@ func (w *wiring) addonMigration() {
 		return
 	}
 	mover := v3migrate.NewMover(v3migrate.MoverDeps{Store: w.st, Installer: w.deps.AddonInstaller, Scanner: v3migrate.NewScanner(w.st, now),
-		Settings: v3migrate.NewAdapterSettings(p.AddonSecrets, now), Log: log, Now: now})
+		Settings: v3migrate.NewAdapterSettings(p.AddonSecrets, now), Newer: p.addonIndex.Newer, Log: log, Now: now})
 	if p.addonV3Host == nil {
 		w.deps.AddonMove = v3migrate.NewDesk(mover, nil)
 		return

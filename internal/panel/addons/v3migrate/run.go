@@ -13,6 +13,7 @@ import (
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3install"
+	"mikan/internal/panel/addons/v3trust"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/settings"
@@ -27,8 +28,11 @@ type MoverDeps struct {
 	Installer *v3install.Service
 	Scanner   *Scanner
 	Settings  *AdapterSettings
-	Log       *slog.Logger
-	Now       func() time.Time
+	// Newer is the catalog the panel has read when it is a later one than root, with the doc of ref, nil
+	// otherwise (v3index.Index.Newer).
+	Newer func(ctx context.Context, root *v3trust.Root, ref string) *v3trust.Index
+	Log   *slog.Logger
+	Now   func() time.Time
 }
 
 // Mover carries a plan out: Begin, Items, Holder and, once what follows outside of this package is done

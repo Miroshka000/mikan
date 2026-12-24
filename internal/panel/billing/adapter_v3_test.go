@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3pay"
 	"mikan/internal/panel/addons/v3pay/v3paytest"
@@ -60,6 +61,23 @@ func TestInstalledAdapterNeverGoesToV1(t *testing.T) {
 	defer old.turn.Unlock()
 	if len(old.calls) != 0 {
 		t.Fatalf("the adapter of v1 was asked %v", old.calls)
+	}
+}
+
+// The container of v1 answers until the host takes it away. What is saved for it once the adapter has gone
+// over would bring the provider's key back into the open, where nothing reads it.
+func TestTheSettingsOfAMovedAdapterStayWhereTheyAre(t *testing.T) {
+	e, dir, _ := protocolsEnv(t)
+	ctx := t.Context()
+	runStubs(t, dir, newStub("yookassa"))
+	e.switchOn("yookassa")
+	must(t, e.st.Q.DropAdapterSettingsV1(ctx, "yookassa"))
+	e.installV3(yookassa)
+	if _, err := e.s.SetAddonConfig(ctx, "yookassa", true, addons.Settings{"shop_id": "13", "secret_key": adapterSecret}); !errors.Is(err, ErrAddonMoved) {
+		t.Errorf("saved for the adapter of v1: %v", err)
+	}
+	if c, err := e.s.AddonConfig(ctx, "yookassa"); err != nil || c.Enabled || len(c.Values) != 0 {
+		t.Errorf("the key is in the open again: %t, %v", len(c.Values) != 0, err)
 	}
 }
 
