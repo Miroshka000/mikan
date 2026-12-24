@@ -15,10 +15,22 @@ SELECT * FROM webhook_endpoints ORDER BY id;
 SELECT count(*) FROM webhook_endpoints;
 
 -- name: UpdateWebhook :one
+-- One that is on again was turned on by the admin: why the panel had turned it off is no longer so.
 UPDATE webhook_endpoints
-SET name = $2, url = $3, events = $4, enabled = $5, allow_local = $6
+SET name = $2, url = $3, events = $4, enabled = $5, allow_local = $6,
+  disabled_reason = CASE WHEN $5 THEN '' ELSE disabled_reason END, disabled_iid = CASE WHEN $5 THEN '' ELSE disabled_iid END
 WHERE id = $1
 RETURNING *;
+
+-- name: DisableWebhooks :many
+-- Turns off the endpoints ids for a reason of the panel's own; the nth goes to an address of the
+-- addon iids[n]. One that was turned off or sent elsewhere since its address was judged is left as
+-- it is. The cursor stays: what waits is sent if the admin turns the endpoint on.
+UPDATE webhook_endpoints AS w
+SET enabled = false, disabled_reason = sqlc.arg(reason)::TEXT, disabled_iid = t.iid
+FROM (SELECT unnest(sqlc.arg(ids)::BIGINT[]) AS id, unnest(sqlc.arg(urls)::TEXT[]) AS url, unnest(sqlc.arg(iids)::TEXT[]) AS iid) AS t
+WHERE w.id = t.id AND w.url = t.url AND w.enabled
+RETURNING w.*;
 
 -- name: SetWebhookSecret :one
 UPDATE webhook_endpoints SET secret = $2, secret_at = $3 WHERE id = $1

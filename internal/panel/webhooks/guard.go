@@ -93,6 +93,16 @@ func CheckURL(raw string, allowLocal bool) error {
 	return nil
 }
 
+// Host is the host and the port of an address: what the journal and an outcome name it by, as the
+// path and the query may hold a token.
+func Host(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return u.Host
+}
+
 // policy is checkAddr on the address a connection is about to be made to, after the name was
 // looked up (safefetch.Dialer), so DNS cannot answer a public address to the check and a
 // private one to the connection. It runs for every address a name leads to, so the connection
