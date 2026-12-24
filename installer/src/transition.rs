@@ -17,16 +17,23 @@
 //!   survey    what the move would do with each addon and with the bot
 //!   text      the survey as the admin reads it
 //!   confirm   who confirms that addons stop, and what they are asked
+//!   images    all that can fail and leave the server as it is: what addons v3 need of it, the images of
+//!             the addons and what they say is in them, and the plan
+//!   room      whether the disks have the room for it
+//!   draft     the plan as the survey and the word of the admin make it
 //!   requests  the queue of the panel from before v3, whose requests are refused as well
 //!   form      the rules both files are held to
 #![cfg_attr(not(test), expect(dead_code, reason = "the update calls the parts of the move one by one (§19, step 11)"))]
 
 pub mod confirm;
+pub mod draft;
 pub mod facts;
 mod form;
+pub mod images;
 pub mod official;
 pub mod plan;
 pub mod requests;
+mod room;
 pub mod stage;
 pub mod status;
 pub mod survey;

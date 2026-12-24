@@ -73,6 +73,13 @@ pub struct Build {
     pub publisher_doc: Option<Vec<u8>>,
 }
 
+impl Build {
+    /// The range of the addon API it is made for, by its manifest.
+    pub fn addon_api(&self) -> Result<String> {
+        reading::addon_api_of(&self.manifest)
+    }
+}
+
 impl Catalog {
     /// The newest version of an addon, a pre-release for the beta channel alone (Wanted::Newest).
     pub fn newest(&self, r#ref: &str, beta: bool) -> Option<&Build> {

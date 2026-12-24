@@ -2,6 +2,7 @@
 //! what it is asked, in order.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -24,6 +25,8 @@ pub struct FakeEngine {
     calls: Mutex<Vec<String>>,
     /// What goes on while a call is made, by its line in calls.
     during: Box<dyn Fn(&str) + Send + Sync>,
+    /// A pull writes to no disk of anybody else's.
+    apart: bool,
 }
 
 impl Default for FakeEngine {
@@ -36,14 +39,24 @@ impl Default for FakeEngine {
             failures: BTreeMap::new(),
             calls: Mutex::default(),
             during: Box::new(|_| {}),
+            apart: false,
         }
     }
 }
 
 impl FakeEngine {
     pub fn with_registry(image: &RunRef, bytes: u64, volumes: &[&str]) -> Self {
-        let published = (bytes, volumes.iter().map(|path| (*path).to_owned()).collect());
-        Self { registry: BTreeMap::from([(image.to_string(), published)]), ..Self::default() }
+        Self::default().publishing(image, bytes, volumes)
+    }
+
+    /// The registry has this image as well.
+    pub fn publishing(mut self, image: &RunRef, bytes: u64, volumes: &[&str]) -> Self {
+        self.registry.insert(image.to_string(), (bytes, volumes.iter().map(|path| (*path).to_owned()).collect()));
+        self
+    }
+
+    pub fn on_another_disk(self) -> Self {
+        Self { apart: true, ..self }
     }
 
     pub fn with_disk(mut self, free: &[u64]) -> Self {
@@ -125,6 +138,10 @@ impl Engine for FakeEngine {
         self.call("disk_free", &"")?;
         let mut disk = self.disk.lock().unwrap();
         if disk.len() > 1 { disk.pop_front() } else { disk.front().copied() }.context("no disk")
+    }
+
+    fn pulls_onto(&self, _: &Path) -> Result<bool> {
+        Ok(!self.apart)
     }
 
     /// Asks go_on for every answer the disk has left.
