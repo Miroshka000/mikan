@@ -187,6 +187,26 @@ func TestSuspensionEndsThePoll(t *testing.T) {
 	}
 }
 
+// A suspension that comes between the look for updates and their handing out leaves the holder nothing: no
+// update, no interaction and no account it could act for.
+func TestSuspensionBeforeTheHandingOut(t *testing.T) {
+	w := newWorld(t)
+	w.comes(said(1, "hi"))
+	found, err := w.h.updates.List(w.ctx, "subs", 0, nil, maxBatch)
+	if err != nil || len(found) != 1 {
+		t.Fatalf("%d updates, %v", len(found), err)
+	}
+	w.suspended("subs", true)
+	given, err := w.h.handOut(w.ctx, principal("subs"), found)
+	if len(given) != 0 {
+		t.Errorf("it got %s", given)
+	}
+	wantProblem(t, err, addonauth.CodeGrantSuspended)
+	if n := w.count(`SELECT (SELECT count(*) FROM addon_interactions) + (SELECT count(*) FROM addon_object_access) + (SELECT count(*) FROM addon_contacts)`); n != 0 {
+		t.Errorf("it is opened %d things", n)
+	}
+}
+
 // An installation gets what came while it held the bot: neither the updates of the holder before nor
 // those that came while nobody did, which are the official bot's.
 func TestEachHolderGetsItsOwn(t *testing.T) {

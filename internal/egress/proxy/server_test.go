@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -481,6 +482,66 @@ func TestStop(t *testing.T) {
 		batch := w.spooled()
 		if len(batch.Rows) == 0 || len(batch.Readings) != 1 || batch.Readings[0].Bytes != host.got.Load()+host.sent.Load() {
 			t.Errorf("%+v, want %d bytes up and %d down", batch, host.got.Load(), host.sent.Load())
+		}
+	})
+}
+
+// lateEnd is a context that ends as the proxy's may: what waits for its end hears of it one after
+// another, in the order it asked.
+type lateEnd struct {
+	context.Context
+	done chan struct{}
+	hear []func()
+}
+
+func (l *lateEnd) Done() <-chan struct{} { return l.done }
+
+func (l *lateEnd) Err() error {
+	select {
+	case <-l.done:
+		return context.Canceled
+	default:
+		return nil
+	}
+}
+
+// AfterFunc has package context ask here for the end.
+func (l *lateEnd) AfterFunc(f func()) func() bool {
+	l.hear = append(l.hear, f)
+	return func() bool { return false }
+}
+
+// A proxy that stops resets a connection before the tunnel has heard of the end. That is no fault of
+// the client's, and the journal has no row of it.
+func TestStopIsNoFaultOfTheClient(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := startWorld(t, testDoc())
+		synctest.Wait() // the policy is read
+		near, far := net.Pipe()
+		p, ok := w.gate.enter(addrA)
+		if !ok {
+			t.Fatal("the gate is closed")
+		}
+		life, served := &lateEnd{Context: context.Background(), done: make(chan struct{})}, make(chan struct{})
+		go func() {
+			defer close(served)
+			w.serve(life, &client{conn: far, addr: addrA, pass: p})
+		}()
+		a := &addon{tapped: &tapped{Conn: near}, r: bufio.NewReader(near), w: w}
+		if code := a.connect("api.acme.dev:443"); code != egress.CodeOK {
+			t.Fatal(code)
+		}
+		synctest.Wait()
+		close(life.done)
+		for _, f := range life.hear {
+			f()
+			synctest.Wait()
+		}
+		<-served
+		w.gate.leave(p)
+		w.stop()
+		if got := counts(w.spooled().Rows); len(got) > 0 {
+			t.Errorf("the journal has %v", got)
 		}
 	})
 }
