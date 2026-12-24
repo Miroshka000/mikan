@@ -70,6 +70,7 @@ told failed 'what was made for addons v3 is not all taken away'
 phase returned
 
 say 'a second Ctrl+C while the panel comes back'
+waiting_server yookassa telegram
 after_stop '^docker network create ' 'echo " up -d$" >"$TEST_STATE/then-at"
 echo "kill -INT \$MIKAN_PID \$PPID; : >\"\$TEST_STATE/twice\"" >"$TEST_STATE/then"
 exit 1'
