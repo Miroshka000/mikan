@@ -1,7 +1,8 @@
 //! The host's part of the move once the panel of v3 runs (§16.5, steps 10 to 14). The panel carries the plan
 //! out in its database and makes its mark; not before that does the host change anything of the addons:
 //!
-//!   the requests the panel from before v3 has left go, unanswered by the mikan of that release
+//!   the requests the panel from before v3 has left go, unanswered by the mikan of that release; so do, at
+//!   the end, those the panel of v3 has made meanwhile
 //!   the mark is waited for
 //!   the state: what went over leaves it, and the rest stays as stopped, without a token
 //!   the containers of before go, and with them the file that has their tokens
@@ -156,6 +157,10 @@ impl Site for Here {
 }
 
 fn go_on(site: &mut dyn Site, root: &Path, wait: Duration, say: &mut dyn FnMut(&str)) -> Result<Progress> {
+    // The panel from before may come back to its addons still.
+    if let Some(why) = stage::cut_short(root)? {
+        return Ok(Progress::at(Stand::Waits, vec![why]));
+    }
     let Some(plan) = plan::read(root)?.filter(|plan| plan.phase == Some(Phase::Changing)) else {
         let code = status::read(root).ok().flatten().map(|mark| mark.code).unwrap_or_default();
         return Ok(needs_plan(code));
@@ -170,11 +175,14 @@ fn go_on(site: &mut dyn Site, root: &Path, wait: Duration, say: &mut dyn FnMut(&
     } else {
         Heard::Nothing(Some(anyhow!("addons v3 are off on this server")))
     };
-    match heard {
+    let progress = match heard {
         Heard::Word(word) => carry_out(site, root, &word, say),
         Heard::Refusal(code) => Ok(needs_plan(code)),
         Heard::Nothing(why) => Ok(Progress::at(Stand::Waits, vec![outcome::no_mark(why.as_ref())])),
-    }
+    };
+    // Until it hears that this host runs addons v3, the panel may ask for one of before by itself.
+    empty_queue(root, say);
+    progress
 }
 
 fn needs_plan(code: String) -> Progress {
@@ -346,6 +354,8 @@ mod tests {
         others: Vec<String>,
         /// The panel is done after so many looks at its mark; 0: it was, or never is.
         done_after: usize,
+        /// The panel asks for an addon of before while its mark is waited for.
+        asks: bool,
         looks: usize,
         said: Vec<String>,
     }
@@ -359,7 +369,7 @@ mod tests {
             }
             put_plan(&root, read(PLAN));
             let (calls, others, said) = (Vec::new(), Vec::new(), Vec::new());
-            Self { root, calls, fails: "", killed: "", others, done_after: 0, looks: 0, said }
+            Self { root, calls, fails: "", killed: "", others, done_after: 0, asks: false, looks: 0, said }
         }
 
         fn step(&mut self, step: &'static str) -> Result<()> {
@@ -400,6 +410,9 @@ mod tests {
     impl Site for Server {
         fn rest(&mut self, _: Duration) {
             self.looks += 1;
+            if self.asks {
+                request(&self.root);
+            }
             if self.looks == self.done_after {
                 done(&self.root);
             }
@@ -435,6 +448,13 @@ mod tests {
         fn close_door(&mut self, _: &mut dyn FnMut(&str)) {
             let _ = self.step("door");
         }
+    }
+
+    const QUEUE: &str = "data/panel/addons/requests";
+
+    /// A request of the panel's for an addon of before v3.
+    fn request(root: &Path) {
+        file(root, &format!("{QUEUE}/0000000001-crm.json"), r#"{"action":"remove","id":"crm","at":"x"}"#);
     }
 
     /// The host's own plan, in the middle of the move.
@@ -590,15 +610,37 @@ mod tests {
         }
     }
 
-    // The mikan that handed the update over looks into the queue once this one ends.
+    // The mikan that handed the update over looks into the queue once this one ends. The panel of v3 may put
+    // something there too before it hears that this host runs addons v3: it has the official bot of v2 installed
+    // where the bot is on and nobody answers in it.
     #[test]
-    fn the_requests_of_the_panel_of_before_are_gone_at_once() {
-        let mut server = Server::new("queue");
-        let queue = format!("{PANEL_DIR}/requests");
-        file(&server.root, &format!("{queue}/0000000001-crm.json"), r#"{"action":"remove","id":"crm","at":"x"}"#);
-        assert_eq!(server.go_on(0).unwrap().stand, Stand::Waits);
-        assert_eq!(fs::read_dir(server.root.join(&queue)).unwrap().count(), 0);
-        assert_eq!(read(&server.state())["adapters"], read(BEFORE)["adapters"]);
+    fn no_request_is_left_for_the_mikan_of_before() {
+        for (asks, done_after, stand) in [(false, 0, Stand::Waits), (true, 0, Stand::Waits), (true, 2, Stand::Over)] {
+            let mut server = Server::new("queue");
+            request(&server.root);
+            (server.asks, server.done_after) = (asks, done_after);
+            assert_eq!(server.go_on(3).unwrap().stand, stand);
+            assert_eq!(fs::read_dir(server.root.join(QUEUE)).unwrap().count(), 0, "asks: {asks}, done after {done_after}");
+            let ids = |state: &str| read(state)["adapters"].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+            assert_eq!(ids(&server.state()), ids(if done_after == 0 { BEFORE } else { AFTER }));
+        }
+    }
+
+    // The update was killed before the database has moved, and the next one puts the panel from before back: its
+    // addons run until then, also where the move only stops them.
+    #[test]
+    fn nothing_changes_while_there_is_a_way_back() {
+        let mut server = Server::new("way-back");
+        file(&server.root, crate::config::FILE, r#"{"MIKAN_ADDONS_V3":"off"}"#);
+        let mut plan = read(PLAN);
+        (plan["adopt"], plan["install"]) = (json!([]), json!([]));
+        put_plan(&server.root, plan);
+        let before = json!({"format": 1, "settings": "", "compose": "", "schema": 98, "release": "3.0.0-rc.1", "image": "x"});
+        panelfs::write_root(&server.root.join("addons/v3/before.json"), before.to_string().as_bytes()).unwrap();
+        let progress = server.go_on(600).unwrap();
+        assert_eq!((progress.stand, server.phase()), (Stand::Waits, Some(Phase::Changing)));
+        assert!(server.calls.is_empty() && server.state() == BEFORE);
+        assert!(progress.warnings[0].contains("run mikan update"), "{:?}", progress.warnings);
     }
 
     #[test]

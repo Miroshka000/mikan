@@ -28,6 +28,9 @@ pub const PRE_UPDATE: &str = "pre-update";
 /// failed move leaves the settings on PostgreSQL, so its retries are "pre-update" and can never
 /// rotate these away.
 pub const PRE_POSTGRES: &str = "pre-postgres";
+/// The update that moves the panel to v3: the archives of the panel from before, the only way back to it. Once
+/// the database has moved the retries are "pre-update", and can never rotate these away either.
+pub const PRE_V3: &str = "pre-v3";
 const PRE_RESTORE: &str = "pre-restore";
 
 /// Where the panel's database lies below /opt/mikan: a backup's PostgreSQL dump or

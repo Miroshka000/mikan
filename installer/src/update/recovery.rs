@@ -279,9 +279,10 @@ fn put_right(
 pub(super) fn bring_back(install: &mut Install, say: &mut dyn FnMut(&str)) -> Result<()> {
     let root = Path::new(DIR);
     let Some(before) = before::cut_short(root)? else { return Ok(()) };
+    docker::end_database().context("end what the update that was cut short has left at work on the database")?;
     docker::postgres_ready().context("start the database, which knows how far the update that was cut short has come")?;
     if facts::read()?.schema != before.schema {
-        return before::forget(root);
+        return before::no_way_back(root);
     }
     let _back = signals::steadfast();
     let compose = fs::read_to_string(root.join("compose.yaml")).context("read the current compose file")?;

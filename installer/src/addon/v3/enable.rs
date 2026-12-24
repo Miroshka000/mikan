@@ -92,9 +92,9 @@ pub fn enable(config: &mut Config, port_hint: Option<u16>, say: &mut dyn FnMut(&
     enable_on(&mut Here, config, port_hint, say)
 }
 
-/// Has addons v3 on for the release an update goes to, whether they are on already or not. A server that cannot
-/// have them is updated all the same unless something needs them there: it has what it had, and the reason is
-/// given back.
+/// Has addons v3 on for the release an update goes to, whether they are on already or not, with the panel
+/// stopped: its start is the one of the services too. A server that cannot have them is updated all the same
+/// unless something needs them there: it has what it had, and the reason is given back.
 pub fn keep_on(config: &mut Config, port_hint: Option<u16>, needed: bool, say: &mut dyn FnMut(&str)) -> Result<Option<String>> {
     keep_on_by(&mut Here, config, port_hint, needed, say)
 }
@@ -106,11 +106,50 @@ fn keep_on_by(
     needed: bool,
     say: &mut dyn FnMut(&str),
 ) -> Result<Option<String>> {
-    match enable_on(site, config, port_hint, say) {
-        // The switch goes on in the settings before anything is made.
-        Err(e) if !needed && !enabled(config) => Ok(Some(format!("{e:#}"))),
-        on => on.map(|()| None),
+    let before = config.clone();
+    let net = match settle(site, config, port_hint, say) {
+        Err(e) if !needed => {
+            // Nothing is made: what was on goes on by its settings, and the ports a firewall is to let in first
+            // stay for the next time.
+            if enabled(&before) {
+                *config = before;
+            } else {
+                config.remove(ADDONS_V3);
+            }
+            return Ok(Some(format!("{e:#}")));
+        }
+        net => net?,
+    };
+    // The egress proxy is not made anew here: while the panel stands nothing else holds the disk its journal is
+    // on (docker::up).
+    match make(site, config, &net, say).and_then(|()| put_units(site)) {
+        Err(e) if !needed && !enabled(&before) => match disable_on(site, config, say) {
+            Ok(()) => Ok(Some(format!("{e:#}"))),
+            Err(left) => bail!("{e:#}; what was made for addons v3 is not all taken away: {left:#}"),
+        },
+        made => made.map(|()| None),
     }
+}
+
+/// Puts into config the ports and the subnet enable would choose for it, and changes nothing on this server.
+/// panels is the port the panel that runs now has for its API, which is free once it has stopped.
+pub fn choose(config: &mut Config, panels: Option<u16>, say: &mut dyn FnMut(&str)) -> Result<()> {
+    choose_by(&mut Here, config, panels, say)
+}
+
+fn choose_by(site: &mut dyn Site, config: &mut Config, panels: Option<u16>, say: &mut dyn FnMut(&str)) -> Result<()> {
+    if let Some(port) = panels.filter(|port| config.get(ADDONS_PORT).is_none() && !is_ours(config, *port)) {
+        config.set(ADDONS_PORT, &port.to_string())?;
+    }
+    choose_net(site, config, None, say).map(drop)
+}
+
+/// Fails, with the reason, where addons v3 would not come up with the settings of config: an update asks before
+/// it stops the panel in vain.
+pub fn check(config: &Config) -> Result<()> {
+    let site = &mut Here;
+    site.check()?;
+    site.check_net(&Net::from_config(config)?, has_ufw(config))
 }
 
 /// Switches addons v3 off, whether they are on or were switched on in part. What cannot be taken away
@@ -161,15 +200,20 @@ trait Site {
 }
 
 fn enable_on(site: &mut dyn Site, config: &mut Config, port_hint: Option<u16>, say: &mut dyn FnMut(&str)) -> Result<()> {
+    let net = settle(site, config, port_hint, say)?;
+    make(site, config, &net, say)?;
+    site.restart(true)?;
+    put_units(site)
+}
+
+/// Puts the switch and all it takes into config, where addons v3 can run here with it.
+fn settle(site: &mut dyn Site, config: &mut Config, port_hint: Option<u16>, say: &mut dyn FnMut(&str)) -> Result<Net> {
     need_panel(config)?;
     site.check()?;
     let was_on = enabled(config);
     config.set(ADDONS_V3, "on")?;
-    choose_ports(site, config, port_hint)?;
-    let wanted = Subnet::parse(config.get(ADDONS_SUBNET).unwrap_or(BRIDGE_SUBNET))?;
-    config.set(ADDONS_SUBNET, &site.choose_subnet(wanted, say)?.to_string())?;
+    let net = choose_net(site, config, port_hint, say)?;
     setup::addon_master_key_env(config)?;
-    let net = Net::from_config(config)?;
     if let Err(e) = site.check_net(&net, has_ufw(config)) {
         if !was_on {
             config.remove(ADDONS_V3);
@@ -177,14 +221,27 @@ fn enable_on(site: &mut dyn Site, config: &mut Config, port_hint: Option<u16>, s
         }
         return Err(e);
     }
+    Ok(net)
+}
 
-    site.put_tables(&net)?;
-    site.put_bridge(&net)?;
+fn choose_net(site: &mut dyn Site, config: &mut Config, port_hint: Option<u16>, say: &mut dyn FnMut(&str)) -> Result<Net> {
+    choose_ports(site, config, port_hint)?;
+    let wanted = Subnet::parse(config.get(ADDONS_SUBNET).unwrap_or(BRIDGE_SUBNET))?;
+    config.set(ADDONS_SUBNET, &site.choose_subnet(wanted, say)?.to_string())?;
+    Net::from_config(config)
+}
+
+/// Makes all of net but what runs on it, and writes the settings.
+fn make(site: &mut dyn Site, config: &Config, net: &Net, say: &mut dyn FnMut(&str)) -> Result<()> {
+    site.put_tables(net)?;
+    site.put_bridge(net)?;
     if has_ufw(config) {
         site.set_doors(&net.doors(), say);
     }
-    site.write(config)?;
-    site.restart(true)?;
+    site.write(config)
+}
+
+fn put_units(site: &mut dyn Site) -> Result<()> {
     site.put_units().context("the units of addons v3")
 }
 
@@ -498,6 +555,20 @@ mod tests {
         assert_eq!(config.to_env_text().unwrap(), settings);
     }
 
+    // The panel holds the port of its API still, and gives it up when it stops.
+    #[test]
+    fn the_net_is_chosen_beforehand_and_enable_goes_by_it() {
+        for (panels, port) in [(Some(45000), "45000"), (Some(2053), "41990"), (None, "41990")] {
+            let (mut site, mut config) = (Noting::new(), panel(""));
+            choose_by(&mut site, &mut config, panels, &mut |_| {}).unwrap();
+            assert!(site.steps.is_empty() && !enabled(&config), "{:?}", site.steps);
+            let chosen = (config.get(ADDONS_PORT).map(str::to_owned), config.get(EGRESS_PORT).map(str::to_owned));
+            assert_eq!(chosen.0.as_deref(), Some(port), "{panels:?}");
+            on(&mut site, &mut config).unwrap();
+            assert_eq!((config.get(ADDONS_PORT).map(str::to_owned), config.get(EGRESS_PORT).map(str::to_owned)), chosen);
+        }
+    }
+
     // Whatever step fails, none after it is made, and the next run makes them all.
     #[test]
     fn a_switch_that_failed_half_way_goes_on_the_next_time() {
@@ -570,23 +641,41 @@ mod tests {
         }
     }
 
-    // An update goes on without them where nothing was made and nothing needs them, and back otherwise: also
-    // where they were on, and what holds them is no longer to be had.
+    // An update goes back for addons v3 only where something needs them, or where what holds them was on and does
+    // not come up. Else it goes on: without them where they were off, and with what was there where they were on.
     #[test]
-    fn an_update_goes_on_without_addons_v3_only_where_nothing_is_lost() {
-        for (fails, was_on, needed, off) in [
-            (None, false, true, Some(None)),
-            (Some("check"), false, false, Some(Some("it failed".to_owned()))),
-            (Some("check 172"), false, false, Some(Some("it failed".to_owned()))),
-            (Some("check"), false, true, None),
-            (Some("check"), true, false, None),
-            (Some("bridge"), false, false, None),
+    fn an_update_goes_back_for_addons_v3_only_where_something_is_lost() {
+        let failed = || Some(Some("it failed".to_owned()));
+        for (fails, was_on, needed, off, on_after) in [
+            (None, false, true, Some(None), true),
+            (Some("check"), false, false, failed(), false),
+            (Some("check 172"), false, false, failed(), false),
+            (Some("bridge"), false, false, failed(), false),
+            (Some("units"), false, false, Some(Some("the units of addons v3: it failed".to_owned())), false),
+            (Some("check"), true, false, failed(), true),
+            (Some("check 172"), true, false, failed(), true),
+            (Some("check"), false, true, None, false),
+            (Some("bridge"), false, true, None, true),
+            (Some("check"), true, true, None, true),
+            (Some("bridge"), true, false, None, true),
         ] {
             let mut site = Noting { fails, ..Noting::new() };
             let mut config = panel(if was_on { "MIKAN_ADDONS_V3=on\n" } else { "" });
             let kept = keep_on_by(&mut site, &mut config, None, needed, &mut |_| {});
-            assert_eq!(kept.ok(), off, "{fails:?}, was on: {was_on}, needed: {needed}");
+            let what = format!("{fails:?}, was on: {was_on}, needed: {needed}");
+            assert_eq!((kept.ok(), enabled(&config)), (off.clone(), on_after), "{what}");
+            // What was made of them goes again where they are off after all.
+            assert_eq!(site.steps.contains(&"no bridge".to_owned()), off.is_some() && !on_after && site.steps.len() > 3, "{what}");
         }
+    }
+
+    // The panel stands while an update prepares the server, and only the proxy holds the disk its journal is on:
+    // it is made anew after the panel (docker::up).
+    #[test]
+    fn an_update_leaves_the_services_to_its_start() {
+        let (mut site, mut config) = (Noting::new(), panel("MIKAN_ADDONS_V3=on\n"));
+        assert_eq!(keep_on_by(&mut site, &mut config, None, true, &mut |_| {}).unwrap(), None);
+        assert_eq!(site.taken(), ON[..8].iter().filter(|step| !step.starts_with("restart")).copied().collect::<Vec<_>>());
     }
 
     // An update that goes back takes away whatever was made, and the settings are not its to write.

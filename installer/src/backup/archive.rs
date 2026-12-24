@@ -12,8 +12,8 @@ use anyhow::{Context, Result, bail};
 
 use super::check::secret_leftover;
 use super::{
-    ADDONS_MOMENT, DUMP, PRE_POSTGRES, PRE_RESTORE, PRE_UPDATE, SQLITE, SQLITE_COPY, SQLITE_SHM, SQLITE_WAL, TOP, dump_postgres, exists,
-    panel_name,
+    ADDONS_MOMENT, DUMP, PRE_POSTGRES, PRE_RESTORE, PRE_UPDATE, PRE_V3, SQLITE, SQLITE_COPY, SQLITE_SHM, SQLITE_WAL, TOP, dump_postgres,
+    exists, panel_name,
 };
 use crate::clock::Utc;
 use crate::config::{self, Config};
@@ -26,7 +26,7 @@ use crate::{DIR, docker, system};
 fn keep(kind: &str) -> Option<usize> {
     match kind {
         PRE_UPDATE => Some(5),
-        PRE_POSTGRES | PRE_RESTORE => Some(3),
+        PRE_POSTGRES | PRE_V3 | PRE_RESTORE => Some(3),
         _ => None,
     }
 }

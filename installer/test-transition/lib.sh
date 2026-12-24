@@ -227,6 +227,9 @@ runs_panel() {
   is "$(reference "$1")" /opt/mikan/config.json MIKAN_IMAGE
 }
 
+# schema_now: the version of the schema the database has.
+schema_now() { sed -n 's/^schema //p' "$tmp/docker/database"; }
+
 runs_command() { "$command" --version | grep -qwF "$1" || die "the command is $("$command" --version), not $1"; }
 
 # files_of_server: what an update that failed has to leave as it was, by the sha256 of every file. The

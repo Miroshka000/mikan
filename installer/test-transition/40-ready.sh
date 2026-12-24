@@ -104,6 +104,31 @@ keep_server
 echo '^nft -f -$' >"$tmp/fail-on"
 refused 'addons of this server go over to v3, and none would run on it: '
 
+say 'a firewall of the server that shuts addons out is met before the panel stops, and is told of the same ports each time'
+shut() {
+  {
+    printf 'table ip filter {\n\tchain INPUT {\n\t\ttype filter hook input priority filter; policy drop;\n'
+    [ -z "$1" ] || printf '\t\t%s\n' "$1"
+    printf '\t}\n}\n'
+  } >"$tmp/nft/ruleset"
+}
+ports() { field "$data/update/status.json" error | sed -n 's/.*--dports \([0-9,]*\) .*/\1/p'; }
+shut ''
+keep_server
+refused 'addons of this server go over to v3, and none would run on it: rules of this server would keep addons from the panel'
+let_in=$(ports)
+[ "$let_in" ] || die 'the admin is not told of the ports'
+keep_server
+refused 'addons of this server go over to v3, and none would run on it: rules of this server would keep addons from the panel'
+[ "$(ports)" = "$let_in" ] || die "the next try asks for other ports: $(ports), not $let_in"
+shut "iifname \"mikan-addons-v3\" ip daddr 172.30.0.1 tcp dport { $(echo "$let_in" | sed 's/,/, /') } counter accept"
+mikan update || die 'the update failed'
+runs_panel "$NEW"
+[ "$(field /opt/mikan/config.json MIKAN_ADDONS_PORT),$(field /opt/mikan/config.json MIKAN_EGRESS_PORT)" = "$let_in" ] ||
+  die 'the ports are not those the admin has let in'
+[ ! -e /opt/mikan/addons/v3/ports.json ] || die 'the note of the ports is kept'
+waits
+
 say 'once nothing is in the way the update goes on'
 mikan update || die 'the update failed'
 runs_panel "$NEW"
@@ -117,13 +142,22 @@ runs_panel "$NEW"
 in_order '^apt-get install -y --no-install-recommends nftables$' ' panel database backup '
 never '^systemctl .*nftables'
 
-say 'a server without addons is updated whatever its kernel is'
-old_server
-publish "$NEW"
-publish_catalog getmikan/yookassa=3.0.0
-echo '^nft -f -$' >"$tmp/fail-on"
-mikan update || die 'the update failed'
-runs_panel "$NEW"
-told ok
-nothing_of_v3
-: >"$tmp/fail-on"
+while read -r pattern; do
+  say "a server without addons is updated whatever is in the way of them: $pattern"
+  old_server
+  publish "$NEW"
+  publish_catalog getmikan/yookassa=3.0.0
+  echo "$pattern" >"$tmp/fail-on"
+  mikan update || die 'the update failed'
+  runs_panel "$NEW"
+  told ok
+  nothing_of_v3
+  [ ! -e "$tmp/docker/services/egress" ] || die 'the egress proxy is there'
+  is none /opt/mikan/config.json MIKAN_ADDONS_V3
+  : >"$tmp/fail-on"
+done <<'STEPS'
+^nft -f -$
+^docker network create
+^docker .* up -d --no-deps egress$
+^systemctl enable --now mikan-addon
+STEPS

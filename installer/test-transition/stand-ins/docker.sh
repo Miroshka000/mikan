@@ -9,6 +9,8 @@
 #   docker/legacy/<id>   a container of an addon of protocol 1 or 2 that runs
 #   ports                what the panel says of the ports it answers on
 #   self-check           what the image of any addon says is in it; without it, what its manifest has
+#   docker/at-work       the name of a container that works on the database still, though its client is gone:
+#                        no panel starts beside it, and no migration
 #   facts                what the database says of the addons (src/transition/facts.sql); without it, that
 #                        there is nothing in it
 . "$TEST_STATE/common"
@@ -34,7 +36,7 @@ start_panel() {
   [ "$known" ] || unexpected "a panel of the image $image"
   echo "$image" >"$state/panel-image"
   [ "$(cat "$state/services/panel" 2>/dev/null)" = running ] || return 0
-  if [ "$known" -lt "$(schema)" ]; then
+  if [ "$known" -lt "$(schema)" ] || [ -e "$state/at-work" ]; then
     echo exited >"$state/services/panel"
     return 0
   fi
@@ -49,6 +51,7 @@ start_panel() {
 
 migrate() {
   [ "$(cat "$state/services/postgres" 2>/dev/null)" = running ] || fail 'the database does not run'
+  [ ! -e "$state/at-work" ] || fail 'the panel is running (or another database migrate or restore is): stop it first'
   before=$(schema)
   after=$(release 3 "$(image)")
   [ "$after" ] || unexpected "a migration by the image $(image)"
@@ -118,7 +121,12 @@ case "$*" in
   'load -i '*)
     trace "docker $*"
     echo "Loaded image: $(cat "$3")" ;;
-  'rm -f mikan-database-'*) trace "docker $*" ;;
+  'ps --all --filter name=mikan-database- --format {{.Names}}')
+    trace "docker $*"
+    [ ! -e "$state/at-work" ] || cat "$state/at-work" ;;
+  'rm -f mikan-database-'*)
+    trace "docker $*"
+    rm -f "$state/at-work" ;;
   'network rm mikan-addons')
     [ -z "$(ls "$state/legacy" 2>/dev/null)" ] || { trace "docker $*"; fail "Error response from daemon: network $3 has active endpoints"; }
     trace "docker $*"

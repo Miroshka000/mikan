@@ -24,6 +24,17 @@ told failed 'this server waits for the move to v3: run mikan update'
 phase returned
 no_way_back
 
+# The end of docker compose run does not end its container.
+goes_on='echo mikan-database-7-20261201100000 >"$TEST_STATE/docker/at-work"'
+
+say 'Ctrl+C ends the client of the migration, and the panel from before does not wait for the rest of it'
+keep_server
+after_stop ' panel database migrate$' "$goes_on; exit 1"
+if mikan update; then die 'the update must fail'; fi
+done_after_stop
+same_server 'mikan 0.5.3.1 runs again'
+phase returned
+
 say 'its answer is lost once the database has moved'
 moved="sed -i 's/^schema .*/schema $new_schema/' \"\$TEST_STATE/docker/database\"; exit 1"
 keep_server
@@ -63,6 +74,31 @@ done <<'STEPS'
 ^docker .* up -d --wait .* postgres$
  panel database migrate$
 STEPS
+
+say 'the migration of a killed update is at work still'
+waiting_server yookassa telegram
+policy true beta
+after_stop ' panel database migrate$' "$goes_on; kill -9 \"\$MIKAN_PID\"; exit 1"
+if mikan update; then die 'it is not killed'; fi
+done_after_stop
+nightly_update || die 'the timer does not end it'
+grep -q 'was cut short: putting mikan 0.5.3.1 back first' "$tmp/output" || die 'nothing is put back'
+runs_panel "$NEW"
+told ok
+
+say 'nothing but mikan update starts a server between two versions'
+killed_at ' panel database migrate$'
+for command_of in restart 'support-access off' 'addon v3 off'; do
+  # shellcheck disable=SC2086 # a command is of a few words
+  if mikan $command_of; then die "mikan $command_of is done"; fi
+  grep -q 'was cut short.*run mikan update' "$tmp/output" || die "mikan $command_of does not say what to do: $(cat "$tmp/output")"
+done
+never ' up -d'
+mikan status || die 'mikan status fails'
+grep -q 'Note: .* was cut short.*run mikan update' "$tmp/output" || die 'mikan status does not say what to do'
+[ "$(schema_now)" = "$old_schema" ] || die 'the database has moved'
+nightly_update || die 'the timer does not end it'
+runs_panel "$NEW"
 
 say 'the update after a killed one does not get far, and the panel from before runs'
 killed_at ' panel database migrate$'

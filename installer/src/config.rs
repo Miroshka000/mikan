@@ -150,6 +150,7 @@ pub fn installed(root: &Path) -> bool {
     root.join(FILE).exists() || root.join(LEGACY).exists()
 }
 
+#[derive(Clone)]
 pub struct Config {
     root: PathBuf,
     values: BTreeMap<String, String>,
@@ -177,6 +178,11 @@ impl Config {
         let mut values = read_plain(&root.join(FILE))?;
         read_secrets(&root.join(SECRETS), &mut values)?;
         Ok(Self { root, values, legacy: false })
+    }
+
+    /// The directory these are the settings of.
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     pub fn new(root: impl AsRef<Path>) -> Self {

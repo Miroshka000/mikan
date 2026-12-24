@@ -28,6 +28,7 @@
 //!   processes the commands of the mikan from before that still run when the panel stops
 //!   before    what the server goes back to where a try is cut short
 //!   prepare   addons v3 switched on and the plan given to the panel, while that is stopped
+//!   ports     the ports addons v3 get, the same in every try
 //!   form      the rules both files are held to
 #![cfg_attr(not(test), expect(dead_code, reason = "the update calls the parts of the move one by one (§19, step 11)"))]
 
@@ -42,6 +43,7 @@ mod legacy;
 pub mod official;
 pub mod outcome;
 pub mod plan;
+mod ports;
 pub mod prepare;
 pub mod processes;
 pub mod requests;

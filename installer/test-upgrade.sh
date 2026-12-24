@@ -61,6 +61,9 @@ case "$1" in
     case "$*" in 'volume inspect --format {{.Mountpoint}} mikan_pg-data') exit 1 ;; *) unexpected "$@" ;; esac ;;
   rm)
     case "$*" in 'rm -f mikan-database-'*) exit 0 ;; *) unexpected "$@" ;; esac ;;
+  # a failed migration has left no container at work
+  ps)
+    case "$*" in 'ps --all --filter name=mikan-database- --format {{.Names}}') exit 0 ;; *) unexpected "$@" ;; esac ;;
   # With addons v3 on it looks, once the panel runs, at what keeps the addons apart: Docker's own
   # confinement and their network, which is not there. This server has one Docker makes itself.
   info)

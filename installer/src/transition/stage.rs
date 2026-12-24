@@ -9,12 +9,12 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use anyhow::{Result, bail};
+use anyhow::{Result, anyhow, bail};
 use serde_json::Value;
 
-use super::legacy;
 use super::plan::{self, Phase};
 use super::status::{self, State};
+use super::{before, legacy};
 use crate::config::{Config, Kind};
 use crate::release::{install_command, is_v3, valid_version};
 
@@ -106,6 +106,16 @@ fn waiting_by(command: &str, config: &Config) -> Option<String> {
         .then(|| format!("the mikan command is {command}, and this server waits for the move to addons v3"))
 }
 
+/// What there is to say of a server whose update to v3 was cut short while there was a way back; None of any
+/// other. Its files may be those of v3 by now, and its database is not: the panel of v3 would move that by
+/// itself if it were started, past the plan and the way back. So nothing but the next update starts it.
+pub fn cut_short(root: &Path) -> Result<Option<String>> {
+    let before = before::cut_short(root)?;
+    Ok(before.map(|before| {
+        format!("the update to mikan {} was cut short, and this server is between the two: run mikan update", before.release)
+    }))
+}
+
 /// Whether an update of the server of config to version makes the move. A server that waits for it goes to
 /// nothing from before v3 any more: this command cannot set such a panel up.
 pub fn crosses(config: &Config, version: &str) -> Result<bool> {
@@ -133,15 +143,15 @@ fn panel_of(config: &Config) -> &str {
     config.get("MIKAN_VERSION").unwrap_or_default()
 }
 
-/// Refuses what (a command, as the admin types it) on a server that waits for the move. The caller has
-/// read config under the shared lock and has changed nothing yet.
+/// Refuses what (a command, as the admin types it) on a server that waits for the move, and on one whose move
+/// was cut short. The caller has read config under the shared lock and has changed nothing yet.
 pub fn refuse(config: &Config, what: &str) -> Result<()> {
     refuse_by(crate::version(), config, what)
 }
 
 fn refuse_by(command: &str, config: &Config, what: &str) -> Result<()> {
     if by_versions(command, config) != Stage::Waiting {
-        return Ok(());
+        return cut_short(config.root())?.map_or(Ok(()), |why| Err(anyhow!("{what} is not done: {why}")));
     }
     let panel = match panel_of(config) {
         "" => "an older mikan".to_owned(),
@@ -211,6 +221,7 @@ pub fn left(root: &Path) -> Result<BTreeMap<String, Value>> {
 mod tests {
     use std::fs;
 
+    use super::super::before::Before;
     use super::*;
     use crate::addon::{PANEL_DIR, ROOT_STATE};
     use crate::testdir::{file, tmpdir};
@@ -277,10 +288,32 @@ mod tests {
         }
         let old = Config::from_env_text("x", "PANEL_PORT=2053\n").unwrap();
         assert!(refuse_by(COMMAND, &old, "mikan move").unwrap_err().to_string().contains("an older mikan"));
-        assert!(refuse_by(COMMAND, &panel("3.0.0-rc.1"), "mikan restore").is_ok());
-        assert!(refuse_by("0.5.4.0", &panel("0.5.3.1"), "mikan restore").is_ok());
-        let node = Config::from_env_text("x", "MIKAN_MODE=node\nMIKAN_VERSION=0.5.3.1\n").unwrap();
+        let root = tmpdir("refuses");
+        let server = |settings: &str| Config::from_env_text(&root, settings).unwrap();
+        let (moved, node) = (server("MIKAN_VERSION=3.0.0-rc.1\n"), server("MIKAN_MODE=node\nMIKAN_VERSION=0.5.3.1\n"));
+        assert!(refuse_by(COMMAND, &moved, "mikan restore").is_ok());
+        assert!(refuse_by("0.5.4.0", &server("MIKAN_VERSION=0.5.3.1\n"), "mikan restore").is_ok());
         assert!(refuse_by(COMMAND, &node, "mikan cert proxy").is_ok());
+
+        // Killed after the settings were written and before the database has moved.
+        plan::write(&root, &plan::tests::plan(), &plan::tests::BYTES).unwrap();
+        let kept = Before {
+            format: plan::FORMAT,
+            settings: String::new(),
+            compose: String::new(),
+            schema: 98,
+            release: "3.0.0-rc.1".into(),
+            image: "mikan".into(),
+        };
+        before::begin(&root, &kept).unwrap();
+        let e = refuse_by(COMMAND, &moved, "mikan restart").unwrap_err().to_string();
+        assert!(
+            e.starts_with("mikan restart is not done: the update to mikan 3.0.0-rc.1 was cut short") && e.ends_with("run mikan update"),
+            "{e}"
+        );
+        before::forget(&root).unwrap();
+        assert!(refuse_by(COMMAND, &moved, "mikan restart").is_ok() && cut_short(&root).unwrap().is_none());
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

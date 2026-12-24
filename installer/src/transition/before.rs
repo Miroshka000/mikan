@@ -10,8 +10,8 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
-use super::form;
 use super::plan::{self, Phase};
+use super::{form, ports};
 use crate::panelfs::Dir;
 
 /// Beside this host's own plan, in a directory of root's.
@@ -67,6 +67,12 @@ pub fn forget(root: &Path) -> Result<()> {
     let Some(dir) = Dir::open(root, plan::ROOT_DIR, false)? else { return Ok(()) };
     dir.discard(FILE)?;
     dir.sync()
+}
+
+/// Forgets all that was kept for a way back or for another try from the beginning: the database has moved.
+pub fn no_way_back(root: &Path) -> Result<()> {
+    forget(root)?;
+    ports::forget(root)
 }
 
 #[cfg(test)]

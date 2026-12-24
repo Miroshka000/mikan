@@ -9,7 +9,8 @@ use crate::ops::Install;
 use crate::system::{self, Proto};
 use crate::{DIR, acme, clock, hello};
 
-/// The server waits for the move to addons v3, which it does for as long as its admin likes.
+/// The server waits for the move to addons v3, which it does for as long as its admin likes, or for the end of
+/// one that was cut short.
 pub(super) fn waiting_item(waiting: String) -> Item {
     Item::warn("Addons v3", waiting, "mikan update")
 }

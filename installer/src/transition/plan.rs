@@ -186,6 +186,15 @@ pub fn write(root: &Path, plan: &Plan, documents: &[&[u8]]) -> Result<()> {
     })
 }
 
+/// The directory of what this host keeps of the move, made where it is not there.
+pub(super) fn own_dir(root: &Path) -> Result<Dir> {
+    let mut dir = Dir::open(root, ".", false)?.with_context(|| format!("no {}", root.display()))?;
+    for name in ROOT_DIR.split('/') {
+        dir = dir.make(name, 0o700, Owner::Root)?;
+    }
+    Ok(dir)
+}
+
 /// This host's own plan; None when it has written none.
 pub fn read(root: &Path) -> Result<Option<Plan>> {
     let Some(dir) = Dir::open(root, ROOT_DIR, false)? else { return Ok(None) };
@@ -253,10 +262,7 @@ struct Place {
 
 impl Place {
     fn own(root: &Path) -> Result<Self> {
-        let mut dir = Dir::open(root, ".", false)?.with_context(|| format!("no {}", root.display()))?;
-        for name in ROOT_DIR.split('/') {
-            dir = dir.make(name, 0o700, Owner::Root)?;
-        }
+        let dir = own_dir(root)?;
         let documents = dir.make(DOCUMENTS, 0o700, Owner::Root)?;
         Ok(Self { dir, documents, write: |dir, name, bytes| dir.write_own(name, bytes, 0o600) })
     }

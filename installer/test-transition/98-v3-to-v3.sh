@@ -91,6 +91,35 @@ forget_trace
 mikan update || die 'the update failed'
 went_on
 
+# The server has got a firewall of its own since, which lets no addon in.
+shut_out() { printf 'table ip filter {\n\tchain INPUT {\n\t\ttype filter hook input priority filter; policy drop;\n\t}\n}\n' >"$tmp/nft/ruleset"; }
+
+say 'the firewall shuts the addons out: the panel does not stop for an update that would go back'
+moved_server
+shut_out
+if mikan update; then die 'the update must fail'; fi
+never ' stop panel$'
+runs_panel "$NEW"
+told failed 'nothing was changed'
+
+say 'the same on a server that has no addon'
+old_server
+publish "$NEW"
+publish_catalog getmikan/yookassa=3.0.0
+mikan update || die 'the move failed'
+publish "$NEXT"
+shut_out
+forget_trace
+mikan update || die 'the update failed'
+runs_panel "$NEXT"
+is on /opt/mikan/config.json MIKAN_ADDONS_V3
+
+say 'the egress proxy stands until the panel is there: what it has noted is on a disk they hold together'
+moved_server
+mikan update || die 'the update failed'
+in_order ' up -d panel$' ' up -d$'
+never ' up -d --no-deps egress$'
+
 say 'killed, and once more'
 moved_server
 after_stop ' panel database migrate$' 'kill -9 "$MIKAN_PID"'

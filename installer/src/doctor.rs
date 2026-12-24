@@ -233,7 +233,8 @@ fn gather(install: &Install, report: &mut Report) {
     let ghcr = background(|| net::probe("https://ghcr.io/v2/", NET_TIMEOUT).map_err(|e| e.to_string()));
     let dns = background(|| "github.com:443".to_socket_addrs().map(|a| a.count()).map_err(|e| e.to_string()));
 
-    report.add(stage::waiting(&install.config).map(waiting_item));
+    let waiting = stage::waiting(&install.config).or_else(|| stage::cut_short(Path::new(DIR)).ok().flatten());
+    report.add(waiting.map(waiting_item));
     let engine = docker::version();
     report.add([docker_item(engine.as_deref())]);
     let services = engine.is_some().then(|| docker::services().map_err(|e| format!("{e:#}")));

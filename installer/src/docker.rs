@@ -652,6 +652,9 @@ pub fn admin_once(args: &[&str], stdin: Option<&str>) -> Result<Output> {
 /// database takes minutes, and one that hangs must not hold the update unit for good.
 const DATABASE_LIMIT: Duration = Duration::from_secs(60 * 60);
 
+/// What the names of the containers of database commands begin with.
+const DATABASE_CONTAINER: &str = "mikan-database-";
+
 /// Database administration while the panel is stopped: no bot, API or statistics writer.
 pub fn database(args: &[&str]) -> Result<Output> {
     database_within(args, DATABASE_LIMIT)
@@ -660,7 +663,7 @@ pub fn database(args: &[&str]) -> Result<Output> {
 /// A database command that outlives limit is stopped with its container (killing `compose
 /// run` alone leaves the container running); PostgreSQL rolls its transaction back.
 fn database_within(args: &[&str], limit: Duration) -> Result<Output> {
-    let name = format!("mikan-database-{}-{}", std::process::id(), crate::clock::Utc::now().stamp());
+    let name = format!("{DATABASE_CONTAINER}{}-{}", std::process::id(), crate::clock::Utc::now().stamp());
     let mut full = vec!["run", "--rm", "--no-deps", "-T", "--name", name.as_str(), "panel", "database"];
     full.extend_from_slice(args);
     let what = format!("docker compose run panel database {}", args.join(" "));
@@ -673,6 +676,33 @@ fn database_within(args: &[&str], limit: Duration) -> Result<Output> {
             bail!("{what} did not finish in {} minutes and was stopped", limit.as_secs() / 60)
         }
     }
+}
+
+/// Ends the database commands that are at work still though nobody waits for them: Ctrl+C and kill -9 end the
+/// client, and its container goes on. PostgreSQL rolls back what it has not committed. The caller holds the
+/// shared lock, so none of them is another command's.
+pub fn end_database() -> Result<()> {
+    let left = database_containers()?;
+    if left.is_empty() {
+        return Ok(());
+    }
+    let args: Vec<&str> = ["rm", "-f"].into_iter().chain(left.iter().map(String::as_str)).collect();
+    match run(&args, ASK_LIMIT) {
+        // It may have ended by itself meanwhile.
+        Err(e) if !database_containers()?.is_empty() => Err(e),
+        _ => Ok(()),
+    }
+}
+
+fn database_containers() -> Result<Vec<String>> {
+    let filter = format!("name={DATABASE_CONTAINER}");
+    let out = run(&["ps", "--all", "--filter", &filter, "--format", "{{.Names}}"], ASK_LIMIT)?;
+    Ok(named_for_the_database(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// Docker's filter takes a name that has the word anywhere.
+fn named_for_the_database(names: &str) -> Vec<String> {
+    names.lines().map(str::trim).filter(|name| name.starts_with(DATABASE_CONTAINER)).map(str::to_owned).collect()
 }
 
 pub fn postgres_ready() -> Result<()> {
@@ -1107,6 +1137,14 @@ services:
         let sh = which("sh").expect("sh is on PATH");
         assert!(sh.is_absolute() && sh.ends_with("sh"), "{}", sh.display());
         assert_eq!(which("mikan-no-such-command"), None);
+    }
+
+    // Only a command of mikan's own is ended, whatever else has the word in its name.
+    #[test]
+    fn the_containers_of_database_commands_are_told_by_their_names() {
+        let names = "mikan-database-4242-20261201-100000\nmy-mikan-database-1\nmikan-postgres-1\n";
+        assert_eq!(named_for_the_database(names), ["mikan-database-4242-20261201-100000"]);
+        assert!(named_for_the_database("").is_empty());
     }
 
     #[test]

@@ -331,6 +331,8 @@ pub fn status_to(install: &Install, say: &mut dyn FnMut(&str)) -> Result<()> {
     say(&format!("mikan {version}, {}", install.kind().name()));
     if let Some(waiting) = stage::waiting(&install.config) {
         say(&format!("Note: {waiting}: mikan update"));
+    } else if let Ok(Some(why)) = stage::cut_short(Path::new(DIR)) {
+        say(&format!("Note: {why}"));
     }
     let mut wrong = false;
     let services = docker::services()?;
@@ -387,6 +389,7 @@ pub fn restart() -> Result<()> {
         // The compose.yaml of this release is not for the panel there is.
         crate::out("This server waits for the move to addons v3 (mikan update): a setting changed in config.json counts after it.");
     } else {
+        stage::refuse(&install.config, "mikan restart")?;
         // compose.yaml carries config.json's values: a setting changed by hand reaches the
         // containers only through a fresh one, and `up` recreates the services it changed. One of
         // MIKAN_LOCAL_NODE changes the directories they mount, which are made and given first.
@@ -430,6 +433,8 @@ pub fn support_access_off() -> Result<()> {
         docker::compose_run(&["up", "-d", "panel"])?;
         setup::wait_ready(None, Duration::from_secs(90))?;
     } else {
+        stage::refuse(&install.config, "mikan support-access off")
+            .context("no support terminal runs here, and once a panel does it may open support access")?;
         apply_support_access(&install)?;
     }
     crate::out("Support access is off on this server: the panel opens none, and no support terminal runs here.");

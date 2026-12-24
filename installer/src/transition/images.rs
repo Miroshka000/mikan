@@ -8,9 +8,9 @@ use anyhow::{Context, Result, bail};
 
 use super::confirm::Crossing;
 use super::draft::{Draft, Making};
-use super::legacy;
 use super::plan::{self, Basis, Phase};
 use super::room::{self, Needs};
+use super::{legacy, prepare};
 use crate::addon::r#gen::V3OffCode;
 use crate::addon::v3::catalog::Build;
 use crate::addon::v3::engine::Engine;
@@ -52,6 +52,8 @@ struct Step<'a> {
 trait Server {
     fn lack(&mut self) -> Result<Option<Lack>>;
     fn install_nft(&mut self, say: &mut dyn FnMut(&str)) -> Result<()>;
+    /// prepare::rehearse.
+    fn rehearse(&mut self, say: &mut dyn FnMut(&str)) -> Result<()>;
     /// The bytes free where mikan keeps its files, None where that is not known.
     fn free(&mut self) -> Option<u64>;
     /// Those so many archives need.
@@ -113,10 +115,14 @@ fn support(server: &mut dyn Server, needed: bool, say: &mut dyn FnMut(&str)) -> 
             Err(e) => Some(Lack { code: V3OffCode::NoNft, why: format!("{e:#}") }),
         };
     }
+    let lack = match lack {
+        Some(lack) => Some(lack.why),
+        None => server.rehearse(say).err().map(|e| format!("{e:#}")),
+    };
     match lack {
         None => Ok(()),
-        Some(Lack { why, .. }) if needed => bail!("addons of this server go over to v3, and none would run on it: {why}"),
-        Some(Lack { why, .. }) => {
+        Some(why) if needed => bail!("addons of this server go over to v3, and none would run on it: {why}"),
+        Some(why) => {
             say(&format!("Addons v3 do not run on this server, the update goes on without them: {why}"));
             Ok(())
         }
@@ -167,6 +173,10 @@ impl Server for Here<'_> {
         support::install_nft(say)
     }
 
+    fn rehearse(&mut self, say: &mut dyn FnMut(&str)) -> Result<()> {
+        prepare::rehearse(&self.0.config, say)
+    }
+
     fn free(&mut self) -> Option<u64> {
         system::disk_free_bytes(Path::new(DIR))
     }
@@ -208,13 +218,15 @@ mod tests {
         /// What it lacks, before and after nft is installed.
         lacks: Vec<Option<V3OffCode>>,
         no_apt: bool,
+        /// Its firewall lets no addon in.
+        shut: bool,
         odd: Option<Odd>,
         asked: Vec<String>,
     }
 
     impl Stand {
         fn new() -> Self {
-            Self { lacks: vec![None], no_apt: false, odd: None, asked: Vec::new() }
+            Self { lacks: vec![None], no_apt: false, shut: false, odd: None, asked: Vec::new() }
         }
     }
 
@@ -227,6 +239,10 @@ mod tests {
         fn install_nft(&mut self, _: &mut dyn FnMut(&str)) -> Result<()> {
             self.asked.push("nft".into());
             if self.no_apt { bail!("there is no apt here") } else { Ok(()) }
+        }
+
+        fn rehearse(&mut self, _: &mut dyn FnMut(&str)) -> Result<()> {
+            if self.shut { bail!("rules of this server would keep addons from the panel") } else { Ok(()) }
         }
 
         fn free(&mut self) -> Option<u64> {
@@ -355,24 +371,25 @@ mod tests {
         }
     }
 
-    // Where nothing goes over the rest of the release is needed whatever the kernel is; an addon that would go
-    // over runs on as it is.
+    // Where nothing goes over the rest of the release is needed whatever the kernel and the firewall are; an
+    // addon that would go over runs on as it is, and the panel with it.
     #[test]
     fn a_server_that_cannot_have_addons_v3_keeps_those_that_would_go_over() {
         use V3OffCode::{NoNfTables, NoNft};
-        for (lacks, no_apt, asked, off) in [
-            (vec![None], false, 0, false),
-            (vec![Some(NoNft), None], false, 1, false),
-            (vec![Some(NoNft)], true, 1, true),
-            (vec![Some(NoNft), Some(NoNfTables)], false, 1, true),
-            (vec![Some(NoNfTables)], false, 0, true),
+        for (lacks, no_apt, shut, asked, off) in [
+            (vec![None], false, false, 0, false),
+            (vec![Some(NoNft), None], false, false, 1, false),
+            (vec![Some(NoNft)], true, false, 1, true),
+            (vec![Some(NoNft), Some(NoNfTables)], false, false, 1, true),
+            (vec![Some(NoNfTables)], false, false, 0, true),
+            (vec![None], false, true, 0, true),
         ] {
             for ids in [&[][..], &["crm"], &["yookassa"]] {
-                let mut stand = Stand { lacks: lacks.clone(), no_apt, ..Stand::new() };
+                let mut stand = Stand { lacks: lacks.clone(), no_apt, shut, ..Stand::new() };
                 let crossing = crossing(ids);
                 let root = tmpdir("lack");
                 let went = run(&mut stand, &registry(&crossing), &root, &crossing);
-                let what = format!("{lacks:?} {ids:?}: {went:?}");
+                let what = format!("{lacks:?} {ids:?}, shut: {shut}: {went:?}");
                 assert_eq!(stand.asked.iter().filter(|asked| *asked == "nft").count(), asked, "{what}");
                 assert_eq!(went.is_ok(), !off || !ids.contains(&"yookassa"), "{what}");
                 assert_eq!(plan::read(&root).unwrap().is_some(), went.is_ok(), "{what}");

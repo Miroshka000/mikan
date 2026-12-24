@@ -7,9 +7,10 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 
 use super::plan::{self, Plan};
+use super::ports;
 use crate::DIR;
 use crate::addon::r#gen::FEATURE_ADDONS_V3;
-use crate::addon::v3::{enable, features};
+use crate::addon::v3::{enable, features, support};
 use crate::addon::{self, PANEL_DIR};
 use crate::config::Config;
 use crate::docker::{self, EGRESS_SERVICE};
@@ -21,10 +22,33 @@ pub fn prepare(config: &mut Config, say: &mut dyn FnMut(&str)) -> Result<Option<
     prepare_on(Path::new(DIR), &mut Here, config, say)
 }
 
+/// Fails, with the reason, where prepare would once the panel has stopped, as far as this server tells it before:
+/// a panel that updates by itself would stop every night for nothing. Nothing is changed but the note of the
+/// ports, which the reason may name.
+pub fn rehearse(config: &Config, say: &mut dyn FnMut(&str)) -> Result<()> {
+    let (root, mut config) = (Path::new(DIR), config.clone());
+    ports::recall(root, &mut config)?;
+    enable::choose(&mut config, known_port(), say)?;
+    ports::keep(root, &config)?;
+    enable::check(&config)?;
+    if !support::own_users(&support::security_options()?)? {
+        bail!("Docker gives containers users of its own here, and addons need those of the server (userns-remap in its settings)");
+    }
+    Ok(())
+}
+
+/// The port of the API from before v3, which the processes of the admin's know: they are told there what became
+/// of it.
+fn known_port() -> Option<u16> {
+    addon::load_state().ok().and_then(|state| state.panel_api.rsplit_once(':')?.1.parse().ok())
+}
+
 /// What is asked of a server; a test has a server of its own.
 trait Server {
     /// enable::keep_on.
     fn switch_on(&mut self, config: &mut Config, needed: bool, say: &mut dyn FnMut(&str)) -> Result<Option<String>>;
+    /// enable::disable.
+    fn switch_off(&mut self, config: &mut Config, say: &mut dyn FnMut(&str)) -> Result<()>;
     /// What the server was seen to do of addons v3, once they are on.
     fn features(&mut self, config: &Config, say: &mut dyn FnMut(&str)) -> Result<Vec<String>>;
 }
@@ -33,13 +57,32 @@ fn prepare_on(root: &Path, server: &mut dyn Server, config: &mut Config, say: &m
     let plan = plan::read(root)?.context("there is no plan of the move to addons v3")?;
     clear_panel(root)?;
     let needed = !(plan.adopt.is_empty() && plan.install.is_empty());
-    let off = server.switch_on(config, needed, say)?;
-    let host_features = if off.is_none() { server.features(config, say)? } else { Vec::new() };
+    let (off, host_features) = switch_on(server, config, needed, say)?;
     if needed && !host_features.iter().any(|name| name == FEATURE_ADDONS_V3.name) {
         bail!("addons v3 are on, and none would run on this server: what it lacks is said above");
     }
     plan::publish(root, &Plan { host_features, ..plan }).context("give the panel the plan of the move")?;
     Ok(off)
+}
+
+/// Switches addons v3 on and looks at what they can do then. Where nothing needs them they are off again after
+/// any failure, and the reason is given back.
+fn switch_on(
+    server: &mut dyn Server,
+    config: &mut Config,
+    needed: bool,
+    say: &mut dyn FnMut(&str),
+) -> Result<(Option<String>, Vec<String>)> {
+    if let Some(why) = server.switch_on(config, needed, say)? {
+        return Ok((Some(why), Vec::new()));
+    }
+    match server.features(config, say) {
+        Err(e) if !needed => {
+            server.switch_off(config, say).with_context(|| format!("{e:#}; take away what was made for addons v3"))?;
+            Ok((Some(format!("{e:#}")), Vec::new()))
+        }
+        found => found.map(|found| (None, found)),
+    }
 }
 
 /// Takes away all that lies where the panel of v3 and this host talk of its addons, while the panel is one from
@@ -56,9 +99,12 @@ struct Here;
 
 impl Server for Here {
     fn switch_on(&mut self, config: &mut Config, needed: bool, say: &mut dyn FnMut(&str)) -> Result<Option<String>> {
-        // The processes of the admin's know the port of the API from before, and are told there what became of it.
-        let known = addon::load_state().ok().and_then(|state| state.panel_api.rsplit_once(':')?.1.parse().ok());
-        enable::keep_on(config, known, needed, say)
+        ports::recall(Path::new(DIR), config)?;
+        enable::keep_on(config, known_port(), needed, say)
+    }
+
+    fn switch_off(&mut self, config: &mut Config, say: &mut dyn FnMut(&str)) -> Result<()> {
+        enable::disable(config, say)
     }
 
     fn features(&mut self, config: &Config, say: &mut dyn FnMut(&str)) -> Result<Vec<String>> {
@@ -82,11 +128,18 @@ mod tests {
     struct Fake {
         features: Result<Vec<&'static str>, &'static str>,
         needed: Option<bool>,
+        /// The egress proxy does not start, though all else is made.
+        no_proxy: bool,
+        switched_off: bool,
     }
 
     impl Fake {
+        fn of(features: Result<Vec<&'static str>, &'static str>) -> Self {
+            Self { features, needed: None, no_proxy: false, switched_off: false }
+        }
+
         fn has(features: &[&'static str]) -> Self {
-            Self { features: Ok(features.to_vec()), needed: None }
+            Self::of(Ok(features.to_vec()))
         }
     }
 
@@ -99,7 +152,14 @@ mod tests {
                 Ok(_) => Ok(None),
             }
         }
+        fn switch_off(&mut self, _: &mut Config, _: &mut dyn FnMut(&str)) -> Result<()> {
+            self.switched_off = true;
+            Ok(())
+        }
         fn features(&mut self, _: &Config, _: &mut dyn FnMut(&str)) -> Result<Vec<String>> {
+            if self.no_proxy {
+                bail!("the proxy does not start");
+            }
             Ok(self.features.clone().unwrap().into_iter().map(str::to_owned).collect())
         }
     }
@@ -149,17 +209,21 @@ mod tests {
     #[test]
     fn a_server_without_addons_v3_moves_only_where_it_has_no_use_for_them() {
         let root = server("needed", &plan());
-        for mut fake in [Fake { features: Err("no nf_tables"), needed: None }, Fake::has(&["bridge-subnet", "uid"])] {
-            assert!(run(&root, &mut fake).is_err());
+        let no_proxy = || Fake { no_proxy: true, ..Fake::has(&["addons-v3"]) };
+        for mut fake in [Fake::of(Err("no nf_tables")), Fake::has(&["bridge-subnet", "uid"]), no_proxy()] {
+            assert!(run(&root, &mut fake).is_err() && !fake.switched_off, "whoever goes back takes away what was made");
             assert_eq!(given(&root), None, "the panel would carry it out");
         }
         // Those that stop need nothing of v3.
         let none = Plan { adopt: Vec::new(), ..plan() };
         assert!(none.install.is_empty() && !none.stop.is_empty());
         plan::write(&root, &none, &BYTES).unwrap();
-        let mut fake = Fake { features: Err("no nf_tables"), needed: None };
-        assert_eq!(run(&root, &mut fake).unwrap().as_deref(), Some("no nf_tables"));
-        assert_eq!((fake.needed, given(&root)), (Some(false), Some(Plan { phase: None, host_features: Vec::new(), ..none })));
+        for (mut fake, why, off) in [(Fake::of(Err("no nf_tables")), "no nf_tables", false), (no_proxy(), "the proxy does not start", true)]
+        {
+            assert_eq!(run(&root, &mut fake).unwrap().as_deref(), Some(why));
+            assert_eq!((fake.needed, fake.switched_off), (Some(false), off), "{why}");
+            assert_eq!(given(&root), Some(Plan { phase: None, host_features: Vec::new(), ..none.clone() }), "{why}");
+        }
 
         fs::remove_file(root.join(plan::ROOT_DIR).join("plan.json")).unwrap();
         assert!(run(&root, &mut Fake::has(&["addons-v3"])).unwrap_err().to_string().contains("no plan"));

@@ -36,7 +36,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
-use crate::addon::v3::{enable, enabled};
+use crate::addon::v3::{enable, enabled, state};
 use crate::config::{Config, Kind};
 use crate::lock::{self, Wait};
 use crate::ops::Install;
@@ -314,6 +314,8 @@ fn update_to(a: &UpdateArgs, say: &mut dyn FnMut(&str), progress: &mut dyn FnMut
             say(&told);
         }
         images::ready(&install, &target.version, crossing, say, progress)?;
+    } else if release::is_v3(&target.version) && has_addons(&install.config) {
+        enable::check(&install.config).context("nothing was changed, as the addons of this server would not run after it")?;
     }
     target.moves_from = crossing.as_ref().map(|crossing| crossing.survey.schema);
     carry_out(install, target, &current, daily, at, say, progress)
@@ -329,7 +331,7 @@ fn carry_out(
     say: &mut dyn FnMut(&str),
     progress: &mut dyn FnMut(f64),
 ) -> Result<()> {
-    let Some(plan) = preflight(&install, daily, at, say, progress)? else { return Ok(()) };
+    let Some(plan) = preflight(&install, target.moves_from.is_some(), daily, at, say, progress)? else { return Ok(()) };
     let was_postgres = plan.was_postgres;
     let outcome = {
         // From here until the new version is up or the old one is back, a signal stops at
@@ -514,9 +516,10 @@ fn pull_release(target: &Target, progress: &mut dyn FnMut(f64)) -> Result<()> {
 
 /// Everything that can be refused before anything stops: the room for the move from SQLite
 /// (the daily check leaves it for a later night, the admin is told why), the PostgreSQL
-/// image and a backup. none when the daily check waits for a later night.
+/// image and a backup. none when the daily check waits for a later night. crosses: the panel moves to v3.
 fn preflight(
     install: &Install,
+    crosses: bool,
     daily: bool,
     at: &mut Attempt,
     say: &mut dyn FnMut(&str),
@@ -542,7 +545,11 @@ fn preflight(
     }
 
     // A backup that cannot be made stops the update before changing its image or data.
-    let kind = if moving { backup::PRE_POSTGRES } else { backup::PRE_UPDATE };
+    let kind = match (moving, crosses) {
+        (true, _) => backup::PRE_POSTGRES,
+        (_, true) => backup::PRE_V3,
+        _ => backup::PRE_UPDATE,
+    };
     let gate = backup::backup_as(kind, say).context("the backup before the update failed; nothing was changed")?;
     Ok(Some(Plan { was_postgres, kind, gate }))
 }
@@ -587,7 +594,7 @@ fn apply(install: &mut Install, target: &Target, plan: Plan, at: &mut Attempt, s
         }
     }
     if target.moves_from.is_some()
-        && let Err(e) = before::forget(root)
+        && let Err(e) = before::no_way_back(root)
     {
         // The next update looks at the schema as well.
         say(&format!("What the server was before is kept still: {e:#}"));
@@ -651,12 +658,18 @@ fn prepare_server(install: &mut Install, target: &Target, say: &mut dyn FnMut(&s
 /// Puts what addons v3 run on back where something of it is gone, or switches them on where the server
 /// could not have them before. Those the admin has switched off stay off.
 fn keep_addons(config: &mut Config, say: &mut dyn FnMut(&str)) -> Result<()> {
+    let needed = has_addons(config);
     if (enabled(config) || !enable::ever_on(config))
-        && let Some(why) = enable::keep_on(config, None, false, say)?
+        && let Some(why) = enable::keep_on(config, None, needed, say)?
     {
         say(&format!("Addons do not run on this server: {why}"));
     }
     Ok(())
+}
+
+/// Whether this server has an addon of v3. A state that does not read may have some.
+fn has_addons(config: &Config) -> bool {
+    enabled(config) && state::has_installs(Path::new(DIR)).unwrap_or(true)
 }
 
 /// A migration that did not say it is done.
@@ -671,7 +684,11 @@ struct Unanswered {
 /// asked for the one it has.
 fn migrate(from: Option<u64>) -> std::result::Result<Option<(u64, u64)>, Unanswered> {
     docker::database(&["migrate"]).map(|out| schema_change(&String::from_utf8_lossy(&out.stdout))).map_err(|error| {
-        let now = from.and_then(|_| facts::read().ok()).map(|facts| facts.schema);
+        // Where to go from here is told by the answers, which a second Ctrl+C is not to take away.
+        let _back = signals::steadfast();
+        // Until it has ended the migration may commit, and no panel starts beside it.
+        let ended = docker::end_database();
+        let now = from.filter(|_| ended.is_ok()).and_then(|_| facts::read().ok()).map(|facts| facts.schema);
         Unanswered { error, moved: from.zip(now).filter(|(from, now)| from != now) }
     })
 }
