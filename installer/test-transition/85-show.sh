@@ -90,7 +90,11 @@ item = {"level": "warn", "label": "Addons v3", "detail": sys.argv[2], "fix": "mi
 assert item in report["items"], report["items"]
 REPORT
 
-say 'a server that does not wait'
-old_server yookassa
+say 'a server that has moved'
+publish "$NEW"
+publish_catalog getmikan/yookassa=3.0.0
+mikan update --stop-addons || die 'the update failed'
 looks status
+said "mikan $NEW, panel"
 unsaid 'waits for the move'
+unsaid 'yookassa'
