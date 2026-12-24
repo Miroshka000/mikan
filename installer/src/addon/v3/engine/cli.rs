@@ -1,5 +1,7 @@
 //! Docker through its command, as an admin would run it by hand.
 
+use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -125,6 +127,16 @@ impl Docker {
         bail!("docker manifest inspect: {}", said.lines().find(|line| !line.trim().is_empty()).unwrap_or("it failed"))
     }
 
+    /// The directories a pull writes to, Docker's own first.
+    fn dirs(&self) -> Result<&[PathBuf]> {
+        if self.disks.get().is_none() {
+            let info = self.ask(&["info", "--format", DISKS])?;
+            // Another thread may have asked at the same time, and been told the same.
+            let _ = self.disks.set(image_dirs(&String::from_utf8_lossy(&info)));
+        }
+        Ok(self.disks.get().map_or(&[], Vec::as_slice))
+    }
+
     /// Has Docker take what a stopped pull wrote off the disks, which had before bytes free; the bytes
     /// that are still there in the end.
     fn give_back(&self, before: &[u64]) -> Result<u64> {
@@ -199,12 +211,14 @@ impl Engine for Docker {
     }
 
     fn disks_free(&self) -> Result<Vec<u64>> {
-        if self.disks.get().is_none() {
-            let info = self.ask(&["info", "--format", DISKS])?;
-            // Another thread may have asked at the same time, and been told the same.
-            let _ = self.disks.set(image_dirs(&String::from_utf8_lossy(&info)));
-        }
-        free_of_each(self.disks.get().into_iter().flatten().map(|dir| (self.free)(dir)))
+        free_of_each(self.dirs()?.iter().map(|dir| (self.free)(dir)))
+    }
+
+    fn pulls_onto(&self, path: &Path) -> Result<bool> {
+        let device = |dir: &Path| fs::metadata(dir).map(|found| found.dev());
+        let own = device(path).with_context(|| format!("the disk of {}", path.display()))?;
+        // A containerd that keeps its files elsewhere has nothing at its usual place (free_of_each).
+        Ok(self.dirs()?.iter().any(|dir| device(dir).is_ok_and(|device| device == own)))
     }
 
     fn pull(&self, image: &RunRef, go_on: &mut dyn FnMut() -> bool) -> Result<()> {
@@ -316,7 +330,6 @@ fn run_while(cmd: Command, limit: Duration, tick: Duration, go_on: &mut dyn FnMu
 #[cfg(test)]
 mod tests {
     use std::ffi::OsStr;
-    use std::fs;
 
     use super::*;
     use crate::addon::v3::image::run_ref;
@@ -555,6 +568,10 @@ esac"#
         let (dir, docker) = engine("two-disks", "echo /var/lib/docker; echo '[[\"driver-type\",\"io.containerd.snapshotter.v1\"]]'");
         let docker = Docker { free: |dir| Some(if dir == Path::new(CONTAINERD_ROOT) { 3 } else { 7 }), ..docker };
         assert_eq!((docker.disks_free().unwrap(), docker.disk_free().unwrap()), (vec![7, 3], 3));
+        fs::remove_dir_all(&dir).unwrap();
+        let (dir, docker) = engine("one-disk", r#"echo "$dir"; echo '[]'"#);
+        assert!(docker.pulls_onto(&dir).unwrap());
+        assert!(!docker.pulls_onto(Path::new("/proc")).unwrap(), "another disk than Docker's");
         fs::remove_dir_all(&dir).unwrap();
     }
 
