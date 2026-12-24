@@ -18,7 +18,7 @@ const (
 
 // welcomeScreen is what an account without a subscription sees: what it may take and buy.
 func (b *Bot) welcomeScreen(ctx context.Context, t *Turn) Screen {
-	rows := b.trialRow(ctx, t)
+	rows := t.trialRow(b.offered(ctx, t, offerTrial))
 	if b.offered(ctx, t, offerFree) != nil {
 		rows = append(rows, t.freeRow())
 	}
@@ -36,9 +36,8 @@ func (b *Bot) welcomeScreen(ctx context.Context, t *Turn) Screen {
 	return s
 }
 
-// trialRow is the button of the trial, nothing when the account may not have it.
-func (b *Bot) trialRow(ctx context.Context, t *Turn) [][]tgapi.Button {
-	trial := b.offered(ctx, t, offerTrial)
+// trialRow is the button of the trial, nothing without one.
+func (t *Turn) trialRow(trial *api.Offer) [][]tgapi.Button {
 	if trial == nil {
 		return nil
 	}

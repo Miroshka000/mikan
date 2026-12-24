@@ -52,7 +52,7 @@ type sale struct {
 }
 
 // Offers are what the account tgID may buy or take now, of kinds (billing.Kind*); without any the
-// renewals and the new subscriptions. With userID they are the offers for that subscription alone,
+// renewals and the new subscriptions, and the trial for an account the admin tests it with. With userID they are the offers for that subscription alone,
 // ErrNotFound when it is not the account's. The number of queries goes by the subscriptions, of which
 // an account has up to model.MaxLinks, and never by the tariffs.
 func (s *Service) Offers(ctx context.Context, tgID, userID int64, kinds []string) ([]Offer, error) {
@@ -73,10 +73,14 @@ func (s *Service) Offers(ctx context.Context, tgID, userID int64, kinds []string
 	return c.offers(ctx, kinds)
 }
 
-// offers are the offers of kinds, the renewals and the new subscriptions without any.
+// offers are the offers of kinds, those Offers names without any. An account that tests the trial takes
+// it beside the subscriptions it has, and a menu must not ask for the trial of every subscriber apart.
 func (c sale) offers(ctx context.Context, kinds []string) ([]Offer, error) {
 	if len(kinds) == 0 {
 		kinds = []string{billing.KindRenew, billing.KindNew}
+		if c.s.d.Billing.Config(ctx).IsTrialTester(c.tgID) {
+			kinds = append(kinds, model.KindTrial)
+		}
 	}
 	out := []Offer{}
 	if renew, fresh := slices.Contains(kinds, billing.KindRenew), slices.Contains(kinds, billing.KindNew); renew || fresh {

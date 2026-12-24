@@ -14,7 +14,7 @@ func trialAt(prices ...api.OfferPrice) []api.Offer {
 // An account the admin tests the trial with has its button beside the subscriptions it has.
 func TestMenuHasTheTrialOfATester(t *testing.T) {
 	s := newStage(t)
-	s.panel.set(func() { s.panel.offers[offerTrial] = trialAt() })
+	s.panel.set(func() { s.panel.account.Offers = append(s.panel.account.Offers, trialAt()...) })
 	s.menu()
 	from := s.tg.Count()
 	s.say("hello")

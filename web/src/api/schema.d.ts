@@ -17629,7 +17629,7 @@ export interface operations {
             query?: {
                 /** @description Только офферы этой подписки аккаунта */
                 user?: number;
-                /** @description Что ещё можно купить или взять; без него — продление и новые подписки */
+                /** @description Что ещё можно купить или взять; без него — продление и новые подписки, а тестовому аккаунту админа и пробный период */
                 kind?: "package" | "device" | "trial" | "free";
             };
             header?: never;
