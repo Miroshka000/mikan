@@ -63,7 +63,7 @@ func (s *Service) botMoved(ctx context.Context, w written) {
 // undo takes w back in q, false when the installation has moved on since: the slot is another
 // approval's or was suspended, or the build made its handshake.
 func (s *Service) undo(ctx context.Context, q *db.Queries, w written, by int64) (bool, error) {
-	if w.bot != nil {
+	if w.bot != nil || w.lost != nil {
 		if err := q.LockAddonInstalling(ctx); err != nil {
 			return false, fmt.Errorf("v3install: the lock of the installations: %w", err)
 		}
@@ -92,6 +92,9 @@ func (s *Service) undo(ctx context.Context, q *db.Queries, w written, by int64) 
 	}
 	if err == nil && w.bot != nil {
 		err = s.d.Bot.Undo(ctx, q, s.d.Grants, w.iid, w.bot, by)
+	}
+	if err == nil && w.lost != nil {
+		_, err = s.d.Grants.ReturnHolder(ctx, q, w.lost, by)
 	}
 	if err != nil {
 		return false, fmt.Errorf("v3install: undo the approval of %q: %w", w.iid, err)

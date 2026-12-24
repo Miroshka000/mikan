@@ -16,7 +16,8 @@
 //
 // An official addon that the panel moves from v2, or installs by itself, has no window: Adopt writes it in a
 // transaction of the caller's, by the rights he worked out. One that does not get all it needs has no
-// grant, and the first approval of a window over it is of the build in force.
+// grant, and the first approval of a window over it is of the build in force. AutoInstall is Adopt with all that
+// is around it, for the official bot the server does not have.
 //
 // # Whose place a new one takes
 //

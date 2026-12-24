@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 
@@ -145,7 +144,7 @@ func (h *Host) stamp() int64 {
 // Apply implements v3auth.Host: the host is told of the build once want.json says what the grants do.
 // It outlives ctx, the admin's request, as the approval committed.
 func (h *Host) Apply(ctx context.Context, a v3auth.HostApply) error {
-	if !slices.Contains(h.reader.HostFeatures(), featureV3) {
+	if !h.reader.RunsV3() {
 		return fmt.Errorf("v3host: run %s: %w", a.IID, v3auth.ErrHostOutdated)
 	}
 	return h.tell(ctx, a.IID)
