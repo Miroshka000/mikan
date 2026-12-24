@@ -75,6 +75,11 @@ pub fn tell(root: &Path, say: &mut dyn FnMut(&str)) -> Result<()> {
     write(root, &net, &seen)
 }
 
+/// What the server of config can do of addons v3, by a look at it and with nothing written.
+pub fn seen(config: &Config, say: &mut dyn FnMut(&str)) -> Result<Vec<String>> {
+    Ok(look(&Net::from_config(config)?, say).names())
+}
+
 /// Why a server has no addons v3 though its release has them; None where the admin has switched them
 /// off, and for a release from before them, whose server is not even asked.
 fn why_off(config: &Config, check: &mut dyn FnMut() -> Result<Option<Lack>>) -> Result<Option<V3OffCode>> {
