@@ -127,6 +127,9 @@ func (r *Reader) fillTable() {
 // until it has reported.
 func (r *Reader) HostFeatures() []string { return slices.Clone(r.said.Load().state.features) }
 
+// RunsV3: the host runs addons v3. False until it has told of itself.
+func (r *Reader) RunsV3() bool { return slices.Contains(r.said.Load().state.features, featureV3) }
+
 // Off is what the server lacks for addons v3 by the file as it is now, "" when the host names nothing.
 // It is for a panel without them, which never looks at the rest (Refresh): so nothing is let in by it.
 func (r *Reader) Off() V3OffCode {
