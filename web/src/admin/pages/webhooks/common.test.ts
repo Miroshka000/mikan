@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { t } from "../../../i18n";
-import { eventLabel, failureText, groupedTypes, shortAddress, stateOf, type Delivery, type Webhook } from "./common";
+import { disabledText, eventLabel, failureText, groupedTypes, shortAddress, stateOf, type Delivery, type Webhook } from "./common";
 
 // The fields the helpers read; the rest of a view does not matter to them.
 const webhook = (p: Partial<Webhook>) => ({ enabled: true, ...p }) as Webhook;
@@ -54,6 +54,16 @@ describe("stateOf", () => {
     expect(stateOf(webhook({ last: delivery("retrying") }))).toBe("failing");
     expect(stateOf(webhook({ last: delivery("failed") }))).toBe("failed");
     expect(stateOf(webhook({ last: delivery("delivered") }))).toBe("ok");
+  });
+});
+
+describe("disabledText", () => {
+  it("says which stopped addon the address led to, or that it was one of them", () => {
+    expect(disabledText(webhook({ enabled: false, disabled_reason: "addon_stopped", disabled_iid: "acme" }))).toBe(t("webhooks.stoppedAddon", { id: "acme" }));
+    expect(disabledText(webhook({ enabled: false, disabled_reason: "addon_stopped" }))).toBe(t("webhooks.stoppedAddons"));
+  });
+  it("says nothing of an address the admin switched off", () => {
+    expect(disabledText(webhook({ enabled: false }))).toBeNull();
   });
 });
 

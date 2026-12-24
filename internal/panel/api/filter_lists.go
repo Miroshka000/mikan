@@ -13,13 +13,14 @@ import (
 	"mikan/internal/panel/filters"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/webhooks"
 )
 
 // The ingress lists (internal/panel/filters/lists.go): plain-text lists of the networks
 // scanners come from, which the panel downloads and the nodes refuse with the ingress filter's
 // deny list. Every operation is the session's: an address has the panel download from where it
 // says, and a list decides who cannot connect to the nodes. The journal names a list's host
-// alone (webhookHost): an address may carry a token.
+// alone (webhooks.Host): an address may carry a token.
 
 // IngressListView is a list with how its downloads go.
 type IngressListView struct {
@@ -139,7 +140,7 @@ func (h *handlers) createIngressList(ctx context.Context, in *createIngressListI
 		return nil, ingressListErr(err)
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "filters.list.create", "ingress_list", strconv.FormatInt(row.ID, 10),
-		map[string]any{"name": row.Name, "host": webhookHost(row.Url), "enabled": row.Enabled})
+		map[string]any{"name": row.Name, "host": webhooks.Host(row.Url), "enabled": row.Enabled})
 	return &ingressListOutput{Body: ingressListView(row)}, nil
 }
 
@@ -149,7 +150,7 @@ func (h *handlers) updateIngressList(ctx context.Context, in *patchIngressListIn
 	if err != nil {
 		return nil, ingressListErr(err)
 	}
-	details := map[string]any{"host": webhookHost(row.Url), "enabled": row.Enabled}
+	details := map[string]any{"host": webhooks.Host(row.Url), "enabled": row.Enabled}
 	if b.Name != nil {
 		details["name"] = row.Name
 	}
@@ -174,6 +175,6 @@ func (h *handlers) refreshIngressList(ctx context.Context, in *ingressListIDInpu
 		return nil, ingressListErr(err)
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "filters.list.refresh", "ingress_list", strconv.FormatInt(row.ID, 10),
-		map[string]any{"host": webhookHost(row.Url), "networks": row.NetworkCount, "error": row.LastError, "status": row.ResponseCode})
+		map[string]any{"host": webhooks.Host(row.Url), "networks": row.NetworkCount, "error": row.LastError, "status": row.ResponseCode})
 	return &ingressListOutput{Body: ingressListView(row)}, nil
 }

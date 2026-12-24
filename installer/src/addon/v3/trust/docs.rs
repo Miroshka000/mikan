@@ -193,7 +193,7 @@ impl RootForm {
 }
 
 /// The file of the doc of an addon, or of a publisher, next to the root.
-fn file_of(kind: &TrustDocument, r#ref: &str) -> String {
+pub fn file_of(kind: &TrustDocument, r#ref: &str) -> String {
     let (ns, name) = r#ref.split_once('/').unwrap_or((r#ref, ""));
     kind.file.replace("<ns>", ns).replace("<name>", name)
 }
@@ -253,6 +253,8 @@ pub struct Root {
 #[derive(Debug)]
 pub struct Entry {
     pub r#ref: String,
+    /// The id it is installed under, of the catalog alone.
+    pub iid: Option<String>,
     pub doc_sha256: String,
     /// The registry built it from its source.
     verified: bool,
@@ -293,7 +295,7 @@ impl Root {
 
 impl From<EntryForm> for Entry {
     fn from(form: EntryForm) -> Self {
-        Self { r#ref: form.r#ref, doc_sha256: form.doc_sha256, verified: form.tier.as_deref() == Some(VERIFIED) }
+        Self { r#ref: form.r#ref, iid: form.iid, doc_sha256: form.doc_sha256, verified: form.tier.as_deref() == Some(VERIFIED) }
     }
 }
 
@@ -488,6 +490,8 @@ pub struct Document {
     /// The sha256 of the publisher's doc; None for a key that never changed.
     pub publisher_sha256: Option<String>,
     pub versions: Vec<Listed>,
+    /// The repository it is built from, of the registry alone.
+    pub repo: Option<String>,
     /// The oldest version that may run.
     pub min_safe: Option<String>,
     /// The versions it revokes, with the reasons.
@@ -523,6 +527,7 @@ impl Document {
             whole: form.publisher.doc_sha256.is_none(),
             publisher_sha256: form.publisher.doc_sha256,
             versions: form.versions.into_iter().map(Listed::from).collect(),
+            repo: form.repo,
             min_safe: form.min_safe_version,
             revoked: reasons(form.revoked.into_iter().map(|revoked| (revoked.version, revoked.reason))),
             rotations: Vec::new(),

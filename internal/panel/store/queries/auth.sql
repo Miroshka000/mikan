@@ -77,6 +77,12 @@ INSERT INTO audit_log (ts, admin_id, action, target_type, target_id, ip, details
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id;
 
+-- name: InsertAuditOfTargets :exec
+-- A line for each of target_ids, of one action on them all; the nth has details[n].
+INSERT INTO audit_log (ts, admin_id, action, target_type, target_id, ip, details, addon_iid)
+SELECT sqlc.arg(ts), sqlc.narg(admin_id), sqlc.arg(action), sqlc.narg(target_type), t.id, sqlc.narg(ip), t.details, sqlc.narg(addon_iid)
+FROM (SELECT unnest(sqlc.arg(target_ids)::TEXT[]) AS id, unnest(sqlc.arg(details)::TEXT[]) AS details) AS t;
+
 -- name: ListAudit :many
 SELECT * FROM audit_log WHERE id < sqlc.arg(before_id) ORDER BY id DESC LIMIT CAST(sqlc.arg(lim) AS BIGINT);
 

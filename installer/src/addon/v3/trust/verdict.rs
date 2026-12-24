@@ -15,7 +15,7 @@ use crate::clock::Utc;
 pub const PUBLISHER_REVOKED: &str = "publisher_revoked";
 pub const PUBLISHER_MISMATCH: &str = "publisher_mismatch";
 pub const ADDON_REVOKED: &str = "addon_revoked";
-const VERSION_UNSAFE: &str = "version_unsafe";
+pub const VERSION_UNSAFE: &str = "version_unsafe";
 const CATALOG_STALE: &str = "catalog_stale";
 
 /// A root with what goes along with it: the freshness of the catalog, and the docs of its addons at
@@ -162,7 +162,7 @@ pub fn check_pin(registry: &Index, others: &[Index], signer: &Key, doc: &Documen
 
 /// The order of two versions by the precedence of SemVer 2.0 (§11). Both have the form of the schemas.
 /// Numbers are compared as text, however long; zeros in front of one count for nothing.
-fn compare_versions(a: &str, b: &str) -> Ordering {
+pub fn compare_versions(a: &str, b: &str) -> Ordering {
     let ((core_a, pre_a), (core_b, pre_b)) = (split_version(a), split_version(b));
     compare_lists(core_a, core_b).then_with(|| match (pre_a, pre_b) {
         (None, None) => Ordering::Equal,
@@ -170,6 +170,10 @@ fn compare_versions(a: &str, b: &str) -> Ordering {
         (Some(_), None) => Ordering::Less,
         (Some(a), Some(b)) => compare_lists(a, b),
     })
+}
+
+pub fn is_prerelease(version: &str) -> bool {
+    split_version(version).1.is_some()
 }
 
 /// The numbers of a version and its pre-release. The build after + has no say in the order.

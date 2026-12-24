@@ -17,7 +17,7 @@ import { t } from "../../i18n";
 import { ago } from "../../lib/format";
 import { useRecordDrawer } from "../../lib/opening";
 import { ClosedForSupport } from "../support-closed";
-import { docsPage, failureText, shortAddress, stateOf, STATE_TONE, webhookKeys, type Webhook } from "./webhooks/common";
+import { disabledText, docsPage, failureText, shortAddress, stateOf, STATE_TONE, webhookKeys, type Webhook } from "./webhooks/common";
 import { SecretDrawer, WebhookDrawer, type MadeSecret } from "./webhooks/form";
 import { LogDrawer } from "./webhooks/log";
 
@@ -125,6 +125,7 @@ function AddressRow({ w, onEdit, onLog }: { w: Webhook; onEdit: () => void; onLo
   });
   const state = stateOf(w);
   const last = w.last;
+  const disabled = disabledText(w);
   const meta = [
     w.events.length === 0 ? t("webhooks.allEvents") : t("webhooks.someEvents", { n: w.events.length }),
     w.waiting > 0 ? t("webhooks.waiting", { n: w.waiting }) : null,
@@ -140,6 +141,7 @@ function AddressRow({ w, onEdit, onLog }: { w: Webhook; onEdit: () => void; onLo
         </div>
         <div className="mono mt-1 truncate text-xs text-[var(--ink-600)]">{shortAddress(w.url)}</div>
         <p className="mt-1 text-xs text-[var(--ink-500)]">{meta.join(" · ")}</p>
+        {disabled ? <p className="mt-1 text-xs text-[var(--ink-600)]">{disabled}</p> : null}
         {last && (state === "failing" || state === "failed") ? (
           <p className="mt-1 text-xs text-[var(--berry-600)]">{t("webhooks.lastTry", { n: last.attempts, reason: failureText(last.error, last.response_code) })}</p>
         ) : null}
