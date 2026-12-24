@@ -18,9 +18,9 @@ const (
 	// CodeInternal: the database, or this code. The next try may go through.
 	CodeInternal = "internal"
 	// CodeSecretsUnavailable: the panel has no master key to seal the provider's keys with.
-	CodeSecretsUnavailable = "secrets_unavailable" //nolint:gosec // G101 takes the code for a credential.
+	CodeSecretsUnavailable = "secrets_unavailable"
 	// CodeSecretNotDeclared: *SecretNotDeclaredError.
-	CodeSecretNotDeclared = "secret_not_declared"
+	CodeSecretNotDeclared = "secret_not_declared" //nolint:gosec // G101 takes the code for a credential.
 	// CodeNotCovered: a payment adapter asks for what nobody approved.
 	CodeNotCovered = "not_covered"
 	// CodeNotOfficial: the plan brings an addon mikan does not build.

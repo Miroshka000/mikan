@@ -73,7 +73,7 @@ func outcome(err error) string {
 // grant looks at what the admin gave, and calls what he did not give and what no panel has yet. It writes
 // the credential into its journal, as an author who prints all he has does.
 func grant(c *addon.Ctx) error {
-	bootstrap, err := os.ReadFile(os.Getenv("MIKAN_BOOTSTRAP_FILE"))
+	bootstrap, err := os.ReadFile(os.Getenv("MIKAN_BOOTSTRAP_FILE")) //nolint:gosec // G703: the host names the file
 	if err != nil {
 		return err
 	}

@@ -27,8 +27,9 @@ prepare() {
   if [ -z "$tree" ]; then
     tree=$stand/tree
     mkdir -p "$tree"
-    # Not through a pipe: a tag that is not here would leave tar with nothing to complain of.
-    git -C "$here" archive -o "$stand/tree.tar" "v$OLD:installer"
+    # Not through a pipe: a tag that is not here would leave tar with nothing to complain of. And from the
+    # root: below it git looks for the directory it is in within the tree, and the archive is empty.
+    git -C "$here/.." archive -o "$stand/tree.tar" "v$OLD:installer"
     mkdir -p "$tree/installer"
     tar -C "$tree/installer" -xf "$stand/tree.tar"
   fi
