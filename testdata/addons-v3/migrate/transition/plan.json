@@ -1,0 +1,68 @@
+{
+  "format": 1,
+  "id": "64879f7d6b960a01909762d911a32d45",
+  "at": 1799924400123,
+  "release": "3.0.0-rc.1",
+  "from_release": "0.5.3.1",
+  "basis": "update",
+  "ack": "terminal",
+  "holder": "keep",
+  "host_features": ["addons-v3", "bridge-subnet", "nft", "stop", "uid", "egress"],
+  "docs": {"index": "1bc04b5291c26a46d918139138b992d2de976d6851d0893b0476b85bfbdfc6e6", "index_sig": "77af6fe21e340622029b538a7d638bbddd91892d31287ce70da927568eac52f5", "timestamp": "323748f86a762247e6631bc01c26fb22c63fd0176a2e1db7b0d5b78de228cd86", "timestamp_sig": "73135b328501dfcd7eb565ad4e62c8c2d5e1a8f84d91f99fbcf5713495363d82"},
+  "adopt": [
+    {
+      "iid": "cryptobot",
+      "ref": "getmikan/cryptobot",
+      "version": "2.0.0",
+      "digest": "sha256:b1597cd0f0d8dfb4384d4ef8639ed305bfa79f1d631052ef3cf3959f0c538ffd",
+      "manifest_sha256": "c9972f09ca516114cf2906c532fd1e087421c185f53bad6bbe6a47a7b6b89641",
+      "doc_sha256": "d83cf6d15cfd3b716cfb732523e3c7132bbcd62c3f4d0f84e8ff002e0a91d61a",
+      "publisher_doc_sha256": "d3e9371b5a5409d0bac20285c05b65c5eeeb62e236aae0616c7a120742ba3135",
+      "from": {"protocol": 1, "source": "", "image": "ghcr.io/getmikan/adapter-cryptobot", "version": "1.2.1", "digest": "sha256:69eb6baa6fbb4637fec79476fc493e86708dab59dc31163bc191e73309c7f459"}
+    },
+    {
+      "iid": "telegram",
+      "ref": "getmikan/telegram",
+      "version": "3.0.0",
+      "digest": "sha256:47494037b509f888ad64a41c1efb459544dc25c0558bbf155b72d85d1f21d9fe",
+      "manifest_sha256": "478d7a3e3d4d0c75b93054b1a7915bbb4470bfb6cd8336a83f8b5fda60f1ddbd",
+      "doc_sha256": "167160d9758ed2717517d54a8fadb4012e4ddabe8f54fd10b45f16ff394126ad",
+      "publisher_doc_sha256": "d3e9371b5a5409d0bac20285c05b65c5eeeb62e236aae0616c7a120742ba3135",
+      "from": {"protocol": 2, "source": "", "image": "ghcr.io/getmikan/tool-telegram", "version": "2.6.0", "digest": "sha256:1e24ee76453e4bb09d3f293390eb1b3c94f6c0a9cdc083de3337a957e6f80bcf"}
+    },
+    {
+      "iid": "yookassa",
+      "ref": "getmikan/yookassa",
+      "version": "2.0.0",
+      "digest": "sha256:5bdaaa49fca5cd56f24460f53baa266954483966479a8940a3ac19b10e29904b",
+      "manifest_sha256": "403c0f1f7bbedba89c569babcf43f6265adef44eb0a6c2e8921e532c7b6363e8",
+      "doc_sha256": "141ce629eca6563d8be2f9eb0217339411fd58e147d5978a6770e52f50e18b1c",
+      "publisher_doc_sha256": "d3e9371b5a5409d0bac20285c05b65c5eeeb62e236aae0616c7a120742ba3135",
+      "from": {"protocol": 1, "source": "", "image": "ghcr.io/getmikan/adapter-yookassa", "version": "1.4.0", "digest": "sha256:9c73c3f0755f776d0ae7a03e8dc473e00b511b3a1938f8a0b286fe4cbdcb6f62"}
+    }
+  ],
+  "install": [],
+  "stop": [
+    {
+      "iid": "crm",
+      "protocol": 2,
+      "source": "external",
+      "kind": "generic",
+      "version": "",
+      "image": "",
+      "digest": "",
+      "listen": "127.0.0.1:8099"
+    },
+    {
+      "iid": "shop-bot",
+      "protocol": 2,
+      "source": "custom",
+      "kind": "bot",
+      "version": "",
+      "image": "ghcr.io/acme/shop-bot",
+      "digest": "sha256:23fe7cca3e94114955ade0a62125e9a7639c7ebc56eb26d0113901aa01332384",
+      "listen": "127.0.0.1:41931"
+    }
+  ],
+  "old_bridge": {"subnet": "172.18.0.0/16"}
+}

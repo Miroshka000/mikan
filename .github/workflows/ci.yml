@@ -181,8 +181,10 @@ jobs:
           cache-dependency-path: sdk/python/requirements.txt
       - name: The SDKs' versions are release versions of testdata/versions.json
         run: node --test sdk/spec.test.mjs
-      - run: sh sdk/build.sh typescript
-      - run: sh sdk/build.sh python
+      # Under the number of a beta, as release.yml builds them: a number npm or PyPI does not take
+      # fails here too.
+      - run: sh sdk/build.sh typescript 3.0.0-rc.0
+      - run: sh sdk/build.sh python 3.0.0-rc.0
 
   installer:
     runs-on: ubuntu-24.04

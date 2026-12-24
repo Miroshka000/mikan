@@ -86,7 +86,7 @@ pub mod stop;
 pub mod stops;
 mod subnet;
 pub mod support;
-mod trust;
+pub mod trust;
 pub mod want;
 pub mod watch;
 

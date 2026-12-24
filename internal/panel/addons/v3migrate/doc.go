@@ -8,6 +8,15 @@
 // a version of v3 over it in a window of consent like any new addon's. Explain gives that window the
 // rights of v2 beside what stands in their place.
 //
+// # What the panel and the host tell each other
+//
+// The host decides who goes over and who stops before the update has changed anything, and the admin
+// confirms it. The panel learns of it by a file, plan.json (Plan, ReadPlan), beside which lie the signed
+// documents that prove each official addon (ReadDocument). It tells that it is done, or that it needs a plan,
+// by another, status.json (WriteStatus): only then does the host take the old containers away. The forms are
+// of this one move, so they are not in the contract of the addons (spec/addons). installer/src/transition is
+// the host's side, and the examples and cases of testdata/addons-v3/migrate/transition hold the two together.
+//
 // # With what rights
 //
 // The move only narrows. The grant of v3 is, scope by scope,

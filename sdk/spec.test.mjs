@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { release } from "./version.mjs";
+import { npmVersion, pypiVersion, release } from "./version.mjs";
 
 const table = JSON.parse(readFileSync(new URL("../testdata/versions.json", import.meta.url), "utf8"));
 // A number past 2^64-1 has the shape of a version and names no release: a pattern sees shapes.
@@ -26,12 +26,43 @@ test("a version the table refuses is no SDK's version", () => {
 });
 
 test("a release, an older one with three numbers and a beta are", () => {
-  for (const v of ["0.5.2.0", "0.4.5", "0.5.2.1-rc.2", "0.0.0"]) {
+  for (const v of ["3.0.0", "3.0.0-rc.1", "0.5.2.0", "0.4.5", "0.5.2.1-rc.2", "0.0.0"]) {
     assert.ok(release.test(v), v);
   }
   // The betas are -rc.N alone: npm and PyPI get the number of the rc.
   for (const v of table.valid.filter((v) => v.includes("-") && !/-rc\.\d+$/.test(v))) {
     assert.ok(!release.test(v), v);
+  }
+});
+
+test("a release has one number on npm and one on PyPI", () => {
+  for (const [version, npm, pypi] of [
+    ["3.0.0-rc.1", "3.0.0-rc.1", "3.0.0rc1"],
+    ["3.0.0", "3.0.0", "3.0.0"],
+    ["3.10.2", "3.10.2", "3.10.2"],
+    ["0.5.3.1", "0.5.301", "0.5.3.1"],
+    ["0.5.4.0", "0.5.400", "0.5.4.0"],
+    ["0.5.2.1-rc.2", "0.5.201-rc.2", "0.5.2.1rc2"],
+    ["0.0.0", "0.0.0", "0.0.0"],
+  ]) {
+    assert.equal(npmVersion(version), npm);
+    assert.equal(pypiVersion(version), pypi);
+  }
+  for (const version of ["3.0.0.1", "3.0.0.0-rc.1", "0.4.5", "0.0.0-rc.1", "0.5.2.100"]) {
+    assert.throws(() => npmVersion(version), Error, version);
+  }
+});
+
+// build.sh takes the number as the script prints it, and stops where there is none.
+test("number.mjs prints the number or fails", () => {
+  const number = (...args) =>
+    spawnSync(process.execPath, [fileURLToPath(new URL("number.mjs", import.meta.url)), ...args], { encoding: "utf8" });
+  assert.equal(number("npm", "0.5.2.1-rc.2").stdout, "0.5.201-rc.2\n");
+  assert.equal(number("pypi", "3.0.0-rc.0").stdout, "3.0.0rc0\n");
+  for (const args of [["npm", "3.0.0.1"], ["crates", "3.0.0"], ["npm"]]) {
+    const refused = number(...args);
+    assert.notEqual(refused.status, 0, args.join(" "));
+    assert.equal(refused.stdout, "");
   }
 });
 

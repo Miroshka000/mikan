@@ -57,14 +57,18 @@ fn dump_postgres(panel: &Dir) -> Result<()> {
 const TOP: [&str; 4] = [config::FILE, config::SECRETS, config::LEGACY, "compose.yaml"];
 
 /// What of addons v3 is of the moment, below the panel's directory of addons: the emergency stops
-/// that are asked for, the marks and the health this host tells the panel of, and the handshakes of
-/// the epochs of before. No archive has them, and none that has brings them back.
-const ADDONS_MOMENT: [&str; 5] = [
+/// that are asked for, the marks and the health this host tells the panel of, the handshakes of
+/// the epochs of before, and the plan and the mark of a move from before v3 (transition), which hold for
+/// the database they were made of alone. No archive has them, and none that has brings them back.
+const ADDONS_MOMENT: [&str; 8] = [
     "data/panel/addons/stop",
     "data/panel/addons/stop.tmp",
     "data/panel/addons/v3/stops.json",
     "data/panel/addons/v3/health.json",
     "data/panel/addons/v3/handshakes",
+    "data/panel/addons/v3/plan.json",
+    "data/panel/addons/v3/plan",
+    "data/panel/addons/v3/status.json",
 ];
 
 fn exists(root: &Path, rel: &str) -> bool {
