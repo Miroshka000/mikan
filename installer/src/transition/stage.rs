@@ -133,8 +133,8 @@ pub fn refuse_addons(root: &Path) -> Result<()> {
 }
 
 /// Whether state.json of the server at root has to stay as the command from before v3 has left it: before
-/// the move, and in it for as long as an addon of protocol 1 or 2 is not stopped. This command reads such
-/// an entry as none that runs, and would write the state without it.
+/// the move, and in it for as long as an addon of protocol 1 or 2 is not stopped. What this command does
+/// not take for sound it leaves out of a state it writes, and the panel would lose an addon that runs.
 pub fn keeps_state(root: &Path) -> Result<bool> {
     keeps_state_by(crate::version(), root)
 }
