@@ -6656,6 +6656,7 @@
       "give": "Give this addon the data of {iid} ({size})",
       "sends": "The addon can send them to: {hosts}",
       "sendsNowhere": "The addon itself does not connect to the internet.",
+      "sendsAnywhere": "It is a process on the server: the panel does not limit where it sends the data.",
       "lost": {
         "v2": "It takes the place of the earlier one, whose permissions and settings are erased.",
         "v3": "It takes the place of the earlier one, whose secrets, contacts and permissions are erased; enter the secrets again."
@@ -6944,7 +6945,7 @@
   },
   "addonsMoved": {
     "title": "The move of addons to v3",
-    "notice": "The addons have moved to v3. Read what came of it: something may wait for your decision.",
+    "notice": "The move of addons to v3 is over. Read what came of it: something may wait for your decision.",
     "noticeOpen": "Open the summary",
     "state": {
       "waiting_host": "The earlier addons wait to move to v3: the server has not sent a plan yet. If this lasts longer than a few minutes, run mikan update on the server.",

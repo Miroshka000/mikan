@@ -77,6 +77,7 @@ function ConsentDrawer({ target, open, onClose, onClosed, onApproved, onAnew }: 
     onClose();
   });
   const { w } = consent;
+  const isOtherKey = !!target.iid && OTHER_KEY.includes(consent.failed?.code ?? "");
   // An approval on its way is not taken back by shutting the window: its answer has to be seen.
   const close = () => {
     if (!approval.sending) onClose();
@@ -107,10 +108,10 @@ function ConsentDrawer({ target, open, onClose, onClosed, onApproved, onAnew }: 
         </form>
       ) : consent.failed ? (
         <>
-          <ErrorState text={consent.failed.text ?? t("errors.server")} onRetry={consent.retry} />
+          <ErrorState text={consent.failed.text ?? t("errors.server")} onRetry={isOtherKey ? undefined : consent.retry} />
           <div className="text-center">
             <RefusalHelp refusal={consent.failed} target={target} />
-            {OTHER_KEY.includes(consent.failed.code) && target.iid && !readOnly ? <Button onClick={onAnew}>{t("addonConsent.anew")}</Button> : null}
+            {isOtherKey && !readOnly ? <Button onClick={onAnew}>{t("addonConsent.anew")}</Button> : null}
           </div>
         </>
       ) : (

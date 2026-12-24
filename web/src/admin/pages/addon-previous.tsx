@@ -91,13 +91,19 @@ export function PreviousChoice({ id, w, said, disabled, onChange }: ChoiceProps)
   );
 }
 
+/** Where the data can go from the new build. A process of the admin's own is not behind the proxy: the hosts it names hold it to nothing. */
+function sendsText({ runtime, egress }: ConsentWindow): string {
+  if (runtime.type === "external") return t("addonConsent.previous.sendsAnywhere");
+  return egress.length > 0 ? t("addonConsent.previous.sends", { hosts: egress.join(", ") }) : t("addonConsent.previous.sendsNowhere");
+}
+
 /** The data beside where the new build can send them: the two together are what the admin decides on. */
 function GiveText({ p, w }: { p: Previous | undefined; w: ConsentWindow }): ReactNode {
   if (!p) return null;
   return (
     <>
       {t("addonConsent.previous.give", { iid: p.iid, size: bytes(p.kv_bytes) })}
-      <span className="block text-xs text-[var(--ink-500)]">{w.egress.length > 0 ? t("addonConsent.previous.sends", { hosts: w.egress.join(", ") }) : t("addonConsent.previous.sendsNowhere")}</span>
+      <span className="block text-xs text-[var(--ink-500)]">{sendsText(w)}</span>
       <span className="block text-xs text-[var(--ink-500)]">{t(`addonConsent.previous.lost.${p.protocol === PROTOCOL_V3 ? "v3" : "v2"}`)}</span>
     </>
   );

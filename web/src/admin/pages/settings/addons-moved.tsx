@@ -173,7 +173,8 @@ function Webhooks({ m, name }: { m: AddonMigration; name: NameOf }) {
       <ul className="row-list">
         {m.webhooks.map((w) => (
           <li key={w.id} className="py-2 break-words">
-            <span className="font-medium">{w.name || w.host}</span> <span className="mono text-xs">{w.host}</span>
+            {w.name ? <span className="font-medium">{w.name} </span> : null}
+            <span className="mono text-xs">{w.host}</span>
             {w.iid ? <span className="text-[var(--ink-500)]"> · {name(w.iid)}</span> : null}
             {w.unresolved ? <p className="mt-1 text-[var(--honey-600)]">{t("addonsMoved.webhooks.unresolved")}</p> : null}
           </li>
