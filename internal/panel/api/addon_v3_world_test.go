@@ -30,6 +30,7 @@ import (
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3consent"
+	"mikan/internal/panel/addons/v3migrate"
 	"mikan/internal/panel/addons/v3pay"
 	"mikan/internal/panel/addons/v3pay/v3paytest"
 	"mikan/internal/panel/addons/v3secrets"
@@ -187,6 +188,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.payInbox = v3paytest.NewInbox()
 	w.methods = v3pay.New(v3pay.Deps{Store: v3store.NewPayments(st.Q, w.host), Tx: st.Tx, Secrets: w.secrets, Inbox: w.payInbox, Log: log, Now: w.now})
 	w.billing = billing.New(billing.Deps{Store: st, Settings: set, Users: w.users, Log: log, Now: w.now, MaxLinks: model.MaxLinks})
+	index, installer := w.shelf.index(st.Q), w.installer()
 	handler, panel, err := New(Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
 		Telegram: botpanel.New(botpanel.Deps{Backend: &botpanel.Local{Store: st, Settings: set, SubBase: subBase, MiniApp: func() bool { return !w.noPage.Load() }, Now: w.now},
@@ -206,7 +208,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 			Links: tglink.New(tglink.Deps{Store: st, Settings: set, Users: w.users, Now: w.now})}),
 		BotHolder:  w.holder,
 		AddonChats: w.chatsOf(chats.Deps{Store: st, Settings: set, Grants: w.grants, Log: log, Now: w.now}),
-		AddonIndex: w.shelf.index(st.Q), AddonInstaller: w.installer(),
+		AddonIndex: index, AddonInstaller: installer, AddonSuccessors: v3migrate.NewSuccessors(st.Q, index, w.shelf.identities),
 	})
 	if err != nil {
 		w.t.Fatal(err)

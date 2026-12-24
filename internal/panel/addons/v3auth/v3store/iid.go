@@ -63,7 +63,7 @@ var ErrIIDTaken = errors.New("v3store: the iid is taken")
 // it, and the transaction of the second fails on it and runs again (store.Tx). clock is read under the
 // lock of the pair's row (RemovedKeep).
 func PickIID(ctx context.Context, q *db.Queries, req IIDRequest, clock func() time.Time) (IIDPick, error) {
-	back, err := pairRow(ctx, q, req, clock)
+	back, err := TakePair(ctx, q, req, clock)
 	if err != nil || back.IID != "" {
 		return back, err
 	}
@@ -90,12 +90,12 @@ func PickIID(ctx context.Context, q *db.Queries, req IIDRequest, clock func() ti
 	return IIDPick{}, ErrIIDTaken
 }
 
-// pairRow is the pair's removed row taken back, a zero pick when the pair has none to take
+// TakePair is the pair's removed row taken back, a zero pick when the pair has none to take
 // back. Its 30 days go by the clock read under the lock of the row: the sweep passes over a row
 // a transaction holds, but may have deleted part of its KV before. A removed row past them goes
 // with what is left of its KV (RemovedKeep), and the pair installs anew. The row of an official
 // addon under another key is the pair's too, and leaves here under the key of req.
-func pairRow(ctx context.Context, q *db.Queries, req IIDRequest, clock func() time.Time) (IIDPick, error) {
+func TakePair(ctx context.Context, q *db.Queries, req IIDRequest, clock func() time.Time) (IIDPick, error) {
 	row, err := q.LockAddonInstallOfPair(ctx, db.LockAddonInstallOfPairParams{
 		Ref: req.Ref, PublisherFp: req.PublisherFP, Official: v3auth.OfficialRef(req.Ref, req.SourceKind)})
 	if errors.Is(err, sql.ErrNoRows) {

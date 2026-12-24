@@ -211,6 +211,12 @@
       - install-addon-version
   reason: platform
 
+# Аддоны v3: версия v3 у аддона, который остановило обновление панели (§16.7, §16.8)
+- match:
+    ops:
+      - get-addon-successor
+  reason: platform
+
 # Аддоны v3: свой аддон админа по загруженному манифесту (§2.5, §4.8)
 - match:
     ops:

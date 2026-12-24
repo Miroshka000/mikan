@@ -85,6 +85,7 @@ func (h *handlers) registerAddonInstalls() {
 	huma.Register(h.api, get, h.getAddonInstall)
 	h.registerAddonGrantEdit()
 	h.registerAddonActions()
+	h.registerAddonSuccessor()
 }
 
 func (h *handlers) listAddonInstalls(ctx context.Context, _ *struct{}) (*addonInstallsOutput, error) {

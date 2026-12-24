@@ -49,6 +49,7 @@ func (s *Service) Adopt(ctx context.Context, q *db.Queries, a Adoption) (waits b
 		return false, err
 	}
 	l.input.HostFeatures = a.HostFeatures
+	l.input.Previous = nil // nobody is asked whose data it may have besides its own
 	record, waits, err := adopted(l.input, a)
 	if err != nil {
 		return false, err

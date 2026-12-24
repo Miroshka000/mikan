@@ -20,3 +20,7 @@ operations:
     path: /api/v1/marketplace/{ns}/{name}/install
     never: platform
     note: права аддону даёт только собственная сессия админа, по окну согласия
+  - op: get-addon-successor
+    method: GET
+    path: /api/v1/addon-installs/{iid}/successor
+    never: platform

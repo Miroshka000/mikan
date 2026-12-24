@@ -15,6 +15,7 @@ import (
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3index"
 	"mikan/internal/panel/addons/v3install"
+	"mikan/internal/panel/addons/v3migrate"
 	"mikan/internal/panel/addons/v3trust"
 	"mikan/internal/panel/addons/v3trust/v3trusttest"
 	"mikan/internal/panel/store/db"
@@ -38,7 +39,12 @@ type addonShelf struct {
 	features, hostIDs []string
 	// registries are where the registries of images lead, a public address without one.
 	registries map[string]netip.Addr
+	// identities learns of the repositories of the registry of v2, whose index the shelf has too.
+	identities *v3migrate.Identities
 }
+
+// shelfRegistryV2 signs the index of the registry of v2, which is at addons.CommunityURL.
+var shelfRegistryV2 = v3trusttest.Key("registry of v2")
 
 func newAddonShelf(now func() time.Time) *addonShelf {
 	return &addonShelf{Manager: addons.New("", "", "dev", slog.New(slog.DiscardHandler), now), now: now, files: map[string][]byte{},
@@ -63,10 +69,13 @@ func (s *addonShelf) put(at string, r v3trusttest.Release) {
 }
 
 // SourceGet implements v3index.Net.
-func (s *addonShelf) SourceGet(_ context.Context, url string, _ int64) ([]byte, int, error) {
+func (s *addonShelf) SourceGet(_ context.Context, url string, limit int64) ([]byte, int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if body, ok := s.files[url]; ok {
+		if int64(len(body)) > limit {
+			return nil, http.StatusOK, addons.ErrSourceTooLarge
+		}
 		return body, http.StatusOK, nil
 	}
 	return nil, http.StatusNotFound, nil
@@ -81,9 +90,13 @@ func (s *addonShelf) resolve(_ context.Context, host string) ([]netip.Addr, erro
 
 // installer is v3install as app wires it, over the host of w.outside.
 func (w *v3World) installer() *v3install.Service {
+	log := slog.New(slog.DiscardHandler)
+	w.shelf.identities = v3migrate.NewIdentities(v3migrate.IdentitiesDeps{Q: w.st.Q, Fetch: w.shelf.SourceGet, URL: addons.CommunityURL,
+		Key: v3trusttest.Public(shelfRegistryV2), Log: log, Now: w.now})
 	return v3install.New(v3install.Deps{Store: w.st, Grants: w.grants, Host: outsideHost{w.outside}, HostFeatures: func() []string { return w.shelf.features },
 		Build:   w.outside.builds.Build,
-		HostIDs: func() ([]string, error) { return w.shelf.hostIDs, nil }, Resolve: w.shelf.resolve, Bot: w.holder, Log: slog.New(slog.DiscardHandler), Now: w.now})
+		HostIDs: func() ([]string, error) { return w.shelf.hostIDs, nil }, Identify: w.shelf.identities.Fill, Explain: v3migrate.PreviousRights,
+		Resolve: w.shelf.resolve, Bot: w.holder, Log: log, Now: w.now})
 }
 
 // addShelfSource is the source of the fixtures as the admin added it.

@@ -30,6 +30,7 @@ import (
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3index"
 	"mikan/internal/panel/addons/v3install"
+	"mikan/internal/panel/addons/v3migrate"
 	"mikan/internal/panel/addons/v3pay"
 	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/audit"
@@ -237,6 +238,9 @@ type Deps struct {
 	// AddonInstaller installs, updates and rolls back the addons of v3 (spec §4.8, §11.5); nil where
 	// they are off (AddonsV3).
 	AddonInstaller *v3install.Service
+	// AddonSuccessors finds the versions of v3 of the addons of v1 and v2 that stopped (spec §16.8); nil
+	// where AddonInstaller is.
+	AddonSuccessors *v3migrate.Successors
 	// Pages are the addons' own pages in the admin panel; nil: none.
 	Pages *pages.Pages
 	// AddonPages are the pages of the addons of protocol v3 (spec §8.6); nil: none.

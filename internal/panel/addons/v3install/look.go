@@ -29,6 +29,8 @@ type look struct {
 	// installation takes the version by (v3auth.Approval.ChainFPs).
 	target *v3store.InstallCard
 	chain  []string
+	// previous are the installations whose data a new one may get.
+	previous []predecessor
 }
 
 // look judges the version of r and reads what its window is built from, through q: the same in the
@@ -51,6 +53,14 @@ func (s *Service) look(ctx context.Context, q *db.Queries, r Request) (look, err
 	}
 	if err := s.readPanel(ctx, q, &l.input); err != nil {
 		return look{}, err
+	}
+	if target == nil {
+		if l.previous, err = s.previous(ctx, q, r.Version); err != nil {
+			return look{}, err
+		}
+		for _, p := range l.previous {
+			l.input.Previous = append(l.input.Previous, p.Previous)
+		}
 	}
 	if target != nil && target.Current != nil {
 		l.input.Installed, err = s.installed(ctx, q, *target)

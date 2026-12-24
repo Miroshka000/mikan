@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"mikan/internal/pace"
+	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/bot/notice"
 	"mikan/internal/panel/addons/v3auth"
@@ -18,6 +19,7 @@ import (
 	"mikan/internal/panel/api"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/release"
 	"mikan/internal/tgapi"
 )
 
@@ -128,9 +130,12 @@ func (w *wiring) addonInstaller() {
 	if !w.o.AddonsV3 {
 		return
 	}
+	identities := v3migrate.NewIdentities(v3migrate.IdentitiesDeps{Q: w.st.Q, Fetch: p.Addons.SourceGet, URL: addons.CommunityURL,
+		Key: release.MustKey(release.CommunityKey), Log: w.o.Log, Now: w.o.Now})
+	w.deps.AddonSuccessors = v3migrate.NewSuccessors(w.st.Q, p.addonIndex, identities)
 	w.deps.AddonInstaller = v3install.New(v3install.Deps{Store: w.st, Grants: p.AddonGrants, Host: w.deps.AddonInstalls.Host,
 		HostFeatures: p.addonReader.HostFeatures, Build: p.addonReader.Build, HostIDs: p.oldAddonIDs, Settings: w.savedSettings, Seed: w.adapterSettings,
-		Moving: p.addonsMoving, Resolve: w.deps.Resolve, Bot: p.BotHolder, Log: w.o.Log, Now: w.o.Now})
+		Moving: p.addonsMoving, Identify: identities.Fill, Explain: v3migrate.PreviousRights, Resolve: w.deps.Resolve, Bot: p.BotHolder, Log: w.o.Log, Now: w.o.Now})
 }
 
 // adapterSettings moves what the admin had set for the payment adapter of v1 into the installation iid

@@ -28,6 +28,8 @@ type WindowInput struct {
 	Tariffs []ConsentOption
 	// Installed is the installation the version updates or rolls back, nil for a new one.
 	Installed *Installed
+	// Previous are the installations whose data a new one may get in their place.
+	Previous []Previous
 	// Choices are what the admin chose in the window; without any it is what he sees first.
 	Choices ConsentChoices
 }
@@ -82,6 +84,7 @@ type ConsentWindow struct {
 	KVLimitMiB    int64                 `json:"kv_limit_mib" doc:"Сколько МиБ аддон может хранить в панели; 0 — без предела"`
 	Diff          ConsentDiff           `json:"diff"`
 	Unfilled      *ConsentUnfilled      `json:"unfilled,omitempty" doc:"Что новая версия платёжного адаптера просит заполнить"`
+	Previous      []ConsentPrevious     `json:"previous" doc:"Чьи данные может получить новая установка: остановленные аддоны прежних протоколов, этот же аддон с другим ключом издателя и он же, удалённый недавно. Первым — с тем же именем"`
 
 	ConsentSHA256 string `json:"consent_sha256" doc:"Хэш показанного вместе с выбором: с ним идёт одобрение, другой — 409 permissions_changed"`
 

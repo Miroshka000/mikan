@@ -1,21 +1,18 @@
 package v3install
 
 import (
-	"context"
-	"database/sql"
-	"errors"
-	"fmt"
+	"slices"
 
-	"mikan/internal/panel/addons/v3auth/v3store"
-	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/addons/v3consent"
 )
 
-// KeptData is what the admin decides on the data a removed installation of the addon left for its 30
-// days (§9.4): the KV and the handles of the accounts. A signed addon proves by its key that they are
-// its own and gets them back without a word. An unsigned local/<name> proves nothing by its name, which
-// any manifest may carry, so there the admin says which it is.
+// KeptData is what the admin decides on the data of an installation of before (previous.go): the KV and the
+// handles of the accounts. The addon's own removed installation gives them back for 30 days without a word
+// when it is signed, as its key proves that they are its own (§9.4). An unsigned local/<name> proves nothing
+// by its name, which any manifest may carry, so there the admin says which it is, and so he does of an addon
+// of v1 or v2 whose place the version takes (§16.7).
 type KeptData struct {
-	// Transfer is the iid of the removed installation whose data the addon gets, "" for no word.
+	// Transfer is the iid of the installation whose data the addon gets, "" for no word.
 	Transfer string
 	// Discard deletes them before the new code runs.
 	Discard bool
@@ -31,7 +28,7 @@ func (k KeptData) outcome() string {
 
 // KeptDataError: the order does not say what becomes of the data kept, or speaks of data there are not.
 type KeptDataError struct {
-	// IID is the removed installation whose data wait for the decision, "" when there is none.
+	// IID is the installation whose data wait for the decision, "" when there is none.
 	IID string
 	// Asked is what the order said.
 	Asked KeptData
@@ -39,38 +36,36 @@ type KeptDataError struct {
 
 func (e *KeptDataError) Error() string {
 	if e.IID == "" {
-		return "v3install: no removed installation of the addon has kept its data"
+		return "v3install: there are no data to give the addon by that word"
 	}
-	return "v3install: what becomes of the data of the removed " + e.IID + " is not decided"
+	return "v3install: what becomes of the data of " + e.IID + " is not decided"
 }
 
-// check holds the decision to removed, the installation whose data are kept, "" for none.
-func (k KeptData) check(removed string, signed bool) error {
-	decided := k.Discard != (k.Transfer != "") && (k.Discard || k.Transfer == removed)
+// pick is the one of previous whose place the version takes by the decision k, nil for none: it installs
+// under an iid of its own then.
+func (k KeptData) pick(previous []predecessor) (*predecessor, error) {
+	refused := &KeptDataError{Asked: k}
+	own := slices.IndexFunc(previous, func(p predecessor) bool { return p.own })
+	if own >= 0 && previous[own].Decide {
+		refused.IID = previous[own].IID
+	}
 	switch {
-	case k == (KeptData{}) && (removed == "" || signed):
-		return nil
-	case removed != "" && decided:
-		return nil
-	}
-	return &KeptDataError{IID: removed, Asked: k}
-}
-
-// checkKept refuses an order that leaves the data of a removed installation undecided. target is the
-// installation the order updates, which goes on with its own.
-func (s *Service) checkKept(ctx context.Context, q *db.Queries, o Order, target *v3store.InstallCard) error {
-	signed := o.Version.PublisherFP != ""
-	if signed && o.Kept == (KeptData{}) {
-		return nil
-	}
-	removed := ""
-	if target == nil {
-		var err error
-		removed, err = q.RemovedAddonOfPair(ctx, db.RemovedAddonOfPairParams{Ref: o.Version.Ref, PublisherFp: o.Version.PublisherFP,
-			Since: s.d.Now().Add(-v3store.RemovedKeep).Unix()})
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("v3install: the data kept of %s: %w", o.Version.Ref, err)
+	case k == (KeptData{}):
+		if refused.IID != "" {
+			return nil, refused
 		}
+	case k.Discard && k.Transfer != "":
+		return nil, refused
+	case k.Transfer != "":
+		own = slices.IndexFunc(previous, func(p predecessor) bool { return p.IID == k.Transfer && p.Proof != v3consent.ProofNone })
+		if own < 0 {
+			return nil, refused
+		}
+	case own < 0:
+		return nil, refused
 	}
-	return o.Kept.check(removed, signed)
+	if own < 0 {
+		return nil, nil
+	}
+	return &previous[own], nil
 }

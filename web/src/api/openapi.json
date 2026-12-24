@@ -986,6 +986,10 @@
             "pattern": "^[0-9a-f]{64}$",
             "type": "string"
           },
+          "discard_data": {
+            "description": "Удалить прежние данные до первого запуска, если окно просит решения (previous.decide). Необратимо, даже если сервер затем не примет запрос",
+            "type": "boolean"
+          },
           "from": {
             "description": "Откуда взять версию. Нет — каталог, реестр, затем источники",
             "enum": [
@@ -1018,6 +1022,11 @@
           "totp": {
             "description": "Код из приложения вместе с паролем, если включена 2FA",
             "maxLength": 16,
+            "type": "string"
+          },
+          "transfer_data": {
+            "description": "id установки из previous окна, чьи данные передать аддону: он займёт её место с тем же id. Данные, которые остались от удалённой установки этого же аддона, тогда стираются",
+            "pattern": "^([a-z0-9-]{1,32})?$",
             "type": "string"
           },
           "version": {
@@ -3641,7 +3650,7 @@
             "type": "string"
           },
           "discard_data": {
-            "description": "Удалить данные удалённой установки до первого запуска. Необратимо, даже если сервер затем не примет запрос",
+            "description": "Удалить прежние данные до первого запуска, если окно просит решения (previous.decide). Необратимо, даже если сервер затем не примет запрос",
             "type": "boolean"
           },
           "iid": {
@@ -3674,7 +3683,7 @@
             "type": "string"
           },
           "transfer_data": {
-            "description": "id удалённой установки, данные которой передать аддону",
+            "description": "id установки из previous окна, чьи данные передать аддону: он займёт её место с тем же id. Данные, которые остались от удалённой установки этого же аддона, тогда стираются",
             "pattern": "^([a-z0-9-]{1,32})?$",
             "type": "string"
           }
@@ -5512,6 +5521,69 @@
         },
         "required": [
           "user"
+        ],
+        "type": "object"
+      },
+      "AddonSuccessorView": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "Откуда ставить версию",
+            "enum": [
+              "catalog",
+              "registry",
+              "source"
+            ],
+            "type": "string"
+          },
+          "proof": {
+            "description": "Чем доказано, что данные того же автора; none — к этой версии они не перейдут",
+            "enum": [
+              "publisher_key",
+              "registry",
+              "source_key",
+              "admin",
+              "none"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "Почему данные не перейдут",
+            "enum": [
+              "repo_unknown",
+              "owner_unknown",
+              "repo_other",
+              "owner_other",
+              "source_unsigned",
+              "source_key_other",
+              "origin_other",
+              "unproven"
+            ],
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "source_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "description": "available — версия v3 есть; none — пока нет; unknown — сейчас не узнать: каталог, реестр или источник не прочитан либо репозиторий аддона неизвестен; own — свой аддон, его версию собирает сам админ",
+            "enum": [
+              "available",
+              "none",
+              "unknown",
+              "own"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
         ],
         "type": "object"
       },
@@ -9333,6 +9405,88 @@
         ],
         "type": "object"
       },
+      "ConsentPrevious": {
+        "additionalProperties": false,
+        "properties": {
+          "decide": {
+            "description": "Без решения не установить: нужен transfer_data или discard_data",
+            "type": "boolean"
+          },
+          "grant_keys": {
+            "description": "Сколько хранится ключей выдач дней и трафика",
+            "format": "int64",
+            "type": "integer"
+          },
+          "iid": {
+            "description": "С ним идёт transfer_data",
+            "type": "string"
+          },
+          "kv_bytes": {
+            "description": "Сколько занимает хранилище (KV)",
+            "format": "int64",
+            "type": "integer"
+          },
+          "proof": {
+            "description": "Чем доказано, что данные того же автора: ключом издателя, номерами репозитория и владельца в реестре, ключом источника; admin — решает только админ; none — передать нельзя",
+            "enum": [
+              "publisher_key",
+              "registry",
+              "source_key",
+              "admin",
+              "none"
+            ],
+            "type": "string"
+          },
+          "protocol": {
+            "description": "1 и 2 — аддон остановлен, его протокол удалён; 3 — тот же аддон, чью версию подписал другой ключ издателя",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Почему передать нельзя",
+            "enum": [
+              "repo_unknown",
+              "owner_unknown",
+              "repo_other",
+              "owner_other",
+              "source_unsigned",
+              "source_key_other",
+              "origin_other",
+              "unproven"
+            ],
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "removed": {
+            "description": "Аддон удалён, данные ещё хранятся",
+            "type": "boolean"
+          },
+          "rights": {
+            "description": "Права, которые были у аддона v2. Только справка: права версии v3 — в scopes",
+            "items": {
+              "$ref": "#/components/schemas/ConsentRight"
+            },
+            "type": "array"
+          },
+          "version": {
+            "description": "Версия, от которой остались данные",
+            "type": "string"
+          }
+        },
+        "required": [
+          "iid",
+          "ref",
+          "protocol",
+          "kv_bytes",
+          "grant_keys",
+          "proof",
+          "decide",
+          "rights"
+        ],
+        "type": "object"
+      },
       "ConsentPublisher": {
         "additionalProperties": false,
         "properties": {
@@ -9382,6 +9536,35 @@
           "title",
           "chosen",
           "currencies"
+        ],
+        "type": "object"
+      },
+      "ConsentRight": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "description": "Что изменилось",
+            "type": "string"
+          },
+          "right": {
+            "description": "Имя права в v2",
+            "type": "string"
+          },
+          "scopes": {
+            "description": "Области v3 на его месте",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "was": {
+            "description": "Что оно давало",
+            "type": "string"
+          }
+        },
+        "required": [
+          "right",
+          "scopes"
         ],
         "type": "object"
       },
@@ -9740,6 +9923,13 @@
             },
             "type": "array"
           },
+          "previous": {
+            "description": "Чьи данные может получить новая установка: остановленные аддоны прежних протоколов, этот же аддон с другим ключом издателя и он же, удалённый недавно. Первым — с тем же именем",
+            "items": {
+              "$ref": "#/components/schemas/ConsentPrevious"
+            },
+            "type": "array"
+          },
           "publisher": {
             "$ref": "#/components/schemas/ConsentPublisher",
             "description": "Нет — свой аддон без подписи"
@@ -9819,6 +10009,7 @@
           "secrets",
           "kv_limit_mib",
           "diff",
+          "previous",
           "consent_sha256"
         ],
         "type": "object"
@@ -30052,7 +30243,7 @@
         "x-session-only": true
       },
       "post": {
-        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`: другой манифест — 409 `permissions_changed`. Всегда с `ack`, уровень `crit` — с паролем и кодом 2FA. Аддон без подписи не доказывает, что данные удалённой установки с тем же именем его: пока они хранятся, нужен `transfer_data` или `discard_data`, иначе 422 `addon_not_confirmed` у `body.transfer_data`, id установки — в `value`. Аддон с `bot:holder` при другом держателе — 409 `holder_taken`, с `take_holder` он забирает бота. Тот же образ с другим манифестом до доклада сервера — 409 `host_unknown` с `Retry-After`. Пока панель переносит аддоны прежних протоколов — 409 `migration_pending` с `Retry-After`. Отвечает карточкой установки.",
+        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`: другой манифест — 409 `permissions_changed`. Всегда с `ack`, уровень `crit` — с паролем и кодом 2FA. Аддон без подписи не доказывает, что данные остановленной или удалённой установки с тем же именем его: пока они хранятся, нужен `transfer_data` или `discard_data`, иначе 422 `addon_not_confirmed` у `body.transfer_data`, id установки — в `value`. Аддон с `bot:holder` при другом держателе — 409 `holder_taken`, с `take_holder` он забирает бота. Тот же образ с другим манифестом до доклада сервера — 409 `host_unknown` с `Retry-After`. Пока панель переносит аддоны прежних протоколов или чистит данные выбранного — 409 `migration_pending` с `Retry-After`. Отвечает карточкой установки.",
         "operationId": "install-local-addon",
         "requestBody": {
           "content": {
@@ -31401,6 +31592,51 @@
           }
         },
         "summary": "Остановить аддон",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/successor": {
+      "get": {
+        "description": "Только для аддонов прежних протоколов, которые остановило обновление панели; для любой другой установки — 404. Версия реестра ищется по номеру репозитория на GitHub, а не по его имени. Перейдут ли данные, окончательно решает установка.",
+        "operationId": "get-addon-successor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonSuccessorView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Есть ли версия v3 у остановленного аддона",
         "tags": [
           "addons-v3"
         ],
@@ -38039,7 +38275,7 @@
     },
     "/api/v1/marketplace/{ns}/{name}/install": {
       "post": {
-        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`. Обновление и откат начинают работать, когда новая сборка пройдёт рукопожатие, до этого работает прежняя. Код не от mikan — только с `ack`, иначе 422 `addon_not_confirmed`; уровень `crit` — с паролем и кодом 2FA. Держатель бота один: 409 `holder_taken`, а с `take_holder` бота получает этот аддон. Официальный платёжный адаптер получает настройки и ключи, оставшиеся от его версии на протоколе v1; без мастер-ключа панели — 503 `secrets_unavailable`. Пока панель переносит аддоны прежних протоколов — 409 `migration_pending` с `Retry-After`. Сервер не принял запрос — одобрение отменяется целиком. Отвечает карточкой установки.",
+        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`. Обновление и откат начинают работать, когда новая сборка пройдёт рукопожатие, до этого работает прежняя. Код не от mikan — только с `ack`, иначе 422 `addon_not_confirmed`; уровень `crit` — с паролем и кодом 2FA. Держатель бота один: 409 `holder_taken`, а с `take_holder` бота получает этот аддон. Официальный платёжный адаптер получает настройки и ключи, оставшиеся от его версии на протоколе v1; без мастер-ключа панели — 503 `secrets_unavailable`. `transfer_data` ставит версию на место остановленного аддона v1 или v2 либо того же аддона с другим ключом издателя: данные остаются, прежние права, сессии и секреты стираются. Установку, которую окно не даёт передать, — 422 у `body.transfer_data`. Пока панель переносит аддоны прежних протоколов или чистит данные выбранного — 409 `migration_pending` с `Retry-After`. Сервер не принял запрос — одобрение отменяется целиком; только аддон, занявший место прежнего издателя, остаётся ждать нового согласия (`pending_consent`). Отвечает карточкой установки.",
         "operationId": "install-addon-version",
         "parameters": [
           {

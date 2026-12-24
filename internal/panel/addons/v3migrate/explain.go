@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"mikan/internal/panel/addons/spec"
+	"mikan/internal/panel/addons/v3consent"
 )
 
 // Line is what becomes of a right of protocol 2, for the window where the admin installs a version of
@@ -86,6 +87,19 @@ func Explain(v2 []string) []Line {
 	_, unknown := openedBy(v2)
 	for _, name := range unknown {
 		out = append(out, Line{Right: name, Changes: noSuchRight})
+	}
+	return out
+}
+
+// PreviousRights are the lines of Explain as the window of consent has them.
+func PreviousRights(v2 []string) []v3consent.PreviousRight {
+	lines := Explain(v2)
+	out := make([]v3consent.PreviousRight, len(lines))
+	for i, l := range lines {
+		out[i] = v3consent.PreviousRight{Right: l.Right, Was: l.Was, Changes: l.Changes}
+		for _, p := range l.Scopes {
+			out[i].Scopes = append(out[i].Scopes, p.Scope)
+		}
 	}
 	return out
 }

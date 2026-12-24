@@ -75,6 +75,8 @@ type AddonApprovalBody struct {
 	Ack           bool                     `json:"ack,omitempty" doc:"Админ подтвердил, что код не проверен mikan (requires_ack)"`
 	Password      string                   `json:"password,omitempty" maxLength:"256" doc:"Пароль админа, если окно его просит (requires_reauth)"`
 	TOTP          string                   `json:"totp,omitempty" maxLength:"16" doc:"Код из приложения вместе с паролем, если включена 2FA"`
+	TransferData  string                   `json:"transfer_data,omitempty" pattern:"^([a-z0-9-]{1,32})?$" doc:"id установки из previous окна, чьи данные передать аддону: он займёт её место с тем же id. Данные, которые остались от удалённой установки этого же аддона, тогда стираются"`
+	DiscardData   bool                     `json:"discard_data,omitempty" doc:"Удалить прежние данные до первого запуска, если окно просит решения (previous.decide). Необратимо, даже если сервер затем не примет запрос"`
 	TakeHolder    bool                     `json:"take_holder,omitempty" doc:"Забрать бота у нынешнего держателя, если аддон просит bot:holder. Без этого при другом держателе — 409 holder_taken"`
 }
 
@@ -92,8 +94,9 @@ func (h *handlers) registerAddonMarketV3() {
 	approve.Description = "Одобряет ровно то, что показало окно с этим `consent_sha256`. Обновление и откат начинают работать, когда новая сборка пройдёт рукопожатие, до этого работает прежняя. " +
 		"Код не от mikan — только с `ack`, иначе 422 `addon_not_confirmed`; уровень `crit` — с паролем и кодом 2FA. Держатель бота один: 409 `holder_taken`, а с `take_holder` бота получает этот аддон. " +
 		"Официальный платёжный адаптер получает настройки и ключи, оставшиеся от его версии на протоколе v1; без мастер-ключа панели — 503 `secrets_unavailable`. " +
-		"Пока панель переносит аддоны прежних протоколов — 409 `migration_pending` с `Retry-After`. " +
-		"Сервер не принял запрос — одобрение отменяется целиком. Отвечает карточкой установки."
+		"`transfer_data` ставит версию на место остановленного аддона v1 или v2 либо того же аддона с другим ключом издателя: данные остаются, прежние права, сессии и секреты стираются. Установку, которую окно не даёт передать, — 422 у `body.transfer_data`. " +
+		"Пока панель переносит аддоны прежних протоколов или чистит данные выбранного — 409 `migration_pending` с `Retry-After`. " +
+		"Сервер не принял запрос — одобрение отменяется целиком; только аддон, занявший место прежнего издателя, остаётся ждать нового согласия (`pending_consent`). Отвечает карточкой установки."
 	huma.Register(h.api, approve, h.installAddonVersion)
 }
 
@@ -129,14 +132,14 @@ func (h *handlers) installAddonVersion(ctx context.Context, in *addonApproveInpu
 	if err != nil {
 		return nil, err
 	}
-	return h.approveAddon(ctx, r, in.Body.AddonApprovalBody, v3install.KeptData{})
+	return h.approveAddon(ctx, r, in.Body.AddonApprovalBody)
 }
 
-// approveAddon carries out the admin's approval of r, with his decision on the data the addon left
-// when it was removed, and answers with the installation.
-func (h *handlers) approveAddon(ctx context.Context, r v3install.Request, a AddonApprovalBody, kept v3install.KeptData) (*addonInstallOutput, error) {
+// approveAddon carries out the admin's approval of r and answers with the installation.
+func (h *handlers) approveAddon(ctx context.Context, r v3install.Request, a AddonApprovalBody) (*addonInstallOutput, error) {
 	r.Choices = a.Choices
-	done, err := h.d.AddonInstaller.Install(ctx, v3install.Order{Request: r, ConsentSHA256: a.ConsentSHA256, Ack: a.Ack, Kept: kept, TakeHolder: a.TakeHolder,
+	done, err := h.d.AddonInstaller.Install(ctx, v3install.Order{Request: r, ConsentSHA256: a.ConsentSHA256, Ack: a.Ack,
+		Kept: v3install.KeptData{Transfer: a.TransferData, Discard: a.DiscardData}, TakeHolder: a.TakeHolder,
 		Confirm: func(ctx context.Context, danger spec.Danger) error {
 			return h.confirmDanger(ctx, danger, a.Password, a.TOTP)
 		}})

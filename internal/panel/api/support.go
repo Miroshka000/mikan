@@ -83,7 +83,7 @@ var (
 		"get-bot-addon", "get-payment-settings",
 		"list-addon-grant-requests",
 		"get-addon-install-settings", "list-payment-methods",
-		"list-addon-installs", "get-addon-install",
+		"list-addon-installs", "get-addon-install", "get-addon-successor",
 		"list-addon-catalog", "get-addon-consent",
 		"count-addon-alerts", "list-addon-install-alerts",
 		"list-addon-install-chats", "get-bot-holder",

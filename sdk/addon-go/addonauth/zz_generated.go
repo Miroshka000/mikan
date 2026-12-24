@@ -1399,6 +1399,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/addon-storage",
 		never:  "platform",
 	},
+	"get-addon-successor": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}/successor",
+		never:  "platform",
+	},
 	"get-app-report": {
 		method: "GET",
 		path:   "/api/v1/app-reports/{id}",
@@ -3293,6 +3298,7 @@ var neverOperations = map[string]string{
 	"get-addon-page":                     "platform",
 	"get-addon-pages":                    "platform",
 	"get-addon-storage":                  "platform",
+	"get-addon-successor":                "platform",
 	"get-app-report-settings":            "server",
 	"get-bot-addon":                      "platform",
 	"get-bot-holder":                     "platform",

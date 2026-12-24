@@ -12,35 +12,16 @@ import (
 const discardAddonKept = `-- name: DiscardAddonKept :exec
 WITH kv AS (DELETE FROM addon_kv k WHERE k.addon_id = $1),
   annotations AS (DELETE FROM addon_annotations n WHERE n.iid = $1),
+  grants AS (DELETE FROM addon_grant_keys g WHERE g.addon_id = $1),
   refs AS (DELETE FROM addon_account_refs a WHERE a.iid = $1)
 UPDATE addon_installs i SET handle_key = NULL WHERE i.iid = $1
 `
 
-// Deletes what a removed installation left behind for its 30 days: the KV, its annotations of
-// subscriptions, the refs of the account handles and their key, so that the handles given out before
-// open nothing. The row stays, with the
+// Deletes what the admin does not give to the addon that installs in the place of one that was there
+// before: the KV, its annotations of subscriptions, the keys of what it gave, the refs of the account
+// handles and their key, so that the handles given out before open nothing. The row stays, with the
 // journal of what the addon sent out.
 func (q *Queries) DiscardAddonKept(ctx context.Context, iid string) error {
 	_, err := q.db.ExecContext(ctx, discardAddonKept, iid)
 	return err
-}
-
-const removedAddonOfPair = `-- name: RemovedAddonOfPair :one
-SELECT iid FROM addon_installs
-WHERE ref = $1 AND publisher_fp = $2 AND state = 'removed' AND removed_at > $3::BIGINT
-`
-
-type RemovedAddonOfPairParams struct {
-	Ref         string
-	PublisherFp string
-	Since       int64
-}
-
-// The removed installation of the pair that is kept since a time still: its data wait for the pair
-// to install again (§9.4).
-func (q *Queries) RemovedAddonOfPair(ctx context.Context, arg RemovedAddonOfPairParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, removedAddonOfPair, arg.Ref, arg.PublisherFp, arg.Since)
-	var iid string
-	err := row.Scan(&iid)
-	return iid, err
 }

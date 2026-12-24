@@ -37,6 +37,8 @@ type consentForm struct {
 	// Suspended are the suspensions of both its slots: a stop leaves the rev as it is, and an approval
 	// of a window seen before it would run the addon past the admin.
 	Suspended []suspension
+	// Previous are whose data the version may get. A form without any is that of before there was the field.
+	Previous []previousForm `json:",omitempty"`
 }
 
 // suspension is one of a slot of the grant.
@@ -60,7 +62,7 @@ func (in *Installed) suspensions() []suspension {
 func (o *offer) form(d *decision) consentForm {
 	v := o.in.Version
 	f := consentForm{Ref: v.Ref, Version: v.Version, Digest: v.Digest, ManifestSHA256: v.ManifestSHA256, Tier: o.tier, PublisherFP: v.PublisherFP,
-		Kind: v.Kind, SourceID: v.SourceID, Source: v.Source, Build: o.in.Build, Grant: d.grant, Opened: o.opened, Diff: d.changes}
+		Kind: v.Kind, SourceID: v.SourceID, Source: v.Source, Build: o.in.Build, Grant: d.grant, Opened: o.opened, Diff: d.changes, Previous: previousForms(o.in.Previous)}
 	if o.in.Installed != nil {
 		f.Rev, f.Suspended = o.in.Installed.Grant.Rev, o.in.Installed.suspensions()
 	}

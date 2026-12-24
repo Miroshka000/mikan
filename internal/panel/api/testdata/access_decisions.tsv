@@ -109,6 +109,7 @@ get-addon-install-settings	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-addon-page	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-addon-pages	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-addon-storage	session_only	session_only	ok	ok	ok	ok	ok	ok
+get-addon-successor	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-app-report	ok	ok	ok	ok	ok	ok	ok	ok
 get-app-report-settings	ok	ok	ok	ok	ok	ok	ok	ok
 get-balance	ok	ok	ok	ok	ok	ok	ok	ok
