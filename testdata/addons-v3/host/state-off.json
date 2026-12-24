@@ -1,0 +1,7 @@
+[
+  {"adapters": {}, "host_version": "3.0.0", "v3_off": {"code": "no_nft"}},
+  {"adapters": {}, "host_version": "3.0.0", "v3_off": {"code": "no_nf_tables"}},
+  {"adapters": {}, "host_version": "3.0.0", "v3_off": {"code": "no_bridge_family"}},
+  {"adapters": {}, "host_version": "3.0.0", "v3_off": {"code": "no_seccomp"}},
+  {"adapters": {}, "host_version": "3.0.0", "v3_off": {"code": "no_systemd"}}
+]

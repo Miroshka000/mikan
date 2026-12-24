@@ -99,6 +99,19 @@ const (
 	StoppedByHealth StoppedBy = "health"
 )
 
+// V3OffCode is what a server lacks for addons v3 (§16.5): the command nft, nf_tables in its
+// kernel, the family bridge of nf_tables, seccomp under its Docker, or systemd.
+type V3OffCode string
+
+// The values of V3OffCode.
+const (
+	V3OffCodeNoNFT          V3OffCode = "no_nft"
+	V3OffCodeNoNfTables     V3OffCode = "no_nf_tables"
+	V3OffCodeNoBridgeFamily V3OffCode = "no_bridge_family"
+	V3OffCodeNoSeccomp      V3OffCode = "no_seccomp"
+	V3OffCodeNoSystemd      V3OffCode = "no_systemd"
+)
+
 // The host's own codes of Last.Code; a refusal by the chain of trust has a code of errors.yaml.
 const (
 	CodeNoHandshake        = "no_handshake"
@@ -215,7 +228,7 @@ type WantDoc struct {
 }
 
 // StateV3: the keys addons v3 add to state.json. Without the v3 gate of the host none of them is
-// written.
+// written but v3_off, which is there only without it.
 type StateV3 struct {
 	// the installations of protocol 3 the host keeps, stopped ones too, each a StateInstall to be read
 	// on its own
@@ -232,6 +245,15 @@ type StateV3 struct {
 	// backup restored on another server has the entries without the images, each a LocalBuild to be
 	// read on its own
 	Builds map[string]json.RawMessage `json:"builds,omitempty"`
+	// why a release of addons v3 runs none on this server. Absent where they are on, where the admin
+	// switched them off, and before that release
+	V3Off *V3Off `json:"v3_off,omitempty"`
+}
+
+// V3Off: why addons v3 are off on a server whose release has them.
+type V3Off struct {
+	// what the server lacks
+	Code V3OffCode `json:"code"`
 }
 
 // LocalBuild: what an image mikan addon build made was made of (§2.8), for the admin to see before

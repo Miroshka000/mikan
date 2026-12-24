@@ -252,12 +252,10 @@ impl Site for Here {
         if !missing.is_empty() {
             bail!("this mikan does not run addons v3 yet, it has no command {}", missing.join(", "));
         }
-        host::need_systemd().context("addons v3 are watched over by units of systemd")?;
-        support::nftables(&mut Nft)?;
-        if !support::seccomp(&support::security_options()?)? {
-            bail!("Docker runs containers without seccomp here: nothing would limit what an addon asks of the kernel (mikan doctor)");
+        match support::check()? {
+            Some(lack) => bail!("{}", lack.why),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     fn check_net(&mut self, net: &Net, ufw: bool) -> Result<()> {

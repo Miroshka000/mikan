@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 
-use super::Firewall;
+use super::{Firewall, NftFault};
 
 /// A table: the rules of its chains in their order, the hook's line first, and the elements of
 /// its sets.
@@ -80,7 +80,7 @@ impl Kernel {
     fn take(&self, script: &str) -> Result<()> {
         let mut state = self.state();
         if state.refused.is_some_and(|text| script.contains(text)) {
-            bail!("nft: the kernel does not take it");
+            return Err(NftFault::Refused("the kernel does not take it".into()).into());
         }
         let mut tables = state.tables.clone();
         run(&mut tables, script)?;

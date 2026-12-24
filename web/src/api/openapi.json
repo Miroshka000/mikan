@@ -4,6 +4,13 @@
       "APIKeyView": {
         "additionalProperties": false,
         "properties": {
+          "allowed_cidrs": {
+            "description": "Сети, с которых действует ключ; пусто — отовсюду",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -44,7 +51,8 @@
           "name",
           "prefix",
           "scope",
-          "created_at"
+          "created_at",
+          "allowed_cidrs"
         ],
         "type": "object"
       },
@@ -1555,6 +1563,10 @@
             "description": "Часы сервера: если они сбиты, хороший каталог выглядит просроченным",
             "format": "date-time",
             "type": "string"
+          },
+          "off": {
+            "$ref": "#/components/schemas/AddonsOffView",
+            "description": "Аддоны v3 на этой панели выключены: places и addons пусты"
           },
           "places": {
             "description": "Каталог, реестр, затем источники",
@@ -5795,6 +5807,16 @@
         },
         "type": "object"
       },
+      "AddonsOffView": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "Чего серверу не хватает: no_nft — команды nft, no_nf_tables — nf_tables в ядре, no_bridge_family — семейства bridge в nf_tables, no_seccomp — seccomp у Docker, no_systemd — systemd. Новый хост может назвать и другое. Нет — их выключил админ, или эта версия mikan их ещё не включает",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "AddonsView": {
         "additionalProperties": false,
         "properties": {
@@ -9831,6 +9853,13 @@
       "CreateAPIKeyInputBody": {
         "additionalProperties": false,
         "properties": {
+          "allowed_cidrs": {
+            "description": "Сети и адреса (198.51.100.0/24, 203.0.113.5), с которых действует ключ, до 16; без них — отовсюду. С другого адреса — 403 key_address_denied",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "expire_days": {
             "description": "Срок в днях; 0 — пока не отзовут",
             "format": "int64",
@@ -9874,6 +9903,13 @@
       "CreateAPIKeyOutputBody": {
         "additionalProperties": false,
         "properties": {
+          "allowed_cidrs": {
+            "description": "Сети, с которых действует ключ; пусто — отовсюду",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -9919,7 +9955,8 @@
           "name",
           "prefix",
           "scope",
-          "created_at"
+          "created_at",
+          "allowed_cidrs"
         ],
         "type": "object"
       },
@@ -26887,6 +26924,34 @@
         ],
         "type": "object"
       },
+      "UpdateAPIKeyInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_cidrs": {
+            "description": "Сети и адреса, с которых действует ключ, до 16; список заменяет прежний, пустой — отовсюду",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "password": {
+            "description": "Пароль админа: одной украденной сессии мало, чтобы открыть ключ другим адресам",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "totp": {
+            "description": "Код из приложения, если включена 2FA",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "allowed_cidrs",
+          "password"
+        ],
+        "type": "object"
+      },
       "UpdateStatus": {
         "additionalProperties": false,
         "properties": {
@@ -29832,7 +29897,7 @@
     },
     "/api/v1/addon-catalog": {
       "get": {
-        "description": "Список из подписанных индексов и их свежесть. Просроченный индекс виден, но ставить из него нельзя. На панели без аддонов v3 — 409 `addons_v3_off`.",
+        "description": "Список из подписанных индексов и их свежесть. Просроченный индекс виден, но ставить из него нельзя. На панели без аддонов v3 список пуст, а `off` говорит почему.",
         "operationId": "list-addon-catalog",
         "parameters": [
           {
@@ -33173,6 +33238,58 @@
           }
         },
         "summary": "Отозвать ключ API",
+        "tags": [
+          "api-keys"
+        ],
+        "x-mikan-never": "admin_credentials"
+      },
+      "patch": {
+        "operationId": "update-api-key",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAPIKeyInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIKeyView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Сменить сети ключа API",
         "tags": [
           "api-keys"
         ],
