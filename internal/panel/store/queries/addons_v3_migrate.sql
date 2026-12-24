@@ -22,6 +22,19 @@ FROM traces t LEFT JOIN addon_migrations m ON m.iid = t.id
 WHERE m.iid IS NULL OR m.outcome IN ('pending', 'failed')
 GROUP BY t.id, m.iid ORDER BY t.id;
 
+-- name: ListAddonMoves :many
+-- Every run, the oldest first, with the addons whose rows it wrote last; one that has none of them is one
+-- row without an iid. unscanned: the KV of the addon was not searched for the panel's credentials.
+SELECT r.id AS run_id, r.started_at, (r.finished_at IS NOT NULL)::BOOLEAN AS finished, COALESCE(m.iid, '')::TEXT AS iid,
+  COALESCE(m.outcome, '')::TEXT AS outcome, COALESCE(m.code, '')::TEXT AS code,
+  (m.iid IS NOT NULL AND m.kv_scanned_at IS NULL)::BOOLEAN AS unscanned
+FROM addon_migration_runs r LEFT JOIN addon_migrations m ON m.run_id = r.id
+ORDER BY r.started_at, r.id, m.iid;
+
+-- name: CountUndecidedAddonKeys :one
+-- The live keys of the API the data of addons held, on which the admin has yet to decide.
+SELECT count(DISTINCT api_key_id) FROM addon_found_credentials WHERE decision = 'pending';
+
 -- name: AddAddonMoveRun :exec
 INSERT INTO addon_migration_runs (id, release, from_release, basis, ack, holder, started_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -54,7 +67,11 @@ UPDATE addon_migration_runs SET finished_at = sqlc.arg(at)::BIGINT WHERE finishe
 -- The addons of the run are over. Once: what the plan says of the bot is done with it.
 UPDATE addon_migration_runs SET adopted_at = sqlc.arg(at)::BIGINT WHERE id = $1 AND adopted_at IS NULL;
 
--- name: FinishAddonMoveRun :exec
+-- name: SetAddonMoveRunWebhooks :exec
+UPDATE addon_migration_runs SET webhooks = sqlc.arg(webhooks)::TEXT::JSONB WHERE id = $1;
+
+-- name: FinishAddonMoveRun :execrows
+-- A row once: the admin is told of the run with it.
 UPDATE addon_migration_runs SET finished_at = sqlc.arg(at)::BIGINT WHERE id = $1 AND finished_at IS NULL;
 
 -- name: LockAddonMove :one

@@ -47,7 +47,7 @@ func (w *wiring) addonHost(installs *v3store.Installs) {
 	p.AddonHost.OnMiss(p.addonReader.Refresh)
 	p.addonReader.Refresh()
 	p.addonV3Host = v3host.NewHost(v3host.HostOptions{Dir: dir, Grants: installs, Chains: p.addonIndex, Reader: p.addonReader,
-		Wake: w.deps.Host.WakeAddons, Log: w.o.Log, Now: w.o.Now})
+		Wake: w.deps.Host.WakeAddons, Held: true, Log: w.o.Log, Now: w.o.Now}) // addonMigration lets it write
 	p.addonV3Workers = append(p.addonV3Workers, p.readAddonHost, p.followAddonEpochs, p.addonV3Host.Run)
 }
 
@@ -129,7 +129,8 @@ func (w *wiring) addonInstaller() {
 		return
 	}
 	w.deps.AddonInstaller = v3install.New(v3install.Deps{Store: w.st, Grants: p.AddonGrants, Host: w.deps.AddonInstalls.Host,
-		HostFeatures: p.addonReader.HostFeatures, Build: p.addonReader.Build, HostIDs: p.oldAddonIDs, Settings: w.savedSettings, Seed: w.adapterSettings, Resolve: w.deps.Resolve, Bot: p.BotHolder, Log: w.o.Log, Now: w.o.Now})
+		HostFeatures: p.addonReader.HostFeatures, Build: p.addonReader.Build, HostIDs: p.oldAddonIDs, Settings: w.savedSettings, Seed: w.adapterSettings,
+		Moving: p.addonsMoving, Resolve: w.deps.Resolve, Bot: p.BotHolder, Log: w.o.Log, Now: w.o.Now})
 }
 
 // adapterSettings moves what the admin had set for the payment adapter of v1 into the installation iid

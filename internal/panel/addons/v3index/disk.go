@@ -191,18 +191,24 @@ func (x *Index) keepDocument(sha256 string, b []byte) {
 }
 
 // keep makes c what p goes by from now on, after a restart too: the next one is no older. When the
-// disk does not take the record, the panel remembers it until it stops.
-func (x *Index) keep(p *place, c *chain) {
+// disk does not take the record, the panel remembers it until it stops. false: a newer one was taken since
+// c was compared with what was seen (Take), and p goes on by that.
+func (x *Index) keep(p *place, c *chain) bool {
 	p.mu.Lock()
+	if p.seen.overtakes(c.kept) {
+		p.mu.Unlock()
+		return false
+	}
 	same := p.seen.same(c.kept)
 	p.seen = c.kept
 	p.mu.Unlock()
 	if same || p.record == "" {
-		return
+		return true
 	}
 	if err := x.disk.putRecord(p.record, c.kept); err != nil {
 		x.log.Warn("addons: what was seen of protocol 3 is not kept", "place", p.record, "err", err)
 	}
+	return true
 }
 
 // keepNewKey keeps that p, a source, signs with another key than the pinned one, "" for that it does not:

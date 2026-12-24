@@ -13,8 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
-
 	"mikan/internal/panel/secure"
 )
 
@@ -30,26 +28,17 @@ func example(t *testing.T, name string) []byte {
 	return b
 }
 
-// readStatus reads a mark as the host does.
-func readStatus(data []byte) (Status, error) {
-	var s Status
-	if err := addontrust.DecodeStrict(data, statusMaxBytes, &s); err != nil {
-		return Status{}, err
-	}
-	return s, s.check()
-}
-
 // Every field of the examples has its place in the types, and nothing else is written.
 func TestExamplesAreReadWhole(t *testing.T) {
 	plan, err := parsePlan(example(t, "plan.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	done, err := readStatus(example(t, "status.json"))
+	done, err := parseStatus(example(t, "status.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	need, err := readStatus(example(t, "need-plan.json"))
+	need, err := parseStatus(example(t, "need-plan.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +86,7 @@ func (c transitionCase) read(t *testing.T) error {
 	if c.File == "plan.json" {
 		_, err = parsePlan(c.document(t))
 	} else {
-		_, err = readStatus(c.document(t))
+		_, err = parseStatus(c.document(t))
 	}
 	return err
 }
@@ -147,7 +136,7 @@ func TestExamplesTellOneMove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, err := readStatus(example(t, "status.json"))
+	status, err := parseStatus(example(t, "status.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +257,7 @@ func TestReadPlanAndItsDocuments(t *testing.T) {
 
 func TestWriteStatus(t *testing.T) {
 	dir := t.TempDir()
-	want, err := readStatus(example(t, "status.json"))
+	want, err := parseStatus(example(t, "status.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +274,7 @@ func TestWriteStatus(t *testing.T) {
 		}
 		return data
 	}
-	if got, err := readStatus(written()); err != nil || !reflect.DeepEqual(got, want) {
+	if got, err := parseStatus(written()); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("reads as %+v, %v", got, err)
 	}
 	was := written()

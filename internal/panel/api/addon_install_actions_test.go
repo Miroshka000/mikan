@@ -422,6 +422,17 @@ func TestApprovalBeforeTheHostReports(t *testing.T) {
 	}
 }
 
+// While the addons of before v3 are being moved an approval is 409 migration_pending, to be tried again.
+func TestApprovalDuringTheMove(t *testing.T) {
+	err := (&handlers{}).approvalErr(v3auth.ErrMigrationPending)
+	var refused huma.StatusError
+	var headers huma.HeadersError
+	if !errors.As(err, &refused) || refused.GetStatus() != http.StatusConflict || refused.Error() != "migration_pending" || !errors.As(err, &headers) ||
+		headers.GetHeaders().Get("Retry-After") != "10" {
+		t.Fatalf("%v, want 409 migration_pending with Retry-After", err)
+	}
+}
+
 // The refusals of an approval the trust scanner's verdict holds back have the codes of an install
 // (Р34, §2.7).
 func TestApprovalRefusedByTheVerdict(t *testing.T) {

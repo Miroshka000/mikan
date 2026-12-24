@@ -20,6 +20,14 @@ import (
 	"mikan/internal/panel/store/storetest"
 )
 
+// Nothing is approved, nor looked at, while the addons of before v3 are being moved (§16.5).
+func TestNothingIsInstalledDuringTheMove(t *testing.T) {
+	s := New(Deps{Moving: func() bool { return true }})
+	if _, err := s.Install(t.Context(), Order{}); !errors.Is(err, v3auth.ErrMigrationPending) {
+		t.Errorf("got %v", err)
+	}
+}
+
 // The transaction writes no approval above the level the admin confirmed before it: his password is for
 // the level he saw (Р10). The rest of what it judges anew is held by the tests of the admin's API.
 func TestWriteRefusesAHigherLevelThanConfirmed(t *testing.T) {

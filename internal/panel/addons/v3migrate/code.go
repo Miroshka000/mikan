@@ -31,9 +31,23 @@ const (
 	CodeVersionSwapped = "version_swapped"
 	// CodePlanMismatch: the documents are of another build than the plan names.
 	CodePlanMismatch = "plan_mismatch"
-	// CodeDocumentInvalid: a document of the plan does not hold, by its signature, its hash or its form.
+	// CodeDocumentInvalid: the plan, or a document of it, does not hold by its signature, its hash or its form.
 	CodeDocumentInvalid = "document_invalid"
 )
+
+// CodeTexts say what each of these codes means, for the admin. The rest have theirs in spec.Errors.
+var CodeTexts = map[string]spec.Text{
+	CodeInternal: {Ru: "Внутренняя ошибка панели, подробности в её журнале", En: "An internal error of the panel, its log has the details"},
+	CodeSecretsUnavailable: {Ru: "У панели нет ключа, которым она шифрует секреты: файла secrets/addon_master_key на сервере",
+		En: "The panel has no key to encrypt secrets with: the file secrets/addon_master_key on the server"},
+	CodeSecretNotDeclared: {Ru: "Версия v3 не объявляет секретом ключ провайдера, который был в прежней", En: "The version of v3 does not declare the provider's key of the one before as a secret"},
+	CodeNotCovered:        {Ru: "Версия v3 просит больше, чем было у прежней", En: "The version of v3 asks for more than the one before had"},
+	CodeNotOfficial:       {Ru: "Это не официальный аддон mikan", En: "It is not an official addon of mikan"},
+	CodeIIDTaken:          {Ru: "Этот аддон уже установлен под другим id, или его id занят", En: "The addon is installed under another id already, or its id is taken"},
+	CodeVersionSwapped:    {Ru: "Под номером этой версии панель уже видела другой манифест", En: "The panel has seen another manifest under the number of this version"},
+	CodePlanMismatch:      {Ru: "План сервера называет не ту сборку, что каталог", En: "The server's plan names another build than the catalog"},
+	CodeDocumentInvalid:   {Ru: "Документ каталога повреждён или подделан", En: "A document of the catalog is damaged or forged"},
+}
 
 // Code tells in one word why an addon did not go over, or why a plan is of no use (Status.Code): for the
 // page, the journal and the host. Of what a new plan alone can mend, and what the next try may, it is for
@@ -61,7 +75,7 @@ func Code(err error) string {
 		return refused.Code
 	case errors.Is(err, v3trust.ErrSignature):
 		return manifest.CodeSignature
-	case errors.As(err, &document), errors.Is(err, v3trust.ErrNotListed), errors.Is(err, errOtherBytes), errors.Is(err, fs.ErrNotExist):
+	case errors.As(err, &document), errors.Is(err, v3trust.ErrNotListed), errors.Is(err, errOtherBytes), errors.Is(err, errPlanForm), errors.Is(err, fs.ErrNotExist):
 		return CodeDocumentInvalid
 	}
 	return CodeInternal

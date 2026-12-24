@@ -344,12 +344,13 @@ func (m *Mover) Holder(ctx context.Context, run *Run) error {
 	return nil
 }
 
-// Finish says that nothing of run is left to do but what failed.
-func (m *Mover) Finish(ctx context.Context, run *Run) error {
-	if err := m.d.Store.Q.FinishAddonMoveRun(ctx, db.FinishAddonMoveRunParams{ID: run.ID, At: m.d.Now().Unix()}); err != nil {
-		return fmt.Errorf("v3migrate: finish the plan %s: %w", run.ID, err)
+// Finish says that nothing of run is left to do but what failed, and tells whether it was said before.
+func (m *Mover) Finish(ctx context.Context, run *Run) (before bool, err error) {
+	n, err := m.d.Store.Q.FinishAddonMoveRun(ctx, db.FinishAddonMoveRunParams{ID: run.ID, At: m.d.Now().Unix()})
+	if err != nil {
+		return false, fmt.Errorf("v3migrate: finish the plan %s: %w", run.ID, err)
 	}
-	return nil
+	return n == 0, nil
 }
 
 // The outcomes a mark never has: addon_migrations.outcome before the addon had its turn, and of settings

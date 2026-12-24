@@ -22,6 +22,9 @@
 // in the record as well: it stays closed whatever becomes of the reads after. Of a source the database has the pinned key and
 // the seq besides (addon_sources).
 //
+// When the host moves the addons of before v3, the catalog it has read comes with its plan, and the panel
+// goes on by that one (Take): it is never older than what the host has seen.
+//
 // # What it gives
 //
 //	Lookup       a version of an addon with its chain verified down to the manifest, and the

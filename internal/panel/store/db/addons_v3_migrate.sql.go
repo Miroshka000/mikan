@@ -111,6 +111,18 @@ func (q *Queries) CloseAddonMoveRuns(ctx context.Context, arg CloseAddonMoveRuns
 	return err
 }
 
+const countUndecidedAddonKeys = `-- name: CountUndecidedAddonKeys :one
+SELECT count(DISTINCT api_key_id) FROM addon_found_credentials WHERE decision = 'pending'
+`
+
+// The live keys of the API the data of addons held, on which the admin has yet to decide.
+func (q *Queries) CountUndecidedAddonKeys(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUndecidedAddonKeys)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const dropUnplannedAddonMoves = `-- name: DropUnplannedAddonMoves :exec
 DELETE FROM addon_migrations WHERE outcome IN ('pending', 'failed') AND run_id <> $1::TEXT
 `
@@ -159,7 +171,7 @@ func (q *Queries) FailAddonMove(ctx context.Context, arg FailAddonMoveParams) ([
 	return items, nil
 }
 
-const finishAddonMoveRun = `-- name: FinishAddonMoveRun :exec
+const finishAddonMoveRun = `-- name: FinishAddonMoveRun :execrows
 UPDATE addon_migration_runs SET finished_at = $2::BIGINT WHERE id = $1 AND finished_at IS NULL
 `
 
@@ -168,9 +180,13 @@ type FinishAddonMoveRunParams struct {
 	At int64
 }
 
-func (q *Queries) FinishAddonMoveRun(ctx context.Context, arg FinishAddonMoveRunParams) error {
-	_, err := q.db.ExecContext(ctx, finishAddonMoveRun, arg.ID, arg.At)
-	return err
+// A row once: the admin is told of the run with it.
+func (q *Queries) FinishAddonMoveRun(ctx context.Context, arg FinishAddonMoveRunParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, finishAddonMoveRun, arg.ID, arg.At)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const getAddonV2Origin = `-- name: GetAddonV2Origin :one
@@ -206,6 +222,57 @@ func (q *Queries) GetAddonV2Origin(ctx context.Context, id string) (GetAddonV2Or
 		&i.Version,
 	)
 	return i, err
+}
+
+const listAddonMoves = `-- name: ListAddonMoves :many
+SELECT r.id AS run_id, r.started_at, (r.finished_at IS NOT NULL)::BOOLEAN AS finished, COALESCE(m.iid, '')::TEXT AS iid,
+  COALESCE(m.outcome, '')::TEXT AS outcome, COALESCE(m.code, '')::TEXT AS code,
+  (m.iid IS NOT NULL AND m.kv_scanned_at IS NULL)::BOOLEAN AS unscanned
+FROM addon_migration_runs r LEFT JOIN addon_migrations m ON m.run_id = r.id
+ORDER BY r.started_at, r.id, m.iid
+`
+
+type ListAddonMovesRow struct {
+	RunID     string
+	StartedAt int64
+	Finished  bool
+	Iid       string
+	Outcome   string
+	Code      string
+	Unscanned bool
+}
+
+// Every run, the oldest first, with the addons whose rows it wrote last; one that has none of them is one
+// row without an iid. unscanned: the KV of the addon was not searched for the panel's credentials.
+func (q *Queries) ListAddonMoves(ctx context.Context) ([]ListAddonMovesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAddonMoves)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAddonMovesRow{}
+	for rows.Next() {
+		var i ListAddonMovesRow
+		if err := rows.Scan(
+			&i.RunID,
+			&i.StartedAt,
+			&i.Finished,
+			&i.Iid,
+			&i.Outcome,
+			&i.Code,
+			&i.Unscanned,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAddonTraces = `-- name: ListAddonTraces :many
@@ -353,6 +420,20 @@ func (q *Queries) PlanAddonMoves(ctx context.Context, arg PlanAddonMovesParams) 
 		pq.Array(arg.FromVersions),
 		pq.Array(arg.ToVersions),
 	)
+	return err
+}
+
+const setAddonMoveRunWebhooks = `-- name: SetAddonMoveRunWebhooks :exec
+UPDATE addon_migration_runs SET webhooks = $2::TEXT::JSONB WHERE id = $1
+`
+
+type SetAddonMoveRunWebhooksParams struct {
+	ID       string
+	Webhooks string
+}
+
+func (q *Queries) SetAddonMoveRunWebhooks(ctx context.Context, arg SetAddonMoveRunWebhooksParams) error {
+	_, err := q.db.ExecContext(ctx, setAddonMoveRunWebhooks, arg.ID, arg.Webhooks)
 	return err
 }
 

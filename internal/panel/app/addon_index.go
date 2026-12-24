@@ -23,10 +23,7 @@ func (w *wiring) addonIndex() {
 	if !o.AddonsV3 {
 		return
 	}
-	options := v3index.Options{Catalog: o.AddonsV3Catalog, Registry: o.AddonsV3Registry, Net: w.p.Addons, Rows: w.st.Q, Log: o.Log, Now: o.Now}
-	if options.Catalog.URL == "" {
-		options.Catalog = v3index.Catalog()
-	}
+	options := v3index.Options{Catalog: o.addonsCatalogV3(), Registry: o.AddonsV3Registry, Net: w.p.Addons, Rows: w.st.Q, Log: o.Log, Now: o.Now}
 	if options.Registry.URL == "" {
 		options.Registry = v3index.Registry()
 	}
@@ -36,6 +33,14 @@ func (w *wiring) addonIndex() {
 	w.p.addonIndex = v3index.New(options)
 	w.p.addonV3Workers = append(w.p.addonV3Workers, w.p.addonIndex.Run)
 	w.deps.AddonIndex = w.p.addonIndex
+}
+
+// addonsCatalogV3 is the catalog of addons v3 this panel goes by.
+func (o Options) addonsCatalogV3() v3index.Site {
+	if o.AddonsV3Catalog.URL == "" {
+		return v3index.Catalog()
+	}
+	return o.AddonsV3Catalog
 }
 
 // devAddonSites are the catalog and the registry a panel run for development takes the place of

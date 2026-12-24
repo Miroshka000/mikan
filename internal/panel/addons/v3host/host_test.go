@@ -32,6 +32,7 @@ type asking struct {
 	host   *v3host.Host
 	grants *wantedOf
 	wake   *wakes
+	held   bool // the next start of the panel holds want.json back
 }
 
 // newAsking is a panel on a server whose host has reported that it runs addons v3 and nothing yet.
@@ -47,7 +48,7 @@ func newAsking(t *testing.T) *asking {
 func (a *asking) start() {
 	a.table = v3store.NewHostTable()
 	a.refresh()
-	a.host = v3host.NewHost(v3host.HostOptions{Dir: a.dir, Grants: a.grants, Reader: a.reader, Wake: a.wake.call,
+	a.host = v3host.NewHost(v3host.HostOptions{Dir: a.dir, Grants: a.grants, Reader: a.reader, Wake: a.wake.call, Held: a.held,
 		Log: slog.New(slog.NewTextHandler(a.log, nil)), Now: time.Now})
 }
 
@@ -461,6 +462,40 @@ func TestWriteWantBeforeTheHostHasTold(t *testing.T) {
 		a.run()
 		a.says(running("subs", "1.4.0", 1))
 		if gen := a.writeWant(); a.want().Gen != gen || len(a.want().Installs) != 1 {
+			t.Errorf("want.json is %+v, want gen %d", a.want(), gen)
+		}
+	})
+}
+
+// A host that is held writes nothing, whoever asks: the database may lack what the server runs (§16.5). Once
+// it is released, those who asked before have their write.
+func TestWantIsHeldBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newAsking(t)
+		a.held = true
+		a.start()
+		a.run()
+		a.says(running("subs", "1.4.0", 1))
+		if err := a.host.Apply(t.Context(), v3auth.HostApply{IID: "subs"}); err == nil {
+			t.Error("a build is approved with want.json held back")
+		}
+		a.host.GrantsChanged()
+		time.Sleep(time.Hour)
+		if got := a.names("v3"); len(got) != 0 || a.wake.times() != 0 {
+			t.Fatalf("files %q and %d wakes while it is held", got, a.wake.times())
+		}
+		asked := make(chan int64)
+		go func() {
+			gen, err := a.host.WriteWant(t.Context())
+			if err != nil {
+				t.Error(err)
+			}
+			asked <- gen
+		}()
+		synctest.Wait()
+		a.host.Release()
+		a.host.Release()
+		if gen := <-asked; a.want().Gen != gen || len(a.want().Installs) != 1 {
 			t.Errorf("want.json is %+v, want gen %d", a.want(), gen)
 		}
 	})

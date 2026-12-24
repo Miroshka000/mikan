@@ -977,6 +977,7 @@
       "scope_required": "The addon does not work without this permission: it can only be given",
       "update_waiting": "The approved update does not run yet and has permissions of its own. Change them once it runs; a permission can be taken away whole right now",
       "host_unknown": "The server has not told which version of the addon it runs yet. Try again in a few seconds",
+      "migration_pending": "The addons of before v3 are still being moved. Try again in a few seconds; if that does not help, run mikan update on the server",
       "version_unsafe": "This version is below the safe one: update the addon",
       "publisher_revoked": "The publisher's key is revoked: the addon can only be removed",
       "tier_denied": "This permission is not given to addons of this trust tier",

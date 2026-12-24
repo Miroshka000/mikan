@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
+
 	"mikan/internal/fsutil"
 )
 
@@ -81,6 +83,23 @@ func WriteStatus(dir string, s Status) error {
 		return fmt.Errorf("v3migrate: write %s: %w", StatusFile, err)
 	}
 	return nil
+}
+
+// readStatus is the mark in dir as the host reads it, fs.ErrNotExist while there is none.
+func readStatus(dir string) (Status, error) {
+	data, err := readFile(at(dir, StatusFile), statusMaxBytes)
+	if err != nil {
+		return Status{}, fmt.Errorf("v3migrate: %w", err)
+	}
+	return parseStatus(data)
+}
+
+func parseStatus(data []byte) (Status, error) {
+	var s Status
+	if err := addontrust.DecodeStrict(data, statusMaxBytes, &s); err != nil {
+		return Status{}, fmt.Errorf("v3migrate: %s: %w", StatusFile, err)
+	}
+	return s, s.check()
 }
 
 func (s Status) check() error {

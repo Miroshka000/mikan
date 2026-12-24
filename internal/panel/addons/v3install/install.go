@@ -40,6 +40,9 @@ type Deps struct {
 	// HostIDs are the ids of v1 and v2 the host has or is asked to run, which no iid takes until the
 	// move of each is settled (v3migrate). nil: none.
 	HostIDs func() ([]string, error)
+	// Moving: the addons of before v3 are being moved, and nothing else is installed meanwhile
+	// (v3migrate.Runner.Pending). nil: never.
+	Moving func() bool
 	// Resolve looks a registry up (addons.CheckRegistry); nil is the system's resolver.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	// Settings reads what the admin saved in the form of an installation, nil for nothing: the hosts
@@ -128,6 +131,10 @@ func (s *Service) Window(ctx context.Context, r Request, lang spec.Lang) (v3cons
 
 // Install carries an approval out (package doc: the order).
 func (s *Service) Install(ctx context.Context, o Order) (Done, error) {
+	// Asked first: the host tells of what it can do only when it has seen the move done.
+	if s.d.Moving != nil && s.d.Moving() {
+		return Done{}, v3auth.ErrMigrationPending
+	}
 	if s.d.Host == nil || !slices.Contains(s.d.HostFeatures(), featureAddonsV3) {
 		return Done{}, v3auth.ErrHostOutdated
 	}

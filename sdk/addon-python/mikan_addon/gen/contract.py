@@ -124,6 +124,7 @@ CODES: Mapping[str, bool] = {
     "manifest_invalid": False,
     "manifest_signature": False,
     "message_too_long": False,
+    "migration_pending": True,
     "not_approved": False,
     "ns_reserved": False,
     "object_denied": False,

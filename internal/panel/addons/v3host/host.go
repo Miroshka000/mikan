@@ -48,6 +48,9 @@ type HostOptions struct {
 	Reader *Reader
 	// Wake has the host look at want.json (hostchan.Channel.WakeAddons).
 	Wake func() error
+	// Held: no want.json is written before Release. The database may lack installations the host runs, as
+	// after a restore of the database alone, and by such a want.json it would stop them (v3migrate).
+	Held bool
 	Log  *slog.Logger
 	Now  func() time.Time
 }
@@ -65,6 +68,9 @@ type Host struct {
 	log    *slog.Logger
 	now    func() time.Time
 
+	// free is closed once want.json may be written, and release closes it.
+	free    chan struct{}
+	release func()
 	// asks has a word in it while Run has callers' writes to look for.
 	asks chan struct{}
 	mu   sync.Mutex
@@ -108,8 +114,17 @@ func NewHost(o HostOptions) *Host {
 		asks: make(chan struct{}, 1), requests: randomHex(stopIDHalf)}
 	h.found = h.written()
 	h.stamped = h.found.Gen
+	h.free = make(chan struct{})
+	h.release = sync.OnceFunc(func() { close(h.free) })
+	if !o.Held {
+		h.release()
+	}
 	return h
 }
+
+// Release lets want.json be written (HostOptions.Held): the database has every installation the host is
+// to run. Who asked for a write before waits for it until then.
+func (h *Host) Release() { h.release() }
 
 // at is the path of a file of host.yaml, or of one in a directory of it.
 func (h *Host) at(file string, name ...string) string {
@@ -203,8 +218,14 @@ const (
 
 // Run writes want.json until ctx ends, one write at a time: when a caller asks (WriteWant), and by
 // itself once the host has told of itself, when a write failed, when the host marks a stop the file
-// does not know of, and every wantEvery. A server whose host runs no addons v3 gets no file.
+// does not know of, and every wantEvery. A server whose host runs no addons v3 gets no file, nor does any
+// before Release.
 func (h *Host) Run(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-h.free:
+	}
 	every := time.NewTicker(wantEvery)
 	defer every.Stop()
 	var again <-chan time.Time

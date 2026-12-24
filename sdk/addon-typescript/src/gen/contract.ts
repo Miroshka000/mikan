@@ -122,6 +122,7 @@ export const CODES = {
   manifest_invalid: false,
   manifest_signature: false,
   message_too_long: false,
+  migration_pending: true,
   not_approved: false,
   ns_reserved: false,
   object_denied: false,

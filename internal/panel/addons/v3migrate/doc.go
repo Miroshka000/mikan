@@ -23,7 +23,16 @@
 //	run, err := mover.Begin(ctx, c)                     // a row of addon_migrations for each addon
 //	err = mover.Items(ctx, run)                         // each addon in a transaction of its own
 //	err = mover.Holder(ctx, run)                        // what the admin said of the bot, once
-//	err = mover.Finish(ctx, run)                        // after want.json, the mark and what goes on behind it
+//	over, err := mover.Finish(ctx, run)                 // after want.json, the mark and what goes on behind it
+//
+// The Runner carries it out while the panel runs. Between Holder and Finish it has want.json written, which v3host
+// holds back until then (v3host.HostOptions.Held): the database may lack what the host runs. Then it writes
+// the mark, and only behind it searches the KV of the addons that stopped and turns off the webhooks that went
+// to them, as the ways of paying and the bot do not wait for either. It asks the host for a plan where the
+// database has data of v1 or v2 and there is none, or the one there is does not hold, and has another try at
+// what failed: by the same plan for a cause of this server, by a new one for what the plan is wrong in (here).
+// Until each addon has had its turn nothing else is installed (Runner.Pending). Once nothing is left to do the
+// plan is deleted: over a database restored from before the move it would bring old versions back.
 //
 // The transaction of an addon that goes over writes all of it: the installation of protocol 3
 // (v3install.Service.Adopt), its grant, its settings and secrets, its place in the feed and the version its

@@ -175,6 +175,9 @@ var (
 	// ErrHostOutdated: the host of this server runs no addons v3, as it lacks their capability
 	// (host_features.yaml, addons-v3) or has not reported yet: nobody would take the request.
 	ErrHostOutdated = errors.New("v3auth: the host does not run addons v3")
+	// ErrMigrationPending: the addons of v1 and v2 are still being moved to v3 (v3migrate), and until the
+	// panel knows what becomes of each, nothing is installed over them.
+	ErrMigrationPending = errors.New("v3auth: the addons of before v3 are still being moved")
 	// ErrVerdict: a suspension for a reason of builds (SuspendReason.OfBuilds) is a Verdict that
 	// names the builds it holds for, and a verdict has no other reason.
 	ErrVerdict = errors.New("v3auth: a verdict names a reason of builds and the builds it holds for")

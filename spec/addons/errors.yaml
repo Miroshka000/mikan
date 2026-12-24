@@ -687,6 +687,17 @@ errors:
       ru: "Так отвечает только одобрение обновления, у которого тот же образ, что у работающей версии: в прежней эпохе его права достались бы процессу, который хост запустил до одобрения"
       en: "Only the approval of an update with the very image of the running version answers so: in the epoch before, its permissions would go to a process the host started before the approval"
     refs: ["§11.5"]
+  migration_pending:
+    status: 409
+    since: "3.0"
+    where: [admin]
+    headers: [Retry-After]
+    retry: true
+    text: {ru: "Прежние аддоны ещё переходят на v3", en: "The addons of before v3 are still being moved"}
+    hint:
+      ru: "Панель переносит на v3 аддоны прежних протоколов и до конца переноса новых не ставит. Повторите после Retry-After; если не помогает, выполните на сервере mikan update"
+      en: "The panel is moving the addons of the protocols before to v3 and installs no others until it is done. Retry after Retry-After; if that does not help, run mikan update on the server"
+    refs: ["§16.5"]
   bundle_invalid:
     status: 422
     since: "3.0"

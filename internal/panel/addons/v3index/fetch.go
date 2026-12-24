@@ -98,10 +98,11 @@ func (x *Index) load(p *place) func(context.Context) (*chain, error) {
 		if x.life.Err() != nil {
 			return nil, x.life.Err() // the panel stops: that is no fault of the place
 		}
+		if err == nil && !x.keep(p, c) {
+			err = errOvertaken
+		}
 		var changed *addons.KeyChangedError
 		switch {
-		case err == nil:
-			x.keep(p, c)
 		case errors.As(err, &changed):
 			x.keepNewKey(p, changed.Key)
 		case errors.Is(err, ErrAbsent):

@@ -32,6 +32,7 @@ import (
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
 	"mikan/internal/panel/addons/v3index"
+	"mikan/internal/panel/addons/v3migrate"
 	"mikan/internal/panel/addons/v3pay"
 	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/api"
@@ -119,6 +120,8 @@ type Panel struct {
 	// addonV3Host asks that host to act: to run what the grants approve and to stop an installation at
 	// once; nil where addons v3 are off, or without a data directory.
 	addonV3Host *v3host.Host
+	// AddonMove carries the addons of v1 and v2 over to v3; nil where addonV3Host is.
+	AddonMove *v3migrate.Runner
 	// addonEgress keeps what the addons may reach outside; nil where addons v3 are off.
 	addonEgress *egresspolicy.Keeper
 	// addonFetches makes the requests the addons ask the panel for (spec §9.3); a change of a grant
@@ -286,6 +289,7 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	w.addonIndex()
 	w.addonsV3()
 	w.addonInstaller()
+	w.addonMigration()
 	w.addonTrust()
 	w.billing()
 	w.telegram()

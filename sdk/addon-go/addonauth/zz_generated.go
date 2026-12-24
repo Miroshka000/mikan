@@ -82,6 +82,7 @@ const (
 	CodeManifestInvalid        Code = "manifest_invalid"
 	CodeManifestSignature      Code = "manifest_signature"
 	CodeMessageTooLong         Code = "message_too_long"
+	CodeMigrationPending       Code = "migration_pending"
 	CodeNotApproved            Code = "not_approved"
 	CodeNsReserved             Code = "ns_reserved"
 	CodeObjectDenied           Code = "object_denied"
@@ -153,6 +154,7 @@ var errorStatus = map[Code]int{
 	CodeManifestInvalid:        422,
 	CodeManifestSignature:      403,
 	CodeMessageTooLong:         400,
+	CodeMigrationPending:       409,
 	CodeNotApproved:            403,
 	CodeNsReserved:             403,
 	CodeObjectDenied:           403,

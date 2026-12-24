@@ -23,6 +23,10 @@ const featureAddonsV3 = "addons-v3"
 // every two seconds.
 const hostUnknownRetry = 3 * time.Second
 
+// migrationPendingRetry is how long the admin waits for the addons of before v3 to be moved, which takes
+// seconds once the host has put its plan there.
+const migrationPendingRetry = 10 * time.Second
+
 // suspensionCodes are the codes of a build a verdict of the trust scanner holds back (Р34, §2.7); any
 // other suspension is grant_suspended.
 var suspensionCodes = map[v3auth.SuspendReason]addonauth.Code{
@@ -56,6 +60,8 @@ func giveRefusal(err error) (status int, code string) {
 		return http.StatusConflict, "update_waiting"
 	case errors.Is(err, v3auth.ErrHostUnknown):
 		return http.StatusConflict, string(addonauth.CodeHostUnknown)
+	case errors.Is(err, v3auth.ErrMigrationPending):
+		return http.StatusConflict, string(addonauth.CodeMigrationPending)
 	case errors.Is(err, v3auth.ErrHostOutdated):
 		return http.StatusConflict, string(addonauth.CodeHostOutdated)
 	case errors.As(err, &state):
@@ -99,6 +105,8 @@ func refusalRetry(code string) time.Duration {
 	switch code {
 	case string(addonauth.CodeHostUnknown):
 		return hostUnknownRetry
+	case string(addonauth.CodeMigrationPending):
+		return migrationPendingRetry
 	case v3trust.CodeCatalogStale:
 		return v3index.RetryAfter
 	}

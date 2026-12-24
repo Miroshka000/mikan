@@ -203,7 +203,8 @@ func (w *moveWorld) tryOut(p Plan) error {
 	if err := w.mover.Items(ctx, run); err != nil {
 		return err
 	}
-	return errors.Join(w.mover.Holder(ctx, run), w.mover.Finish(ctx, run))
+	_, err = w.mover.Finish(ctx, run)
+	return errors.Join(w.mover.Holder(ctx, run), err)
 }
 
 // botOfV2 has the panel keep a bot of v2 as id: its grant of rights, approved at 100, and its KV.

@@ -69,7 +69,8 @@ func (h *handlers) registerAddonLocal() {
 	install.Description = "Одобряет ровно то, что показало окно с этим `consent_sha256`: другой манифест — 409 `permissions_changed`. Всегда с `ack`, уровень `crit` — с паролем и кодом 2FA. " +
 		"Аддон без подписи не доказывает, что данные удалённой установки с тем же именем его: пока они хранятся, нужен `transfer_data` или `discard_data`, иначе 422 `addon_not_confirmed` у `body.transfer_data`, id установки — в `value`. " +
 		"Аддон с `bot:holder` при другом держателе — 409 `holder_taken`, с `take_holder` он забирает бота. " +
-		"Тот же образ с другим манифестом до доклада сервера — 409 `host_unknown` с `Retry-After`. Отвечает карточкой установки."
+		"Тот же образ с другим манифестом до доклада сервера — 409 `host_unknown` с `Retry-After`. " +
+		"Пока панель переносит аддоны прежних протоколов — 409 `migration_pending` с `Retry-After`. Отвечает карточкой установки."
 	huma.Register(h.api, install, h.installLocalAddon)
 	builds := op("list-addon-builds", http.MethodGet, addonInstallsPath+"/builds", "Образы своих аддонов, собранные на сервере", 0)
 	builds.Description = "Образы, которые собрала команда `mikan addon build` на этом сервере, с тем, из чего они собраны. Только им и процессам `external` режим разработчика даёт права не для своих аддонов."

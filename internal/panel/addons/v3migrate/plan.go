@@ -140,10 +140,13 @@ func ReadPlan(dir string) (Plan, error) {
 	}
 	p, err := parsePlan(data)
 	if err != nil {
-		return Plan{}, fmt.Errorf("v3migrate: %s: %w", PlanFile, err)
+		return Plan{}, fmt.Errorf("v3migrate: %s: %w: %w", PlanFile, errPlanForm, err)
 	}
 	return p, nil
 }
+
+// errPlanForm: plan.json is no plan.
+var errPlanForm = errors.New("not in the form of a plan")
 
 func parsePlan(data []byte) (Plan, error) {
 	var p Plan
