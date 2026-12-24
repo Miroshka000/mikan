@@ -439,3 +439,73 @@ jobs:
       - run: |
           sudo env "PATH=$PATH" "CHROME=$(command -v google-chrome)" "FIREFOX=$(command -v firefox)" \
             sh test/addons-ui/run.sh --programs "$RUNNER_TEMP/netstand" --image mikan:ci
+
+  # The SDKs at work (spec §19, step 8): the example of each language, the relay, a signed addon and the bots
+  # of the documentation, on the stand of addons-net with a fake Telegram. The packages are those of this
+  # very run. test/addons-sdk/run.sh says how to run it elsewhere.
+  addon-examples:
+    needs: addon-sdk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [go, ts, py, other]
+    env:
+      SDK_LANG: ${{ matrix.lang }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # As in addons-net above.
+      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: installer
+      - name: The programs of the stand and the installer
+        run: |
+          sh test/addons-net/run.sh --build "$RUNNER_TEMP/netstand"
+          cargo build --locked --manifest-path installer/Cargo.toml
+          cp installer/target/debug/mikan "$RUNNER_TEMP/netstand/"
+          sudo apt-get update && sudo apt-get install -y nftables jq
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: mikan:ci
+          build-args: VERSION=ci
+          cache-from: type=gha
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.lang == 'other'
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.lang == 'other'
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.lang == 'ts'
+        with:
+          name: addon-npm
+          path: sdk/dist/addon/npm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.lang == 'py'
+        with:
+          name: addon-pypi
+          path: sdk/dist/addon/pypi
+      - run: sh test/addons-sdk/prepare.sh "$SDK_LANG" "$RUNNER_TEMP/sdkstand"
+      - run: |
+          sudo env "PATH=$PATH" sh test/addons-sdk/run.sh --lang "$SDK_LANG" --dir "$RUNNER_TEMP/sdkstand" \
+            --programs "$RUNNER_TEMP/netstand" --image mikan:ci

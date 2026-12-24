@@ -6,6 +6,7 @@
 //	'S' r: server streams r bytes/s until the client goes away
 //	'W' 0: server sends the address the connection came from, as text
 //	'N' 0: server sends its host name, to tell two targets apart
+//	"GET …": an HTTP request gets an empty page, for a client that knows nothing else
 //
 // UDP on :9001 echoes every datagram. With -tls it serves more addresses, over TLS when
 // a connection opens with a TLS handshake and in the clear otherwise, so a test sees what
@@ -18,6 +19,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -32,6 +34,7 @@ import (
 	"log"
 	"math/big"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -204,6 +207,12 @@ func serve(c net.Conn) {
 	case 'N':
 		name, _ := os.Hostname()
 		_, _ = c.Write([]byte(name))
+	case 'G':
+		request := io.MultiReader(bytes.NewReader(hdr), c)
+		if _, err := http.ReadRequest(bufio.NewReader(request)); err != nil {
+			return
+		}
+		_, _ = io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 	case 'D':
 		for n > 0 {
 			k := min(n, int64(len(buf)))
