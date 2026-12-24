@@ -56,7 +56,7 @@ pub fn needs_plan(code: &str) -> String {
 /// Something of the addons of before could not be taken away.
 pub fn left_behind(e: &anyhow::Error) -> String {
     format!(
-        "what is left of the addons of before v3 could not be taken away ({}): the next mikan update does it",
+        "what is left of the addons of before v3 could not be taken away ({}): run mikan addon apply once Docker answers",
         reason(&format!("{e:#}"))
     )
 }
@@ -104,6 +104,7 @@ mod tests {
         for warning in [left_behind(&e), undone(&e), no_mark(Some(&e))] {
             assert!(warning.len() < 600 && !warning.contains(['\n', '\u{1b}']), "{warning}");
         }
+        assert!(left_behind(&e).contains("run mikan addon apply"), "an update that finds nothing newer does not come so far");
         assert_eq!(one_line(&[]), "");
         assert_eq!(one_line(&["a\nb".into(), "c".into()]), "a b; c");
         let many: Vec<String> = (0..11).map(|n| n.to_string()).collect();
