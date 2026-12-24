@@ -359,6 +359,15 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    #[test]
+    fn every_archive_that_is_kept_needs_its_own_room() {
+        let root = tmpdir("room");
+        file(&root, "data/panel/mikan.db", "0123456789");
+        file(&root, "backups/mikan-20260101-000000.tar.gz", "what is there has its room already");
+        assert_eq!([1, 2].map(|archives| room_for(&root, false, archives) - MARGIN), [10, 20]);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
     // The node's talk with the updater is no part of a backup: the pre-update backup is made
     // while its status says "running", and a restore must not bring that back.
     #[test]
