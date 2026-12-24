@@ -32,9 +32,12 @@ On the API page, the **New key** button:
 - **Name**.
 - **Access**: "Read" or "Full access".
 - **Expires**: when I revoke it, 30, 90 or 365 days.
+- **Works from**: IP addresses and networks, separated by commas, up to 16, such as `203.0.113.5, 198.51.100.0/24`. The field is optional, an empty one allows any address.
 - The administrator password and the 2FA code, if it is on.
 
 The key is shown once, and the panel keeps only its hash. Keys are created and revoked only from the panel, not through the API. When the password changes, you can revoke the administrator's keys with a checkbox, and `mikan reset-password` always revokes them.
+
+A stolen key with addresses does not work anywhere else. Change them with the **Addresses** button next to the key; the password is asked. It also shows where the last request came from. A panel behind a proxy of yours needs `MIKAN_TRUST_PROXY=true`: without it the panel sees the proxy's address alone.
 
 | Access | What it allows |
 |---|---|
@@ -49,7 +52,7 @@ Authorization: Bearer mk_...
 
 Errors come in RFC 9457 format (`application/problem+json`), with the error code in the `detail` field. When fields of the request are refused (422, `detail` is `validation`), each field has its own code in `errors[].message` and the field in `errors[].location`, such as `body.port`; `errors[].value` may hold what the code names (the busy port, the line of a rule).
 
-Refusals that come with the key: 401 `unauthorized` (the key is wrong, revoked or expired; many failures from one address close the entrance for a while: 429 `rate_limited`, the time is in the `Retry-After` header), 403 `read_only_key` (a "Read" key tries to change data) and 403 `session_only` (the method is for the administrator's session only).
+Refusals that come with the key: 401 `unauthorized` (the key is wrong, revoked or expired; many failures from one address close the entrance for a while: 429 `rate_limited`, the time is in the `Retry-After` header), 403 `key_address_denied` (the request came from outside the key's addresses; such attempts count as failures too), 403 `read_only_key` (a "Read" key tries to change data) and 403 `session_only` (the method is for the administrator's session only).
 
 ## Examples
 

@@ -4,7 +4,7 @@ import { apiCodeText, codeText, type Schemas } from "../../api/client";
 import { useAddonCatalog, useAddonsV3, type ConsentTarget } from "../../api/hooks";
 import { Drawer } from "../../components/overlay";
 import { Button, EmptyState, ErrorState, Pill, Skeleton } from "../../components/ui";
-import { t } from "../../i18n";
+import { t, tMaybe } from "../../i18n";
 import { dateShort, dateTime } from "../../lib/format";
 import { localized } from "../../lib/localized";
 import { useRecordDrawer } from "../../lib/opening";
@@ -17,16 +17,32 @@ import { ShieldBanner } from "./market-parts";
 
 /**
  * The addons of protocol v3 a tab offers, over those of the older protocols, whose heading follows.
- * Nothing on a panel without v3, nor where the tab shows one kind: an addon of v3 has none.
+ * On a panel without v3 only what the server lacks for them, and nothing where the tab shows one kind:
+ * an addon of v3 has none.
  */
 export function AddonsV3Section({ tab, q, kind }: { tab: CatalogV3Tab; q: string; kind: AddonKind | undefined }) {
   const hasV3 = useAddonsV3();
-  if (!hasV3 || kind) return null;
+  if (kind) return null;
+  if (!hasV3) return <OffBanner />;
   return (
     <>
       <Catalog tab={tab} q={q} />
       <h2 className="addon-group-title">{t("addonCatalog.older")}</h2>
     </>
+  );
+}
+
+/** Why this server runs no addons v3; nothing where it lacks nothing for them, or the release has none. */
+function OffBanner() {
+  const { data } = useAddonCatalog();
+  const code = data?.off?.code;
+  if (!code) return null;
+  return (
+    <div className="banner warn" role="status">
+      <span className="min-w-0 flex-1 break-words">
+        {t("addonCatalog.offTitle")} {tMaybe(`addonCatalog.off.${code}`) ?? t("addonCatalog.offOther", { code })}
+      </span>
+    </div>
   );
 }
 

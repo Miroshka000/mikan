@@ -22,7 +22,7 @@ use serde_json::{Map, Value};
 use super::alloc::Floor;
 use super::sound::{one_line, sound_local_build, sound_v3};
 use super::{Net, Subnet, enabled};
-use crate::addon::r#gen::{EXTERNAL_ADDR, LocalBuild, RuntimeType, StateInstall, StateV3};
+use crate::addon::r#gen::{EXTERNAL_ADDR, LocalBuild, RuntimeType, StateInstall, StateV3, V3Off, V3OffCode};
 use crate::addon::validate::valid_id;
 use crate::addon::{ROOT_STATE, load_from, save_in};
 use crate::config::{ADDONS_V3, Config};
@@ -41,9 +41,16 @@ pub struct FileKeys {
     want_gen: Value,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     builds: Value,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    v3_off: Value,
 }
 
 impl FileKeys {
+    /// What stays of the keys where addons v3 are off: why they are.
+    pub(in crate::addon) fn while_off(&self) -> Self {
+        Self { v3_off: self.v3_off.clone(), ..Self::default() }
+    }
+
     /// The external processes that have an owner, each with that.
     pub(super) fn owners(&self) -> impl Iterator<Item = (String, String)> {
         let owner = |entry: &Value| entry.get("owner")?.as_str().filter(|owner| !owner.is_empty()).map(str::to_owned);
@@ -89,6 +96,8 @@ pub fn load(root: &Path, net: &Net) -> Result<HostState> {
             bridge: Some(net.in_state()),
             want_gen: readable("want_gen", file.want_gen),
             builds: builds_in(builds),
+            // This is the state of a server that has them on.
+            v3_off: None,
         },
         unsound: Map::new(),
         given: BTreeMap::new(),
@@ -116,6 +125,18 @@ pub fn save(host: &mut HostState) -> Result<()> {
     let mut file = load_from(&host.root.join(ROOT_STATE))?;
     file.v3 = host.file_keys()?;
     save_in(&host.root, &mut file)
+}
+
+/// Tells the panel why addons v3 are off on the server at root, None: nothing that it lacks. Written
+/// only when it is not what the state says already. The caller holds the shared lock.
+pub(super) fn tell_off(root: &Path, code: Option<V3OffCode>) -> Result<()> {
+    let mut file = load_from(&root.join(ROOT_STATE))?;
+    let v3_off = code.map_or(Ok(Value::Null), |code| serde_json::to_value(V3Off { code }))?;
+    if file.v3.v3_off == v3_off {
+        return Ok(());
+    }
+    file.v3.v3_off = v3_off;
+    save_in(root, &mut file)
 }
 
 impl HostState {
@@ -306,6 +327,32 @@ mod tests {
 
     fn example() -> Value {
         serde_json::from_str(EXAMPLE).unwrap()
+    }
+
+    // The panel reads the reasons of the shared example. One is there only while the switch is off, and
+    // until the server is found to lack something else or nothing.
+    #[test]
+    fn why_addons_v3_are_off_is_told_while_they_are() {
+        let states: Vec<Value> = serde_json::from_str(include_str!("../../../../testdata/addons-v3/host/state-off.json")).unwrap();
+        let (root, net) = server("off", "172.30.0.0/24");
+        let on = fs::read_to_string(root.join(crate::config::FILE)).unwrap();
+        file(&root, crate::config::FILE, r#"{"MIKAN_VERSION":"3.0.0"}"#);
+        for state in &states {
+            let V3Off { code } = V3Off::deserialize(&state["v3_off"]).unwrap();
+            tell_off(&root, Some(code)).unwrap();
+            assert_eq!(written(&root)["v3_off"], state["v3_off"]);
+        }
+        assert!(!states.is_empty());
+        save_in(&root, &mut load_from(&root.join(ROOT_STATE)).unwrap()).unwrap();
+        assert!(written(&root).get("v3_off").is_some(), "a change of another addon loses it not");
+        file(&root, crate::config::FILE, &on);
+        save(&mut load(&root, &net).unwrap()).unwrap();
+        assert!(written(&root).get("v3_off").is_none(), "they are on");
+        file(&root, crate::config::FILE, r#"{"MIKAN_VERSION":"3.0.0"}"#);
+        tell_off(&root, Some(V3OffCode::NoNft)).unwrap();
+        tell_off(&root, None).unwrap();
+        assert!(written(&root).get("v3_off").is_none(), "nothing is lacking any more");
+        fs::remove_dir_all(&root).unwrap();
     }
 
     // Their images stay on the server when the switch goes off: an addon that runs by one runs again

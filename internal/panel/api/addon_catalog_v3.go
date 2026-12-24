@@ -27,6 +27,12 @@ type AddonCatalogView struct {
 	Now    time.Time          `json:"now" doc:"Часы сервера: если они сбиты, хороший каталог выглядит просроченным"`
 	Places []AddonPlaceView   `json:"places" doc:"Каталог, реестр, затем источники"`
 	Addons []AddonCatalogItem `json:"addons"`
+	Off    *AddonsOffView     `json:"off,omitempty" doc:"Аддоны v3 на этой панели выключены: places и addons пусты"`
+}
+
+// AddonsOffView is why the panel runs no addons of v3.
+type AddonsOffView struct {
+	Code string `json:"code,omitempty" doc:"Чего серверу не хватает: no_nft — команды nft, no_nf_tables — nf_tables в ядре, no_bridge_family — семейства bridge в nf_tables, no_seccomp — seccomp у Docker, no_systemd — systemd. Новый хост может назвать и другое. Нет — их выключил админ, или эта версия mikan их ещё не включает"`
 }
 
 // AddonPlaceView is a place addons come from.
@@ -88,13 +94,13 @@ type AddonOwnBrief struct {
 
 func (h *handlers) registerAddonCatalog() {
 	op := sessionOps(tagAddonsV3)("list-addon-catalog", http.MethodGet, "/api/v1/addon-catalog", "Аддоны v3 в каталоге, реестре и источниках", 0)
-	op.Description = "Список из подписанных индексов и их свежесть. Просроченный индекс виден, но ставить из него нельзя. На панели без аддонов v3 — 409 `addons_v3_off`."
+	op.Description = "Список из подписанных индексов и их свежесть. Просроченный индекс виден, но ставить из него нельзя. На панели без аддонов v3 список пуст, а `off` говорит почему."
 	huma.Register(h.api, op, h.listAddonCatalog)
 }
 
 func (h *handlers) listAddonCatalog(ctx context.Context, in *addonCatalogInput) (*addonCatalogOutput, error) {
-	if err := h.addonsV3Here(); err != nil {
-		return nil, err
+	if !h.d.AddonsV3 {
+		return h.addonsOff(), nil
 	}
 	if in.Ref != "" {
 		if _, err := h.d.AddonIndex.Snapshot(ctx, in.Ref); err != nil {
@@ -127,6 +133,15 @@ func (h *handlers) listAddonCatalog(ctx context.Context, in *addonCatalogInput) 
 		}
 	}
 	return out, nil
+}
+
+// addonsOff is the catalog of a panel without addons v3: nothing, and what the server lacks for them.
+func (h *handlers) addonsOff() *addonCatalogOutput {
+	off := &AddonsOffView{}
+	if h.d.AddonsV3Off != nil {
+		off.Code = h.d.AddonsV3Off()
+	}
+	return &addonCatalogOutput{Body: AddonCatalogView{Now: h.d.Now().UTC(), Places: []AddonPlaceView{}, Addons: []AddonCatalogItem{}, Off: off}}
 }
 
 // addonAt is an addon of a place.

@@ -3,7 +3,6 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use std::sync::mpsc::Sender;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -13,13 +12,15 @@ use anyhow::{Context, Result, anyhow, bail};
 use crate::config::{Config, Kind};
 use crate::lock::{self, Wait};
 use crate::system::{self, Proto};
-use crate::{DIR, acme, docker, hello, host, release};
+use crate::{DIR, acme, apt, docker, hello, host, release};
 
+mod addons;
 mod files;
 mod plan;
 mod random;
 mod sandbox;
 
+pub use addons::Addons;
 pub use files::{addon_master_key_env, postgres_env};
 pub use plan::{Event, Options, Outcome, Plan, Step, check_host, check_port, ports_allowed};
 pub use random::{free_port, token, urandom};
@@ -142,7 +143,7 @@ fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
         None => (s, e),
     };
 
-    let acme = step(tx, Step::System, || configure_system(plan, tx, api_port, port80.as_ref())).map_err(kept)?;
+    let (acme, addons) = step(tx, Step::System, || configure_system(plan, tx, &version, api_port, port80.as_ref())).map_err(kept)?;
     let hello = step(tx, Step::Start, || start_services(tx, plan.kind(), api_port)).map_err(kept)?;
     // Everything is done: the install is not unfinished any more.
     let _ = fs::remove_file(Path::new(DIR).join(UNFINISHED));
@@ -160,31 +161,13 @@ fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
         None => (api_port, String::new(), String::new(), String::new()),
     };
     let alone = plan.kind() == Kind::PanelAlone;
-    let outcome = Outcome { version, node_port, alone, url, login, password, acme, hello, port80 };
+    let outcome = Outcome { version, node_port, alone, url, login, password, acme, hello, port80, addons };
     let _ = tx.send(Event::Finished(Box::new(outcome)));
     Ok(())
 }
 
 fn wait_packages(tx: &Sender<Event>) -> Result<()> {
-    let start = Instant::now();
-    let mut shown = String::new();
-    while let Some(who) = system::dpkg_holder() {
-        if start.elapsed() > Duration::from_secs(600) {
-            bail!("the package manager has been busy for 10 minutes, {who}: wait for it to finish and run the installer again");
-        }
-        if who != shown {
-            note(tx, Step::Packages, format!("busy, {who}: waiting for it"));
-            shown = who;
-        }
-        thread::sleep(Duration::from_secs(5));
-    }
-    if system::dpkg_unfinished() {
-        note(tx, Step::Packages, "finishing the hoster's half-done package setup");
-        let _ = Command::new("dpkg")
-            .args(["--configure", "-a", "--force-confdef", "--force-confold"])
-            .env("DEBIAN_FRONTEND", "noninteractive")
-            .output();
-    }
+    apt::wait(&mut |said| note(tx, Step::Packages, said))?;
     note(tx, Step::Packages, "free");
     Ok(())
 }
@@ -272,7 +255,13 @@ fn prepare_files(plan: &Plan, tx: &Sender<Event>, image: &str, version: &str, ac
     Ok(api_port)
 }
 
-fn configure_system(plan: &Plan, tx: &Sender<Event>, api_port: Option<u16>, port80: Option<&Port80>) -> Result<Option<acme::Report>> {
+fn configure_system(
+    plan: &Plan,
+    tx: &Sender<Event>,
+    version: &str,
+    api_port: Option<u16>,
+    port80: Option<&Port80>,
+) -> Result<(Option<acme::Report>, Addons)> {
     let node = plan.node();
     let mut done = Vec::new();
     if plan.tune {
@@ -300,6 +289,9 @@ fn configure_system(plan: &Plan, tx: &Sender<Event>, api_port: Option<u16>, port
         Ok(()) => "daily update check".into(),
         Err(e) => format!("no update timer ({e})"),
     });
+    // Their units run the command installed above, and the panel starts with their bridge.
+    let addons = if node { Addons::NotYet } else { addons::switch_on(version, &mut |said| note(tx, Step::System, said)) };
+    done.extend(addons.note().map(str::to_owned));
     // Before the panel starts, so that its first try at the certificate gets through.
     let acme = match port80 {
         Some(Port80::Front(front, port)) => Some(acme::setup(*front, &plan.domain, *port, plan.proxy_rule)),
@@ -308,7 +300,7 @@ fn configure_system(plan: &Plan, tx: &Sender<Event>, api_port: Option<u16>, port
     };
     done.extend(acme.as_ref().map(acme::Report::note));
     note(tx, Step::System, done.join(" · "));
-    Ok(acme)
+    Ok((acme, addons))
 }
 
 fn start_services(tx: &Sender<Event>, kind: Kind, api_port: Option<u16>) -> Result<Option<Vec<(system::Level, String)>>> {
@@ -452,7 +444,7 @@ pub fn summary(o: &Outcome, with_password: bool) -> String {
             )
         }
     };
-    for t in o.acme.as_ref().and_then(acme::Report::text).into_iter().chain(o.port80.clone()) {
+    for t in o.addons.text().into_iter().chain(o.acme.as_ref().and_then(acme::Report::text)).chain(o.port80.clone()) {
         text.push_str("\n\n");
         text.push_str(&t);
     }
@@ -627,6 +619,7 @@ mod tests {
             acme: None,
             hello: None,
             port80: None,
+            addons: Addons::On,
         };
         assert!(summary(&shown, true).contains("Password  p4ssw0rd"));
         // after the installer's screen the terminal gets the link and login, not the password
@@ -643,6 +636,10 @@ mod tests {
             alone.contains(&format!("{ALONE_NODES}Commands on this server")) && alone.contains(crate::localnode::COMMAND),
             "no word on the nodes or on the node of this server"
         );
+        // a server without addons says why and what to do; one with them has nothing to say
+        assert!(!after_tui.contains("ddons"));
+        let without = summary(&Outcome { addons: Addons::Off("no nf_tables".into()), ..shown.clone() }, false);
+        assert!(without.contains("\n\nAddons do not run on this server: no nf_tables\n") && without.ends_with("mikan addon v3 on"));
         // a rule for Let's Encrypt left to the admin comes last
         let report = acme::Report::other("apache2");
         let with_acme = summary(&Outcome { acme: Some(report.clone()), ..shown }, false);
@@ -663,6 +660,7 @@ mod tests {
             acme: None,
             hello: None,
             port80: None,
+            addons: Addons::NotYet,
         };
         assert!(summary(&silent, true).contains("The panel connects within 30 seconds"));
         let ok = Outcome { hello: Some(vec![(system::Level::Ok, "The panel connected to this node.".into())]), ..silent.clone() };

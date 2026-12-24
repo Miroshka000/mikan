@@ -379,6 +379,12 @@ func TestInstallsWithoutAddonsV3(t *testing.T) {
 	if _, err := h.updateAddonGrant(asAdmin, raise); !errors.As(err, &refused) || refused.Error() != "addons_v3_off" {
 		t.Errorf("a raise: %v", err)
 	}
+	for want, why := range map[string]func() string{"": nil, "no_nf_tables": func() string { return "no_nf_tables" }} {
+		h.d.AddonsV3Off = why
+		if got, err := h.listAddonCatalog(asAdmin, &addonCatalogInput{}); err != nil || got.Body.Off == nil || got.Body.Off.Code != want || got.Body.Places == nil || got.Body.Addons == nil {
+			t.Errorf("the catalog: %+v, %v, want it off by %q", got, err, want)
+		}
+	}
 	if got, err := h.getAddonInstall(asAdmin, &addonInstallInput{IID: v3IID}); err != nil || got.Body.Health != nil || got.Body.Outcome != nil || got.Body.State != "running" {
 		t.Errorf("the card: %+v, %v", got, err)
 	}
