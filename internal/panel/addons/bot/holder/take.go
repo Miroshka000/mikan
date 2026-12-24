@@ -320,12 +320,8 @@ func (h *Holder) GiveUp(ctx context.Context, q *db.Queries, grants *v3store.Gran
 	if err != nil {
 		return "", err
 	}
-	former, err := h.Former(ctx, q)
-	if err != nil {
-		return "", err
-	}
 	if removed {
-		if err := h.dismiss(ctx, q, iid, slot, former); err != nil {
+		if err := h.dismiss(ctx, q, iid); err != nil {
 			return "", err
 		}
 	}
@@ -366,13 +362,11 @@ func (h *Holder) OfficialReturns(ctx context.Context, q *db.Queries, grants *v3s
 }
 
 // dismiss has the panel bring the official bot back by itself no more, once the admin removed it: iid,
-// while the bot is slot's or it waited for its return.
-func (h *Holder) dismiss(ctx context.Context, q *db.Queries, iid, slot string, former Former) error {
-	if slot != iid && (former.Official == nil || former.Official.IID != iid) {
-		return nil
-	}
+// whether it had the bot still or was stopped before, as nothing tells of its removal in thirty days. Its
+// card of v2 beside an installation of v3 is not it.
+func (h *Holder) dismiss(ctx context.Context, q *db.Queries, iid string) error {
 	row, err := q.GetAddonInstallRow(ctx, iid)
-	official := addonauth.Tier(row.Tier) == addonauth.TierOfficial
+	official := row.Ref == addons.OfficialBotRef
 	if errors.Is(err, sql.ErrNoRows) { // a bot of v2 whose move to v3 failed, and had stored nothing
 		official, err = iid == addons.OfficialBotID, nil
 	}
@@ -380,6 +374,13 @@ func (h *Holder) dismiss(ctx context.Context, q *db.Queries, iid, slot string, f
 		return fmt.Errorf("holder: the removed %q: %w", iid, err)
 	}
 	if !official {
+		return nil
+	}
+	bot, err := q.GetOfficialAddon(ctx, addons.OfficialBotRef)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("holder: whether the official bot is installed: %w", err)
+	}
+	if err == nil && bot.State != string(v3auth.InstallRemoved) {
 		return nil
 	}
 	return settings.Set(ctx, settings.New(q), AutoBotKey, false)

@@ -114,6 +114,10 @@ case "$*" in
     esac ;;
   'version --format {{.Server.Version}}') echo 28.0.1 ;;
   'stats --no-stream --format {{json .}} '*) ;;
+  # The archive of an image is a file with the name the image gets.
+  'load -i '*)
+    trace "docker $*"
+    echo "Loaded image: $(cat "$3")" ;;
   'rm -f mikan-database-'*) trace "docker $*" ;;
   'network rm mikan-addons')
     [ -z "$(ls "$state/legacy" 2>/dev/null)" ] || { trace "docker $*"; fail "Error response from daemon: network $3 has active endpoints"; }

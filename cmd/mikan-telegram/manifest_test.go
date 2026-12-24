@@ -24,7 +24,8 @@ func TestManifestAsksForItsCeiling(t *testing.T) {
 	}
 	var official struct {
 		Addon struct {
-			Ref string `yaml:"ref"`
+			Ref    string   `yaml:"ref"`
+			Points []string `yaml:"points"`
 		} `yaml:"addon"`
 		Ceiling []struct {
 			Scope   string   `yaml:"scope"`
@@ -54,7 +55,7 @@ func TestManifestAsksForItsCeiling(t *testing.T) {
 	if m.Ref != official.Addon.Ref || !slices.Equal(got, want) {
 		t.Errorf("%s asks for\n%q, want\n%q", m.Ref, got, want)
 	}
-	if len(m.Egress) > 0 || m.Contributes.Bot == nil || !m.Contributes.Bot.Holder {
-		t.Error("the bot holds the bot and goes nowhere else")
+	if len(m.Egress)+len(m.Secrets) > 0 || !slices.Equal(m.Contributes.Paths, official.Addon.Points) {
+		t.Errorf("the bot contributes %q and is to hold the bot alone, and goes nowhere else", m.Contributes.Paths)
 	}
 }

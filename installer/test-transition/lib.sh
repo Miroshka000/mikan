@@ -4,12 +4,12 @@
 # the run. The commands are real builds with those keys (build.sh). Sourced by ../test-transition.sh,
 # which then runs every file of scenarios, NN-name.sh, in a shell of its own.
 #
-# From test-transition.sh: here (installer/), stand (what was prepared), OLD and NEW, the versions of the
-# two commands.
+# From test-transition.sh: here (installer/), stand (what was prepared), OLD, NEW and NEXT, the versions of
+# the commands.
 #
 # A scenario begins with old_server and publish, and goes on with mikan, press_update or nightly_update.
 # What it may put into the stand-ins is told in stand-ins/ and in test-lib/fakes.sh.
-# shellcheck disable=SC2154 # here, stand, OLD and NEW
+# shellcheck disable=SC2154 # here, stand, OLD, NEW and NEXT
 
 tmp=$(mktemp -d)
 command=/usr/local/bin/mikan
@@ -137,6 +137,39 @@ old_server() {
   chown -R 65532:65532 "$data"
 }
 
+# waiting_server ID...: old_server once a try has brought the command of v3 and nothing else. The release and
+# the catalog are out, and all that same_server looks at is noted.
+waiting_server() {
+  old_server "$@"
+  publish "$NEW"
+  publish_catalog getmikan/yookassa=3.0.0 getmikan/telegram=3.0.0
+  install -m 755 "$stand/installers/$NEW/mikan" "$command"
+  keep_server
+}
+
+# after_stop PATTERN SCRIPT: the script runs once, before the first command with the pattern is carried out from
+# the one that stops the panel on. It ends that command where it fails, and has it as $1 and mikan as MIKAN_PID.
+after_stop() {
+  rm -f "$tmp/panel-stops"
+  printf '%s\n' "$1" >"$tmp/then-at"
+  printf '%s\n' "$2" >"$tmp/then"
+  cat >"$tmp/on-command" <<'THEN'
+#!/bin/sh
+case "$1" in *' stop panel') : >"$TEST_STATE/panel-stops" ;; esac
+[ -e "$TEST_STATE/panel-stops" ] && [ -e "$TEST_STATE/then" ] || exit 0
+printf '%s\n' "$1" | grep -q -f "$TEST_STATE/then-at" || exit 0
+mv "$TEST_STATE/then" "$TEST_STATE/then-now"
+sh "$TEST_STATE/then-now" "$1"
+THEN
+  chmod +x "$tmp/on-command"
+}
+
+# done_after_stop: the script of after_stop has run, and nothing is in the way any more.
+done_after_stop() {
+  [ ! -e "$tmp/then" ] || die "no command came that has: $(cat "$tmp/then-at")"
+  rm -f "$tmp/on-command" "$tmp/fail-on"
+}
+
 # with_old_addons ID...: their entries in both copies of the state, and their containers.
 with_old_addons() {
   mkdir -p /opt/mikan/addons "$tmp/docker/legacy"
@@ -230,6 +263,12 @@ same_server() {
   never '^docker compose -p mikan-addons '
   nothing_of_v3
 }
+
+# phase WORD: how far this host notes that the try has come.
+phase() { is "$1" /opt/mikan/addons/v3/plan.json phase; }
+
+# no_way_back: this host keeps no copy of what the server was, which has its passwords.
+no_way_back() { [ ! -e /opt/mikan/addons/v3/before.json ] || die 'what the server was is kept still'; }
 
 # nothing_of_v3: no bridge, no table and no unit of addons v3.
 nothing_of_v3() {

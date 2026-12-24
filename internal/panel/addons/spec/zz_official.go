@@ -17,3 +17,7 @@ var OfficialBotCeiling = []Permission{
 	{Scope: "users:read", Objects: SelectorSubject, Fields: []FieldClass{FieldPii}},
 	{Scope: "devices:read", Objects: SelectorSubject, Fields: []FieldClass{FieldPii}},
 }
+
+// OfficialBotPoints are the contributions it has without his consent, the points of
+// official/telegram.yaml.
+var OfficialBotPoints = []string{"bot.holder"}

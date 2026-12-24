@@ -532,7 +532,7 @@ fn go_on_with_the_move(say: &mut dyn FnMut(&str)) -> (Result<()>, Option<Result<
 }
 
 /// What two steps gave that were both made, with the errors of both.
-fn both(one: Result<()>, other: Result<()>) -> Result<()> {
+pub fn both(one: Result<()>, other: Result<()>) -> Result<()> {
     match (one, other) {
         (Err(one), Err(other)) => bail!("{one:#}; {other:#}"),
         (one, other) => one.and(other),

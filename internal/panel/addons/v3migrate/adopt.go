@@ -191,14 +191,19 @@ func (was *v2Rights) readGrant(ctx context.Context, q *db.Queries, iid string) e
 // have of the ceiling alone.
 func (was v2Rights) carry(item Item) Carried {
 	asked, tier := NeedsOf(item.Asks), spec.Tier(item.Version.Tier)
-	var ceiling []spec.Permission
-	if !item.isAdapter() {
-		ceiling = spec.OfficialBotCeiling
+	if item.isAdapter() { // it asks no scope (coversAdapter)
+		return Carry(asked, was.perms, nil, tier)
 	}
+	var c Carried
 	if item.Fresh {
-		return ceiled(asked, ceiling, tier)
+		c = ceiled(asked, spec.OfficialBotCeiling, tier)
+	} else {
+		c = Carry(asked, was.perms, spec.OfficialBotCeiling, tier)
 	}
-	return Carry(asked, was.perms, ceiling, tier)
+	for _, e := range besides(item.Asks.Grant, spec.OfficialBotPoints, tier) {
+		c.Withheld, c.Missing = append(c.Withheld, e), append(c.Missing, e.Item)
+	}
+	return c
 }
 
 // told is what the journal says of the move.
