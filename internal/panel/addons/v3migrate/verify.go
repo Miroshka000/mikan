@@ -93,7 +93,7 @@ func (c *Checked) add(v *verifier, item PlanItem, fresh bool) error {
 		return err
 	case err != nil:
 		c.Refused = append(c.Refused, Refused{PlanItem: item, Fresh: fresh, Err: err})
-		return nil
+		return nil //nolint:nilerr // it is told with the item
 	}
 	proved.Fresh = fresh
 	c.Bring = append(c.Bring, proved)
@@ -156,7 +156,8 @@ func (v *verifier) prove(item PlanItem) (Item, error) {
 	if out.Version.IID != item.IID || out.Version.Digest != item.Digest {
 		return Item{}, errOtherBuild
 	}
-	return out, v.mayRun(&out)
+	err = v.mayRun(&out)
+	return out, err
 }
 
 // mayRun refuses a version the catalog speaks against, or that asks for what this panel, the host or the

@@ -67,6 +67,9 @@ func (w *v3World) text(query string, args ...any) string {
 			w.t.Fatalf("%s: %v", query, err)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		w.t.Fatalf("%s: %v", query, err)
+	}
 	return out
 }
 

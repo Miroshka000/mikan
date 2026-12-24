@@ -18,7 +18,7 @@ const (
 	// CodeInternal: the database, or this code. The next try may go through.
 	CodeInternal = "internal"
 	// CodeSecretsUnavailable: the panel has no master key to seal the provider's keys with.
-	CodeSecretsUnavailable = "secrets_unavailable"
+	CodeSecretsUnavailable = "secrets_unavailable" //nolint:gosec // G101 takes the code for a credential.
 	// CodeSecretNotDeclared: *SecretNotDeclaredError.
 	CodeSecretNotDeclared = "secret_not_declared"
 	// CodeNotCovered: a payment adapter asks for what nobody approved.

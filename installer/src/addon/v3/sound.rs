@@ -7,7 +7,7 @@ use std::net::Ipv4Addr;
 use std::ops::RangeInclusive;
 
 use super::Net;
-use super::local_build::{dockerfile, manifest};
+use super::local_build::manifest;
 use crate::addon::r#gen::{
     CONTAINER_UID_BASE, EXTERNAL_ADDR, EXTERNAL_DIGEST_PREFIX, LOCAL_BUILD_LINE_MAX_BYTES, LOCAL_BUILD_LINES_MAX, Last, LocalBuild,
     Outcome, RuntimeType, StateInstall, Status,
@@ -123,7 +123,7 @@ fn sound_outcome(last: &Last) -> Result<(), Fault> {
 /// Whether build is what mikan addon build writes of the image with this ID (types.local_build of
 /// host.yaml).
 pub fn sound_local_build(id: &str, build: &LocalBuild) -> Result<(), Fault> {
-    let shown = |line: &String| !line.is_empty() && line.len() <= LOCAL_BUILD_LINE_MAX_BYTES as usize && *line == dockerfile::plain(line);
+    let shown = |line: &String| !line.is_empty() && line.len() <= LOCAL_BUILD_LINE_MAX_BYTES as usize && *line == text::plain(line);
     let lines = |lines: &[String]| lines.len() <= LOCAL_BUILD_LINES_MAX as usize && lines.iter().all(shown);
     hold(valid_digest(id), "this is no ID of an image")?;
     hold(manifest::name_of(&build.r#ref).is_some(), "its ref is not local/<name>")?;

@@ -166,7 +166,8 @@ func readV2(ctx context.Context, q *db.Queries, w move) (v2Rights, error) {
 	if w.item.isAdapter() { // protocol 1 had no grants
 		return was, nil
 	}
-	return was, was.readGrant(ctx, q, w.iid)
+	err := was.readGrant(ctx, q, w.iid)
+	return was, err
 }
 
 func (was *v2Rights) readGrant(ctx context.Context, q *db.Queries, iid string) error {

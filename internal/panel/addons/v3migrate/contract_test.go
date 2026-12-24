@@ -1,6 +1,7 @@
 package v3migrate
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -214,7 +215,7 @@ func TestReadPlanAndItsDocuments(t *testing.T) {
 	body := []byte("{}\n")
 	sum := secure.SHA256Hex(string(body))
 	put(t, dir, DocumentDir+"/"+sum, body)
-	if got, err := ReadDocument(dir, sum); err != nil || string(got) != string(body) {
+	if got, err := ReadDocument(dir, sum); err != nil || !bytes.Equal(got, body) {
 		t.Errorf("the document reads as %q, %v", got, err)
 	}
 	other, long := strings.Repeat("a", 64), []byte(strings.Repeat(" ", documentMaxBytes+1))
@@ -287,7 +288,7 @@ func TestWriteStatus(t *testing.T) {
 			t.Errorf("a mark %s is written", name)
 		}
 	}
-	if string(written()) != string(was) {
+	if !bytes.Equal(written(), was) {
 		t.Error("a mark that was refused took the place of the last one")
 	}
 }

@@ -39,10 +39,7 @@ func (s *Service) previous(ctx context.Context, q *db.Queries, v v3trust.Verifie
 	}
 	var found []predecessor
 	for _, row := range rows {
-		p, err := s.predecessor(row, v)
-		if err != nil {
-			return nil, err
-		}
+		p := s.predecessor(row, v)
 		switch {
 		case p.own && !p.Removed: // the version takes its row or none, so no other can be its
 			return []predecessor{p}, nil
@@ -66,23 +63,23 @@ func rank(p predecessor, v v3trust.Verified) int {
 	return 0
 }
 
-func (s *Service) predecessor(row db.ListAddonPredecessorsRow, v v3trust.Verified) (predecessor, error) {
+func (s *Service) predecessor(row db.ListAddonPredecessorsRow, v v3trust.Verified) predecessor {
 	p := predecessor{own: ofPair(row, v) || ofCatalogV2(row, v), scanned: row.Scanned, Previous: v3consent.Previous{IID: row.Iid, Ref: row.Ref, Version: row.Version,
 		Protocol: int(row.Protocol), Removed: row.Removed}}
 	p.Proof, p.Reason = Prove(row, v)
 	// A signed one gets the data of its removed installation back without a word (§9.4).
 	p.Decide = p.own && (!row.Removed || v.PublisherFP == "")
 	if s.d.Explain == nil || row.Protocol == protocolV3 {
-		return p, nil
+		return p
 	}
 	rights, err := addons.DecodePermissions(row.Rights)
 	if err != nil {
 		// What it could do in v2 is told for reference alone: the version gets what the admin approves now.
 		s.d.Log.Warn("the rights an addon had in v2 cannot be read", "addon", row.Iid)
-		return p, nil
+		return p
 	}
 	p.Rights = s.d.Explain(rights)
-	return p, nil
+	return p
 }
 
 // Prove tells what shows that the data of the installation row are of the author of v, ProofNone with the
