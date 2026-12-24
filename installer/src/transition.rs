@@ -18,14 +18,20 @@
 //!   text      the survey as the admin reads it
 //!   confirm   who confirms that addons stop, and what they are asked
 //!   requests  the queue of the panel from before v3, whose requests are refused as well
+//!   processes the commands of the mikan from before that still run when the panel stops
+//!   before    what the server goes back to where a try is cut short
+//!   prepare   addons v3 switched on and the plan given to the panel, while that is stopped
 //!   form      the rules both files are held to
 #![cfg_attr(not(test), expect(dead_code, reason = "the update calls the parts of the move one by one (§19, step 11)"))]
 
+pub mod before;
 pub mod confirm;
 pub mod facts;
 mod form;
 pub mod official;
 pub mod plan;
+pub mod prepare;
+pub mod processes;
 pub mod requests;
 pub mod stage;
 pub mod status;

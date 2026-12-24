@@ -36,12 +36,15 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
+use crate::addon::v3::{enable, enabled};
 use crate::config::{Config, Kind};
 use crate::lock::{self, Wait};
 use crate::ops::Install;
 use crate::panelfs;
+use crate::transition::before::{self, Before};
 use crate::transition::confirm::{self, Answer, Crossing, Decision, Start, Who};
-use crate::transition::{plan, stage, survey, text};
+use crate::transition::stage::{self, Stage};
+use crate::transition::{facts, plan, prepare, processes, survey, text};
 use crate::{DIR, addon, backup, docker, host, ops, release, setup, signals, terminal, tui};
 
 mod exchange;
@@ -52,7 +55,7 @@ pub use exchange::{channel, channel_here, policy_on};
 
 use exchange::{Asked, Phase, auto_on, clear_update_dir, report, status_ended, take_request, update_dir};
 use hops::{INDEX_TRIES, INDEX_WAIT, Step, hand_off, next_hop, retry_refused, self_update, upto_channel, upto_from_env, upto_step};
-use recovery::{Failed, Footing, Outcome, Recovery, Snapshot, decide_recovery, recover};
+use recovery::{Failed, Footing, Outcome, Recovery, Snapshot, bring_back, decide_recovery, recover};
 
 /// The page with how a server the release key change left behind updates.
 const KEY_CHANGE_GUIDE: &str = "https://miroshka000.github.io/mikan/en/operations/updates/#release-signing-key-change";
@@ -133,6 +136,8 @@ struct Attempt {
     skipped: Option<String>,
     /// The release a node's panel asked for, which the update goes to and no further.
     upto: Option<String>,
+    /// What the admin is to know though the new version runs.
+    warnings: Vec<String>,
 }
 
 impl Attempt {
@@ -226,7 +231,7 @@ pub fn update(a: &UpdateArgs, say: &mut dyn FnMut(&str), progress: &mut dyn FnMu
     if (a.requested || at.started) && !(at.handed_off && at.skipped.is_none() && status_ended(install.node)) {
         let now = Install::load().unwrap_or(install);
         match (&r, &at.skipped) {
-            (Ok(()), None) => report(&now, Phase::Ok, &at.version, &at.from, ""),
+            (Ok(()), None) => report(&now, Phase::Ok, &at.version, &at.from, &at.warnings.join("; ")),
             (Ok(()), Some(why)) => report(&now, Phase::Failed, &at.version, &at.from, why),
             (Err(e), _) => report(&now, Phase::Failed, &at.version, &at.from, &format!("{e:#}")),
         }
@@ -243,6 +248,8 @@ struct Target {
     manifest: Option<release::Manifest>,
     /// The newest release, when this update is a hop on the way to it.
     ahead: Option<String>,
+    /// The version of the schema of a panel from before v3, when this update moves it to v3.
+    moves_from: Option<u64>,
 }
 
 /// What the update has settled before it touches anything: the database it starts from and
@@ -257,15 +264,22 @@ struct Plan {
 }
 
 fn update_to(a: &UpdateArgs, say: &mut dyn FnMut(&str), progress: &mut dyn FnMut(f64), at: &mut Attempt) -> Result<()> {
-    let install = Install::load()?;
+    let mut install = Install::load()?;
     let daily = a.auto && !a.requested;
     if daily && !auto_on(&install) {
         return Ok(());
     }
+    if !a.check
+        && let Err(e) = bring_back(&mut install, say)
+    {
+        // The panel waits for the end of that one.
+        at.started = true;
+        return Err(e);
+    }
     let current = install.version();
     at.from.clone_from(&current);
     at.version.clone_from(&current);
-    let Some(target) = resolve_target(a, &install, &current, say, progress, at.upto.as_deref())? else { return Ok(()) };
+    let Some(mut target) = resolve_target(a, &install, &current, say, progress, at.upto.as_deref())? else { return Ok(()) };
     at.version.clone_from(&target.version);
     let who = a.who();
     // Ctrl+C at a question ends the command: the card of the panel would say "running" for good.
@@ -289,15 +303,16 @@ fn update_to(a: &UpdateArgs, say: &mut dyn FnMut(&str), progress: &mut dyn FnMut
     pull_release(&target, progress)?;
     let answer = asked.as_ref().map_or(a.answer, |crossing| crossing.answer);
     if hand_off(&target, daily, answer, at, say)? {
-        return next_hop(target.ahead.as_deref(), daily, at, say);
+        return hop_on(target.ahead.as_deref(), daily, at, say);
     }
     let crossing = if crosses && !asks { cross(&install, a.answer, who, at, say)? } else { asked };
     if crosses && crossing.is_none() {
         return Ok(());
     }
-    if let Some(told) = crossing.and_then(|crossing| text::confirmed(&crossing.survey, crossing.go.holder)) {
+    if let Some(told) = crossing.as_ref().and_then(|crossing| text::confirmed(&crossing.survey, crossing.go.holder)) {
         say(&told);
     }
+    target.moves_from = crossing.as_ref().map(|crossing| crossing.survey.schema);
     carry_out(install, target, &current, daily, at, say, progress)
 }
 
@@ -318,11 +333,12 @@ fn carry_out(
         // most the command that runs (its step fails) and never the way back; finish runs
         // after it, so its new command, units and next hop are stopped as any command is.
         let _critical = signals::critical();
-        match apply(&mut install, &target, plan, say)? {
+        match apply(&mut install, &target, plan, at, say)? {
             Outcome::Running => Ok(()),
             Outcome::Failed(failure) => {
                 let _back = signals::steadfast();
-                let footing = Footing { node: install.node, was_postgres, daily, schema: failure.schema };
+                let crosses = target.moves_from.is_some();
+                let footing = Footing { node: install.node, was_postgres, daily, schema: failure.schema, crosses };
                 Err(recover(&mut install, &target.version, current, failure, &footing, say))
             }
         }
@@ -418,12 +434,12 @@ fn resolve_target(
             say(&format!("Loading {t}"));
             let image = docker::load(t)?;
             let version = setup::image_version(&image)?;
-            Target { image, version, manifest: None, ahead: None }
+            Target { image, version, manifest: None, ahead: None, moves_from: None }
         }
         Some(Named::Image(t)) => {
             say(&format!("Pulling {t}"));
             docker::pull(t, &mut *progress)?;
-            Target { image: t.to_owned(), version: setup::image_version(t)?, manifest: None, ahead: None }
+            Target { image: t.to_owned(), version: setup::image_version(t)?, manifest: None, ahead: None, moves_from: None }
         }
         None => {
             let found = match upto {
@@ -470,7 +486,7 @@ fn resolve_target(
                 return Ok(None);
             }
             say(&format!("Updating mikan {current} → {}", m.version));
-            Target { image: m.reference(), version: m.version.clone(), manifest: Some(m), ahead: found.newest }
+            Target { image: m.reference(), version: m.version.clone(), manifest: Some(m), ahead: found.newest, moves_from: None }
         }
     };
     if a.check {
@@ -509,7 +525,7 @@ fn preflight(
     // it. The daily check leaves it for a later night, the admin is told why.
     let moving = !install.node && !was_postgres;
     if moving && let Err(why) = room_to_move(root) {
-        let footing = Footing { node: install.node, was_postgres, daily, schema: None };
+        let footing = Footing { node: install.node, was_postgres, daily, schema: None, crosses: false };
         if decide_recovery(Failed::Room, &footing) == Recovery::Skip {
             at.skip(format!("the move to PostgreSQL waits for room: {why}"), say);
             return Ok(None);
@@ -532,21 +548,18 @@ fn preflight(
 /// are written for the new image, the database migrates and the containers start. An
 /// error that comes out of here is one nothing is to be done about; a step that failed
 /// comes out as the outcome, for decide_recovery.
-fn apply(install: &mut Install, target: &Target, plan: Plan, say: &mut dyn FnMut(&str)) -> Result<Outcome> {
+fn apply(install: &mut Install, target: &Target, plan: Plan, at: &mut Attempt, say: &mut dyn FnMut(&str)) -> Result<Outcome> {
     let root = Path::new(DIR);
     let old_compose = fs::read_to_string(root.join("compose.yaml")).context("read the current compose file")?;
     let old_env = install.config.to_env_text()?;
     let mut snapshot = Snapshot { env: old_env, compose: old_compose, saved: plan.gate };
+    if let Some(schema) = target.moves_from {
+        processes::end_older(say);
+        let before = Before::new(&snapshot.env, &snapshot.compose, schema, &target.version);
+        before::begin(root, &before).context("what the server goes back to could not be kept; nothing was changed")?;
+    }
     if !install.node {
-        // The archive to go back to holds every payment and bot update accepted until the
-        // old process shut down (SQLite with its WAL, PostgreSQL dumped now); the one above
-        // proved a backup can be made while nothing had changed yet, and goes. A stop that
-        // fails (Ctrl+C ends the command that runs, signals.rs) may have stopped the panel:
-        // it is a failed step like the archive, and the panel runs again.
-        if let Err(e) = docker::compose_run(&["stop", "panel"]) {
-            return Outcome::failed(Failed::Archive, e, None, snapshot);
-        }
-        match backup::archive_stopped(root, plan.kind, true) {
+        match stop_and_archive(root, plan.kind) {
             Ok(last) => {
                 let _ = fs::remove_file(&snapshot.saved);
                 snapshot.saved = last;
@@ -557,23 +570,26 @@ fn apply(install: &mut Install, target: &Target, plan: Plan, say: &mut dyn FnMut
     say(&format!("Backup: {}", snapshot.saved.display()));
 
     // Until the database migrates, the configuration from before can come back as it was.
-    let prepared = (|| -> Result<()> {
-        prepare_settings(&mut install.config, target)?;
-        docker::ensure_compose(root, &install.config)?;
-        if !install.node {
-            docker::postgres_ready()?;
-        }
-        Ok(())
-    })();
-    if let Err(e) = prepared {
-        return Outcome::failed(Failed::Prepare, e, None, snapshot);
+    match prepare_server(install, target, say) {
+        Ok(without) => at.warnings.extend(without),
+        Err(e) => return Outcome::failed(Failed::Prepare, e, None, snapshot),
     }
     let mut schema = None;
     if !install.node {
-        match docker::database(&["migrate"]) {
-            Ok(out) => schema = schema_change(&String::from_utf8_lossy(&out.stdout)),
-            Err(e) => return Outcome::failed(Failed::Migrate, e, None, snapshot),
+        match migrate(target.moves_from) {
+            Ok(change) => schema = change,
+            Err(Unanswered { error, moved }) => {
+                // The version from before does not run on a database that has moved.
+                let step = if moved.is_some() { Failed::Start } else { Failed::Migrate };
+                return Outcome::failed(step, error, moved, snapshot);
+            }
         }
+    }
+    if target.moves_from.is_some()
+        && let Err(e) = before::forget(root)
+    {
+        // The next update looks at the schema as well.
+        say(&format!("What the server was before is kept still: {e:#}"));
     }
     if let Err(e) = start(install, root) {
         return Outcome::failed(Failed::Start, e, schema, snapshot);
@@ -584,6 +600,64 @@ fn apply(install: &mut Install, target: &Target, plan: Plan, say: &mut dyn FnMut
         say(&format!("Remove {} by hand: {e:#}", root.join(crate::config::LEGACY).display()));
     }
     Ok(Outcome::Running)
+}
+
+/// Stops the panel and archives its data. The archive to go back to holds every payment and bot
+/// update accepted until the old process shut down (SQLite with its WAL, PostgreSQL dumped now); the
+/// one of preflight proved a backup can be made while nothing had changed yet, and goes. A stop that
+/// fails (Ctrl+C ends the command that runs, signals.rs) may have stopped the panel: it is a failed
+/// step like the archive, and the panel runs again.
+fn stop_and_archive(root: &Path, kind: &'static str) -> Result<PathBuf> {
+    docker::compose_run(&["stop", "panel"])?;
+    backup::archive_stopped(root, kind, true)
+}
+
+/// Has the settings, compose.yaml, the database's service and addons v3 ready for the new version. Where
+/// a panel that moves to v3 goes on without them the reason is given back.
+fn prepare_server(install: &mut Install, target: &Target, say: &mut dyn FnMut(&str)) -> Result<Option<String>> {
+    prepare_settings(&mut install.config, target)?;
+    let without = if target.moves_from.is_some() {
+        prepare::prepare(&mut install.config, say)?
+    } else {
+        if !install.node && release::is_v3(&target.version) {
+            keep_addons(&mut install.config, say)?;
+        }
+        None
+    };
+    docker::ensure_compose(Path::new(DIR), &install.config)?;
+    if !install.node {
+        docker::postgres_ready()?;
+    }
+    let without = without.map(|why| format!("addons do not run on this server: {why}. Once this is put right: mikan addon v3 on"));
+    Ok(without.inspect(|why| say(why)))
+}
+
+/// Puts what addons v3 run on back where something of it is gone, or switches them on where the server
+/// could not have them before. Those the admin has switched off stay off.
+fn keep_addons(config: &mut Config, say: &mut dyn FnMut(&str)) -> Result<()> {
+    if (enabled(config) || !enable::ever_on(config))
+        && let Some(why) = enable::keep_on(config, None, false, say)?
+    {
+        say(&format!("Addons do not run on this server: {why}"));
+    }
+    Ok(())
+}
+
+/// A migration that did not say it is done.
+struct Unanswered {
+    error: anyhow::Error,
+    /// The versions of the schema before and after, where the answer was lost once the database had moved.
+    moved: Option<(u64, u64)>,
+}
+
+/// Moves the database to the schema of the new version and returns its version before and after, as far
+/// as the new version tells it. from is the one before where it is known: after an error the database is
+/// asked for the one it has.
+fn migrate(from: Option<u64>) -> std::result::Result<Option<(u64, u64)>, Unanswered> {
+    docker::database(&["migrate"]).map(|out| schema_change(&String::from_utf8_lossy(&out.stdout))).map_err(|error| {
+        let now = from.and_then(|_| facts::read().ok()).map(|facts| facts.schema);
+        Unanswered { error, moved: from.zip(now).filter(|(from, now)| from != now) }
+    })
 }
 
 /// Puts into config what the new version runs on: its image and version, and what a panel needs
@@ -610,7 +684,17 @@ fn finish(install: &Install, target: Target, daily: bool, at: &mut Attempt, say:
     } else if let Err(e) = host::install_units(!install.node) {
         say(&format!("No automatic updates: {e:#}"));
     }
-    next_hop(target.ahead.as_deref(), daily, at, say)
+    hop_on(target.ahead.as_deref(), daily, at, say)
+}
+
+/// next_hop, but where the move to v3 is not over yet: its addons are to run before another release comes.
+fn hop_on(ahead: Option<&str>, daily: bool, at: &mut Attempt, say: &mut dyn FnMut(&str)) -> Result<()> {
+    let install = Install::load()?;
+    if ahead.is_some() && stage::here(Path::new(DIR), &install.config).is_ok_and(|stage| stage == Stage::Moving) {
+        say(&format!("mikan {} is out as well: run mikan update again once the addons have moved to v3.", ahead.unwrap_or_default()));
+        return Ok(());
+    }
+    next_hop(ahead, daily, at, say)
 }
 
 /// Retry an unhealthy release with the same version, but never turn a stale signed
@@ -759,7 +843,7 @@ mod tests {
     }
 
     fn target() -> Target {
-        Target { image: "new-image".into(), version: "0.5.4.0".into(), manifest: None, ahead: None }
+        Target { image: "new-image".into(), version: "0.5.4.0".into(), manifest: None, ahead: None, moves_from: None }
     }
 
     // Without addons v3 an update prepares what it always did: the image and the version, and the

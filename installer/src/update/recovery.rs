@@ -1,15 +1,19 @@
 //! What follows a failed step of an update: the policy in one place (decide_recovery), and
-//! putting things right as it says, back to the configuration from before when it is safe.
+//! putting things right as it says, back to the configuration from before when it is safe. An update to
+//! v3 that was cut short is put right by the next one (bring_back).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result, anyhow};
 
+use super::exchange::{Phase, report};
 use super::start;
+use crate::addon::v3::{enable, enabled};
 use crate::config::{ADDON_MASTER_KEY, Config};
 use crate::ops::Install;
-use crate::{DIR, docker, setup};
+use crate::transition::{before, facts};
+use crate::{DIR, docker, setup, signals};
 
 /// What an update goes back to, owned: the files as they were and the archive of the data.
 pub(super) struct Snapshot {
@@ -72,6 +76,8 @@ pub(super) struct Footing {
     pub(super) daily: bool,
     /// The schema versions `database migrate` reported, before and after, when it did.
     pub(super) schema: Option<(u64, u64)>,
+    /// The update moves the panel to v3 from a release before it (transition).
+    pub(super) crosses: bool,
 }
 
 /// What to do about a failed step: the policy of the whole update in one place.
@@ -139,8 +145,25 @@ fn leave_new(install: &mut Install, say: &mut dyn FnMut(&str)) {
     }
 }
 
+/// How the update ends after a failed step.
+struct Ended {
+    error: anyhow::Error,
+    /// The version from before runs.
+    back: bool,
+}
+
+impl Ended {
+    fn back(error: anyhow::Error) -> Self {
+        Self { error, back: true }
+    }
+
+    fn not_back(error: anyhow::Error) -> Self {
+        Self { error, back: false }
+    }
+}
+
 /// Puts things right after a failed step as decide_recovery says, and returns the error the
-/// update ends with.
+/// update ends with. A server that goes back keeps nothing of the addons v3 this update has switched on.
 pub(super) fn recover(
     install: &mut Install,
     version: &str,
@@ -149,22 +172,58 @@ pub(super) fn recover(
     footing: &Footing,
     say: &mut dyn FnMut(&str),
 ) -> anyhow::Error {
+    let recovery = decide_recovery(failure.step, footing);
+    let goes_back = matches!(recovery, Recovery::RestorePrevious | Recovery::RollBack);
+    let switched_on = goes_back && enabled(&install.config) && !enabled_in(&failure.snapshot.env);
+    let Ended { mut error, back } = put_right(recovery, install, version, current, failure, footing, say);
+    // After the panel: that one needs none of it, and waits for none of it.
+    if switched_on && let Err(left) = enable::take_away(&install.config, say) {
+        error = anyhow!("{error:#}; what was made for addons v3 is not all taken away: {left:#}");
+    }
+    if back
+        && footing.crosses
+        && let Err(e) = before::returned(Path::new(DIR))
+    {
+        say(&format!("The next update will put mikan {current} back once more: {e:#}"));
+    }
+    error
+}
+
+/// Whether settings, as .env lines, have addons v3 on.
+fn enabled_in(settings: &str) -> bool {
+    Config::from_env_text(DIR, settings).is_ok_and(|config| enabled(&config))
+}
+
+/// What the admin does on a server that is back, which nothing but the update can change (transition/stage.rs).
+fn waits(crosses: bool) -> &'static str {
+    if crosses { "; this server waits for the move to v3: run mikan update" } else { "" }
+}
+
+fn put_right(
+    recovery: Recovery,
+    install: &mut Install,
+    version: &str,
+    current: &str,
+    failure: Failure,
+    footing: &Footing,
+    say: &mut dyn FnMut(&str),
+) -> Ended {
     let root = Path::new(DIR);
     let Failure { step, error: e, snapshot, .. } = failure;
-    let saved = snapshot.saved.display();
-    match decide_recovery(step, footing) {
-        Recovery::RestartPanel => {
-            if let Err(e) = docker::compose_run(&["up", "-d", "panel"]) {
-                return e;
-            }
-            e.context("the panel could not be stopped and its data saved; the update stopped and the panel runs again")
-        }
+    let (saved, waits) = (snapshot.saved.display(), waits(footing.crosses));
+    match recovery {
+        Recovery::RestartPanel => match docker::compose_run(&["up", "-d", "panel"]) {
+            Ok(_) => Ended::back(
+                e.context(format!("the panel could not be stopped and its data saved; the update stopped and the panel runs again{waits}")),
+            ),
+            Err(e) => Ended::not_back(e),
+        },
         Recovery::RestorePrevious => {
             match restore_previous(root, &install.config, &snapshot.env, &snapshot.compose, footing.was_postgres) {
-                Ok(()) => e.context(format!("the update could not prepare the database; mikan {current} runs again")),
-                Err(back) => e.context(format!(
+                Ok(()) => Ended::back(e.context(format!("the update could not prepare the database; mikan {current} runs again{waits}"))),
+                Err(back) => Ended::not_back(e.context(format!(
                     "the update could not prepare the database, and mikan {current} did not start again ({back:#}); backup: {saved}"
-                )),
+                ))),
             }
         }
         // The previous version is tried on what this update left: on PostgreSQL already
@@ -173,27 +232,63 @@ pub(super) fn recover(
         Recovery::RollBack => {
             let what = if step == Failed::Migrate { "could not migrate the database" } else { "did not start" };
             say(&format!("mikan {version} {what}: going back to {current}"));
-            let before = Before { env: &snapshot.env, compose: &snapshot.compose, saved: &snapshot.saved, current };
+            let before =
+                Before { env: &snapshot.env, compose: &snapshot.compose, saved: &snapshot.saved, current, crosses: footing.crosses };
             roll_back(install, &before, &format!("mikan {version} {what}: {e:#}"))
         }
         // A failed import may have committed before losing its response. Never fall
         // back to stale SQLite or restore a snapshot implicitly after this.
         Recovery::LeaveStopped => {
             leave_new(install, say);
-            e.context(format!(
+            Ended::not_back(e.context(format!(
                 "database migration did not finish; panel stays stopped, original SQLite and PostgreSQL preserved. Run mikan update again; backup: {saved}"
-            ))
+            )))
         }
         // Going back from SQLite would lose every write since the import, and an older
         // binary refuses a newer schema.
         Recovery::StopPanel => {
             let _ = docker::compose_run(&["stop", "panel"]);
             leave_new(install, say);
-            e.context(format!("PostgreSQL is preserved and the panel is stopped. No automatic database rollback is safe; retry mikan update after fixing startup. Backup: {saved}"))
+            let next = if footing.crosses {
+                "The database is of v3 now, so there is no way back: run mikan update again"
+            } else {
+                "No automatic database rollback is safe; retry mikan update after fixing startup"
+            };
+            Ended::not_back(e.context(format!("PostgreSQL is preserved and the panel is stopped. {next}. Backup: {saved}")))
         }
         // Decided before anything changed (preflight), or nothing to undo.
-        Recovery::Keep | Recovery::Skip | Recovery::Refuse => e,
+        Recovery::Keep | Recovery::Skip | Recovery::Refuse => Ended::not_back(e),
     }
+}
+
+/// Puts the panel from before v3 back where an update to v3 was cut short while there was a way back: part of
+/// the files may be those of v3, which this update would take for what it goes back to. It is not asked about
+/// again (transition/confirm.rs). Once the database has moved this update goes on from there.
+pub(super) fn bring_back(install: &mut Install, say: &mut dyn FnMut(&str)) -> Result<()> {
+    let root = Path::new(DIR);
+    let Some(before) = before::cut_short(root)? else { return Ok(()) };
+    docker::postgres_ready().context("start the database, which knows how far the update that was cut short has come")?;
+    if facts::read()?.schema != before.schema {
+        return before::forget(root);
+    }
+    let _back = signals::steadfast();
+    install.config = previous_env(root, &install.config, &before.settings)?;
+    let current = install.version();
+    say(&format!("The update to mikan {} was cut short: putting mikan {current} back first", before.release));
+    put_previous(&install.config, &before.compose)?;
+    docker::put_compose(root, &before.compose)?;
+    let what = match start(install, root) {
+        Ok(()) => format!("the update was cut short; mikan {current} runs again{}", waits(true)),
+        Err(e) => format!("the update was cut short, and mikan {current} did not start again ({e:#}): run mikan update"),
+    };
+    // Where this update ends at a question, the card of the panel would say "running" for good.
+    report(install, Phase::Failed, &before.release, &current, &what);
+    if !enabled(&install.config)
+        && let Err(left) = enable::take_away(&install.config, say)
+    {
+        say(&format!("What was made for addons v3 is not all taken away: {left:#}"));
+    }
+    before::forget(root)
 }
 
 /// The settings from before the update, to be written once. A PostgreSQL password made
@@ -232,7 +327,7 @@ fn restore_previous(root: &Path, now: &Config, old_env: &str, old_compose: &str,
 /// The configuration from before comes back: a node's always, a panel's when its database
 /// is one the previous version may run on. A panel that does not start on it stays
 /// stopped. why says what failed.
-fn roll_back(install: &mut Install, before: &Before, why: &str) -> anyhow::Error {
+fn roll_back(install: &mut Install, before: &Before, why: &str) -> Ended {
     let root = Path::new(DIR);
     let (current, saved) = (before.current, before.saved.display());
     let back = (|| -> Result<()> {
@@ -242,7 +337,7 @@ fn roll_back(install: &mut Install, before: &Before, why: &str) -> anyhow::Error
         start(install, root)
     })();
     match back {
-        Ok(()) => anyhow::anyhow!("{why}; mikan {current} runs again (backup: {saved})"),
+        Ok(()) => Ended::back(anyhow!("{why}; mikan {current} runs again (backup: {saved}){}", waits(before.crosses))),
         Err(e) => {
             let stopped = if install.node {
                 ""
@@ -250,9 +345,11 @@ fn roll_back(install: &mut Install, before: &Before, why: &str) -> anyhow::Error
                 let _ = docker::compose_run(&["stop", "panel"]);
                 ", so the panel is stopped (an older mikan refuses a schema a newer one moved forward)"
             };
-            anyhow::anyhow!(
-                "{why}; and mikan {current} does not start either ({e:#}){stopped}. The data from before the update are in {saved}: mikan restore {saved}"
-            )
+            // A restore waits for the move to v3 as well.
+            let next = if before.crosses { "run mikan update again".to_owned() } else { format!("mikan restore {saved}") };
+            Ended::not_back(anyhow!(
+                "{why}; and mikan {current} does not start either ({e:#}){stopped}. The data from before the update are in {saved}: {next}"
+            ))
         }
     }
 }
@@ -265,6 +362,8 @@ struct Before<'a> {
     /// The archive of the data from before.
     saved: &'a Path,
     current: &'a str,
+    /// Footing::crosses.
+    crosses: bool,
 }
 
 #[cfg(test)]
@@ -274,7 +373,7 @@ mod tests {
     use std::fs;
 
     fn footing(node: bool, was_postgres: bool, daily: bool, schema: Option<(u64, u64)>) -> Footing {
-        Footing { node, was_postgres, daily, schema }
+        Footing { node, was_postgres, daily, schema, crosses: false }
     }
 
     /// Every combination of the plain values a decision may read.
