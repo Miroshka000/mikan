@@ -184,6 +184,11 @@ jobs:
       - run: sh sdk/build.sh typescript
       - run: sh sdk/build.sh python
 
+  # The packages for the authors of addons (sdk/addon-*): what their release runs
+  # (addon-sdk.yml), under a version nobody publishes.
+  addon-sdk:
+    uses: ./.github/workflows/addon-sdk-build.yml
+
   installer:
     runs-on: ubuntu-24.04
     defaults:
