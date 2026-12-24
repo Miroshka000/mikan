@@ -53,9 +53,9 @@ while read -r pattern; do
   no_way_back
 done <<'STEPS'
  stop panel$
- panel database backup 
+ panel database backup
 ^nft: table .* {$
-^docker network create 
+^docker network create
 ^systemctl enable --now mikan-addon
 ^docker .* up -d --no-deps egress$
 ^docker .* up -d --wait .* postgres$

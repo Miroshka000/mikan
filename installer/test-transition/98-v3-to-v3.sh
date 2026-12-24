@@ -81,7 +81,7 @@ while read -r pattern; do
   same_v3 'runs again'
 done <<'STEPS'
  stop panel$
- panel database backup 
+ panel database backup
 ^nft -s -t list ruleset$
 ^systemctl enable --now mikan-addon
 ^docker .* up -d --wait .* postgres$

@@ -24,10 +24,10 @@ while read -r pattern; do
   returned
 done <<'STEPS'
 ^docker info --format {{json .SecurityOptions}}$
-^docker network ls 
+^docker network ls
 ^nft -s -t list ruleset$
 ^nft: table .* {$
-^docker network create 
+^docker network create
 ^systemctl enable --now mikan-addon
 ^docker .* up -d --no-deps egress$
 ^docker .* up -d --wait .* postgres$
