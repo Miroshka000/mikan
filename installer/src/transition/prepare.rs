@@ -1,5 +1,6 @@
 //! What the update to v3 does with the panel stopped, before the database moves: addons v3 go on, and the
-//! panel gets its copy of the plan. It goes back whole (enable::take_away), and the server is as it was.
+//! panel gets its copy of the plan. It goes back whole (enable::take_away, clear_panel), and the server is as
+//! it was.
 
 use std::path::Path;
 
@@ -41,9 +42,10 @@ fn prepare_on(root: &Path, server: &mut dyn Server, config: &mut Config, say: &m
     Ok(off)
 }
 
-/// Takes away all that lies where the panel of v3 and this host will talk of its addons: the panel from before
-/// knows nothing of it, so whoever broke into it is the one who put it there.
-fn clear_panel(root: &Path) -> Result<()> {
+/// Takes away all that lies where the panel of v3 and this host talk of its addons, while the panel is one from
+/// before: that one knows nothing of it, so it is the plan of a try that went back, or whoever broke into the
+/// panel has put it there.
+pub fn clear_panel(root: &Path) -> Result<()> {
     let Some(dir) = Dir::open(root, PANEL_DIR, false)? else { return Ok(()) };
     dir.discard("v3")?;
     dir.sync()

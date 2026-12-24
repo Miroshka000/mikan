@@ -10,10 +10,12 @@ use anyhow::{Context, Result, anyhow};
 
 use super::exchange::{Phase, report};
 use super::start;
+use crate::addon::both;
 use crate::addon::v3::{enable, enabled};
 use crate::config::{ADDON_MASTER_KEY, Config};
 use crate::ops::Install;
 use crate::release::is_v3;
+use crate::transition::prepare::clear_panel;
 use crate::transition::{before, facts};
 use crate::{DIR, docker, setup, signals};
 
@@ -179,7 +181,7 @@ pub(super) fn recover(
     let switched_on = goes_back && enabled(&install.config) && !enabled_in(&failure.snapshot.env);
     let Ended { mut error, back } = put_right(recovery, install, version, current, failure, footing, say);
     // After the panel: that one needs none of it, and waits for none of it.
-    if switched_on && let Err(left) = enable::take_away(&install.config, say) {
+    if goes_back && let Err(left) = undo(&install.config, switched_on, footing.crosses, say) {
         error = anyhow!("{error:#}; what was made for addons v3 is not all taken away: {left:#}");
     }
     if back
@@ -189,6 +191,14 @@ pub(super) fn recover(
         say(&format!("The next update will put mikan {current} back once more: {e:#}"));
     }
     error
+}
+
+/// Takes away what an update has made on a server that is back: addons v3 where it has switched them on, and,
+/// where it was to move the panel to v3, the plan that one was given.
+fn undo(config: &Config, switched_on: bool, crosses: bool, say: &mut dyn FnMut(&str)) -> Result<()> {
+    let off = if switched_on { enable::take_away(config, say) } else { Ok(()) };
+    let taken = if crosses { clear_panel(Path::new(DIR)) } else { Ok(()) };
+    both(off, taken)
 }
 
 /// Whether settings, as .env lines, have addons v3 on.
@@ -280,7 +290,7 @@ pub(super) fn bring_back(install: &mut Install, say: &mut dyn FnMut(&str)) -> Re
     } else if docker::panel_healthy() {
         // It never stopped, or the admin has gone back to it with its own command and may have changed its
         // settings since.
-        take_away(install, say);
+        undo_cut_short(&install.config, say);
         return before::returned(root);
     }
     let current = install.version();
@@ -291,15 +301,13 @@ pub(super) fn bring_back(install: &mut Install, say: &mut dyn FnMut(&str)) -> Re
     };
     // Where this update ends at a question, the card of the panel would say "running" for good.
     report(install, Phase::Failed, &before.release, &current, &what);
-    take_away(install, say);
+    undo_cut_short(&install.config, say);
     before::forget(root)
 }
 
-/// Takes away what the update that was cut short has made for addons v3, unless they were on before it.
-fn take_away(install: &Install, say: &mut dyn FnMut(&str)) {
-    if !enabled(&install.config)
-        && let Err(left) = enable::take_away(&install.config, say)
-    {
+/// undo after an update that was cut short, on the settings from before it.
+fn undo_cut_short(before: &Config, say: &mut dyn FnMut(&str)) {
+    if let Err(left) = undo(before, !enabled(before), true, say) {
         say(&format!("What was made for addons v3 is not all taken away: {left:#}"));
     }
 }
