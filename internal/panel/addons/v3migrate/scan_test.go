@@ -88,9 +88,10 @@ func (w *scanWorld) moves(iid string) {
 func (w *scanWorld) installed(iid, tier string, protocol int) {
 	var manifest any
 	if protocol == 3 {
-		manifest = secure.SHA256Hex(iid)
+		body := `{"ref": "acme/` + iid + `"}`
+		manifest = secure.SHA256Hex(body)
 		w.exec(`INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
-			VALUES ($1, '{}', $2, 'acme/' || $3::TEXT, '1.0.0', $4, 1)`, manifest, make([]byte, 64), iid, scanPublisher)
+			VALUES ($1, $2, $3, 'acme/' || $4::TEXT, '1.0.0', $5, 1)`, manifest, []byte(body), make([]byte, 64), iid, scanPublisher)
 	}
 	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, state, source_kind, manifest_sha256, created_at, updated_at)
 		VALUES ($1, 'acme/' || $1::TEXT, $2, $3, $4, '1.0.0', 'sha256:build', 'stopped', 'registry', $5, 1, 1)`, iid, scanPublisher, tier, protocol, manifest)
@@ -237,7 +238,7 @@ func TestScanGoesOnAfterAFailure(t *testing.T) {
 			for i := range values {
 				w.keep("subs-bot", fmt.Sprintf("chat:%03d", i), key, 1)
 			}
-			st, failed := w.Scanner, errors.New("the panel stopped")
+			sound, failed := w.Scanner, errors.New("the panel stopped")
 			calls := 0
 			w.beside(func(text string) error {
 				if strings.HasPrefix(text, "-- name: "+query+" ") {
@@ -250,7 +251,7 @@ func TestScanGoesOnAfterAFailure(t *testing.T) {
 			if err := w.Scan(t.Context(), "subs-bot"); !errors.Is(err, failed) {
 				t.Fatalf("the search: %v", err)
 			}
-			w.Scanner = st
+			w.Scanner = sound
 			if w.scanned("subs-bot") || len(w.journal()) != 0 {
 				t.Fatalf("a search that failed left its mark or a line: %v", w.journal())
 			}

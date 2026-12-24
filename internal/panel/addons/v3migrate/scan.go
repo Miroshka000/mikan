@@ -15,7 +15,7 @@ import (
 // first, so that a stop of the panel waits for neither the search nor the transaction for long.
 const (
 	scanRows  = 100
-	scanBytes = 1 << 20
+	scanBytes = 256 << 10
 )
 
 // errWrittenSince: a value of the page was written after it was read. Nothing of the page is
