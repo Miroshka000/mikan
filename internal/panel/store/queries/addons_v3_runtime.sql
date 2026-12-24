@@ -58,6 +58,11 @@ SELECT i.iid, i.version FROM addon_installs i WHERE i.iid = sqlc.arg(iid)
 ON CONFLICT (iid) DO UPDATE SET migrate_failures = 0, migrate_code = '',
   migrate_from = CASE WHEN addon_runtime.migrate_from = '' THEN EXCLUDED.migrate_from ELSE addon_runtime.migrate_from END;
 
+-- name: SetAddonDataVersion :exec
+-- The data of iid, a new installation, are of version, one of before v3: its build moves them.
+INSERT INTO addon_runtime (iid, migrate_from) VALUES (sqlc.arg(iid), sqlc.arg(version))
+ON CONFLICT (iid) DO UPDATE SET migrate_from = EXCLUDED.migrate_from;
+
 -- name: FinishAddonMigration :exec
 -- The data of iid, which were of moved_from, are of version now: an update approved meanwhile
 -- moves them on from here.

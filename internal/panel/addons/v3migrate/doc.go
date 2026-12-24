@@ -17,6 +17,25 @@
 // of this one move, so they are not in the contract of the addons (spec/addons). installer/src/transition is
 // the host's side, and the examples and cases of testdata/addons-v3/migrate/transition hold the two together.
 //
+// # How it goes
+//
+//	c, err := plan.Verify(dir, v3trust.Catalog(), now)  // what the documents prove; nothing is written
+//	run, err := mover.Begin(ctx, c)                     // a row of addon_migrations for each addon
+//	err = mover.Items(ctx, run)                         // each addon in a transaction of its own
+//	err = mover.Holder(ctx, run)                        // what the admin said of the bot, once
+//	err = mover.Finish(ctx, run)                        // after want.json, the mark and what goes on behind it
+//
+// The transaction of an addon that goes over writes all of it: the installation of protocol 3
+// (v3install.Service.Adopt), its grant, its settings and secrets, its place in the feed and the version its
+// data are of. It is so whole that an addon is either there with everything or as it was in v2, wherever the
+// panel is cut off. What it has come to is in addon_migrations, and an addon with an outcome is not touched
+// again: any step may be repeated, by two panels at once too. One that fails has the word for it (Code) and
+// is tried again with the next run; it holds no other back.
+//
+// The panel has data of addons the plan does not name as well: a grant or a KV is of one that was taken off
+// the host, and it stops like those of the plan (orphan); settings alone are an adapter's that is long gone,
+// and wait for it (leftover). Mover.Traces tells of data no run has seen.
+//
 // # With what rights
 //
 // The move only narrows. The grant of v3 is, scope by scope,

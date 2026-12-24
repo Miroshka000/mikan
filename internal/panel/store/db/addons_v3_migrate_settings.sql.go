@@ -10,9 +10,11 @@ import (
 )
 
 const dropAdapterSettingsV1 = `-- name: DropAdapterSettingsV1 :exec
+WITH told AS (UPDATE addon_migrations m SET outcome = 'replaced' WHERE m.iid = $1::TEXT AND m.outcome = 'leftover')
 DELETE FROM settings WHERE key = 'addon.' || $1::TEXT
 `
 
+// An adapter that was gone before the move (leftover) is replaced by the installation that takes them.
 func (q *Queries) DropAdapterSettingsV1(ctx context.Context, iid string) error {
 	_, err := q.db.ExecContext(ctx, dropAdapterSettingsV1, iid)
 	return err
@@ -36,7 +38,8 @@ func (q *Queries) LockAdapterSettingsV1(ctx context.Context, iid string) (string
 }
 
 const putBackAdapterSettingsV1 = `-- name: PutBackAdapterSettingsV1 :exec
-WITH found AS (DELETE FROM addon_found_credentials f WHERE f.iid = $1::TEXT AND f.source = 'settings')
+WITH found AS (DELETE FROM addon_found_credentials f WHERE f.iid = $1::TEXT AND f.source = 'settings'),
+  told AS (UPDATE addon_migrations m SET outcome = 'leftover' WHERE m.iid = $1::TEXT AND m.outcome = 'replaced')
 INSERT INTO settings (key, value) VALUES ('addon.' || $1::TEXT, $2)
 ON CONFLICT (key) DO NOTHING
 `

@@ -14,6 +14,10 @@
 // one: another key of the same ref is another addon (T9). An installation keeps the place it came
 // from: a version from another is an *ElsewhereError.
 //
+// An official addon that the panel moves from v2, or installs by itself, has no window: Adopt writes it in a
+// transaction of the caller's, by the rights he worked out. One that does not get all it needs has no
+// grant, and the first approval of a window over it is of the build in force.
+//
 // # The order
 //
 // Install refuses before it changes anything, in this order: a host without addons v3, the verdict of

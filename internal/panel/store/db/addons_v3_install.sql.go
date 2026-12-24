@@ -381,6 +381,33 @@ func (q *Queries) ReturnAddonRemoved(ctx context.Context, arg ReturnAddonRemoved
 	return err
 }
 
+const setAddonWaitingBuild = `-- name: SetAddonWaitingBuild :exec
+UPDATE addon_installs i SET version = $1, digest = $2,
+  manifest_sha256 = $3::TEXT, updated_at = $4
+WHERE i.iid = $5 AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = i.iid AND g.slot = 'current')
+`
+
+type SetAddonWaitingBuildParams struct {
+	Version        string
+	Digest         string
+	ManifestSha256 string
+	At             int64
+	Iid            string
+}
+
+// The build of an installation the panel moved from v2 that no grant approves yet: the admin takes the
+// version of now, which may be a later one, or that approval is undone.
+func (q *Queries) SetAddonWaitingBuild(ctx context.Context, arg SetAddonWaitingBuildParams) error {
+	_, err := q.db.ExecContext(ctx, setAddonWaitingBuild,
+		arg.Version,
+		arg.Digest,
+		arg.ManifestSha256,
+		arg.At,
+		arg.Iid,
+	)
+	return err
+}
+
 const takeBackAddonInstall = `-- name: TakeBackAddonInstall :exec
 UPDATE addon_installs SET tier = $2, protocol = 3, version = $3, digest = $4, manifest_sha256 = $7::TEXT,
   source_kind = $5, source_id = $6, repo_id = $8, owner_id = $9, state = 'installing',

@@ -46,6 +46,13 @@ UPDATE addon_installs SET tier = $2, protocol = 3, version = $3, digest = $4, ma
   state_reason = '', updated_at = sqlc.arg(at), removed_at = NULL
 WHERE iid = $1 AND state = 'removed';
 
+-- name: SetAddonWaitingBuild :exec
+-- The build of an installation the panel moved from v2 that no grant approves yet: the admin takes the
+-- version of now, which may be a later one, or that approval is undone.
+UPDATE addon_installs i SET version = sqlc.arg(version), digest = sqlc.arg(digest),
+  manifest_sha256 = sqlc.arg(manifest_sha256)::TEXT, updated_at = sqlc.arg(at)
+WHERE i.iid = sqlc.arg(iid) AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = i.iid AND g.slot = 'current');
+
 -- name: DropAddonInstalling :exec
 -- An installation the host did not take, with all that refers to it.
 DELETE FROM addon_installs WHERE iid = $1 AND state = 'installing';

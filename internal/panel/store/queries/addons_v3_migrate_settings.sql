@@ -8,10 +8,13 @@ WHERE i.iid = $1 AND i.protocol = 3 AND i.state <> 'removed' AND i.source_kind =
 FOR UPDATE OF s;
 
 -- name: DropAdapterSettingsV1 :exec
+-- An adapter that was gone before the move (leftover) is replaced by the installation that takes them.
+WITH told AS (UPDATE addon_migrations m SET outcome = 'replaced' WHERE m.iid = sqlc.arg(iid)::TEXT AND m.outcome = 'leftover')
 DELETE FROM settings WHERE key = 'addon.' || sqlc.arg(iid)::TEXT;
 
 -- name: PutBackAdapterSettingsV1 :exec
 -- DropAdapterSettingsV1 undone. What was found in the setting goes too: the next move finds it again.
-WITH found AS (DELETE FROM addon_found_credentials f WHERE f.iid = sqlc.arg(iid)::TEXT AND f.source = 'settings')
+WITH found AS (DELETE FROM addon_found_credentials f WHERE f.iid = sqlc.arg(iid)::TEXT AND f.source = 'settings'),
+  told AS (UPDATE addon_migrations m SET outcome = 'leftover' WHERE m.iid = sqlc.arg(iid)::TEXT AND m.outcome = 'replaced')
 INSERT INTO settings (key, value) VALUES ('addon.' || sqlc.arg(iid)::TEXT, sqlc.arg(value))
 ON CONFLICT (key) DO NOTHING;

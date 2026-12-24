@@ -36,6 +36,9 @@ type written struct {
 	// that was planned before an update.
 	before    *db.AddonGrantsV3
 	migration db.GetAddonMigrationRow
+	// waiting is the row of an installation that had no grant: it waited for this consent since the move
+	// from v2 (Adopt).
+	waiting *db.AddonInstall
 	// bot is who the bot was taken from, nil for an approval that does not hold it.
 	bot *holder.Eviction
 	// unseed is of a new installation, nil when nothing seeds them.
@@ -95,6 +98,10 @@ func (s *Service) write(ctx context.Context, q *db.Queries, o Order, confirmed s
 	return s.journal(ctx, q, w, o, a.danger)
 }
 
+// ErrVersionSwapped: the panel has another manifest signed as this version. The refusal of an install says
+// so too (*spec.InstallError).
+var ErrVersionSwapped = errors.New("v3install: the version is of another manifest")
+
 // storeManifest keeps the manifest of a version. A version is the bytes the panel first took signed:
 // others signed as the same version are refused (Р26).
 func storeManifest(ctx context.Context, q *db.Queries, v v3trust.Verified, at int64) error {
@@ -105,7 +112,8 @@ func storeManifest(ctx context.Context, q *db.Queries, v v3trust.Verified, at in
 	}
 	_, err = q.HoldAddonManifest(ctx, v.ManifestSHA256)
 	if errors.Is(err, sql.ErrNoRows) {
-		return &spec.InstallError{Code: manifest.CodeInvalid, Value: "/version", Reason: "the panel has another manifest its publisher signed as this version"}
+		refused := &spec.InstallError{Code: manifest.CodeInvalid, Value: "/version", Reason: "the panel has another manifest its publisher signed as this version"}
+		return fmt.Errorf("%w: %w", ErrVersionSwapped, refused)
 	}
 	if err != nil {
 		return fmt.Errorf("v3install: hold the manifest of %s %s: %w", v.Ref, v.Version, err)
@@ -121,15 +129,10 @@ func (s *Service) writeNew(ctx context.Context, q *db.Queries, o Order, hostIDs 
 		return err
 	}
 	w.iid = pick.IID
-	source, repo, owner, at := known(v.SourceID), known(v.RepoID), known(v.OwnerID), s.d.Now().Unix()
+	at := s.d.Now().Unix()
 	if !pick.Removed {
 		w.added = true
-		err := q.AddAddonInstall(ctx, db.AddAddonInstallParams{Iid: w.iid, Ref: v.Ref, PublisherFp: v.PublisherFP, Tier: string(v.Tier), Version: v.Version,
-			Digest: v.Digest, SourceKind: string(v.Kind), SourceID: source, RepoID: repo, OwnerID: owner, ManifestSha256: v.ManifestSHA256, At: at})
-		if err != nil {
-			return fmt.Errorf("v3install: add %q: %w", w.iid, err)
-		}
-		return nil
+		return addInstall(ctx, q, w.iid, v, at)
 	}
 	row, err := q.GetAddonInstallRow(ctx, w.iid)
 	if err != nil {
@@ -145,9 +148,20 @@ func (s *Service) writeNew(ctx context.Context, q *db.Queries, o Order, hostIDs 
 		return err
 	}
 	err = q.TakeBackAddonInstall(ctx, db.TakeBackAddonInstallParams{Iid: w.iid, Tier: string(v.Tier), Version: v.Version, Digest: v.Digest,
-		SourceKind: string(v.Kind), SourceID: source, RepoID: repo, OwnerID: owner, ManifestSha256: v.ManifestSHA256, At: at})
+		SourceKind: string(v.Kind), SourceID: known(v.SourceID), RepoID: known(v.RepoID), OwnerID: known(v.OwnerID), ManifestSha256: v.ManifestSHA256, At: at})
 	if err != nil {
 		return fmt.Errorf("v3install: take %q back: %w", w.iid, err)
+	}
+	return nil
+}
+
+// addInstall adds the row of an installation of v, which waits for its handshake.
+func addInstall(ctx context.Context, q *db.Queries, iid string, v v3trust.Verified, at int64) error {
+	err := q.AddAddonInstall(ctx, db.AddAddonInstallParams{Iid: iid, Ref: v.Ref, PublisherFp: v.PublisherFP, Tier: string(v.Tier), Version: v.Version,
+		Digest: v.Digest, SourceKind: string(v.Kind), SourceID: known(v.SourceID), RepoID: known(v.RepoID), OwnerID: known(v.OwnerID),
+		ManifestSha256: v.ManifestSHA256, At: at})
+	if err != nil {
+		return fmt.Errorf("v3install: add %q: %w", iid, err)
 	}
 	return nil
 }
@@ -160,7 +174,10 @@ func known(id int64) sql.NullInt64 { return sql.NullInt64{Int64: id, Valid: id !
 func (s *Service) writeUpdate(ctx context.Context, q *db.Queries, target v3store.InstallCard, v v3trust.Verified, w *written) error {
 	inst := target.Install
 	w.iid, w.was = inst.IID, inst
-	again := inst.Grant == nil || inst.Grant.ManifestSHA256 == v.ManifestSHA256
+	if inst.Grant == nil {
+		return s.writeWaiting(ctx, q, v, w)
+	}
+	again := inst.Grant.ManifestSHA256 == v.ManifestSHA256
 	if again && inst.Next.Waits() {
 		return v3auth.ErrUpdateWaits
 	}
@@ -182,6 +199,25 @@ func (s *Service) writeUpdate(ctx context.Context, q *db.Queries, target v3store
 		return fmt.Errorf("v3install: the move of the data of %q: %w", w.iid, err)
 	}
 	return v3store.NewRuntimes(q).PlanMigration(ctx, q, w.iid)
+}
+
+// writeWaiting gives the installation of w, which has no grant and runs nothing, the build of v to run by
+// the grant of this approval. The version its data are of stays: the build moves them.
+func (s *Service) writeWaiting(ctx context.Context, q *db.Queries, v v3trust.Verified, w *written) error {
+	row, err := q.GetAddonInstallRow(ctx, w.iid)
+	if err != nil {
+		return fmt.Errorf("v3install: %q, which waits for a consent: %w", w.iid, err)
+	}
+	w.waiting = &row
+	return setWaitingBuild(ctx, q, w.iid, v.Version, v.Digest, v.ManifestSHA256, s.d.Now().Unix())
+}
+
+func setWaitingBuild(ctx context.Context, q *db.Queries, iid, version, digest, manifest string, at int64) error {
+	err := q.SetAddonWaitingBuild(ctx, db.SetAddonWaitingBuildParams{Iid: iid, Version: version, Digest: digest, ManifestSha256: manifest, At: at})
+	if err != nil {
+		return fmt.Errorf("v3install: the build of %q: %w", iid, err)
+	}
+	return nil
 }
 
 // checkHolder refuses the approval a of a grant that holds the bot, the one scope one installation alone

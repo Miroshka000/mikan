@@ -591,6 +591,33 @@ func TestApprovalTellsHowItCameAbout(t *testing.T) {
 	}
 }
 
+// An installation that waits for the admin's consent, with a build that runs or with none, installs once he
+// gives it, and runs from its handshake on.
+func TestAnApprovalEndsTheWaitForIt(t *testing.T) {
+	for name, wait := range map[string]string{
+		"its build runs": `UPDATE addon_installs SET state = 'pending_consent'`,
+		"nothing runs":   `WITH gone AS (DELETE FROM addon_grants_v3) UPDATE addon_installs SET state = 'pending_consent'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newGrantWorld(t)
+			exec(t, w.st, wait)
+			approved := w.approve(v3auth.SlotCurrent, worldBuild, addManifest(t, w.st, worldRef, "1.4.0"), readAll())
+			if approved.Apply == nil {
+				t.Error("the host is asked for nothing")
+			}
+			w.wantState("approved", v3auth.InstallInstalling, "")
+			err := w.tx(func(q *db.Queries) error {
+				_, err := w.grants.Exchange(context.Background(), q, v3auth.Install{IID: worldIID, Epoch: 1, CredentialEpoch: 1, RunningDigest: worldBuild}, w.clock())
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.wantState("after its handshake", v3auth.InstallRunning, "")
+		})
+	}
+}
+
 // A stop leaves the grant active and takes the tokens away; nothing of the installation gets
 // in until it starts again, without a new consent (§11.4, В14).
 func TestStopAndStart(t *testing.T) {

@@ -52,12 +52,20 @@ func Carry(asked []Need, v2 []string, ceiling []spec.Permission, tier spec.Tier)
 		below, _ := spec.Cap(opened, []spec.Permission{most}, tier)
 		allowed = append(allowed, below...)
 	}
+	out := ceiled(asked, allowed, tier)
+	out.Narrowed, out.Unknown = beyond(out.Granted, opened, tier), unknown
+	return out
+}
+
+// ceiled is what an addon the server did not have gets of its manifest without a consent: none of the
+// permissions asked wider than the ceiling (§16.3).
+func ceiled(asked []Need, ceiling []spec.Permission, tier spec.Tier) Carried {
 	perms := make([]spec.Permission, 0, len(asked))
 	for _, n := range asked {
 		perms = append(perms, spec.Settled(n.Permission, tier))
 	}
-	granted, short := spec.Cap(perms, allowed, tier)
-	out := Carried{Granted: granted, Withheld: beyond(granted, perms, tier), Narrowed: beyond(granted, opened, tier), Unknown: unknown}
+	granted, short := spec.Cap(perms, ceiling, tier)
+	out := Carried{Granted: granted, Withheld: beyond(granted, perms, tier)}
 	for _, n := range asked {
 		if !n.Optional && slices.Contains(short, n.Scope) {
 			out.Missing = append(out.Missing, n.Scope)

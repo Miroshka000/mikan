@@ -69,7 +69,7 @@ func (s *Service) undo(ctx context.Context, q *db.Queries, w written, by int64) 
 		return false, err
 	}
 	state := v3auth.InstallState(inst.State)
-	started := w.isNew() || w.was.State == v3auth.InstallSuspended // the approval put it to installing
+	started := w.isNew() || startedBy(w.was.State)
 	if w.slot == v3auth.SlotCurrent && (held.State != string(v3auth.GrantActive) || started && state != v3auth.InstallInstalling) {
 		return false, nil
 	}
@@ -147,20 +147,33 @@ func (s *Service) dropNext(ctx context.Context, q *db.Queries, w written, held d
 	return q.PutBackAddonMigration(ctx, db.PutBackAddonMigrationParams{Iid: w.iid, MigrateFrom: m.MigrateFrom, MigrateFailures: m.MigrateFailures, MigrateCode: m.MigrateCode})
 }
 
-// putBackCurrent gives the build in force the grant it had before it was approved again, and a suspended
-// installation its state, which that approval alone changed (undo). Any other state is not the approval's:
-// the admin may have stopped the addon meanwhile, the host given it up or its handshake come.
+// startedBy: the approval of the build in force put an installation that was in state to installing
+// (v3store.Grants.Approve).
+func startedBy(state v3auth.InstallState) bool {
+	return state == v3auth.InstallSuspended || state == v3auth.InstallPendingConsent
+}
+
+// putBackCurrent gives the build in force the grant it had before it was approved again, none to one that
+// waited for the approval, and the installation its state where that approval alone changed it (undo). Any
+// other state is not the approval's: the admin may have stopped the addon meanwhile, the host given it up
+// or its handshake come.
 func (s *Service) putBackCurrent(ctx context.Context, q *db.Queries, w written) error {
-	if w.before == nil {
-		return q.DeleteAddonGrantSlot(ctx, db.DeleteAddonGrantSlotParams{Iid: w.iid, Slot: string(w.slot)})
-	}
-	if err := putBack(ctx, q, *w.before, w.rev+1); err != nil {
+	err := s.putBackGrant(ctx, q, w)
+	if err != nil || !startedBy(w.was.State) {
 		return err
 	}
-	if w.was.State != v3auth.InstallSuspended {
-		return nil
-	}
 	return q.SetAddonInstallState(ctx, db.SetAddonInstallStateParams{Iid: w.iid, State: string(w.was.State), StateReason: w.was.StateReason, UpdatedAt: s.d.Now().Unix()})
+}
+
+func (s *Service) putBackGrant(ctx context.Context, q *db.Queries, w written) error {
+	if w.before != nil {
+		return putBack(ctx, q, *w.before, w.rev+1)
+	}
+	if err := q.DeleteAddonGrantSlot(ctx, db.DeleteAddonGrantSlotParams{Iid: w.iid, Slot: string(w.slot)}); err != nil || w.waiting == nil {
+		return err
+	}
+	was := w.waiting
+	return setWaitingBuild(ctx, q, w.iid, was.Version, was.Digest, was.ManifestSha256.String, s.d.Now().Unix())
 }
 
 func putBack(ctx context.Context, q *db.Queries, g db.AddonGrantsV3, rev int64) error {

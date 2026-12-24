@@ -156,6 +156,9 @@ func parsePlan(data []byte) (Plan, error) {
 	return p, nil
 }
 
+// errOtherBytes: a file of DocumentDir is not what its name says.
+var errOtherBytes = errors.New("the bytes are others")
+
 // ReadDocument is the document of DocumentDir with these bytes, by a hash a plan names. The error is
 // fs.ErrNotExist when it is not there: the host may have put a new plan in the place of the one read.
 func ReadDocument(dir, sha256 string) ([]byte, error) {
@@ -167,7 +170,7 @@ func ReadDocument(dir, sha256 string) ([]byte, error) {
 		return nil, fmt.Errorf("v3migrate: %w", err)
 	}
 	if len(data) > documentMaxBytes || secure.SHA256Hex(string(data)) != sha256 {
-		return nil, fmt.Errorf("v3migrate: the bytes in %s/%s are others", DocumentDir, sha256)
+		return nil, fmt.Errorf("v3migrate: %s/%s: %w", DocumentDir, sha256, errOtherBytes)
 	}
 	return data, nil
 }

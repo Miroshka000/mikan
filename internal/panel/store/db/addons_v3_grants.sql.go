@@ -514,29 +514,43 @@ func (q *Queries) SuspendAddonGrant(ctx context.Context, arg SuspendAddonGrantPa
 }
 
 const takenAddonIIDs = `-- name: TakenAddonIIDs :many
-SELECT c.iid::TEXT AS iid FROM unnest($1::TEXT[]) AS c(iid)
+SELECT c.iid::TEXT AS iid, EXISTS (SELECT 1 FROM addon_installs i WHERE i.iid = c.iid)::BOOLEAN AS installed
+FROM unnest($1::TEXT[]) AS c(iid)
 WHERE EXISTS (SELECT 1 FROM addon_installs i WHERE i.iid = c.iid)
-  OR EXISTS (SELECT 1 FROM addon_grants g WHERE g.addon_id = c.iid)
-  OR EXISTS (SELECT 1 FROM settings s WHERE s.key = 'addon.' || c.iid)
   OR EXISTS (SELECT 1 FROM addon_kv k WHERE k.addon_id = c.iid)
+  OR (NOT EXISTS (SELECT 1 FROM addon_migrations m WHERE m.iid = c.iid AND m.outcome NOT IN ('pending', 'failed'))
+    AND (EXISTS (SELECT 1 FROM addon_grants g WHERE g.addon_id = c.iid)
+      OR EXISTS (SELECT 1 FROM settings s WHERE s.key = 'addon.' || c.iid)
+      OR c.iid = ANY($2::TEXT[])))
 `
 
+type TakenAddonIIDsParams struct {
+	Candidates []string
+	HostIds    []string
+}
+
+type TakenAddonIIDsRow struct {
+	Iid       string
+	Installed bool
+}
+
 // The candidates something holds already (§2.2): an installation of any pair, removed ones
-// in their 30 days too, and until step 10 moves them the ids of v1 and v2: a grant of v2,
-// an adapter's settings (addon.<id>), a namespace of the KV that v2 and v3 share.
-func (q *Queries) TakenAddonIIDs(ctx context.Context, candidates []string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, takenAddonIIDs, pq.Array(candidates))
+// in their 30 days too (installed), or a namespace of the KV, which v2 and v3 share. What else v1
+// and v2 left holds its id until the move of it is settled (addon_migrations): a grant of v2, an
+// adapter's settings (addon.<id>), an id the host names (host_ids).
+func (q *Queries) TakenAddonIIDs(ctx context.Context, arg TakenAddonIIDsParams) ([]TakenAddonIIDsRow, error) {
+	rows, err := q.db.QueryContext(ctx, takenAddonIIDs, pq.Array(arg.Candidates), pq.Array(arg.HostIds))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []TakenAddonIIDsRow{}
 	for rows.Next() {
-		var iid string
-		if err := rows.Scan(&iid); err != nil {
+		var i TakenAddonIIDsRow
+		if err := rows.Scan(&i.Iid, &i.Installed); err != nil {
 			return nil, err
 		}
-		items = append(items, iid)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

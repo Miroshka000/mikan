@@ -24,6 +24,17 @@ const (
 	ApprovedMigrated ApprovalKind = "migrated"
 )
 
+// Action is the line of the journal of an approval of the kind.
+func (k ApprovalKind) Action() string {
+	switch k {
+	case ApprovedAutoInstall:
+		return "addon.auto_installed"
+	case ApprovedMigrated:
+		return "addon.migrated"
+	}
+	return "addon.approved"
+}
+
 // Approval is the admin's consent to a build of an installation (§4.8, §11.5): the grant of
 // the slot current, for the build the installation runs or installs, or of next, for the build
 // of an update the host has not started yet. Of Grant the approval takes what the admin

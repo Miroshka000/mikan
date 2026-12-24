@@ -388,6 +388,22 @@ func (q *Queries) SaveAddonSession(ctx context.Context, arg SaveAddonSessionPara
 	return news, err
 }
 
+const setAddonDataVersion = `-- name: SetAddonDataVersion :exec
+INSERT INTO addon_runtime (iid, migrate_from) VALUES ($1, $2)
+ON CONFLICT (iid) DO UPDATE SET migrate_from = EXCLUDED.migrate_from
+`
+
+type SetAddonDataVersionParams struct {
+	Iid     string
+	Version string
+}
+
+// The data of iid, a new installation, are of version, one of before v3: its build moves them.
+func (q *Queries) SetAddonDataVersion(ctx context.Context, arg SetAddonDataVersionParams) error {
+	_, err := q.db.ExecContext(ctx, setAddonDataVersion, arg.Iid, arg.Version)
+	return err
+}
+
 const setAddonGrantSeen = `-- name: SetAddonGrantSeen :exec
 UPDATE addon_runtime SET grant_rev_seen = $1 WHERE iid = $2 AND grant_rev_seen < $1
 `

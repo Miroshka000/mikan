@@ -119,6 +119,44 @@ func TestPickIIDPassesTheIDsOfV2(t *testing.T) {
 	wantPick(t, st, referrals(), IIDPick{IID: "referrals"})
 }
 
+// What v1 and v2 left holds a name no more once the move of it is settled, but for a KV: that one is still
+// somebody's data. An addon that failed to go over, or has not had its turn, keeps its name.
+func TestPickIIDOnceTheMoveIsSettled(t *testing.T) {
+	st := openStore(t)
+	exec(t, st, `INSERT INTO addon_migration_runs (id, release, basis, ack, holder, started_at) VALUES (repeat('a', 32), '3.0.0', 'update', 'none', 'keep', 1)`)
+	exec(t, st, `INSERT INTO addon_grants (addon_id, version, permissions, approved_at) VALUES ('telegram', '2.0.0', '[]', 1)`)
+	exec(t, st, `INSERT INTO settings (key, value) VALUES ('addon.telegram', '{"enabled": true}')`)
+	official := IIDRequest{Ref: "getmikan/telegram", PublisherFP: publisherFP, SourceKind: v3auth.SourceCatalog, Given: "telegram", HostIDs: []string{"telegram"}}
+	suffixed, _ := v3auth.IIDCandidates(official.Ref, publisherFP, v3auth.SourceCatalog)
+	exec(t, st, `INSERT INTO addon_migrations (iid, run_id, outcome, protocol, at) VALUES ('telegram', repeat('a', 32), 'pending', 2, 1)`)
+	for _, open := range []string{`outcome = 'pending'`, `outcome = 'failed', code = 'internal'`} {
+		exec(t, st, `UPDATE addon_migrations SET `+open)
+		if _, err := pickIID(t, st, official); !errors.Is(err, ErrIIDTaken) {
+			t.Errorf("%s: %v, want %v", open, err, ErrIIDTaken)
+		}
+	}
+	for _, settled := range []string{"moved", "leftover", "removed"} {
+		exec(t, st, `UPDATE addon_migrations SET outcome = $1, code = ''`, settled)
+		wantPick(t, st, official, IIDPick{IID: "telegram"})
+	}
+	exec(t, st, `INSERT INTO addon_kv (addon_id, key, value, version, updated_at) VALUES ('telegram', 'k', 'v', 1, 1)`)
+	if _, err := pickIID(t, st, official); !errors.Is(err, ErrIIDTaken) {
+		t.Errorf("over the KV of another: %v, want %v", err, ErrIIDTaken)
+	}
+	official.Stopping = []string{"telegram"}
+	wantPick(t, st, official, IIDPick{IID: suffixed[1]})
+}
+
+// The admin's own addon of v2 under an official name keeps it when it stops: the official one takes the name
+// with a suffix.
+func TestPickIIDOfAnOfficialAddonBesideAStoppedOne(t *testing.T) {
+	st := openStore(t)
+	exec(t, st, `INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, source_kind, state, state_reason, created_at, updated_at)
+		VALUES ('telegram', 'local/telegram', 'local', 2, '', '', 'local', 'stopped', 'protocol_removed', 1, 1)`)
+	suffixed, _ := v3auth.IIDCandidates("getmikan/telegram", publisherFP, v3auth.SourceCatalog)
+	wantPick(t, st, IIDRequest{Ref: "getmikan/telegram", PublisherFP: publisherFP, SourceKind: v3auth.SourceCatalog, Given: "telegram"}, IIDPick{IID: suffixed[1]})
+}
+
 // The names of the official addons go to the catalog's getmikan/* alone, the catalog's iid of
 // an official one as it is (§2.2). getmikan/* from anywhere else is refused, as the catalog
 // alone has it (§2.1), and so is an iid named for anything but an official addon.

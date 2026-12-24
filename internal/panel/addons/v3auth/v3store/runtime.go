@@ -110,6 +110,15 @@ func (s *Runtimes) SettingsSeen(ctx context.Context, iid string, rev int64) erro
 	return nil
 }
 
+// DataOf notes, in the transaction q that writes the installation iid, that its data are of version, one of
+// before v3: the build that runs moves them (lifecycle.migrate).
+func (s *Runtimes) DataOf(ctx context.Context, q *db.Queries, iid, version string) error {
+	if err := q.SetAddonDataVersion(ctx, db.SetAddonDataVersionParams{Iid: iid, Version: version}); err != nil {
+		return fmt.Errorf("v3store: the version the data of %q are of: %w", iid, err)
+	}
+	return nil
+}
+
 // PlanMigration makes the build of an update or a rollback of iid move the addon's data from the
 // version that runs now (lifecycle.migrate), in the transaction q that approves that build. It is
 // told once its handshake made it the build that runs. While the move to the version that runs

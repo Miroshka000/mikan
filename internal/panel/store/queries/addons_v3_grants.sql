@@ -152,13 +152,17 @@ WHERE iid = sqlc.arg(iid) AND state = 'removed';
 
 -- name: TakenAddonIIDs :many
 -- The candidates something holds already (§2.2): an installation of any pair, removed ones
--- in their 30 days too, and until step 10 moves them the ids of v1 and v2: a grant of v2,
--- an adapter's settings (addon.<id>), a namespace of the KV that v2 and v3 share.
-SELECT c.iid::TEXT AS iid FROM unnest(sqlc.arg(candidates)::TEXT[]) AS c(iid)
+-- in their 30 days too (installed), or a namespace of the KV, which v2 and v3 share. What else v1
+-- and v2 left holds its id until the move of it is settled (addon_migrations): a grant of v2, an
+-- adapter's settings (addon.<id>), an id the host names (host_ids).
+SELECT c.iid::TEXT AS iid, EXISTS (SELECT 1 FROM addon_installs i WHERE i.iid = c.iid)::BOOLEAN AS installed
+FROM unnest(sqlc.arg(candidates)::TEXT[]) AS c(iid)
 WHERE EXISTS (SELECT 1 FROM addon_installs i WHERE i.iid = c.iid)
-  OR EXISTS (SELECT 1 FROM addon_grants g WHERE g.addon_id = c.iid)
-  OR EXISTS (SELECT 1 FROM settings s WHERE s.key = 'addon.' || c.iid)
-  OR EXISTS (SELECT 1 FROM addon_kv k WHERE k.addon_id = c.iid);
+  OR EXISTS (SELECT 1 FROM addon_kv k WHERE k.addon_id = c.iid)
+  OR (NOT EXISTS (SELECT 1 FROM addon_migrations m WHERE m.iid = c.iid AND m.outcome NOT IN ('pending', 'failed'))
+    AND (EXISTS (SELECT 1 FROM addon_grants g WHERE g.addon_id = c.iid)
+      OR EXISTS (SELECT 1 FROM settings s WHERE s.key = 'addon.' || c.iid)
+      OR c.iid = ANY(sqlc.arg(host_ids)::TEXT[])));
 
 -- name: DeleteAddonInstall :exec
 -- A removed installation past its 30 days, which the pair installs anew: the cascade takes

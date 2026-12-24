@@ -37,8 +37,8 @@ type Deps struct {
 	// Build is the host's record of an image mikan addon build made on this server, by the image's ID
 	// (v3host.Reader.Build). nil: there are none.
 	Build func(imageID string) (v3host.Build, bool)
-	// HostIDs are the ids of v1 and v2 the host has or is asked to run, which no iid takes until
-	// step 10 moves them (§2.2). nil: none.
+	// HostIDs are the ids of v1 and v2 the host has or is asked to run, which no iid takes until the
+	// move of each is settled (v3migrate). nil: none.
 	HostIDs func() ([]string, error)
 	// Resolve looks a registry up (addons.CheckRegistry); nil is the system's resolver.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)

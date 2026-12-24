@@ -107,19 +107,13 @@ func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) 
 	return v3auth.Approved{Rev: rev, Apply: apply}, nil
 }
 
-// approvalActions are the lines of the journal of the approvals no admin gives in a window.
-var approvalActions = map[v3auth.ApprovalKind]string{
-	v3auth.ApprovedAutoInstall: "addon.auto_installed", v3auth.ApprovedMigrated: "addon.migrated",
-}
-
 // auditApproval writes the line of the approval a of the slot's rev: what its caller tells of it, and
 // the build.
 func auditApproval(ctx context.Context, q *db.Queries, a v3auth.Approval, rev int64, now time.Time) error {
 	details := map[string]any{}
 	maps.Copy(details, a.Details)
 	maps.Copy(details, map[string]any{"slot": a.Slot, "rev": rev, "digest": a.Grant.Digest, "consent_sha256": a.Grant.ConsentSHA256})
-	action := cmp.Or(approvalActions[a.Kind], "addon.approved")
-	return writeAudit(ctx, q, now, a.By, approvalAction(action, a.Grant.DevUntil, details), a.IID, details)
+	return writeAudit(ctx, q, now, a.By, approvalAction(a.Kind.Action(), a.Grant.DevUntil, details), a.IID, details)
 }
 
 // takesPayments: the build of manifest is a payment adapter for an installation of tier. One the
@@ -137,12 +131,12 @@ func takesPayments(ctx context.Context, q *db.Queries, tier addonauth.Tier, mani
 
 // approvedRun is what the host is to run once the approval a commits: its build, nil while the
 // installation stays stopped or in crashloop. A suspended installation whose build in force the
-// approval brings back installs until its handshake.
+// approval brings back installs until its handshake, and so does one that waited for this consent.
 func approvedRun(ctx context.Context, q *db.Queries, inst v3auth.Install, a v3auth.Approval, now time.Time) (*v3auth.HostApply, error) {
 	if inst.State.Halted() {
 		return nil, nil
 	}
-	if a.Slot == v3auth.SlotCurrent && inst.State == v3auth.InstallSuspended {
+	if a.Slot == v3auth.SlotCurrent && (inst.State == v3auth.InstallSuspended || inst.State == v3auth.InstallPendingConsent) {
 		if err := setState(ctx, q, a.IID, v3auth.InstallInstalling, "", now); err != nil {
 			return nil, err
 		}
