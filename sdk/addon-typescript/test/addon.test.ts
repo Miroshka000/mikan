@@ -209,6 +209,11 @@ test("the journal has no credentials", () => {
   log.info(`the token ${token}`, { cause, deep: { list: [token] }, bytes: new TextEncoder().encode(token), count: 3 });
   assert.doesNotMatch(inspect(lines, { depth: 9 }), /mbt_/);
   assert.equal((lines[1] as { count: number }).count, 3);
+  // However deep it is: a journal of JSON writes all there is.
+  let deep: object = { token };
+  for (let i = 0; i < 20; i++) deep = { deep };
+  log.info("deep", deep as Record<string, unknown>);
+  assert.doesNotMatch(JSON.stringify(lines), /mbt_/);
 });
 
 test("what the author has mistaken is told before the panel is asked for anything", async () => {

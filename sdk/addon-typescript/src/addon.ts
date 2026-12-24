@@ -270,7 +270,7 @@ function authorHandlers<S extends object>(handlers: Handlers<S>): Map<Kind, Auth
   if (notice) out.set("bot.notice", (ctx, item) => notice(item.body as unknown as Notice, ctx));
   if (gap) out.set("gap", (ctx, item) => gap(item.body as unknown as Gap, ctx));
   if (grantChanged) out.set("grant.changed", (ctx) => retried(() => grantChanged(ctx)));
-  if (pageRpc) out.set("ui.rpc", async (ctx, item) => resultOf(await pageRpc(requestOf(item, ctx.signal), ctx)));
+  if (pageRpc) out.set("ui.rpc", async (ctx, item) => resultOf(await pageRpc(requestOf(item, ctx.signal), ctx), ctx.signal));
   if (!out.has("settings.changed")) out.set("settings.changed", (ctx) => nothing(settings?.changed?.(ctx)));
   if (settings?.check) {
     const checkForm = settings.check;

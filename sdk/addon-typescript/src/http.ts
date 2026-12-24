@@ -95,16 +95,31 @@ export function responseOf(status: number, headers: Headers, body: ConstructorPa
   return isUsual ? response : Object.defineProperty(response, "status", { value: status });
 }
 
-/** All of a body, or undefined for one over max bytes, of which it reads no more. */
-export async function readUpTo(body: AsyncIterable<Uint8Array> | null, max: number): Promise<Uint8Array | undefined> {
-  const chunks: Uint8Array[] = [];
+/**
+ * All of a body, or undefined for one over max bytes, of which it reads no more. It rejects once
+ * signal is aborted, also while a body that has stalled gives nothing.
+ */
+export async function readUpTo(body: AsyncIterable<Uint8Array> | null, max: number, signal?: AbortSignal): Promise<Uint8Array | undefined> {
+  signal?.throwIfAborted();
+  if (body === null) return new Uint8Array();
+  const chunks = body[Symbol.asyncIterator]();
+  let leave = (): void => undefined;
+  const gone = new Promise<never>((_, reject) => (leave = () => reject(signal?.reason)));
+  signal?.addEventListener("abort", leave, { once: true });
+  const read: Uint8Array[] = [];
   let size = 0;
-  for await (const chunk of body ?? []) {
-    size += chunk.byteLength;
-    if (size > max) return undefined;
-    chunks.push(chunk);
+  try {
+    for (;;) {
+      const { done, value } = await Promise.race([chunks.next(), gone]);
+      if (done === true) return Buffer.concat(read);
+      size += value.byteLength;
+      if (size > max) return undefined;
+      read.push(value);
+    }
+  } finally {
+    signal?.removeEventListener("abort", leave);
+    void chunks.return?.().catch(() => undefined); // it may wait for the chunk that never comes
   }
-  return Buffer.concat(chunks);
 }
 
 /** One attempt of call with a credential. It rejects with an ApiError, a NoAnswerError or the reason scope ended with. */

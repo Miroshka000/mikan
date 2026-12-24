@@ -82,9 +82,8 @@ class Secrets:
             asked["headers"] = sent
         if secrets:
             asked["secrets"] = [secrets] if isinstance(secrets, str) else list(secrets)
-        if self._deadline is not None:
-            left = self._deadline - _WAY_BACK - asyncio.get_running_loop().time()
-            asked["timeout_ms"] = max(round(min(left, _FETCH_MAX) * 1000), 1)
+        left = _FETCH_MAX if self._deadline is None else self._deadline - _WAY_BACK - asyncio.get_running_loop().time()
+        asked["timeout_ms"] = max(round(min(left, _FETCH_MAX) * 1000), 1)
         said = jsontext.fields(await self._calls.json(Call(op=_FETCH, body=asked)))
         encoded = said.get("body_base64")
         return FetchAnswer(

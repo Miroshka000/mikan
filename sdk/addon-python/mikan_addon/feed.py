@@ -130,12 +130,14 @@ class Feed:
             return 0.0
         self._status.clear(_WAITING)
         spent = [one for chain in chains(err) if (one := first_of(chain, ApiError)) is not None and one.code == _BUDGET]
+        opens = max((one.retry_after for one in spent if one.status == 429), default=0)
+        if opens <= 0:
+            self._status.clear(_BUDGET)
         if not _comes_again(err):
             self._log.error("%s %s is refused for good and passed over: %s", item.kind, item.id, reason)
             if spent:  # the admin alone changes it
                 self._status.report(_SKIPPED, _SKIPPED_MESSAGE)
             return None
-        opens = max((one.retry_after for one in spent if one.status == 429), default=0)
         if opens > 0:
             self._log.warning("%s %s waits for a spent budget: %s", item.kind, item.id, reason)
             self._status.report(_BUDGET, _BUDGET_MESSAGE)

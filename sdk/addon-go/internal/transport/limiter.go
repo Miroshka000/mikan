@@ -44,6 +44,9 @@ type waiter struct {
 
 // wait returns once the request may go.
 func (l *limiter) wait(ctx context.Context, limits Limits, protocol, mutates bool) error {
+	if err := ctx.Err(); err != nil {
+		return err // or a call that goes nowhere would take the room of another
+	}
 	w := &waiter{mutates: mutates, ready: make(chan struct{})}
 	l.mu.Lock()
 	l.limits = limits

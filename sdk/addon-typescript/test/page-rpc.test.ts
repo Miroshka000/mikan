@@ -11,6 +11,9 @@ const CTX = { page: "stats", caller: { admin_ref: "adm_X", role: "owner", lang: 
 
 const refused = (reason: RegExp) => (err: unknown) => err instanceof Failure && err.code === "bad_request" && !err.retry && reason.test(String(err.cause));
 
+/** The signal of a handler that has time left. */
+const going = new AbortController().signal;
+
 test("the paths a page may ask for", () => {
   const denied = [
     ...["", "users", "/mikan/v3/event", "//mikan/v3/event", "/x/../mikan/v3/event", "/./mikan/v3/event", "/%6dikan/v3/event", "/MIKAN/v3/event"],
@@ -48,8 +51,8 @@ test("the request of a call", async () => {
 
 test("an answer over the limit is an error", async () => {
   const endless = new ReadableStream({ pull: (c) => c.enqueue(new Uint8Array(ANSWER_BODY_MAX / 4)) });
-  await assert.rejects(resultOf(new Response(endless)), { code: "result_too_large" });
-  await assert.rejects(resultOf(new Response(new Uint8Array([0xff]))), { code: "bad_result" });
+  await assert.rejects(resultOf(new Response(endless), going), { code: "result_too_large" });
+  await assert.rejects(resultOf(new Response(new Uint8Array([0xff])), going), { code: "bad_result" });
 });
 
 test("nodeHandler hands the call to an application of node:http", async () => {
@@ -75,6 +78,6 @@ test("nodeHandler hands the call to an application of node:http", async () => {
   const get = (path: string, signal?: AbortSignal): Request => requestOf({ ctx: CTX, body: { method: "http", params: { method: "GET", path } } }, signal);
   assert.equal((await handler(get("/nothing"), other)).status, 204);
   assert.deepEqual([seen[0] === ctx, seen[1] === other], [true, true]);
-  await assert.rejects(resultOf(await handler(get("/unusual"), ctx)), { code: "http_999" });
+  await assert.rejects(resultOf(await handler(get("/unusual"), ctx), going), { code: "http_999" });
   await assert.rejects(async () => handler(get("/never", AbortSignal.timeout(50)), ctx));
 });

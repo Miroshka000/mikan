@@ -103,11 +103,16 @@ test("a purchase", async (t) => {
   );
   panel.give("bot", pressed(4, "buy:1042:t_9_9"));
   assert.match((await panel.sent(4))[3]?.text ?? "", /недоступно/);
+  // A way to pay that is gone since the button was drawn: the others are shown, and no invoice is made.
+  panel.give("bot", pressed(5, "pay:0:t_3_30:yookassa"));
+  assert.deepEqual(buttonsOf((await panel.sent(5))[4]), { "Stars: 150 XTR": "pay:0:t_3_30:stars" });
 });
 
 for (const [status, want] of [["confirmation_pending", /^Подтвердите/], ["paid", /^Оплачено/]] as const) {
   test(`a purchase from the balance: ${status}`, async (t) => {
-    const panel = await Panel.start(t, { answers: { [ACCOUNT]: account, [INVOICES]: { title: "Месяц", status, amount: rub(19900) } } });
+    const prices = [{ method: "balance", title: "Баланс", amount: rub(19900) }];
+    const answers = { [ACCOUNT]: { ...account, offers: [{ ...offer, kind: "renew", user: 1042, prices }] }, [INVOICES]: { title: "Месяц", status, amount: rub(19900) } };
+    const panel = await Panel.start(t, { answers });
     panel.give("bot", pressed(1, "pay:1042:t_3_30:balance"));
     const [message] = await panel.sent(1);
     assert.match(message?.text ?? "", want);

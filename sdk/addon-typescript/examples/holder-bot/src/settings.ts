@@ -32,14 +32,14 @@ export function checkForm({ welcome_text = "", status_url = "" }: Readonly<Parti
   return problems;
 }
 
-/** Answers the button Check: the status page opens, and there is a chat to post to. */
+/** Answers the button Check: the status page opens, and the chat to post to is granted. */
 export async function checkBot(ctx: Ctx<Settings>): Promise<Verdict> {
-  const { status_url, post_payments = true } = ctx.settings;
+  const { status_url, post_payments = true, staff_chat } = ctx.settings;
   const problems: Problem[] = [];
   if (status_url && !(await opens(status_url, ctx))) {
     problems.push({ field: "status_url", code: "unreachable", message: { ru: "Страница статуса не открылась", en: "The status page does not open" } });
   }
-  if (post_payments && ctx.can("bot:chats") && (await grantedChats(ctx)).length === 0) {
+  if (post_payments && ctx.can("bot:chats") && !(await grantedChats(ctx)).some(({ id }) => staff_chat === undefined || id === staff_chat)) {
     problems.push({ field: "post_payments", code: "no_chat", message: { ru: "Выдайте аддону чат персонала на его странице", en: "Grant the addon a staff chat on its page" } });
   }
   return problems.length > 0 ? { status: "warn", problems } : {}; // the bot works all the same

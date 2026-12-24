@@ -88,11 +88,11 @@ func requestOf(req *http.Request) (*fetchRequest, error) {
 	return asked, nil
 }
 
-// patience is timeout_ms for ctx, 0 for the panel's own when nothing bounds it.
+// patience is timeout_ms for ctx: the longest there is when nothing bounds it.
 func patience(ctx context.Context) int64 {
 	at, bounded := ctx.Deadline()
 	if !bounded {
-		return 0
+		return fetchMax.Milliseconds()
 	}
 	return max(min(time.Until(at)-wayBack, fetchMax).Milliseconds(), 1)
 }

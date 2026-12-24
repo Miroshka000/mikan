@@ -8,7 +8,7 @@ import { test, type TestContext } from "node:test";
 import manifest from "../../../testdata/addons-v3/manifests/valid/referrals.json" with { type: "json" };
 import { App } from "../src/addon.ts";
 import { useProxy } from "../src/egress.ts";
-import { panelNetwork, send } from "../src/http.ts";
+import { panelNetwork, readUpTo, send } from "../src/http.ts";
 import { Limiter } from "../src/limiter.ts";
 import { stderrLogger } from "../src/log.ts";
 import { Secret } from "../src/secret.ts";
@@ -36,6 +36,20 @@ test("a flood of the protocol's calls stops no call of the author's", async () =
   await limiter.wait(AbortSignal.timeout(3000), limits, false, false);
   over.abort();
   await Promise.all(flood);
+});
+
+test("a call that is over takes no room of another", async () => {
+  const limiter = new Limiter();
+  const limits = { rps: 1, mutations: 0 };
+  await assert.rejects(limiter.wait(AbortSignal.abort(new Error("over")), limits, false, false), /over/);
+  await limiter.wait(AbortSignal.timeout(100), limits, false, false);
+});
+
+test("a body that has stalled ends with the signal", async () => {
+  const stalled = new ReadableStream<Uint8Array>({ start: (to) => to.enqueue(new Uint8Array(3)), cancel: () => new Promise(() => undefined) });
+  await assert.rejects(readUpTo(stalled, 10, AbortSignal.timeout(20)), { name: "TimeoutError" });
+  assert.equal((await readUpTo(new Response("abc").body, 3))?.byteLength, 3);
+  assert.equal(await readUpTo(new Response("abcd").body, 3), undefined);
 });
 
 test("an answer is whole or an error that does not name the panel", async (t) => {
