@@ -18,7 +18,8 @@ case "$*" in
   'allow '*) echo "$*" >>"$rules" ;;
   # ufw matches a rule without its comment.
   'prepend allow '*)
-    rule=${*#prepend }
+    rule=$*
+    rule=${rule#prepend }
     rule=${rule% comment *}
     { listed "$rule" | grep . || echo "$rule"; cat "$rules"; } >"$rules.new"
     mv "$rules.new" "$rules" ;;
