@@ -35,7 +35,7 @@ import {
   type KeptChoice,
 } from "./addon-consent-model";
 import { DangerPill, ScopeList, type Choosing } from "./addon-consent-scopes";
-import { holderName } from "./addon-holder-model";
+import { holderLabel } from "./addon-holder-model";
 import { approvedText } from "./addon-install-model";
 import { ShieldBanner, Tick } from "./market-parts";
 
@@ -322,7 +322,7 @@ function HolderAnswer({ holder, taken, disabled, onChange }: { holder: string; t
   return (
     <div className="mt-4">
       <p className="banner warn" role="alert">
-        {t("addonConsent.takeHolder", { holder: now?.iid === holder ? holderName(now) : holder })}
+        {t("addonConsent.takeHolder", { holder: now?.iid === holder ? holderLabel(now) : holder })}
       </p>
       <Tick checked={taken} disabled={disabled} onChange={onChange}>
         {t("addonConsent.takeHolderAck")}

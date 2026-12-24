@@ -3,7 +3,7 @@ import { ApiError } from "../../api/client";
 import { ADDON_ERRORS } from "../../gen/addons";
 import { t } from "../../i18n";
 import { localized } from "../../lib/localized";
-import { chatFacts, chatRefusalOf, lostText, openChats, readRef, readsOf, type Chat } from "./addon-chats-model";
+import { chatFacts, chatRefusalOf, lostText, mayGrant, openChats, readRef, readsOf, type Chat } from "./addon-chats-model";
 
 const chat = (c: Partial<Chat> = {}): Chat => ({ id: -1001, type: "supergroup", title: "News", granted_at: "2026-12-01T00:00:00Z", ...c });
 const refusal = (status: number, detail: string, location?: string, value?: unknown) => new ApiError(status, { detail, errors: location ? [{ location, message: detail, value }] : [] });
@@ -72,4 +72,10 @@ describe("a refusal", () => {
     expect(chatRefusalOf(refusal(409, "bot_off"))).toMatchObject({ text: t("errors.api.bot_off"), changed: false });
     expect(chatRefusalOf(refusal(409, "permissions_changed"))).toMatchObject({ changed: true });
   });
+});
+
+it("a chat with critical permissions is granted with the password alone", () => {
+  expect(mayGrant({ requires_reauth: true }, { password: "", totp: "" })).toBe(false);
+  expect(mayGrant({ requires_reauth: true }, { password: "x", totp: "" })).toBe(true);
+  expect(mayGrant({ requires_reauth: false }, { password: "", totp: "" })).toBe(true);
 });

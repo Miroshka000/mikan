@@ -336,7 +336,9 @@ func TestPanelStopButton(t *testing.T) {
 		wantSuspended(t, p, iid)
 	}
 	release()
-	p.asked.Wait()
+	if err := p.close(); err != nil {
+		t.Errorf("the panel answers the stops with %v", err)
+	}
 	if mark := markOf(t, gamma); mark.By != v3host.StoppedByPanel || mark.Req == "" {
 		t.Errorf("the mark is %+v", mark)
 	}
