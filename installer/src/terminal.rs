@@ -51,6 +51,7 @@ use rustix::io::Errno;
 use serde::Deserialize;
 
 use crate::DIR;
+use crate::host::TERMINAL_UNITS;
 use crate::hostreq;
 use crate::ops::Install;
 use crate::panelfs::{Dir, Owner, PANEL_UID};
@@ -96,6 +97,17 @@ pub const FRAME_MAX: usize = 64 << 10;
 /// Output waiting for the panel beyond this makes the agent stop reading the shell until
 /// the panel catches up.
 const OUT_LIMIT: usize = 1 << 20;
+
+/// Whether this command runs in a support terminal: its shell has the variable, and a shell without it is
+/// in the cgroup of the agent still.
+pub fn is_support() -> bool {
+    std::env::var_os(GRANT_ENV).is_some() || std::fs::read_to_string("/proc/self/cgroup").is_ok_and(|cgroup| is_of_agent(&cgroup))
+}
+
+/// Whether a process is of the agent's unit by its cgroup, as /proc/<pid>/cgroup has it.
+fn is_of_agent(cgroup: &str) -> bool {
+    cgroup.lines().flat_map(|line| line.split('/')).any(|part| TERMINAL_UNITS.contains(&part))
+}
 
 /// Makes support/, support/terminal/ and support/recordings/ in data (data/panel or
 /// data/node) as they must be: support/ root's, 0755, so that the panel cannot rename or

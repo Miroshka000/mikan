@@ -6,8 +6,10 @@
 //! admin confirm less than what happens.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::time::SystemTime;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_json::Value;
 
 use super::facts::{self, Facts};
@@ -15,9 +17,13 @@ use super::form::is_v2_version;
 use super::official::is_official;
 use super::plan::Holder;
 use super::stage;
+use crate::DIR;
 use crate::addon::v3::catalog::{self, Ask, Build, Catalog, InRegistry, Wanted};
 use crate::addon::v3::trust::form::is_repo;
 use crate::addon::{CUSTOM, EXTERNAL, Installed};
+use crate::ops::Install;
+use crate::release::Channel;
+use crate::{clock, net, update};
 
 /// The namespace of the official addons: the ref of one is this and its id from before v3.
 const OFFICIAL_NAMESPACE: &str = "getmikan";
@@ -111,6 +117,12 @@ impl Survey {
             _ => None,
         }
     }
+}
+
+/// take for this server. note only under crate::lock (Ask).
+pub fn here(install: &Install, note: bool) -> Result<Survey> {
+    let ask = Ask { root: Path::new(DIR), fetch: &net::get_opt, now: clock::unix(SystemTime::now()), note };
+    take(&ask, update::channel(install) == Channel::Beta).context("what becomes of the addons is not known")
 }
 
 /// Reads the state, the database and the catalog of the server of ask, whose panel is from before v3

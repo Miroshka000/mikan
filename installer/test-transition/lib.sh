@@ -78,11 +78,25 @@ wait_for() {
   done
 }
 
-# mikan COMMAND...: the server's own command, whichever is there. It has the stand's GitHub and no other
-# network; what listens on the server itself is not asked for through it.
-mikan() {
+# on_stand COMMAND...: it has the stand's GitHub and no other network; what listens on the server itself is
+# not asked for through it.
+on_stand() {
   fakes_run /usr/bin/env -u ALL_PROXY -u all_proxy -u https_proxy -u no_proxy \
-    HTTPS_PROXY="http://127.0.0.1:$www_port" NO_PROXY=127.0.0.1,localhost "$command" "$@" </dev/null >>"$tmp/output" 2>&1
+    HTTPS_PROXY="http://127.0.0.1:$www_port" NO_PROXY=127.0.0.1,localhost "$@" </dev/null >>"$tmp/output" 2>&1
+}
+
+# mikan COMMAND...: the server's own command, whichever is there.
+mikan() { on_stand "$command" "$@"; }
+
+# at_terminal ANSWERS COMMAND...: the same at a terminal, with these words for its questions (terminal.py).
+at_terminal() {
+  answers=$1
+  shift
+  status=0
+  # shellcheck disable=SC2086 # an answer is a word
+  on_stand "$(command -v python3)" "$here/test-transition/terminal.py" $answers -- "$command" "$@" || status=$?
+  [ "$status" != 98 ] || die "mikan $* does not ask what is to be answered: $answers"
+  return "$status"
 }
 
 # publish VERSION [CHANNEL [FROM]]: a release with the installer built for it, in the index and in the

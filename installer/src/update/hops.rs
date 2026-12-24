@@ -10,6 +10,7 @@ use anyhow::{Result, bail};
 
 use super::{Attempt, Target};
 use crate::release::{self, Channel};
+use crate::transition::confirm::Answer;
 use crate::{host, lock, net};
 
 /// How many releases one `mikan update` goes through at most, one after another.
@@ -92,13 +93,16 @@ pub(super) fn next_hop(newest: Option<&str>, daily: bool, at: &mut Attempt, say:
 /// and tells whether it did (the update is over then: the new installer prepared the
 /// infrastructure and ran it). An installer too old for the release, which could not be
 /// upgraded, stops the update.
-pub(super) fn hand_off(target: &Target, daily: bool, at: &mut Attempt, say: &mut dyn FnMut(&str)) -> Result<bool> {
+///
+/// answer is what the admin has said of the addons that stop with the move to v3: the new installer does not
+/// ask again.
+pub(super) fn hand_off(target: &Target, daily: bool, answer: Answer, at: &mut Attempt, say: &mut dyn FnMut(&str)) -> Result<bool> {
     let Some(m) = &target.manifest else { return Ok(false) };
     if self_update(m, say) {
         // The new installer must prepare infrastructure before the image starts.
         // The signed image was already verified above; hand off under our lock.
         at.handed_off = true;
-        let status = hand_off_command(&target.image, daily).status()?;
+        let status = hand_off_command(&target.image, daily, answer).status()?;
         if !status.success() {
             bail!("the upgraded installer could not finish the update; retry mikan update");
         }
@@ -115,14 +119,15 @@ pub(super) fn hand_off(target: &Target, daily: bool, at: &mut Attempt, say: &mut
 
 /// The new installer's run of the update to the image checked here: named by its flag, and
 /// from /, so that nothing in the directory the admin ran this in is read for it. The new
-/// installer is this one or newer (self_update never goes back), so it knows the flag.
-fn hand_off_command(image: &str, daily: bool) -> Command {
+/// installer is this one or newer (self_update never goes back), so it knows the flags.
+fn hand_off_command(image: &str, daily: bool, answer: Answer) -> Command {
     let mut child = Command::new(host::BIN);
     child.args(["update", "--image", image]).env(lock::HELD_ENV, "1").current_dir("/");
     if daily {
         // so that it, too, leaves a move it has no room for to a later night
         child.arg("--auto");
     }
+    child.args(answer.flags());
     child
 }
 
@@ -252,7 +257,7 @@ mod tests {
         assert_eq!(UpdateArgs::default().named(), None);
 
         // the hand-off names the image by its flag, from /, and the new installer reads it so
-        let child = hand_off_command("ghcr.io/miroshka000/mikan@sha256:ab12", true);
+        let child = hand_off_command("ghcr.io/miroshka000/mikan@sha256:ab12", true, Answer::default());
         assert_eq!(child.get_args().collect::<Vec<_>>(), ["update", "--image", "ghcr.io/miroshka000/mikan@sha256:ab12", "--auto"]);
         assert_eq!(child.get_current_dir(), Some(Path::new("/")));
         #[derive(Parser)]
@@ -262,10 +267,38 @@ mod tests {
         }
         let parsed = Cli::try_parse_from(["update", "--image", "ghcr.io/miroshka000/mikan@sha256:ab12", "--auto"]).unwrap().args;
         assert_eq!(parsed.named(), Some(Named::Image("ghcr.io/miroshka000/mikan@sha256:ab12")));
-        assert!(parsed.auto);
+        assert!(parsed.auto && parsed.asks && parsed.answer == Answer::default());
         assert!(Cli::try_parse_from(["update", "x", "--image", "y"]).is_err(), "a target and --image");
         assert!(Cli::try_parse_from(["update", "--image", "x", "--image-tar", "y"]).is_err());
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    // What an older command, the units and the menu run this one with, and the answer that goes with it.
+    #[test]
+    fn the_lines_of_older_commands_read_and_an_answer_goes_on() {
+        use crate::transition::confirm::Meanwhile;
+        use clap::Parser;
+        #[derive(Parser)]
+        struct Cli {
+            #[command(flatten)]
+            args: UpdateArgs,
+        }
+        let read = |line: &str| Cli::try_parse_from(line.split_whitespace()).map(|cli| cli.args);
+        for line in ["update", "update --image X --auto", "update X@sha256:ab12", "update --requested", "update --auto", "update --check"] {
+            let args = read(line).unwrap();
+            assert!(args.asks && args.answer == Answer::default(), "{line}");
+        }
+        assert!(crate::takes_command("post-update") && crate::takes_command("install --stop-addons --bot none"));
+        assert!(!UpdateArgs::default().asks, "mikan install and the menu ask by themselves or not at all");
+
+        let answer = Answer { stop_addons: true, bot: Some(Meanwhile::None) };
+        let child = hand_off_command("X", false, answer);
+        let line: Vec<&str> = child.get_args().map(|arg| arg.to_str().unwrap()).collect();
+        assert_eq!(line, ["update", "--image", "X", "--stop-addons", "--bot", "none"]);
+        assert_eq!(read(&line.join(" ")).unwrap().answer, answer);
+        for bad in ["update --bot x", "update --stop-addons --check", "update --check --bot none"] {
+            assert!(read(bad).is_err(), "{bad}");
+        }
     }
 
     // An old copy of the index (GitHub's cache after a release) is read again, a few times,

@@ -50,6 +50,11 @@ pub const REPO: &str = "Miroshka000/mikan";
 /// as internal/release checks it.
 const IMAGE_PREFIX: &str = "ghcr.io/miroshka000/";
 
+/// Puts the mikan command of a release on a server, over one that is there.
+pub fn install_command(version: &str) -> String {
+    format!("curl -fsSL https://github.com/{REPO}/releases/download/v{version}/install.sh | sudo bash -s -- --release {version}")
+}
+
 /// Installs a node of a panel of this version on a fresh server (internal/release.NodeJoinCommand,
 /// byte for byte: testdata/join-commands.json holds both to it). The key is not in it: the
 /// installer asks for it, so it stays out of the process list and the shell's history. The
@@ -57,7 +62,7 @@ const IMAGE_PREFIX: &str = "ghcr.io/miroshka000/";
 /// yet); a build that is no release takes the latest one.
 pub fn join_command(version: &str) -> String {
     if valid_version(version) {
-        format!("curl -fsSL https://github.com/{REPO}/releases/download/v{version}/install.sh | sudo bash -s -- --release {version} --join")
+        format!("{} --join", install_command(version))
     } else {
         format!("curl -fsSL https://github.com/{REPO}/releases/latest/download/install.sh | sudo bash -s -- --join")
     }

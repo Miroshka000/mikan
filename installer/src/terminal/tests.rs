@@ -863,3 +863,18 @@ fn the_shell_is_a_login_shell_of_root() {
     assert_eq!((p.idle, p.accept_wait), (Duration::from_secs(900), Duration::from_secs(60)));
     assert_eq!(p.root, Path::new("/opt/mikan"));
 }
+
+// A shell that drops the variable of its session is in the cgroup of the agent still, of either version.
+#[test]
+fn a_support_terminal_is_told_by_its_cgroup() {
+    for (cgroup, want) in [
+        ("0::/system.slice/mikan-terminal-request.service\n", true),
+        ("12:pids:/system.slice/mikan-terminal-request.service\n1:name=systemd:/system.slice/mikan-terminal-request.service/shell\n", true),
+        ("0::/user.slice/user-0.slice/session-4.scope\n", false),
+        ("0::/system.slice/mikan-update-request.service\n", false),
+        ("0::/system.slice/not-mikan-terminal-request.service\n", false),
+        ("", false),
+    ] {
+        assert_eq!(is_of_agent(cgroup), want, "{cgroup}");
+    }
+}

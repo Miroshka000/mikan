@@ -7,6 +7,7 @@ use super::addons::Addons;
 use super::random::free_port;
 use crate::config::{Config, Kind};
 use crate::system::{self, Proto};
+use crate::transition::confirm::Answer;
 use crate::{acme, host};
 
 /// The flags of `mikan install`; the installer asks for what they leave out.
@@ -67,6 +68,9 @@ pub struct Options {
     /// interactive installer asks.
     #[arg(long)]
     pub replace_docker: bool,
+    /// What an update that this server gets instead does with its addons; a fresh one has none.
+    #[command(flatten)]
+    pub answer: Answer,
     /// The old installer's flag; --join is enough now
     #[arg(long, hide = true)]
     pub node: bool,

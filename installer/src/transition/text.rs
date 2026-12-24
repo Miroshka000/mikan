@@ -10,9 +10,16 @@ use crate::addon::{ROOT_STATE, valid_id};
 /// The most addons a list of the first line names.
 const NAMED_MAX: usize = 8;
 
+const GO_ON: &str = "To go on, run mikan update on the server and confirm, or mikan update --stop-addons";
+
 /// Why the update has not gone on, on one line, with what to do.
 pub fn first_line(survey: &Survey) -> String {
-    format!("nothing was changed: {}. To go on, run mikan update on the server and confirm, or mikan update --stop-addons", summary(survey))
+    format!("nothing was changed: {}. {GO_ON}", summary(survey))
+}
+
+/// first_line where the try before was cut short after it had begun to change the server.
+pub fn first_line_again(survey: &Survey) -> String {
+    format!("the update that was cut short is to be confirmed anew: {}. {GO_ON}", summary(survey))
 }
 
 /// The three lists on one line.
@@ -53,6 +60,22 @@ pub fn full(survey: &Survey) -> String {
 /// What the admin is asked after the lists.
 pub fn question(survey: &Survey) -> String {
     format!("Go on? {} will stop", addons(survey.stops.len()))
+}
+
+/// The question whether the other one shall have the bot, where the lists have said that this one does.
+pub fn other_holder(holder: Holder) -> &'static str {
+    if holder == Holder::Official { "Shall nobody hold the bot instead?" } else { "Shall the official bot hold it instead?" }
+}
+
+/// Who has the bot where it is not the one the lists have said.
+pub fn named_holder(holder: Holder) -> String {
+    format!("As --bot has it, {} meanwhile.", holds(holder))
+}
+
+/// What the update goes on with; None when nothing stops.
+pub fn confirmed(survey: &Survey, holder: Holder) -> Option<String> {
+    let bot = if matches!(survey.bot, Bot::Stops { .. }) { format!("; the bot: {} meanwhile", holds(holder)) } else { String::new() };
+    (!survey.stops.is_empty()).then(|| format!("Confirmed: {} will stop{bot}.", addons(survey.stops.len())))
 }
 
 fn addons(n: usize) -> String {
@@ -157,6 +180,18 @@ mod tests {
             "nothing was changed: 2 addons would stop (subs-bot 2.0.2, no v3 yet; my-bot, own process); move to v3 on their own: yookassa 1.0.7 → 3.0.0, telegram 0.5.1.0 → 3.0.0; the bot: the official bot holds it meanwhile. To go on, run mikan update on the server and confirm, or mikan update --stop-addons"
         );
         assert_eq!(question(&example()), "Go on? 2 addons will stop");
+        let again = first_line_again(&example());
+        assert!(again.contains(&summary(&example())) && !again.contains("nothing was changed"), "{again}");
+    }
+
+    #[test]
+    fn what_was_confirmed_is_told_with_the_one_that_has_the_bot() {
+        let told = |holder| confirmed(&example(), holder);
+        assert_eq!(told(Holder::None).unwrap(), "Confirmed: 2 addons will stop; the bot: nobody holds it meanwhile.");
+        assert_eq!(told(Holder::Official).unwrap(), "Confirmed: 2 addons will stop; the bot: the official bot holds it meanwhile.");
+        let moved = Survey { bot: Bot::Moves("telegram".into()), ..example() };
+        assert_eq!(confirmed(&moved, Holder::Keep).unwrap(), "Confirmed: 2 addons will stop.");
+        assert_eq!(confirmed(&Survey { stops: Vec::new(), ..moved }, Holder::Keep), None);
     }
 
     #[test]
