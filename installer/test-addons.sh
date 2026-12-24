@@ -376,11 +376,23 @@ want crm mailer="$(field "$panel/v3/stops.json" stops mailer id)"
 mikan backup || die 'the backup failed'
 mv /opt/mikan/backups/mikan-*.tar.gz "$tmp/with-v3.tar.gz"
 key=$(cat "$master_key")
+port=$(field /opt/mikan/config.json MIKAN_ADDONS_PORT)
 server
 mikan restore -y "$tmp/with-v3.tar.gz" || die 'the restore failed'
 is on /opt/mikan/config.json MIKAN_ADDONS_V3
 has_key "$key" 'after the restore'
 in_state "$all_features" host_features
+for iid in crm mailer; do runs "$iid" || die "$iid does not run on the new server"; done
+
+say '   ...and on one that has them from its install: the port is the one the own processes know'
+server
+mikan addon v3 on || die 'addons v3 did not go on'
+forget_trace
+mikan restore -y "$tmp/with-v3.tar.gz" || die 'the restore failed'
+is "$port" /opt/mikan/config.json MIKAN_ADDONS_PORT
+has_key "$key" 'after the restore'
+in_state "$all_features" host_features
+[ "$(find "$tmp/nft/tables" -type f | wc -l)" = 4 ] || die 'a table is gone'
 for iid in crm mailer; do runs "$iid" || die "$iid does not run on the new server"; done
 
 say '   ...and on one without nft'

@@ -113,6 +113,12 @@ pub fn load(root: &Path, net: &Net) -> Result<HostState> {
     Ok(host)
 }
 
+/// Whether the server at root has an installation of protocol 3, a sound one or not.
+pub fn has_installs(root: &Path) -> Result<bool> {
+    let file = load_from(&root.join(ROOT_STATE))?.v3;
+    Ok(file.installs.as_object().is_some_and(|installs| !installs.is_empty()))
+}
+
 /// Writes the state in both copies, the epochs and the last address first (alloc::Floor): what the
 /// panel or a container can see has been put on record. Refused, with nothing written, where
 /// addons v3 are off, and for an entry that is not sound. The caller holds the shared lock.
