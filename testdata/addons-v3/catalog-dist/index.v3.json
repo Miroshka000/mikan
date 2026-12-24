@@ -1,0 +1,60 @@
+{
+  "format": 3,
+  "seq": 3,
+  "expires": "2027-06-22T14:16:36Z",
+  "timestamp_keys": [
+    "ed25519:MCowBQYDK2VwAyEAHpQixlqqumXLcFl4xM8uamag6MYYsjP4mJOOYz4VX7w="
+  ],
+  "addons": [
+    {
+      "ref": "getmikan/telegram",
+      "iid": "telegram",
+      "tier": "official",
+      "doc": "addon.getmikan.telegram.json",
+      "doc_sha256": "e15735903e3e67329762526e884981c487e28cb71f7b1d17bdd90c300a89722c",
+      "summary": {
+        "name": {
+          "en": "Telegram bot",
+          "ru": "Бот Telegram"
+        },
+        "description": {
+          "en": "The subscribers' bot: the menu, the subscription and its devices, the shop, the balance and the notices",
+          "ru": "Бот подписчиков: меню, подписка и устройства, магазин, баланс и уведомления"
+        },
+        "version": "3.0.2"
+      }
+    },
+    {
+      "ref": "getmikan/yookassa",
+      "iid": "yookassa",
+      "tier": "official",
+      "doc": "addon.getmikan.yookassa.json",
+      "doc_sha256": "67bc35420ea3f5c7511db07ce521820e6403ddc3d7b1ca9bc075a5fbaf8b2f2b",
+      "summary": {
+        "name": {
+          "en": "YooKassa",
+          "ru": "ЮKassa"
+        },
+        "description": {
+          "en": "Bank cards and SBP",
+          "ru": "Банковские карты и СБП"
+        },
+        "version": "3.0.0"
+      }
+    }
+  ],
+  "revoked_keys": [
+    {
+      "fp": "SHA256:2l4Kk2RHi5ST4rpKzopgEA1iuzQ+/Oce1UnRfQXs3ZA",
+      "reason": "key leaked",
+      "at": "2026-12-24T14:16:35Z"
+    }
+  ],
+  "revoked_refs": [
+    {
+      "ref": "getmikan/rollypay",
+      "reason": "the provider closed",
+      "at": "2026-12-24T14:16:35Z"
+    }
+  ]
+}

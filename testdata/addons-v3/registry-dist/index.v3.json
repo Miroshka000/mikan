@@ -1,0 +1,55 @@
+{
+  "format": 3,
+  "seq": 2,
+  "expires": "2026-12-31T14:16:37Z",
+  "addons": [
+    {
+      "ref": "acme/referrals",
+      "tier": "community",
+      "doc": "addon.acme.referrals.json",
+      "doc_sha256": "611b02b485eaa61c5af3d855c5afd1614df16dbcb8ec393b9c662d112ee49304",
+      "summary": {
+        "name": {
+          "en": "referrals",
+          "ru": "Дополнение «referrals»"
+        },
+        "description": {
+          "en": "Discounts \u003c5 % \u0026 bonuses",
+          "ru": "Скидки \u003c5 % \u0026 бонусы"
+        },
+        "version": "1.4.0"
+      }
+    },
+    {
+      "ref": "beta/notes",
+      "tier": "community",
+      "doc": "addon.beta.notes.json",
+      "doc_sha256": "48efc6bf0647681d344fdca5a6b69e79437380ada14ae4422695354a0498fb58",
+      "summary": {
+        "name": {
+          "en": "notes",
+          "ru": "Дополнение «notes»"
+        },
+        "description": {
+          "en": "Discounts \u003c5 % \u0026 bonuses",
+          "ru": "Скидки \u003c5 % \u0026 бонусы"
+        },
+        "version": "2.0.0"
+      }
+    }
+  ],
+  "revoked_keys": [
+    {
+      "fp": "SHA256:2l4Kk2RHi5ST4rpKzopgEA1iuzQ+/Oce1UnRfQXs3ZA",
+      "reason": "key leaked",
+      "at": "2026-12-24T14:16:36Z"
+    }
+  ],
+  "revoked_refs": [
+    {
+      "ref": "evil/stealer",
+      "reason": "sends subscription links away",
+      "at": "2026-12-24T14:16:36Z"
+    }
+  ]
+}

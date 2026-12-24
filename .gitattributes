@@ -13,6 +13,11 @@ sdk/addon-go/uibundle/testdata/** binary
 testdata/addons-v3/chains/** -text
 # The verdicts on their chains, compared with what the test writes.
 testdata/addons-v3/chains.json text eol=lf
+# Releases of the marketplace and of the registry, signed by their commands, and the verdicts on them.
+testdata/addons-v3/catalog-dist/** -text
+testdata/addons-v3/registry-dist/** -text
+testdata/addons-v3/marketplace/** -text
+testdata/addons-v3/marketplace.json text eol=lf
 # Snapshots of the bot's screens (botpanel, TestScreens): -update writes them with LF.
 testdata/addons-v3/bot-golden/** text eol=lf
 # What mikan-addon init writes: the same bytes from every checkout, and a manifest is signed with LF.

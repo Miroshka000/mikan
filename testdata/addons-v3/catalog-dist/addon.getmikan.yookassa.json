@@ -1,0 +1,23 @@
+{
+  "format": 3,
+  "ref": "getmikan/yookassa",
+  "publisher": {
+    "ns": "getmikan",
+    "key": "ed25519:MCowBQYDK2VwAyEAkqsnY1ZF9MJgvG4VAOzxj+917o1xNwAMUIyQegS/QiA=",
+    "doc": "publisher.getmikan.json",
+    "doc_sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+  },
+  "versions": [
+    {
+      "version": "3.0.0",
+      "manifest_sha256": "e10cda0f5ede82a7d63d22fdf7cf3df509e68e184f7d0db8de4d935684d73378",
+      "manifest_sig": "dEh8gzC5RJyhDDa8+fVnb4R7pSxd77+fGDkYNOygquYn+AkVU2lyeQZzdIrFz3KPdIev/Ve+qPvhnDqbMH4jAA==",
+      "digest": "sha256:17c0672bc3d69fba1fc39d29ee5dd74af12e256d8b21abe1727c095ec94cadf6",
+      "published_at": "2026-12-24T14:16:34Z",
+      "source": {
+        "repo": "github.com/getmikan/marketplace",
+        "commit": "0123456789abcdef0123456789abcdef01234567"
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "format": 3,
+  "ns": "getmikan",
+  "key": "ed25519:MCowBQYDK2VwAyEAkqsnY1ZF9MJgvG4VAOzxj+917o1xNwAMUIyQegS/QiA=",
+  "rotations": [
+    {
+      "doc": "eyJmb3JtYXQiOiAzLCAibnMiOiAiZ2V0bWlrYW4iLCAib2xkX2ZwIjogIlNIQTI1NjpvQWV4OFNveTlGeG5Md2dUUkppWnYxWEc2MXBuZVZKWTdkVGhhMjhOTk40IiwgIm5ld19rZXkiOiAiZWQyNTUxOTpNQ293QlFZREsyVndBeUVBL2JqTW1Xc0RleHdRckp3Z3VzdndLKzI3ZXk0ckRwcDU1TGM2VktTc1d5VT0iLCAic2VxIjogMSwgImF0IjogIjIwMjYtMTItMjRUMTQ6MTY6MzVaIn0=",
+      "sig": "ThH2vqdwkkuQ8FEDXOk8MtZwiFwrHNHC1DvHITCMQJwHelOftRJX/QYdmqQV79VKTwIwY5CxzVOiE2GzfesEBA=="
+    },
+    {
+      "doc": "eyJmb3JtYXQiOiAzLCAibnMiOiAiZ2V0bWlrYW4iLCAib2xkX2ZwIjogIlNIQTI1Njp2YnVBejcxLzlyZDMzeVUzMDcrT3dTL21kNS83ekhPTWxpRU8yaFllZmU0IiwgIm5ld19rZXkiOiAiZWQyNTUxOTpNQ293QlFZREsyVndBeUVBa3FzblkxWkY5TUpndkc0VkFPenhqKzkxN28xeE53QU1VSXlRZWdTL1FpQT0iLCAic2VxIjogMiwgImF0IjogIjIwMjYtMTItMjRUMTQ6MTY6MzVaIn0=",
+      "sig": "C1E1ZK7BRour/f9lEfa6HtbZ+tLnODWvPm1kmQ5TvrBAieTaQ/jvLrDrSJzS2nQccNnmHE4wK3RFApUHlsifAg=="
+    }
+  ]
+}

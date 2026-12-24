@@ -1,0 +1,91 @@
+{
+  "format": 3,
+  "ref": "getmikan/telegram",
+  "publisher": {
+    "ns": "getmikan",
+    "key": "ed25519:MCowBQYDK2VwAyEAkqsnY1ZF9MJgvG4VAOzxj+917o1xNwAMUIyQegS/QiA=",
+    "doc": "publisher.getmikan.json",
+    "doc_sha256": "c9cba4ed86baf16b07931844960f13bac7c489b293003d0089e6157431a467d9"
+  },
+  "versions": [
+    {
+      "version": "3.0.2",
+      "manifest_sha256": "caca06f545f5494ffafdecf7634ac8e6318ea3b0aabd76268b527e47da3ae199",
+      "manifest_sig": "mNS23wKuffgOksDO4Ss/mEV5B8/kVTesSBZ4mPzMdcFya8fW0HG1Ec2wtSVWlKzZxQtcnKYzy04nY1zszHxnCA==",
+      "digest": "sha256:23eac7587c85f91502b4bbca58195771c7879435a1f9cfd3a3cba3ac3d3af427",
+      "published_at": "2026-12-24T14:16:36Z",
+      "source": {
+        "repo": "github.com/Miroshka000/mikan",
+        "commit": "89abcdef0123456789abcdef0123456789abcdef"
+      }
+    },
+    {
+      "version": "3.0.1",
+      "manifest_sha256": "4cbfcb53714dc992d628338a4a4edea0e4f1ff00c83e570766e65babbfa15255",
+      "manifest_sig": "GElj7p8cARZb7mRI+KmeS33hbz6NAXvsrZEmviGLTyH8mCijVYWilLQU5zl0Lj3tId6L6ve5wkVP6ma10mb9DA==",
+      "digest": "sha256:1addb8122b3cbceae7f3a3193b2865b01628ec215c39bcba747dd7fd20b0e505",
+      "published_at": "2026-12-24T14:16:35Z",
+      "source": {
+        "repo": "github.com/Miroshka000/mikan",
+        "commit": "89abcdef0123456789abcdef0123456789abcdef"
+      }
+    },
+    {
+      "version": "3.0.0",
+      "manifest_sha256": "be3cafb933dc42ce33f2520832afc69d5743a936a565db0ed03d0434dbdac750",
+      "manifest_sig": "gA+Wyz6xAorvhzF2a7Fa/lh9voRMaddvxuzXRPCtK1wsR29ORDTo3wJ1bHX8WOgIrdqvjmtI3rmvH1Wo9kUcBA==",
+      "digest": "sha256:aa7681c81f7ebc5a4790873ae37203715e65f9fc2cb28b068da2202a5d82cc25",
+      "published_at": "2026-12-24T14:16:34Z",
+      "source": {
+        "repo": "github.com/Miroshka000/mikan",
+        "commit": "89abcdef0123456789abcdef0123456789abcdef"
+      }
+    }
+  ],
+  "min_safe_version": "3.0.1",
+  "revoked": [
+    {
+      "version": "3.0.0",
+      "reason": "token in the log",
+      "at": "2026-12-24T14:16:35Z"
+    }
+  ],
+  "auto_install": {
+    "scopes": [
+      "bot:holder",
+      "bot:notices",
+      {
+        "objects": "subject",
+        "scope": "accounts:read"
+      },
+      {
+        "objects": "subject",
+        "scope": "accounts:act"
+      },
+      {
+        "objects": "subject",
+        "scope": "accounts:link"
+      },
+      {
+        "objects": "subject",
+        "scope": "billing:invoice"
+      },
+      "service:read",
+      "catalog:read",
+      {
+        "fields": [
+          "pii"
+        ],
+        "objects": "subject",
+        "scope": "users:read"
+      },
+      {
+        "fields": [
+          "pii"
+        ],
+        "objects": "subject",
+        "scope": "devices:read"
+      }
+    ]
+  }
+}

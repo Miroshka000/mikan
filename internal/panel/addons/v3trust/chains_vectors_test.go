@@ -23,7 +23,7 @@ import (
 	"mikan/internal/panel/addons/v3trust/v3trusttest"
 )
 
-var updateVectors = flag.Bool("update-vectors", false, "write testdata/addons-v3/chains.json anew")
+var updateVectors = flag.Bool("update-vectors", false, "write testdata/addons-v3/chains.json and marketplace.json anew")
 
 // vectorsFile is testdata/addons-v3/chains.json, which the host's tests run too.
 var vectorsFile = filepath.Join("..", "..", "..", "..", "testdata", "addons-v3", "chains.json")
@@ -70,6 +70,7 @@ type vectorCase struct {
 	Verdict   string                  `json:"verdict"`
 
 	bodies map[string][]byte
+	keys   map[string]vectorOrigin // the origins of its file
 }
 
 // The places of what was seen: a root by its origin, and the catalog's freshness.
@@ -125,9 +126,13 @@ func (c *vectorCase) drop(name string) {
 // addChain gives the case the documents of r for ref: its root, the freshness of the catalog and, of
 // an addon it has, the doc and the publisher's.
 func (c *vectorCase) addChain(r v3trusttest.Release, ref string) {
-	files := r.Files()
+	c.addFiles(r.Kind, r.Files(), ref)
+}
+
+// addFiles is addChain of the files an origin has published.
+func (c *vectorCase) addFiles(kind v3auth.SourceKind, files map[string][]byte, ref string) {
 	sig := func(file string) []byte { return files[file+v3trust.SignatureSuffix] }
-	c.add(r.Origin().Document(), files[v3trusttest.RootFile], sig(v3trusttest.RootFile))
+	c.add(v3trust.Origin{Kind: kind}.Document(), files[v3trusttest.RootFile], sig(v3trusttest.RootFile))
 	if stamp := files[v3trusttest.TimestampFile]; stamp != nil {
 		c.add("catalog_timestamp", stamp, sig(v3trusttest.TimestampFile))
 	}
@@ -140,7 +145,7 @@ func (c *vectorCase) addChain(r v3trusttest.Release, ref string) {
 	if publisher := files["publisher."+ns+".json"]; publisher != nil {
 		c.add("publisher_doc", publisher, nil)
 	}
-	if c.Kind != r.Kind || c.Manifest != "" {
+	if c.Kind != kind || c.Manifest != "" {
 		return
 	}
 	var listed struct {
@@ -167,7 +172,7 @@ type chainOf struct {
 func (c vectorCase) origin(name string) v3trust.Origin {
 	from, has := c.Origins[name]
 	if !has {
-		from = vectorOrigins()[name]
+		from = c.keys[name]
 	}
 	o := v3trust.Origin{Kind: v3auth.SourceKind(name), SeqFloor: from.SeqFloor}
 	o.Key, _ = addontrust.ParsePublisherKey(from.Key)
@@ -393,9 +398,17 @@ func (c vectorCase) verdict(t *testing.T) string {
 
 // Every case has the verdict its test expects of it, and the file for the host's tests has them all.
 func TestHostVectors(t *testing.T) {
-	file := chainVectors{Comment: vectorsComment, Origins: vectorOrigins(), Documents: map[string]string{}}
+	file := chainVectors{Comment: vectorsComment, Origins: vectorOrigins()}
+	holdVectors(t, vectorsFile, file, vectorCases())
+}
+
+// holdVectors wants each case to have its verdict and the file at path to have them all.
+func holdVectors(t *testing.T, path string, file chainVectors, cases []vectorCase) {
+	t.Helper()
+	file.Documents = map[string]string{}
 	names := map[string]bool{}
-	for _, c := range vectorCases() {
+	for _, c := range cases {
+		c.keys = file.Origins
 		got := c.verdict(t)
 		if got != c.Verdict && (c.Verdict != "ok" || !strings.HasPrefix(got, "ok")) {
 			t.Errorf("%s: %s, want %s", c.Name, got, c.Verdict)
@@ -417,16 +430,16 @@ func TestHostVectors(t *testing.T) {
 		t.Fatal(err)
 	}
 	if *updateVectors && !t.Failed() {
-		if err := os.WriteFile(vectorsFile, want.Bytes(), 0o600); err != nil {
+		if err := os.WriteFile(path, want.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	have, err := os.ReadFile(vectorsFile)
+	have, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(have, want.Bytes()) {
-		t.Error("chains.json is stale: run go test ./internal/panel/addons/v3trust -run TestHostVectors -update-vectors")
+		t.Errorf("%s is stale: run go test ./internal/panel/addons/v3trust -run %s -update-vectors", filepath.Base(path), t.Name())
 	}
 }
 

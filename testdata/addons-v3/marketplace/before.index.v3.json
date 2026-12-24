@@ -1,0 +1,65 @@
+{
+  "format": 3,
+  "seq": 2,
+  "expires": "2027-06-22T14:16:35Z",
+  "timestamp_keys": [
+    "ed25519:MCowBQYDK2VwAyEAs3SBHlJZkR4pifzeMRZ7FCBJc5iufRbG132UizUfvyE=",
+    "ed25519:MCowBQYDK2VwAyEAHpQixlqqumXLcFl4xM8uamag6MYYsjP4mJOOYz4VX7w="
+  ],
+  "addons": [
+    {
+      "ref": "getmikan/rollypay",
+      "iid": "rollypay",
+      "tier": "official",
+      "doc": "addon.getmikan.rollypay.json",
+      "doc_sha256": "599783674e9b1a4c5c7afe7c53d3538e6cdeea86d9b98edb5c7e9b6f9e09eb7a",
+      "summary": {
+        "name": {
+          "en": "RollyPay",
+          "ru": "RollyPay"
+        },
+        "description": {
+          "en": "SBP, cards and crypto through RollyPay",
+          "ru": "СБП, карты и криптовалюта через RollyPay"
+        },
+        "version": "3.0.0"
+      }
+    },
+    {
+      "ref": "getmikan/telegram",
+      "iid": "telegram",
+      "tier": "official",
+      "doc": "addon.getmikan.telegram.json",
+      "doc_sha256": "fcfad9e5ec7bab645a3ac70c58521afa323426d6d981fb665a3fc0fa9235480b",
+      "summary": {
+        "name": {
+          "en": "Telegram bot",
+          "ru": "Бот Telegram"
+        },
+        "description": {
+          "en": "The subscribers' bot: the menu, the subscription and its devices, the shop, the balance and the notices",
+          "ru": "Бот подписчиков: меню, подписка и устройства, магазин, баланс и уведомления"
+        },
+        "version": "3.0.1"
+      }
+    },
+    {
+      "ref": "getmikan/yookassa",
+      "iid": "yookassa",
+      "tier": "official",
+      "doc": "addon.getmikan.yookassa.json",
+      "doc_sha256": "2f8468fbed4e1384d6fd0a941e36d3b2665d24f435aee3b0a67f6ad5ceb6411d",
+      "summary": {
+        "name": {
+          "en": "YooKassa",
+          "ru": "ЮKassa"
+        },
+        "description": {
+          "en": "Bank cards and SBP",
+          "ru": "Банковские карты и СБП"
+        },
+        "version": "3.0.0"
+      }
+    }
+  ]
+}
