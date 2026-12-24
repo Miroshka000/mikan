@@ -89,7 +89,7 @@ type process struct {
 }
 
 // start runs the bot; with rested it does not wait out its pauses but tells of each.
-func (w *world) start(rested func(time.Duration)) *process {
+func (w *world) start(rested func(time.Duration), change ...func(*holder)) *process {
 	w.t.Helper()
 	h := newHolder(addon.New(addon.WithManifest(manifestJSON), addon.WithPanel(w.address), addon.WithBootstrapFile(w.bootstrap),
 		addon.WithLogger(slog.New(slog.NewTextHandler(w.journal, nil)))))
@@ -101,6 +101,9 @@ func (w *world) start(rested func(time.Duration)) *process {
 			}
 			rest(ctx, d, wake)
 		}
+	}
+	for _, f := range change {
+		f(h)
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	p := &process{t: w.t, stop: stop, done: make(chan error, 1)}

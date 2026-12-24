@@ -23,11 +23,11 @@ type panel struct {
 }
 
 func (p *panel) RoundTrip(r *http.Request) (*http.Response, error) {
-	status, kind, body := p.status, p.kind, p.body
-	if r.URL.Path == "/api/v1/addon/session" {
-		status, kind = http.StatusOK, "application/json"
-		body = `{"token":"mat_test","expires_in":900,"addon_api":"3.0","grant":{"scopes":[{"scope":"users:grant"}]}}`
-	} else {
+	// The handshake runs beside the test, which sets the fields of p meanwhile.
+	status, kind := http.StatusOK, "application/json"
+	body := `{"token":"mat_test","expires_in":900,"addon_api":"3.0","grant":{"scopes":[{"scope":"users:grant"}]}}`
+	if r.URL.Path != "/api/v1/addon/session" {
+		status, kind, body = p.status, p.kind, p.body
 		p.last = r
 	}
 	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {kind}, "Deprecation": {"true"}, "Sunset": {"soon"}},
