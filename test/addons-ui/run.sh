@@ -23,7 +23,7 @@ UI_SUPPORT_BOT=http://127.0.0.1:41999
 UI_DIR=/run/addons-ui
 
 usage() {
-  sed -n '2,16s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,15s/^# \{0,1\}//p' "$0" >&2
   exit 2
 }
 
