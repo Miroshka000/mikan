@@ -151,9 +151,14 @@ pub fn keeps_state_by(command: &str, root: &Path) -> Result<bool> {
     }
 }
 
-/// Whether root's state has an entry of protocol 1 or 2 that is not stopped. The entries are taken as they
-/// are: one that addon::load_state would leave out may run all the same.
+/// Whether root's state has an entry of protocol 1 or 2 that is not stopped.
 fn any_left(root: &Path) -> Result<bool> {
+    Ok(!left(root)?.is_empty())
+}
+
+/// The entries of protocol 1 or 2 in root's state that are not stopped, by their ids. They are as the file has
+/// them: one that addon::load_state would leave out may run all the same.
+pub fn left(root: &Path) -> Result<BTreeMap<String, Value>> {
     #[derive(Deserialize)]
     struct Entries {
         #[serde(default)]
@@ -161,11 +166,12 @@ fn any_left(root: &Path) -> Result<bool> {
     }
     let text = match fs::read(root.join(ROOT_STATE)) {
         Ok(text) => text,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(BTreeMap::new()),
         Err(e) => return Err(e).with_context(|| format!("read {ROOT_STATE}")),
     };
-    let state: Entries = serde_json::from_slice(&text).with_context(|| format!("{ROOT_STATE} is malformed"))?;
-    Ok(state.adapters.values().any(|entry| entry.get("status").and_then(Value::as_str) != Some("stopped")))
+    let mut state: Entries = serde_json::from_slice(&text).with_context(|| format!("{ROOT_STATE} is malformed"))?;
+    state.adapters.retain(|_, entry| entry.get("status").and_then(Value::as_str) != Some("stopped"));
+    Ok(state.adapters)
 }
 
 #[cfg(test)]

@@ -1,37 +1,14 @@
 #!/bin/sh
 # A server that waits for the move to addons v3: its panel is from before v3, the mikan command is not.
 # What would write the files of that panel is refused and leaves every one of them as it was; the rest goes
-# on. Run ONLY inside a disposable Linux container or on a CI runner, with the path of a mikan built with
-# MIKAN_VERSION=3.0.0-rc.1: Docker and systemd are stand-ins (test-lib/fakes.sh).
-set -eu
-[ "${MIKAN_INSTALLER_TEST:-}" = 1 ] || { echo 'Set MIKAN_INSTALLER_TEST=1 inside a disposable container' >&2; exit 1; }
-[ "$(id -u)" = 0 ] || { echo 'Run as root: mikan takes its lock in /run' >&2; exit 1; }
-[ ! -e /opt/mikan ] || { echo '/opt/mikan already exists; refusing to touch it' >&2; exit 1; }
-bin=$(realpath "$1")
-case "$("$bin" --version)" in 'mikan 3.'*) ;; *) echo "$bin is not a mikan of v3" >&2; exit 1 ;; esac
-here=$(cd "$(dirname "$0")/.." && pwd)
-tmp=$(mktemp -d)
-trap 'rm -rf "${tmp:?}" /opt/mikan' EXIT
-trap 'exit 1' INT TERM
+# on.
 
-# shellcheck source=test-lib/fakes.sh
-. "$here/test-lib/fakes.sh"
-fakes_install "$tmp"
-
+bin=$stand/installers/$NEW/mikan
 panel=/opt/mikan/data/panel
-root_state=/opt/mikan/addons/state.json
 examples=$here/../testdata/addons-v3/migrate/transition
 reason='addons v1 and v2 do not change until the move to v3: run mikan update on the server'
 
-say() { echo "== $*"; }
-die() {
-  echo "FAILED: $*" >&2
-  echo '-- the commands:' >&2
-  cat "$tmp/trace" >&2
-  echo '-- what mikan said:' >&2
-  cat "$tmp/output" >&2
-  exit 1
-}
+# mikan COMMAND...: what it says and asks for is of this one command.
 mikan() {
   : >"$tmp/output"
   : >"$tmp/trace"
@@ -63,6 +40,8 @@ STATE
   printf 'postgresql://mikan:livepassword@localhost/mikan?host=/run/postgresql' >/opt/mikan/secrets/database_url
   printf livepassword >/opt/mikan/secrets/postgres_password
   chown -R 65532:65532 "$panel"
+  echo "registry.test/mikan $1 $old_schema" >"$tmp/releases"
+  echo "schema $old_schema" >"$tmp/docker/database"
   echo running >"$tmp/docker/services/panel"
   echo running >"$tmp/docker/services/postgres"
 }
@@ -179,6 +158,3 @@ refused addon install yookassa
 keep
 mikan update --auto || die 'the timer fails'
 same
-
-fakes_strict
-echo 'wait: ok'

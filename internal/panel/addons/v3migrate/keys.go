@@ -15,8 +15,9 @@ import (
 
 // Where a credential was found: addon_found_credentials.source.
 const (
-	foundInKV      = "kv"
-	foundByAddress = "address"
+	foundInKV       = "kv"
+	foundInSettings = "settings"
+	foundByAddress  = "address"
 )
 
 // scopeSubscription is of the keys mikan-sub works with (api_keys.scope): no addon was given one

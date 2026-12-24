@@ -13,16 +13,22 @@
 //!   status    the panel's mark that it is done, or that it needs a plan
 //!   official  the addons that go over by themselves
 //!   stage     how far the move has come on this server, and what is refused before it
+//!   facts     what only the database of the panel from before v3 knows of its addons
+//!   survey    what the move would do with each addon and with the bot
+//!   text      the survey as the admin reads it
 //!   requests  the queue of the panel from before v3, whose requests are refused as well
 //!   form      the rules both files are held to
 #![cfg_attr(not(test), expect(dead_code, reason = "the update calls the parts of the move one by one (§19, step 11)"))]
 
+pub mod facts;
 mod form;
 pub mod official;
 pub mod plan;
 pub mod requests;
 pub mod stage;
 pub mod status;
+pub mod survey;
+pub mod text;
 
 #[cfg(test)]
 mod tests {

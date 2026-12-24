@@ -26,6 +26,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::config::Config;
 use crate::lock::{self, Wait};
@@ -135,6 +136,28 @@ impl Installed {
     fn v2(&self) -> bool {
         self.protocol == PROTOCOL_2
     }
+
+    /// Names what an entry from before protocol 2 does not: it is a payment adapter's.
+    fn complete(&mut self) {
+        if self.protocol != 0 {
+            return;
+        }
+        self.protocol = PROTOCOL;
+        for (field, own) in [(&mut self.kind, "payment"), (&mut self.mode, "http")] {
+            if field.is_empty() {
+                *field = own.into();
+            }
+        }
+    }
+
+    /// The entry of id as the file of the state has it, and whether load_state takes it. Of one that is no
+    /// entry at all nothing is read.
+    pub fn read(id: &str, entry: &Value) -> (Self, bool) {
+        let Ok(mut read) = Self::deserialize(entry) else { return (Self::default(), false) };
+        read.complete();
+        let taken = sound(id, &read);
+        (read, taken)
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Default)]
@@ -180,15 +203,7 @@ fn load_from(root_state: &Path) -> Result<State> {
         crate::warn(&format!("mikan: the panel's API address on the bridge {:?} in the state is not sound: ignored", s.panel_api_bridge));
         s.panel_api_bridge.clear();
     }
-    for a in s.adapters.values_mut().filter(|a| a.protocol == 0) {
-        // Written before protocol 2: a payment adapter, with no kind and no mode.
-        a.protocol = PROTOCOL;
-        for (field, own) in [(&mut a.kind, "payment"), (&mut a.mode, "http")] {
-            if field.is_empty() {
-                *field = own.into();
-            }
-        }
-    }
+    s.adapters.values_mut().for_each(Installed::complete);
     s.adapters.retain(|id, a| {
         let ok = sound(id, a);
         if !ok {

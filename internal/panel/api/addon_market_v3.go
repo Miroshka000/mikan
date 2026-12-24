@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/panel/addons"
@@ -14,6 +15,7 @@ import (
 	"mikan/internal/panel/addons/v3consent"
 	"mikan/internal/panel/addons/v3index"
 	"mikan/internal/panel/addons/v3install"
+	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/addons/v3trust"
 	"mikan/internal/panel/store"
 )
@@ -89,6 +91,7 @@ func (h *handlers) registerAddonMarketV3() {
 	approve := op("install-addon-version", http.MethodPost, addonMarketPath+"/install", "Одобрить версию аддона v3: установить, обновить или откатить", 0)
 	approve.Description = "Одобряет ровно то, что показало окно с этим `consent_sha256`. Обновление и откат начинают работать, когда новая сборка пройдёт рукопожатие, до этого работает прежняя. " +
 		"Код не от mikan — только с `ack`, иначе 422 `addon_not_confirmed`; уровень `crit` — с паролем и кодом 2FA. Держатель бота один: 409 `holder_taken`, а с `take_holder` бота получает этот аддон. " +
+		"Официальный платёжный адаптер получает настройки и ключи, оставшиеся от его версии на протоколе v1; без мастер-ключа панели — 503 `secrets_unavailable`. " +
 		"Сервер не принял запрос — одобрение отменяется целиком. Отвечает карточкой установки."
 	huma.Register(h.api, approve, h.installAddonVersion)
 }
@@ -212,6 +215,8 @@ func (h *handlers) approvalErr(err error) error {
 		return keptDataErr(kept)
 	case errors.Is(err, v3store.ErrIIDTaken):
 		return huma.Error409Conflict("addon_id_taken")
+	case errors.Is(err, v3secrets.ErrUnavailable): // the keys of the adapter of v1 have nowhere to go
+		return huma.Error503ServiceUnavailable(string(addonauth.CodeSecretsUnavailable))
 	case errors.Is(err, addons.ErrSourceAddress), errors.Is(err, addons.ErrSourceUnreachable):
 		return sourceErr(err)
 	case errors.Is(err, v3trust.ErrIncomplete):

@@ -46,11 +46,18 @@ type Deps struct {
 	// it opens are in the window, with those a version comes to open by it. A nil Settings is a panel
 	// that keeps no such form.
 	Settings func(ctx context.Context, q *db.Queries, iid string) (map[string]any, error)
+	// Seed gives a new installation what an addon of v1 had saved under its iid (v3migrate), in the
+	// transaction q that approves it, and tells what takes it back when the approval is undone. nil: such
+	// settings wait where they are.
+	Seed func(ctx context.Context, q *db.Queries, iid string) (Unseed, error)
 	// Bot turns the bot to an installation whose grant holds it.
 	Bot *holder.Holder
 	Log *slog.Logger
 	Now func() time.Time
 }
+
+// Unseed gives back what Seed took for an installation, in the transaction q that deletes it.
+type Unseed func(ctx context.Context, q *db.Queries) error
 
 // Service installs, updates and rolls back.
 type Service struct{ d Deps }

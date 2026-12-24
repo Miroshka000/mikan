@@ -24,44 +24,16 @@ trap 'exit 1' INT TERM
 
 # shellcheck source=test-lib/fakes.sh
 . "$here/test-lib/fakes.sh"
+# shellcheck source=test-lib/checks.sh
+. "$here/test-lib/checks.sh"
 fakes_install "$tmp"
 
 panel=/opt/mikan/data/panel/addons
 root_state=/opt/mikan/addons/state.json
 all_features='["addons-v3", "bridge-subnet", "nft", "stop", "uid", "egress"]'
 
-say() { echo "== $*"; }
-die() {
-  echo "FAILED: $*" >&2
-  echo '-- the last commands:' >&2
-  tail -n 25 "$tmp/trace" >&2
-  echo '-- what mikan said:' >&2
-  tail -n 25 "$tmp/output" >&2
-  exit 1
-}
-
 # mikan COMMAND...: what it says goes to the output of the scenario.
 mikan() { fakes_run "$bin" "$@" >>"$tmp/output" 2>&1; }
-
-now() { date +%s%3N; }
-
-# field FILE KEY...: the value there, none when it is not.
-field() {
-  python3 -c '
-import json, sys
-value = json.load(open(sys.argv[1]))
-for key in sys.argv[2:]:
-    value = value.get(key) if isinstance(value, dict) else None
-print("none" if value is None else json.dumps(value) if isinstance(value, (bool, dict, list)) else value)' "$@"
-}
-
-# is EXPECTED FILE KEY...: the value there is this one.
-is() {
-  expected=$1
-  shift
-  found=$(field "$@") || die "$1 does not read"
-  [ "$found" = "$expected" ] || die "$* is $found, not $expected"
-}
 
 # in_state EXPECTED KEY...: the same of the state, in root's copy and in the panel's.
 in_state() {
@@ -79,74 +51,10 @@ rests() {
   [ ! -d "$tmp/docker/addons/$1" ] || [ "$(cat "$tmp/docker/addons/$1/restart")" = no ] || die "Docker starts $1 again"
 }
 
-# first PATTERN, last PATTERN: the line of the trace that has it; the check fails when none does.
-first() { grep -n -m 1 -- "$1" "$tmp/trace" | cut -d: -f1 | grep . || die "no command has: $1"; }
-last() { grep -n -- "$1" "$tmp/trace" | tail -n 1 | cut -d: -f1 | grep . || die "no command has: $1"; }
-
-# in_order PATTERN PATTERN: every command that has the first came before any that has the second.
-in_order() {
-  before=$(last "$1")
-  after=$(first "$2")
-  [ "$before" -lt "$after" ] || die "'$1' (line $before) is to come before '$2' (line $after)"
-}
-
-never() { ! grep -q -- "$1" "$tmp/trace" || die "a command has: $1"; }
-
-forget_trace() {
-  cat "$tmp/trace" >>"$tmp/trace-before"
-  : >"$tmp/trace"
-}
-
 # The panel and an addon that is well, at the moment Docker starts its container: the panel has read
 # the new epoch in the state, the addon its token, and they have shaken hands. What the host is to
 # have done by then is looked at here, on every start of every scenario.
-cat >"$tmp/on-up" <<'ON_UP'
-#!/usr/bin/env python3
-import hashlib, json, os, sys, time
-
-iid, stand = sys.argv[1], os.environ["TEST_STATE"]
-
-
-def refuse(why):
-    with open(stand + "/unexpected", "a") as unexpected:
-        unexpected.write(f"the container of {iid} is started, and {why}\n")
-    sys.exit(why)
-
-
-def installs(path):
-    return json.load(open(path))["installs"].get(iid, {})
-
-
-entry = installs("/opt/mikan/data/panel/addons/state.json")
-service = json.load(open("/opt/mikan/addons/v3/compose.json"))["services"][iid]
-if entry != installs("/opt/mikan/addons/state.json"):
-    refuse("the two copies of the state are not one")
-if str(entry.get("epoch")) != service["labels"]["mikan.epoch"]:
-    refuse(f"the state has the epoch {entry.get('epoch')} and not that of the container")
-files = {"bootstrap": "bootstrap_sha256", "bot_token": "bot_token_sha256"}
-for name, sha256 in files.items():
-    path = f"/run/mikan-addons/{iid}/{name}"
-    token = open(path, "rb").read() if os.path.exists(path) else None
-    if (token and hashlib.sha256(token).hexdigest()) != (entry.get(sha256) or None):
-        refuse(f"its {name} is not the one of the state")
-tables = {"inet mikan_addons", "bridge mikan_addons", "inet mikan_egress", "inet mikan_addons_stop"}
-if missing := tables - set(os.listdir(stand + "/nft/tables")):
-    refuse(f"there is no table {missing}")
-
-# A scenario holds the start up for as long as hold-up is there.
-if os.path.exists(stand + "/hold-up"):
-    open(stand + "/held-up", "w").close()
-    until = time.monotonic() + 60
-    while os.path.exists(stand + "/hold-up") and time.monotonic() < until:
-        time.sleep(0.05)
-
-shake = {"format": 1, "at": int(time.time() * 1000), **{key: entry[key] for key in ("epoch", "digest", "manifest_sha256")}}
-place = f"/opt/mikan/data/panel/addons/v3/handshakes/{iid}.json"
-os.makedirs(os.path.dirname(place), exist_ok=True)
-with open(place + ".tmp", "w") as file:
-    json.dump(shake, file)
-os.rename(place + ".tmp", place)
-ON_UP
+cp "$here/test-lib/on-up.py" "$tmp/on-up"
 chmod +x "$tmp/on-up"
 
 # want IID[=LIFT]...: the panel's snapshot of the admin's own builds, all of them to run. The addon

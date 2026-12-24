@@ -27,6 +27,9 @@
 // stays but its lines in the journal and the signed manifest, which holds its version for good (Р26).
 // Data the admin told it to discard do not come back either.
 //
+// The official payment adapter that takes the place of one of v1 gets what the admin had set for that one in
+// the same transaction (Deps.Seed), and the undoing gives it back: the provider's keys are nowhere else.
+//
 // An addon that asks to hold the bot gets the bot in the same transaction, from the addon that holds it by
 // the admin's word alone (Order.TakeHolder), and the undoing gives it back (bot/holder.Undo).
 package v3install
