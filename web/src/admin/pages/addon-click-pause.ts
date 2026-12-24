@@ -18,6 +18,26 @@ export function useClickPause() {
   useLayoutEffect(() => () => pauseClicks(router), [router]);
 }
 
+/**
+ * What begins a click or a key. inert keeps them from the elements, but the document still hears
+ * them, and there an open drawer listens: it takes a press on the inert panel for one beside it, and closes.
+ */
+const PRESSES = ["pointerdown", "mousedown", "touchstart", "click", "keydown"] as const;
+const swallow = (press: Event) => press.stopImmediatePropagation();
+
+/**
+ * Pauses the panel as the browser's way back brings it up anew or as it was left: a page of an addon
+ * that was loaded by itself, by a reload or a bookmark, has the panel of before behind it, and a
+ * frame that goes back there leaves nobody who has seen it go. Called once, before the first screen.
+ */
+export function pauseOnReturn(screens: Screens) {
+  const [load] = performance.getEntriesByType("navigation");
+  if (load && (load as PerformanceNavigationTiming).type === "back_forward") pauseClicks(screens);
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) pauseClicks(screens);
+  });
+}
+
 let timer: ReturnType<typeof setTimeout> | undefined;
 let unwatch: (() => void) | undefined;
 /** What had the focus: an inert panel loses it, and an admin who left by the keyboard needs it back. */
@@ -33,10 +53,12 @@ export function pauseClicks(screens: Screens) {
   const panel = document.body;
   if (!panel.inert) focused = document.activeElement;
   panel.inert = true;
+  for (const press of PRESSES) window.addEventListener(press, swallow, true);
   unwatch ??= screens.subscribe("onRendered", () => pauseClicks(screens));
   clearTimeout(timer);
   timer = setTimeout(() => {
     panel.inert = false;
+    for (const press of PRESSES) window.removeEventListener(press, swallow, true);
     if (document.activeElement === panel) giveFocusBack();
     if (screens.state.status === "pending") return;
     unwatch?.();

@@ -1,0 +1,12 @@
+{
+  "name": "mikan-addons-ui",
+  "private": true,
+  "type": "module",
+  "description": "The pages of addons in the admin panel, in real browsers",
+  "scripts": {
+    "test": "node --test ui.test.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^25.16.0"
+  }
+}
