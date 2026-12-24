@@ -40,7 +40,11 @@ type runnerWorld struct {
 
 func newRunnerWorld(t *testing.T) *runnerWorld {
 	t.Helper()
-	w := &runnerWorld{moveWorld: newMoveWorld(t), now: settingsNow(), at: func(string) {}}
+	return runnerWorldOn(newMoveWorld(t))
+}
+
+func runnerWorldOn(m *moveWorld) *runnerWorld {
+	w := &runnerWorld{moveWorld: m, now: settingsNow(), at: func(string) {}}
 	w.mover.d.Now = func() time.Time { return w.now }
 	w.start()
 	return w

@@ -112,6 +112,8 @@ case "$*" in
         trace "docker $*"
         echo "$2" >>"$state/images" ;;
     esac ;;
+  'version --format {{.Server.Version}}') echo 28.0.1 ;;
+  'stats --no-stream --format {{json .}} '*) ;;
   'rm -f mikan-database-'*) trace "docker $*" ;;
   'network rm mikan-addons')
     [ -z "$(ls "$state/legacy" 2>/dev/null)" ] || { trace "docker $*"; fail "Error response from daemon: network $3 has active endpoints"; }

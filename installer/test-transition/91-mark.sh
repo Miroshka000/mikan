@@ -39,6 +39,7 @@ done
 states_of_server | diff "$tmp/states-before" - >&2 || die 'the state has changed before the mark'
 [ "$(ls "$tmp/docker/legacy")" = "$(printf 'shop-bot\ntelegram\nyookassa')" ] || die 'a container of before is gone before the mark'
 never '^docker compose -p mikan-addons'
+told ok
 rm "$tmp/panel/hold"
 wait "$update" || die 'the update failed'
 runs_panel "$NEW"

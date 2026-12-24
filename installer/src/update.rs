@@ -41,7 +41,8 @@ use crate::lock::{self, Wait};
 use crate::ops::Install;
 use crate::panelfs;
 use crate::transition::confirm::{self, Answer, Crossing, Decision, Start, Who};
-use crate::transition::{adopt, images, outcome, plan, stage, survey, text};
+use crate::transition::stage::{self, Stage};
+use crate::transition::{adopt, images, outcome, plan, survey, text};
 use crate::{DIR, addon, backup, docker, host, ops, release, setup, signals, terminal, tui};
 
 mod exchange;
@@ -614,6 +615,11 @@ fn finish(install: &Install, target: Target, daily: bool, at: &mut Attempt, say:
         follow_new_command(say);
     } else if let Err(e) = host::install_units(!install.node) {
         say(&format!("No automatic updates: {e:#}"));
+    }
+    if stage::here(Path::new(DIR), &install.config).is_ok_and(|stage| stage == Stage::Moving) {
+        // The panel may take minutes for its part. Whoever ends the wait for it leaves its card with the update
+        // done and not with one that runs for ever.
+        report(install, Phase::Ok, &at.version, &at.from, "");
     }
     // A later release may not know of the move to v3 any more: it waits until that is over.
     let moved = adopt::settle(install, say);

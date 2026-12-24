@@ -8,6 +8,7 @@ use std::time::Instant;
 use super::actions::{admin_text, job};
 use super::{Menu, Section};
 use crate::release::{self, Manifest};
+use crate::transition::confirm::Answer;
 use crate::tui::widgets::Task;
 use crate::update::{self, UpdateArgs};
 use crate::{docker, system};
@@ -115,13 +116,14 @@ impl Menu {
         }
     }
 
-    pub(super) fn start_update(&mut self) {
+    /// answer is what the admin has confirmed of the addons that stop.
+    pub(super) fn start_update(&mut self, answer: Answer) {
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let lines = tx.clone();
             let progress = tx.clone();
             let r = update::update(
-                &UpdateArgs::default(),
+                &UpdateArgs { answer, ..UpdateArgs::default() },
                 &mut |l| {
                     let _ = lines.send(Upd::Line(l.to_owned()));
                 },

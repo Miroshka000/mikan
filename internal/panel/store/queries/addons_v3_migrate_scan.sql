@@ -64,9 +64,11 @@ WHERE iid = $1 AND source = $2
 GROUP BY kind;
 
 -- name: HadThirdPartyAddon :one
--- Whether an addon of v1 or v2 was anybody's but mikan's.
+-- Whether an addon of v1 or v2 was anybody's but mikan's. One that could not be stopped yet has no
+-- installation to tell by: a plan names a version after the move for mikan's own alone.
 SELECT EXISTS (
-  SELECT 1 FROM addon_migrations m JOIN addon_installs i ON i.iid = m.iid WHERE i.tier <> 'official');
+  SELECT 1 FROM addon_migrations m LEFT JOIN addon_installs i ON i.iid = m.iid
+  WHERE i.tier <> 'official' OR (i.iid IS NULL AND m.outcome = 'failed' AND m.to_version = ''));
 
 -- name: AddKeysFoundByAddress :execrows
 -- The keys of the API an addon may have used, by the address (source address, of no iid): those found

@@ -16,6 +16,7 @@ use crate::docker;
 use crate::ops::Install;
 use crate::setup::mark;
 use crate::system::{self, Level, Proto};
+use crate::transition::stage;
 use crate::{DIR, clock, hostreq, net, redact};
 
 mod addons;
@@ -30,7 +31,10 @@ pub use firewall::moved_rules;
 
 use addons::addons;
 use firewall::firewall;
-use items::{clock_item, contact, containers, disk_item, dns_item, docker_item, memory_item, outbound_item, port80_item, ports, skew_secs};
+use items::{
+    clock_item, contact, containers, disk_item, dns_item, docker_item, memory_item, outbound_item, port80_item, ports, skew_secs,
+    waiting_item,
+};
 
 /// How long one request to the outside may take.
 const NET_TIMEOUT: Duration = Duration::from_secs(8);
@@ -163,7 +167,7 @@ impl Report {
     }
 }
 
-fn background<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> mpsc::Receiver<T> {
+pub fn background<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> mpsc::Receiver<T> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let _ = tx.send(f());
@@ -172,7 +176,7 @@ fn background<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> mpsc
 }
 
 /// The answer of a background check; None when it is not in by the deadline.
-fn answer<T>(rx: &mpsc::Receiver<T>, deadline: Instant) -> Option<T> {
+pub fn answer<T>(rx: &mpsc::Receiver<T>, deadline: Instant) -> Option<T> {
     rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok()
 }
 
@@ -229,6 +233,7 @@ fn gather(install: &Install, report: &mut Report) {
     let ghcr = background(|| net::probe("https://ghcr.io/v2/", NET_TIMEOUT).map_err(|e| e.to_string()));
     let dns = background(|| "github.com:443".to_socket_addrs().map(|a| a.count()).map_err(|e| e.to_string()));
 
+    report.add(stage::waiting(&install.config).map(waiting_item));
     let engine = docker::version();
     report.add([docker_item(engine.as_deref())]);
     let services = engine.is_some().then(|| docker::services().map_err(|e| format!("{e:#}")));

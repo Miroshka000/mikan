@@ -9,6 +9,11 @@ use crate::ops::Install;
 use crate::system::{self, Proto};
 use crate::{DIR, acme, clock, hello};
 
+/// The server waits for the move to addons v3, which it does for as long as its admin likes.
+pub(super) fn waiting_item(waiting: String) -> Item {
+    Item::warn("Addons v3", waiting, "mikan update")
+}
+
 pub(super) fn docker_item(version: Option<&str>) -> Item {
     match version {
         Some(v) => Item::ok("Docker", format!("engine {v}")),
@@ -197,6 +202,12 @@ mod tests {
     use super::*;
     use crate::net;
     use crate::system::Level;
+
+    #[test]
+    fn a_server_that_waits_for_the_move_is_told_the_command() {
+        let item = waiting_item("this server waits".into());
+        assert_eq!((item.level, item.fix.as_deref()), (Level::Warn, Some("mikan update")));
+    }
 
     #[test]
     fn port80_tells_whether_the_certificate_can_come() {

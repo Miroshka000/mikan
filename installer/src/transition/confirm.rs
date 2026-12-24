@@ -173,6 +173,17 @@ pub fn decide(survey: &Survey, answer: Answer, who: Who, earlier: Option<&Plan>)
     }
 }
 
+/// What an operator is told where the admin would be asked.
+pub fn no_further() -> String {
+    format!("In a support terminal this goes no further: {ADMIN_ONLY}.")
+}
+
+/// Whether there is somebody to choose for the bot: the addon that has it stops, and the official one is there
+/// to take it.
+pub fn has_choice(survey: &Survey) -> bool {
+    matches!(survey.bot, Bot::Stops { official: Some(_), .. })
+}
+
 /// Asks the admin who has the bot, where there is a choice they have not made yet, and whether to go on. yes
 /// puts a question and takes only a yes for one, so the end of the input confirms nothing. The lists have
 /// been shown before.
@@ -181,8 +192,7 @@ pub fn ask(survey: &Survey, named: Option<Meanwhile>, say: &mut dyn FnMut(&str),
     if holder != survey.offer() {
         say(&text::named_holder(holder));
     }
-    let choice = named.is_none() && matches!(survey.bot, Bot::Stops { official: Some(_), .. });
-    if choice && yes(text::other_holder(holder)) {
+    if named.is_none() && has_choice(survey) && yes(text::other_holder(holder)) {
         holder = if holder == Holder::Official { Holder::None } else { Holder::Official };
     }
     yes(&text::question(survey)).then_some(Go { ack: Ack::Terminal, holder })
@@ -227,7 +237,7 @@ fn refusal(survey: &Survey, who: Who, cut_short: bool) -> String {
     let mut lines = vec![first, text::full(survey)];
     match who {
         Who::Handed => lines.push(ONCE_MORE.to_owned()),
-        Who::Support => lines.push(format!("In a support terminal this goes no further: {ADMIN_ONLY}.")),
+        Who::Support => lines.push(no_further()),
         Who::Admin | Who::Timer | Who::Unasked => {}
     }
     lines.join("\n")
