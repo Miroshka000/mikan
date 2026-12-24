@@ -30,8 +30,14 @@ done <<'STEPS'
 ^docker network create
 ^systemctl enable --now mikan-addon
 ^docker .* up -d --no-deps egress$
-^docker .* up -d --wait .* postgres$
 STEPS
+
+say 'the database does not start on the new files'
+keep_server
+# The backup of the stopped panel has asked for it as well, before anything was made.
+after_stop ' up -d --no-deps egress$' 'echo "^docker .* up -d --wait .* postgres$" >"$TEST_STATE/fail-on"'
+if mikan update; then die 'the update must fail'; fi
+returned
 
 say 'compose.yaml cannot be written'
 keep_server
