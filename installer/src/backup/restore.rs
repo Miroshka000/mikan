@@ -123,6 +123,8 @@ fn fit_to_panel(items: &mut Vec<(PathBuf, &'static str)>, archived: &mut Config,
 /// Addons v3 to be switched on with a restore, on a server that runs none.
 #[derive(Debug, PartialEq, Eq)]
 struct SwitchOn {
+    /// They are on here already, as an install leaves them, and nothing goes by what was made for them.
+    anew: bool,
     /// The port of the panel's listener where the archive is from: the admin's own processes know it.
     port_hint: Option<u16>,
 }
@@ -130,20 +132,24 @@ struct SwitchOn {
 /// Fits the settings of addons v3 a panel's archive puts back to this server. The bridge, the tables
 /// and the units there are were made by this server's, so those stay: an archive of before addons v3
 /// does not switch them off. A server without them gets them with an archive that has them, by the
-/// steps of `mikan addon v3 on`; until then the switch is off. The key is of the database, so it is
-/// the archive's, and this server's only where the archive has none.
-fn fit_addons(archived: &mut Config, current: &Config) -> Result<Option<SwitchOn>> {
+/// steps of `mikan addon v3 on`; until then the switch is off. So does one that has them from its install
+/// and no addon yet (has_installs): its port is known to nobody, and the archive's is. The key is of the
+/// database, so it is the archive's, and this server's only where the archive has none.
+fn fit_addons(archived: &mut Config, current: &Config, has_installs: bool) -> Result<Option<SwitchOn>> {
     if archived.get(ADDON_MASTER_KEY).is_none()
         && let Some(key) = current.get(ADDON_MASTER_KEY)
     {
         archived.set(ADDON_MASTER_KEY, key)?;
     }
-    if v3::enabled(archived) && !v3::enabled(current) && current.get("MIKAN_DATABASE_URL").is_some() {
+    let on = v3::enabled(current);
+    let differs = [ADDONS_SUBNET, ADDONS_PORT].iter().any(|key| archived.get(key) != current.get(key));
+    let anew = on && !has_installs && differs;
+    if v3::enabled(archived) && (!on || anew) && current.get("MIKAN_DATABASE_URL").is_some() {
         let port_hint = archived.get(ADDONS_PORT).and_then(|port| port.parse().ok());
         for key in [ADDONS_V3, ADDONS_PORT, EGRESS_PORT] {
             archived.remove(key);
         }
-        return Ok(Some(SwitchOn { port_hint }));
+        return Ok(Some(SwitchOn { anew, port_hint }));
     }
     for key in [ADDONS_V3, ADDONS_SUBNET, ADDONS_PORT, EGRESS_PORT] {
         match current.get(key) {
@@ -314,7 +320,9 @@ fn prepare_archive(root: &Path, file: &Path, install: &Install, postgres: bool, 
             fit_to_node(&mut archived, &install.config)?;
         } else {
             fit_to_panel(&mut items, &mut archived, &install.config)?;
-            addons = fit_addons(&mut archived, &install.config)?;
+            // A state that does not read may have some: what runs by the settings here keeps them.
+            let has_installs = v3::state::has_installs(root).unwrap_or(true);
+            addons = fit_addons(&mut archived, &install.config, has_installs)?;
         }
         // Whatever form the archive keeps them in, they go back in both: the secrets as files
         // for the current compose.yaml, and .env for the moment between the swap and the start
@@ -357,7 +365,8 @@ fn again(install: &Install, say: &mut dyn FnMut(&str)) {
 /// starts with them. A server that cannot run them is no reason to go without the panel: it is said,
 /// and they are off here.
 fn switch_addons_on(config: &mut Config, on: &SwitchOn, say: &mut dyn FnMut(&str)) {
-    let Err(e) = enable::enable(config, on.port_hint, say) else {
+    let cleared = if on.anew { enable::disable(config, say) } else { Ok(()) };
+    let Err(e) = cleared.and_then(|()| enable::enable(config, on.port_hint, say)) else {
         say("The backup is of a panel with addons of protocol 3: they are on here now.");
         return;
     };
@@ -630,23 +639,33 @@ mod tests {
         [ADDONS_V3, ADDONS_SUBNET, ADDONS_PORT, EGRESS_PORT].map(|key| config.get(key))
     }
 
-    // An archive of before addons v3 switches nothing off, and one with them puts no other bridge here;
-    // a server without them gets them by the steps of the switch, and not by a setting alone.
+    // An archive of before addons v3 switches nothing off, and one with them puts no other bridge under the
+    // addons there are; a server without them gets them by the steps of the switch, and not by a setting
+    // alone.
     #[test]
     fn the_addons_are_switched_as_this_server_has_them() {
         const HERE: &str = "MIKAN_ADDONS_V3=on\nMIKAN_ADDONS_SUBNET=172.30.0.0/24\nMIKAN_ADDONS_PORT=41990\nMIKAN_EGRESS_PORT=41991\n";
         const THERE: &str = "MIKAN_ADDONS_V3=on\nMIKAN_ADDONS_SUBNET=172.29.0.0/24\nMIKAN_ADDONS_PORT=45000\nMIKAN_EGRESS_PORT=45001\n";
         for archive in ["", THERE, "MIKAN_ADDONS_V3=off\n"] {
             let mut archived = panel(archive);
-            assert_eq!(fit_addons(&mut archived, &panel(HERE)).unwrap(), None);
+            assert_eq!(fit_addons(&mut archived, &panel(HERE), true).unwrap(), None);
             assert_eq!(addons_of(&archived), addons_of(&panel(HERE)), "{archive}");
         }
         let mut archived = panel(THERE);
-        assert_eq!(fit_addons(&mut archived, &panel("")).unwrap(), Some(SwitchOn { port_hint: Some(45000) }));
+        assert_eq!(fit_addons(&mut archived, &panel(""), false).unwrap(), Some(SwitchOn { anew: false, port_hint: Some(45000) }));
         assert_eq!(addons_of(&archived), [None, Some("172.29.0.0/24"), None, None], "the subnet it had, if it is free here");
+        // An install switches them on by itself: the admin's own processes know the port of before all the same.
+        let mut archived = panel(THERE);
+        assert_eq!(fit_addons(&mut archived, &panel(HERE), false).unwrap(), Some(SwitchOn { anew: true, port_hint: Some(45000) }));
+        assert_eq!(addons_of(&archived), [None, Some("172.29.0.0/24"), None, None]);
+        for archive in ["", HERE] {
+            let mut archived = panel(archive);
+            assert_eq!(fit_addons(&mut archived, &panel(HERE), false).unwrap(), None, "nothing is made anew for the same");
+            assert_eq!(addons_of(&archived), addons_of(&panel(HERE)), "{archive}");
+        }
         // A panel back on SQLite cannot run them.
         let mut archived = panel(THERE);
-        assert_eq!(fit_addons(&mut archived, &Config::new("x")).unwrap(), None);
+        assert_eq!(fit_addons(&mut archived, &Config::new("x"), false).unwrap(), None);
         assert_eq!(addons_of(&archived), [None; 4]);
     }
 
@@ -658,7 +677,7 @@ mod tests {
             [(&*theirs, &*ours, Some(&*theirs)), ("", &ours, Some(&ours)), (&theirs, "", Some(&theirs)), ("", "", None)]
         {
             let mut archived = with(archive);
-            fit_addons(&mut archived, &with(here)).unwrap();
+            fit_addons(&mut archived, &with(here), false).unwrap();
             assert_eq!(archived.get(ADDON_MASTER_KEY), key, "{archive:?} over {here:?}");
         }
     }
