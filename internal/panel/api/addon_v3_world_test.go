@@ -105,19 +105,20 @@ type v3World struct {
 	alerts   *v3alerts.Service
 	bot      atomic.Pointer[tgapi.Client] // asks Telegram of the chats and of its commands; nil: it is off
 	holder   *holder.Holder
+	handled  atomic.Int64 // the requests the middleware let on to their handlers
 }
 
 // newV3World is newBareV3World with the installation of install and its session.
-func newV3World(t *testing.T) *v3World {
+func newV3World(t *testing.T, more ...func(w *v3World, d *Deps)) *v3World {
 	t.Helper()
-	w := newBareV3World(t)
+	w := newBareV3World(t, more...)
 	w.install()
 	w.token = w.session(v3Peer, v3Bootstrap(1))
 	return w
 }
 
-// newBareV3World is the panel with its admin and no addon.
-func newBareV3World(t *testing.T) *v3World {
+// newBareV3World is the panel with its admin and no addon; more adds to what is behind its API.
+func newBareV3World(t *testing.T, more ...func(w *v3World, d *Deps)) *v3World {
 	t.Helper()
 	ctx := context.Background()
 	st, err := storetest.Open(ctx, t.TempDir())
@@ -140,14 +141,14 @@ func newBareV3World(t *testing.T) *v3World {
 		t.Fatal(err)
 	}
 	w.cookie, w.csrf = cookie, sess.CsrfToken
-	w.handler = w.api(sessions)
+	w.handler = w.api(sessions, more)
 	return w
 }
 
 func (w *v3World) now() time.Time { return time.Unix(w.clock.Load(), 0) }
 
 // api is New with the gate app.addonsV3 wires.
-func (w *v3World) api(sessions *auth.Sessions) http.Handler {
+func (w *v3World) api(sessions *auth.Sessions, more []func(w *v3World, d *Deps)) http.Handler {
 	w.t.Helper()
 	st := w.st
 	pool := domain.NewPool(st, w.now)
@@ -189,7 +190,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.methods = v3pay.New(v3pay.Deps{Store: v3store.NewPayments(st.Q, w.host), Tx: st.Tx, Secrets: w.secrets, Inbox: w.payInbox, Log: log, Now: w.now})
 	w.billing = billing.New(billing.Deps{Store: st, Settings: set, Users: w.users, Log: log, Now: w.now, MaxLinks: model.MaxLinks})
 	index, installer := w.shelf.index(st.Q), w.installer()
-	handler, panel, err := New(Deps{
+	deps := Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
 		Telegram: botpanel.New(botpanel.Deps{Backend: &botpanel.Local{Store: st, Settings: set, SubBase: subBase, MiniApp: func() bool { return !w.noPage.Load() }, Now: w.now},
 			Outbox: w.outbox.Load, Log: log, Now: w.now}),
@@ -210,12 +211,24 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		BotHolder:  w.holder,
 		AddonChats: w.chatsOf(chats.Deps{Store: st, Settings: set, Grants: w.grants, Log: log, Now: w.now}),
 		AddonIndex: index, AddonInstaller: installer, AddonSuccessors: v3migrate.NewSuccessors(st.Q, index, w.shelf.identities),
-	})
+	}
+	for _, add := range more {
+		add(w, &deps)
+	}
+	handler, panel, err := newAPI(deps, w.middleware)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	w.panel = panel
 	return handler
+}
+
+// middleware is the panel's own, counting in w.handled what it lets through.
+func (w *v3World) middleware(h *handlers, ctx huma.Context, next func(huma.Context)) {
+	h.middleware(ctx, func(ctx huma.Context) {
+		w.handled.Add(1)
+		next(ctx)
+	})
 }
 
 // logged is a log a test reads.

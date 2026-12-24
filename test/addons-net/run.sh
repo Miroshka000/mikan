@@ -83,16 +83,6 @@ stand_ends() {
   exit "$status"
 }
 
-# docker_settings sets this server's Docker as some admins have it, and as dind's is: without the userland
-# proxy a published port is a rule of the firewall alone. Some of CI's machines name a DNS of their own
-# there. Every container gets it instead of the server's, and it knows nothing of the stand's zone.
-docker_settings() {
-  mkdir -p /etc/docker
-  settings=$(cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
-  printf '%s' "$settings" | jq 'del(.dns) + {"userland-proxy": false}' >/etc/docker/daemon.json
-  systemctl restart docker
-}
-
 # inside is the server of dind. Its Docker must not take units.sh for the systemd that makes cgroups.
 inside() {
   mkdir -p /run/netstand/units /run/systemd/system /etc/systemd/system /etc/docker
@@ -143,7 +133,8 @@ if [ "$mode" != dind ]; then programs=$(cd "$programs" && pwd); fi
 case "$mode" in
   host)
     [ "$(id -u)" = 0 ] || { echo 'run.sh --mode host changes the server it runs on: as root' >&2; exit 1; }
-    docker_settings
+    . "$here/stand.sh"
+    stand_docker
     if [ "$ufw" = 1 ] && [ $# = 0 ]; then set -- -test.run "$under_ufw"; fi
     checks "$@" ;;
   dind)

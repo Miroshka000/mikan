@@ -32,9 +32,9 @@ pub const CATALOG_SEQ_FLOOR: i64 = 0;
 pub const COMMUNITY_KEY: &str = "BKCw8Uf/qo3xSrYL+jwWyEThn/PXxHh0FiJvLDowmdc=";
 
 /// The key of the publisher getmikan, which signs the manifests of the official addons of v3
-/// (internal/release.GetmikanKey), as a manifest writes it: ed25519: and base64. Empty until it is made, and
-/// then no official addon of v3 is started here.
-pub const GETMIKAN_KEY: &str = "";
+/// (internal/release.GetmikanKey), as a manifest writes it: ed25519: and base64. With an empty one no
+/// official addon of v3 is started here.
+pub const GETMIKAN_KEY: &str = "ed25519:MCowBQYDK2VwAyEAC4KR8qc8Eo90f+gIXv+eAoTP6l2Ou+SQpNCCjdg48Es=";
 
 /// What a catalog's signature covers before its bytes (internal/release.CatalogContext): a
 /// signature made for another kind of document never passes for the catalog.

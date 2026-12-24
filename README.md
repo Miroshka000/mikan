@@ -7,9 +7,9 @@
 
 <br>
 
-**A fast, beautiful VPN panel on the [Citrus](https://github.com/getmikan/Citrus) core — one command to install, nothing to babysit.**
+**A VPN panel that looks after itself.**
 
-[![Docs](https://img.shields.io/badge/docs-miroshka000.github.io%2Fmikan-f07a2e?style=flat-square)](https://miroshka000.github.io/mikan/)
+[![Docs](https://img.shields.io/badge/docs-miroshka000.github.io%2Fmikan-f07a2e?style=flat-square)](https://miroshka000.github.io/mikan/en/)
 [![Release](https://img.shields.io/github/v/release/Miroshka000/mikan?color=f07a2e&label=release&style=flat-square)](https://github.com/Miroshka000/mikan/releases)
 [![Image](https://img.shields.io/badge/ghcr.io-miroshka000%2Fmikan-2b8c9e?style=flat-square&logo=docker&logoColor=white)](https://github.com/Miroshka000/mikan/pkgs/container/mikan)
 [![License](https://img.shields.io/badge/license-GPL--3.0-2f9e6b?style=flat-square)](LICENSE)
@@ -23,99 +23,146 @@
 
 ---
 
+Install mikan with one command and it takes it from there: it picks the camouflage, dodges
+blocking and gives every app settings it can actually run. You look after people, not
+configs. The panel is free and the code is open.
+
 ## Install
 
-On a fresh Ubuntu 22.04+ or Debian 12+ server (amd64 or arm64):
+You need a server with Ubuntu 22.04+ or Debian 12+ (amd64 or arm64) and at least 400 MB of memory.
 
 ```bash
 curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash
 ```
 
-The installer asks for the panel language and an optional domain, checks that the domain points to the server, installs Docker if needed, picks REALITY camouflage sites next to your server and prints your admin link. Run `mikan` again at any time for the management menu.
+The installer asks for the panel language and, if you have one, a domain. It sets up Docker,
+finds REALITY camouflage sites near the server and prints your admin link at the end. Later,
+`mikan` opens the management menu.
 
-The panel alone, when the VPN runs on other servers: choose **Panel only** in the installer or add `--panel-only` (`… | sudo bash -s -- --panel-only`). The panel's server can get its own node later with `mikan local-node add`.
+- **Panel only**, when the VPN runs on other servers: choose **Panel only** in the installer
+  or add `--panel-only` (`… | sudo bash -s -- --panel-only`). A node can join the panel's
+  server later with `mikan local-node add`.
+- **A node for a running panel**: the panel's **Servers** page gives the command. The
+  installer asks for the node key itself, so the key stays out of the shell history:
 
-A node for an existing panel: the panel's **Servers** page (or `mikan node add`) gives the command. The installer asks for the node's key, so the key stays out of the shell's history:
+  ```bash
+  curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join
+  ```
 
-```bash
-curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join
-```
+- **Without questions**, for scripts: `… | sudo bash -s -- --yes --lang en --domain vpn.example.com --email you@example.com`
+  (all flags: `mikan install --help`).
 
-Without questions, for scripts: `… | sudo bash -s -- --yes --lang en --domain vpn.example.com --email you@example.com` (all flags: `mikan install --help`).
+More in [Installation](https://miroshka000.github.io/mikan/en/start/install/).
 
-## Why mikan
+## What mikan takes off your hands
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-### 🛡️ Survives blocking on its own
-mikan watches whether real clients still reach each protocol. When a port gets blocked on the way, it moves the protocol to a free HTTPS port; when a REALITY camouflage site stops working, it picks a new one next to your server.
+### 🚀 Installs without the fiddling
+The installer sets up Docker, gets an HTTPS certificate even without a domain, finds camouflage
+sites near the server and brings up ready-made protocols. The admin panel opens only from a
+secret link, so strangers cannot even find it.
+[Installation →](https://miroshka000.github.io/mikan/en/start/install/)
 
 </td>
 <td width="50%" valign="top">
 
-### 📱 Every app gets what it can use
-Subscriptions detect the app — Happ, v2RayTun, Koala Clash, SlothClash, Clash Verge, FlClash, ClashFest, Hiddify, Shadowrocket and more — and hand it only the protocols it actually supports. No more “it doesn't work for me”.
+### 🛡️ Survives blocking
+When users from different networks stop reaching a protocol, the panel moves it to a free
+port or swaps its camouflage site on its own. Apps pick up the change at their next
+subscription update.
+[Automatic fixes →](https://miroshka000.github.io/mikan/en/protocols/autotune/)
 
 </td>
 </tr>
 <tr>
 <td valign="top">
 
-### 📊 Byte-exact accounting
-[Citrus](https://github.com/getmikan/Citrus), our fork of mihomo, is embedded as a library, so traffic is counted per user on every connection — not sampled. Plans by time and gigabytes, billing days, device limits and device binding against key sharing. Since every connection is known by its user, the torrent blocker bans the one who torrents on every node, not a shared IP.
+### 🔄 Updates without fear
+The panel takes a backup before every update and rolls back if the new version does not come
+up. If a node goes down or a certificate fails to renew, it messages you in Telegram right away.
+[Updates →](https://miroshka000.github.io/mikan/en/operations/updates/)
 
 </td>
 <td valign="top">
 
-### 🤖 Telegram bot and Mini App built in
-Subscribers check their plan, devices and connection guides in a bot you set up in the panel, open the subscription page as a Telegram Mini App and get notified before it expires. They can also buy and renew — Telegram Stars, cards and SBP through YooKassa, or crypto through CryptoBot — and the panel hands out the link by itself. Broadcasts respect Telegram's limits.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-### 🪶 Light as a mandarin
-Go and PostgreSQL, three small containers. On a working server with clients: **~14 MB RAM** for the panel, **~50 MB** for the database, **~40 MB** for the VPN core.
-
-</td>
-<td valign="top">
-
-### 🔒 Locked down by default
-Secret admin link on a random port, HTTPS with Let's Encrypt (even for a bare IP), argon2id, TOTP 2FA, CSRF protection, strict CSP, audit log. Containers run non-root, read-only, with all capabilities dropped.
+### 🤖 Users manage without you
+In the Telegram bot and Mini App users buy and renew their subscription, see their devices
+and get reminders before the term runs out. Free trials, promo codes and traffic packs work
+there too.
+[Telegram →](https://miroshka000.github.io/mikan/en/billing/telegram/)
 
 </td>
 </tr>
 <tr>
 <td valign="top">
 
-### 🌐 WARP and server cascades
-Each node can have its own WARP — registered in one click or from your WireGuard config — and protocols can leave through another node of the panel (client → node A → node B → internet). Chosen protocols, domains and networks take those ways out, everything else goes direct.
+### 🌐 Grows with you
+A new server joins with a command and a key from the panel, and from then on it updates from
+the panel. Traffic can leave through another server or through Cloudflare WARP.
+[Nodes →](https://miroshka000.github.io/mikan/en/nodes/nodes/)
 
 </td>
 <td valign="top">
 
-### 🧩 API and keys for integrations
-A REST API documented right in the panel, with read-only or full-access keys for bots, billing and monitoring.
+### 🧳 Move in, keep your links
+Users from Marzban, PasarGuard, Remnawave and 3x-ui come over with their term and traffic.
+Point the old domain at mikan and their old subscription links keep working.
+[Moving to mikan →](https://miroshka000.github.io/mikan/en/start/migrate/)
 
 </td>
 </tr>
 </table>
 
-## Promo codes
+## 🍋 Its own core: Citrus
 
-Admins can create discount codes and codes for bonus days or traffic. Subscribers apply
-codes in the Telegram Mini App, which also shows their redemption history. Bonus traffic
-can go to the main balance or a selected pool. Discounted invoices are available only
-through payment methods that support refunds: Telegram Stars and adapters that advertise
-refund support. Mikan can then return a payment if its promo reservation expires before
-the provider confirms it.
+Most panels are built around Xray. mikan has its own core,
+[Citrus](https://github.com/getmikan/Citrus): our fork of mihomo, developed together with the
+panel. The node embeds it as a library instead of running it as a separate program, so:
 
-## Support access
+- traffic is counted inside the core, per user and per connection, UDP included;
+- speed, connection count and quotas are enforced by the node itself, and no client config
+  gets around them;
+- a new user connects at once, a removed one is cut off at once, and nobody else notices;
+- automated tests run Citrus protocols against real Xray and mihomo clients, so the
+  subscription works in Happ and in Clash apps alike.
 
-When you need help, you open a temporary access yourself: Settings → Support, for 2, 6 or 24 hours, at the "view", "change" or "terminal" level. Without that button nobody, mikan's developers included, gets into the panel: the project has no standing access to your servers, and the panel connects nowhere by itself. Every operator action goes into the audit log, access is revoked with one button, and the terminal needs your password and 2FA and is recorded. To turn the feature off for good, use the switch on the same card or run `mikan support-access off` on the server. Paid support rules: [on the website](https://miroshka000.github.io/mikan/support/paid/).
+[More about Citrus](https://miroshka000.github.io/mikan/en/start/citrus/) ·
+[Citrus website](https://getmikan.github.io/Citrus/en/)
+
+## Every app gets what it can run
+
+The subscription recognises the app asking for it and sends only the protocols that app can
+start. Your users never end up with a key that just will not work. Each protocol comes from a
+preset, with its keys made for you.
+
+<!-- Mirrors "Who gets what" in site/src/content/docs/en/protocols/presets.mdx. -->
+
+| Protocol | Clash apps | Happ, v2RayTun | Hiddify, Karing |
+|---|:---:|:---:|:---:|
+| VLESS · REALITY · Vision | ✅ | ✅ | ✅ |
+| VLESS · REALITY · XHTTP | ✅ | ✅ | — |
+| VLESS · REALITY · gRPC | ✅ | ✅ | ✅ |
+| VLESS PQ | ✅ | ✅ | — |
+| Trojan · REALITY | ✅ | ✅ | ✅ |
+| VLESS · TLS · WebSocket | ✅ | ✅ | ✅ |
+| CDN · VLESS · XHTTP | ✅ | ✅ | — |
+| Hysteria2 | ✅ | ✅ | ✅ |
+| TUIC v5 | ✅ | — | ✅ |
+| AnyTLS | ✅ | — | ✅ ² |
+| TrustTunnel | ✅ | — | — |
+| ShadowQUIC | ✅ | — | — |
+| Mieru | ✅ | — | — |
+| Shadowsocks-2022 | ✅ | ✅ | ✅ |
+| Sudoku ¹ | ✅ | — | — |
+| Snell ¹ | ✅ | — | — |
+
+<sub>¹ One key for all users: no per-user accounting or limits on these. ² Hiddify gets AnyTLS from version 4 on.</sub>
+
+Ports, settings and the finer points for each app:
+[Protocol presets](https://miroshka000.github.io/mikan/en/protocols/presets/).
 
 ## Screenshots
 
@@ -136,32 +183,6 @@ When you need help, you open a temporary access yourself: Settings → Support, 
 <img src=".github/assets/screens/en/phone-dashboard.webp" alt="Overview on a phone" width="260">
 </p>
 
-## Protocols
-
-Seventeen protocols, each a preset with keys generated for you. The subscription gives every app only what it runs:
-
-| Protocol | Clash apps<br><sub>mihomo core</sub> | Xray apps<br><sub>Happ, v2RayTun</sub> | sing-box apps<br><sub>Hiddify, Karing</sub> |
-|---|:---:|:---:|:---:|
-| VLESS · REALITY · Vision | ✅ | ✅ | ✅ |
-| VLESS · REALITY · XHTTP | ✅ | ✅ | — |
-| VLESS · REALITY · gRPC | ✅ | ✅ | ✅ |
-| VLESS PQ (post-quantum encryption) | ✅ | ✅ | — |
-| Trojan · REALITY | ✅ | ✅ | ✅ |
-| VLESS · TLS · XHTTP | ✅ | ✅ | — |
-| VLESS · TLS · Vision | ✅ | ✅ | ✅ |
-| Hysteria2 | ✅ | ✅ | ✅ |
-| TUIC v5 | ✅ | — | ✅ |
-| AnyTLS | ✅ | — | ✅ |
-| TrustTunnel | ✅ | — | — |
-| ShadowQUIC | ✅ | — | — |
-| Mieru | ✅ | — | — |
-| Shadowsocks-2022 ¹ | ✅ | ✅ | ✅ |
-| Sudoku ¹ | ✅ | — | — |
-| Snell ¹ | ✅ | — | — |
-| VMess (custom config) | ✅ | ✅ | ✅ |
-
-<sub>¹ One key for all users in mihomo: no per-user accounting or limits on these. Newer protocols are sent to Clash apps only when their core is new enough.</sub>
-
 ## How it works
 
 ```mermaid
@@ -174,37 +195,47 @@ flowchart LR
     C -. subscription .-> P
 ```
 
-The panel and the node are two processes from one image. Update or restart the panel — VPN keeps running. Add remote nodes with a join key from the **Servers** page.
+The panel and the node are two processes from one image, so updating or restarting the panel
+does not drop the VPN. Remote nodes join with a key from the **Servers** page. On a live server
+with users the panel takes about 14 MB of memory, the database about 50 MB and the core about
+40 MB. Subscriptions can also be served from a separate server with
+[mikan-sub](cmd/mikan-sub/README.md), and bots, billing and monitoring talk to the panel
+through its [REST API](https://miroshka000.github.io/mikan/en/api/).
 
 ## Managing the server
 
-Run `mikan` for the menu, or use the commands directly:
+`mikan` with no arguments opens a menu in the terminal. The same actions are commands:
 
 | Command | What it does |
 |---|---|
 | `mikan status` | containers, versions, health, available update |
-| `mikan logs [panel\|node]` | live logs |
-| `mikan url` | admin link |
-| `mikan reset-password` · `reset-path` · `disable-2fa` | regain access |
-| `mikan update` | update now (backup first, automatic rollback) |
-| `mikan backup` · `restore FILE` | backups in `/opt/mikan/backups` |
-| `mikan node …` · `mikan inbound …` | nodes and protocols |
-| `mikan local-node add` | on a panel installed alone: put its own node on this server |
-| `mikan local-node remove` | on a panel with its own node: take the node off this server, the panel runs alone |
-| `mikan targets scan` · `apply` | REALITY camouflage sites next to the server |
-| `mikan join` | on a node: take a new key from the panel (it asks for the key) |
-| `mikan restart` | restart the containers |
 | `mikan doctor` | check the server: Docker, ports, firewall, clock, DNS, disk |
-| `mikan support CODE` | send diagnostics to a support ticket when the panel is down |
-| `mikan support-access on\|off` | allow or forbid support access on this server |
-| `mikan api-lockdown [status\|off]` | on a node: the state of the "node API from the panel's IP only" rule, or lift it at once |
-| `mikan uninstall` | stop and remove the command, keep the data |
+| `mikan logs [panel\|node]` | live logs |
+| `mikan update` | update now: a backup first, a rollback on failure |
+| `mikan backup` · `restore FILE` | backups in `/opt/mikan/backups` |
+| `mikan url` · `reset-password` · `reset-path` · `disable-2fa` | get back into the panel |
+
+All the commands: [The mikan command](https://miroshka000.github.io/mikan/en/operations/cli/).
 
 ## Updates
 
-The panel checks for a new release once a day and shows what changed. Turn on **auto-update** in settings, or press **Update**: the host updater pulls the image from GitHub Packages, backs up, migrates the database, restarts and rolls back if the new version does not come up healthy. Every release manifest is signed.
+Once a day the panel checks for a new release and shows what changed. Press **Update** or turn
+on auto-update in the settings. Every release is signed, and a server installs only signed
+releases.
 
-From 13 December 2026 releases are signed with the second release key, which servers below 0.5.2.0 do not trust: such servers, 0.4.x included, are updated by hand, as the [Updates page](https://miroshka000.github.io/mikan/en/operations/updates/#release-signing-key-change) says.
+Since 13 December 2026 releases are signed with a second key, which servers below 0.5.2.0 do
+not trust. Such servers, 0.4.x included, are updated by hand once, as
+[Updates](https://miroshka000.github.io/mikan/en/operations/updates/#release-signing-key-change)
+explains.
+
+## Support access
+
+When you need help, you can let the official support into your panel for 2, 6 or 24 hours,
+from **Settings → Support**. Without that button nobody, mikan's developers included, gets in:
+the project has no standing access to your servers. Every action goes into the audit log, and
+the access closes with one button. `mikan support-access off` on the server forbids it for
+good. Details: [Support access](https://miroshka000.github.io/mikan/en/operations/support-access/),
+[paid support](https://miroshka000.github.io/mikan/en/support/paid/).
 
 ## Building from source
 
@@ -215,26 +246,39 @@ MIKAN_TEST_DATABASE_URL=postgres://… go test ./...   # Go 1.27, a test Postgre
 cd installer && cargo test                    # the installer (Rust)
 ```
 
-Development happens on the `dev` branch; pull requests into `main` are built and tested, releases are published from tags.
+Pull requests go to the `dev` branch. Releases come from `main` and are published from tags.
 
 ## ⛔ Forks and third-party builds
 
 > [!CAUTION]
-> **The official mikan lives only here:** the repository `Miroshka000/mikan`, the image `ghcr.io/miroshka000/mikan` and releases signed with the mikan key. Official addons come only from the `getmikan/marketplace` catalog; the community registry `getmikan/marketplace-community` lists third-party addons that mikan does not review and is not responsible for. Anything else is not mikan, whatever it calls itself.
+> **The official mikan lives only here:** the repository `Miroshka000/mikan`, the image
+> `ghcr.io/miroshka000/mikan` and releases signed with the mikan key. Official addons come
+> only from the `getmikan/marketplace` catalog. The community registry
+> `getmikan/marketplace-community` lists third-party addons that mikan does not review and is
+> not responsible for. Anything else is not mikan, whatever it calls itself.
 >
-> **The mikan project considers every fork and every build from other sources potentially unsafe.**
+> The mikan project considers every fork and every build from other sources potentially unsafe:
 >
-> **Official builds can be checked.** Every release is built automatically from the open code of this repository and signed, and the panel and the installer take updates only with that signature. What someone else's build is made of, only its author knows.
->
-> **A fork does not get our updates.** It cannot sign releases with the mikan key, so fixes of bugs and vulnerabilities do not reach it until its author carries them over, if ever.
->
-> **We do not support forks.** We do not review them and are not responsible for bugs, vulnerabilities or lost data in them. Questions about someone else's build are not handled in the chat or in issues.
->
-> **The name is not part of the license.** GPL v3 covers the code, not the name mikan or its logo (GPL v3 section 7, see [NOTICE.md](NOTICE.md) and [TRADEMARK.md](TRADEMARK.md)). A fork must use another name and must not pass itself off as mikan.
+> - **Official builds can be checked.** Every release is built automatically from the open
+>   code of this repository and signed, and the panel and the installer accept updates only
+>   with that signature. What someone else's build is made of, only its author knows.
+> - **A fork does not get our updates.** It cannot sign releases with the mikan key, so bug
+>   and vulnerability fixes reach it only if its author carries them over.
+> - **We do not support forks.** We do not review them and are not responsible for bugs,
+>   vulnerabilities or lost data in them. Questions about someone else's build are not
+>   handled in the chat or in issues.
+> - **The name is not part of the license.** GPL v3 covers the code, not the name mikan or
+>   its logo (GPL v3 section 7, see [NOTICE.md](NOTICE.md) and [TRADEMARK.md](TRADEMARK.md)).
+>   A fork must use another name and must not pass itself off as mikan.
 
 ## License
 
-mikan is free software under the [GNU GPL v3](LICENSE) with the additional terms in [NOTICE.md](NOTICE.md): keep the attribution, do not pass a modified version off as the original, no rights to the name and the logo. Copyright (C) 2026 Miroshka and Mikan. It embeds [Citrus](https://github.com/getmikan/Citrus), a fork of [mihomo](https://github.com/MetaCubeX/mihomo) (GPL-3.0) and adapts parts of [3x-ui](https://github.com/MHSanaei/3x-ui) (GPL-3.0). Fonts: Unbounded, Onest, JetBrains Mono (SIL OFL 1.1).
+mikan is free software under the [GNU GPL v3](LICENSE) with the additional terms in
+[NOTICE.md](NOTICE.md): keep the attribution, do not pass a modified version off as the
+original, no rights to the name and the logo. Copyright (C) 2026 Miroshka and Mikan. It embeds
+[Citrus](https://github.com/getmikan/Citrus), a fork of [mihomo](https://github.com/MetaCubeX/mihomo)
+(GPL-3.0), and adapts parts of [3x-ui](https://github.com/MHSanaei/3x-ui) (GPL-3.0). Fonts:
+Unbounded, Onest, JetBrains Mono (SIL OFL 1.1).
 
 <div align="center">
 <sub>Made with 🍊</sub>

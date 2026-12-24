@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CLICK_MS, pauseClicks, type Screens } from "./addon-click-pause";
+import { CLICK_MS, pauseClicks, pauseOnReturn, type Screens } from "./addon-click-pause";
 
 class Element_ {
   inert = false;
@@ -7,6 +7,8 @@ class Element_ {
   focus = vi.fn();
 }
 let body = new Element_();
+/** What the window hears before anything on the page, by the event. */
+let caught = new Map<string, (e: { stopImmediatePropagation?: () => void; persisted?: boolean }) => void>();
 /** The dialogs open in the panel, in the order they are drawn. */
 let dialogs: Element_[] = [];
 const page = (activeElement: Element_) => vi.stubGlobal("document", { body, activeElement, querySelectorAll: () => dialogs });
@@ -16,7 +18,7 @@ function panel() {
   const heard = new Set<() => void>();
   const state: Screens["state"] = { status: "idle" };
   const screens: Screens = { state, subscribe: (_, fn) => (heard.add(fn), () => void heard.delete(fn)) };
-  return { heard, state, leave: () => pauseClicks(screens), comes: () => ((state.status = "idle"), heard.forEach((fn) => fn())) };
+  return { heard, state, screens, leave: () => pauseClicks(screens), comes: () => ((state.status = "idle"), heard.forEach((fn) => fn())) };
 }
 
 beforeEach(() => {
@@ -25,6 +27,11 @@ beforeEach(() => {
   body = new Element_();
   dialogs = [];
   page(body);
+  caught = new Map();
+  vi.stubGlobal("window", {
+    addEventListener: (event: string, heard: () => void, capture = event === "pageshow") => void (capture && caught.set(event, heard)),
+    removeEventListener: (event: string) => void caught.delete(event),
+  });
 });
 afterEach(() => {
   vi.runAllTimers();
@@ -42,6 +49,34 @@ describe("the pause of clicks once the frame of an addon has gone", () => {
     expect(body.inert).toBe(true);
     vi.advanceTimersByTime(1);
     expect(body.inert).toBe(false);
+  });
+
+  it("keeps the presses and the keys from the listeners of the whole document, which inert does not", () => {
+    panel().leave();
+    const stopImmediatePropagation = vi.fn();
+    for (const event of ["pointerdown", "mousedown", "click", "keydown"]) caught.get(event)?.({ stopImmediatePropagation });
+    expect(stopImmediatePropagation).toHaveBeenCalledTimes(4);
+    vi.advanceTimersByTime(CLICK_MS);
+    expect(caught.size).toBe(0);
+  });
+
+  it.each([
+    ["back_forward", true],
+    ["navigate", false],
+    ["reload", false],
+  ])("a panel loaded by %s: paused %s", (type, paused) => {
+    vi.stubGlobal("performance", { getEntriesByType: () => [{ type }] });
+    pauseOnReturn(panel().screens);
+    expect(body.inert).toBe(paused);
+  });
+
+  it("comes with a panel the browser has kept as it was left", () => {
+    vi.stubGlobal("performance", { getEntriesByType: () => [{ type: "navigate" }] });
+    pauseOnReturn(panel().screens);
+    caught.get("pageshow")?.({ persisted: false });
+    expect(body.inert).toBe(false);
+    caught.get("pageshow")?.({ persisted: true });
+    expect(body.inert).toBe(true);
   });
 
   it("is counted from the screen that comes up during it", () => {

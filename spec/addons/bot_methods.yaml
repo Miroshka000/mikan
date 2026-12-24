@@ -204,6 +204,11 @@ rules:
     type: string
     pattern: "^[0-9]{1,19}$"
     ru: "id премиум-эмодзи: до 19 цифр"
+  button_style:
+    kind: string
+    type: string
+    enum: [primary, success, danger]
+    ru: "цвет кнопки; без поля — обычный цвет приложения"
   reply:
     kind: object
     type: object
@@ -278,19 +283,19 @@ rules:
     fields:
       text: plain
       icon_custom_emoji_id: custom_emoji
+      style: button_style
       url: button_url
       callback_data: callback_data
       web_app: web_app
       copy_text: copy_text
     denied:
       login_url: "Telegram дописывает к адресу подписанный вход аккаунта, той же подписью админ входит в панель"
-      style: "вне закрытого списка полей кнопки 3.0"
       pay: "оплату ведёт панель; sendInvoice в never"
       callback_game: "игры не поддерживаются"
       switch_inline_query: "inline-режим закрыт"
       switch_inline_query_current_chat: "inline-режим закрыт"
       switch_inline_query_chosen_chat: "inline-режим закрыт"
-    granted: [text, icon_custom_emoji_id, url, callback_data, copy_text]
+    granted: [text, icon_custom_emoji_id, style, url, callback_data, copy_text]
     ru: "кнопка inline_keyboard; web_app в выданном чате закрыт"
   reply_rows:
     kind: rows
@@ -304,9 +309,9 @@ rules:
     fields:
       text: said
       icon_custom_emoji_id: custom_emoji
+      style: button_style
       web_app: web_app
     denied:
-      style: "вне закрытого списка полей кнопки 3.0"
       request_contact: "телефон подписчика мимо областей и согласия"
       request_location: "геопозиция подписчика мимо областей и согласия"
       request_users: "id других аккаунтов мимо областей"

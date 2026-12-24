@@ -319,8 +319,8 @@ errors:
     retry: false
     text: {ru: "Нужен Idempotency-Key", en: "Idempotency-Key required"}
     hint:
-      ru: "Изменяющая операция требует заголовок Idempotency-Key; SDK ставит его сам (evt:, itx:, job:)"
-      en: "A mutating operation needs the Idempotency-Key header; the SDK sets it (evt:, itx:, job:)"
+      ru: "Изменяющая операция требует заголовок Idempotency-Key; SDK ставит его сам (evt:, upd:, item:, run:)"
+      en: "A mutating operation needs the Idempotency-Key header; the SDK sets it (evt:, upd:, item:, run:)"
     refs: ["§6.7"]
   idempotency_mismatch:
     status: 422

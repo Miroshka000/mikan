@@ -200,7 +200,24 @@ func (c *Client) Act(ctx context.Context, iid, action string, in any) error {
 // of consent first, then what it has shown. sig is the manifest's signature, "" for one of local/. What
 // an addon of that name has left behind goes: it begins anew. It does not wait for the host to start it.
 func (c *Client) InstallLocal(ctx context.Context, manifest, sig string) (Card, error) {
-	body := map[string]any{"manifest": manifest, "sig": sig}
+	return c.Approve(ctx, Approval{Manifest: manifest, Sig: sig})
+}
+
+// Approval is an addon of the admin's own and what he decides about it.
+type Approval struct {
+	Manifest, Sig string
+	// Denied are the optional permissions he does not give; nil: as the window proposes.
+	Denied []string
+	// TakeHolder takes the bot from the addon that has it.
+	TakeHolder bool
+}
+
+// Approve is InstallLocal with the admin's own choices.
+func (c *Client) Approve(ctx context.Context, a Approval) (Card, error) {
+	body := map[string]any{"manifest": a.Manifest, "sig": a.Sig}
+	if a.Denied != nil {
+		body["choices"] = map[string]any{"denied": a.Denied}
+	}
 	var window struct {
 		ConsentSHA256 string `json:"consent_sha256"`
 	}
@@ -208,6 +225,9 @@ func (c *Client) InstallLocal(ctx context.Context, manifest, sig string) (Card, 
 		return Card{}, err
 	}
 	body["consent_sha256"], body["ack"], body["password"] = window.ConsentSHA256, true, c.Password
+	if a.TakeHolder {
+		body["take_holder"] = true
+	}
 	var card Card
 	err := c.Call(ctx, http.MethodPost, InstallsPath, body, &card)
 	if IsRefusal(err, "addon_not_confirmed") {
@@ -215,6 +235,36 @@ func (c *Client) InstallLocal(ctx context.Context, manifest, sig string) (Card, 
 		err = c.Call(ctx, http.MethodPost, InstallsPath, body, &card)
 	}
 	return card, err
+}
+
+// Page opens an address the panel gives to others than its admin, such as that of a subscription, and gives
+// its body. The name in it leads to this panel.
+func (c *Client) Page(ctx context.Context, address string) ([]byte, error) {
+	at, err := url.Parse(address)
+	if err != nil {
+		return nil, err
+	}
+	panel, err := url.Parse(c.base)
+	if err != nil {
+		return nil, err
+	}
+	name := at.Host
+	at.Host = panel.Host
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, at.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Host = name
+	response, err := (&http.Client{Transport: c.client.Transport, Timeout: timeout}).Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(response.Body, answerMax))
+	if err == nil && response.StatusCode != http.StatusOK {
+		err = fmt.Errorf("the page answers %d", response.StatusCode)
+	}
+	return raw, err
 }
 
 // WithKey asks the panel by a key of its API and nothing of the session, and gives the status.

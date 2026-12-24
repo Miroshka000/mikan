@@ -21,6 +21,7 @@ type Chat struct {
 // chat is a chat as the fake keeps it.
 type chat struct {
 	fields  map[string]any
+	group   *Group // nil of a private chat, and of a group nobody told the fake of
 	blocked bool
 	moved   int64 // the supergroup it became
 }
@@ -39,15 +40,15 @@ type message struct {
 func (s *Server) AddChat(c Chat) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.addChat(c)
+	s.addGroup(Group{Chat: c})
 }
 
-func (s *Server) addChat(c Chat) {
-	fields := map[string]any{"id": c.ID, "type": c.Kind, "title": c.Title}
-	if c.Username != "" {
-		fields["username"] = c.Username
+func (s *Server) addGroup(g Group) {
+	fields := map[string]any{"id": g.ID, "type": g.Kind, "title": g.Title}
+	if g.Username != "" {
+		fields["username"] = g.Username
 	}
-	s.chats[c.ID] = &chat{fields: fields}
+	s.chats[g.ID] = &chat{fields: fields, group: &g}
 }
 
 // Block makes a person block the bot; Unblock takes it back.
@@ -71,7 +72,7 @@ func (s *Server) Migrate(from, to int64) {
 	s.meet(from, nil)
 	old := s.chats[from]
 	title, _ := old.fields["title"].(string)
-	s.addChat(Chat{ID: to, Kind: "supergroup", Title: title})
+	s.addGroup(Group{Chat: Chat{ID: to, Kind: "supergroup", Title: title}})
 	old.moved = to
 	s.push(map[string]any{"message": map[string]any{"chat": old.fields, "migrate_to_chat_id": to}})
 	s.push(map[string]any{"message": map[string]any{"chat": s.chats[to].fields, "migrate_from_chat_id": from}})
@@ -136,16 +137,29 @@ func (s *Server) meet(id int64, from map[string]any) {
 	c.fields = fields
 }
 
+// asks is the chat a call names by its id or any of its public names, nil when the fake knows none.
+func (s *Server) asks(call Call) *chat {
+	if c := s.chats[call.Int("chat_id")]; c != nil {
+		return c
+	}
+	name, ok := strings.CutPrefix(call.Str("chat_id"), "@")
+	if !ok {
+		return nil
+	}
+	for _, c := range s.chats {
+		if c.group != nil && c.group.isCalled(name) {
+			return c
+		}
+	}
+	return nil
+}
+
 // target is the chat a call names by its id or @username, nil and the refusal when the bot
 // cannot write to it now.
 func (s *Server) target(call Call) (int64, *Refusal) {
 	id := call.Int("chat_id")
-	if name, ok := strings.CutPrefix(call.Str("chat_id"), "@"); ok {
-		for chatID, c := range s.chats {
-			if public, _ := c.fields["username"].(string); chatID < 0 && strings.EqualFold(public, name) {
-				id = chatID
-			}
-		}
+	if c := s.asks(call); c != nil {
+		id = integerOf(c.fields["id"])
 	}
 	if id == 0 {
 		return 0, badRequest("chat not found")

@@ -319,10 +319,12 @@ type Button struct {
 	// IconCustomEmojiID is a premium emoji before the text (Bot API 9.4): it shows for a bot
 	// whose owner has Telegram Premium. A button Telegram refuses for it goes again without
 	// it (withoutCustomEmoji).
-	IconCustomEmojiID string  `json:"icon_custom_emoji_id,omitempty"`
-	CallbackData      string  `json:"callback_data,omitempty"`
-	URL               string  `json:"url,omitempty"`
-	WebApp            *WebApp `json:"web_app,omitempty"`
+	IconCustomEmojiID string `json:"icon_custom_emoji_id,omitempty"`
+	// Style is the colour of the button: primary, success or danger; "" for the app's own.
+	Style        string  `json:"style,omitempty"`
+	CallbackData string  `json:"callback_data,omitempty"`
+	URL          string  `json:"url,omitempty"`
+	WebApp       *WebApp `json:"web_app,omitempty"`
 	// CopyText goes to the clipboard at a tap.
 	CopyText *CopyText `json:"copy_text,omitempty"`
 }

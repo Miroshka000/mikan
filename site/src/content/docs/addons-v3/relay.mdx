@@ -1,0 +1,160 @@
+---
+title: Relay
+description: Как подключить к панели готовое HTTP-приложение на любом языке без SDK. Relay держит сессию и очередь, а приложение отвечает на обычные HTTP-запросы и ходит в API панели через локальный адрес.
+---
+
+:::caution[Предварительно]
+Аддоны v3 ещё не вышли. Это документация по утверждённой спецификации для тех, кто готовит аддон заранее. До беты детали могут уточняться; изменения записываются в [историю изменений](/mikan/addons-v3/changelog/).
+:::
+
+Relay нужен, когда для вашего языка нет [SDK](/mikan/addons-v3/sdk/) или приложение уже написано и умеет отвечать по HTTP: PHP, Java, Ruby, Rust. Это программа, которая работает в контейнере аддона рядом с приложением. Она входит в панель, забирает работу из очереди и превращает каждый элемент в запрос к приложению. Приложение в ответ зовёт API панели через relay и о токенах не знает.
+
+Relay работает только в контейнере. Для процесса на сервере (`external`) берите SDK или [протокол напрямую](/mikan/addons-v3/runtime/): адрес relay не спрашивает пароля, и на сервере права аддона получил бы любой местный пользователь.
+
+## Подключить
+
+Relay — один файл без зависимостей. Скопируйте его в свой образ и поставьте первой командой:
+
+```dockerfile
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY --from=ghcr.io/getmikan/addon-relay:<версия>@sha256:<digest> /relay /relay
+COPY app.py mikan.addon.json ./
+ENTRYPOINT ["/relay", "--app", "http://127.0.0.1:8080", "--", "python", "app.py"]
+```
+
+- После `--` идёт команда приложения. Relay запускает её сам, передаёт ей сигналы и завершается вместе с ней, с тем же кодом выхода. Без команды relay только ждёт, когда приложение откроет порт.
+- `mikan.addon.json` лежит в рабочем каталоге: из него relay берёт `ref` и `version`. Если у аддона есть [страницы](/mikan/addons-v3/runtime/#страницы-админки), положите рядом `ui.tar.gz`: relay загрузит бандл сам.
+- Порт приложения relay ждёт до 45 секунд, потом входит в панель без него. Элементы очереди дождутся приложения.
+
+| Флаг | По умолчанию | Что это |
+|---|---|---|
+| `--app` | `http://127.0.0.1:8080` | адрес приложения |
+| `--api` | `127.0.0.1:8081` | адрес, по которому приложение зовёт панель |
+| `--manifest` | `mikan.addon.json` | манифест; `ui.tar.gz` ищется рядом с ним |
+
+Оба адреса — только loopback и только числом: `127.0.0.1`, а не `localhost`. То же самое умеет `mikan-addon relay`, если в образе уже есть [CLI](/mikan/addons-v3/cli/).
+
+## Что приходит приложению
+
+**Запрос страницы** приходит таким, каким его послала страница: `panel.fetch("/overview")` — это `GET /overview`, а `panel.call("rules.list", params)` — `POST /rules.list` с `params` в теле. Кто открыл страницу, говорят заголовки `Mikan-Page`, `Mikan-Admin-Ref`, `Mikan-Role` и `Accept-Language`.
+
+**Остальные элементы** приходят запросом `POST /mikan/v3/<вид>`: `/mikan/v3/event`, `/mikan/v3/bot.notice`, `/mikan/v3/configure`. В теле — элемент очереди, поле `body` у каждого вида своё ([справочник очереди](/mikan/addons-v3/reference/inbox/#виды-элементов)):
+
+```json
+{"id": 81234, "lane": "events", "kind": "event", "deadline_ms": 44980,
+ "body": {"id": 81234, "type": "payment.paid", "v": 1, "at": "2026-12-13T19:40:07Z",
+          "subject": {"user": 1042, "account": "acc_Q5TZ2M4K7W3C9R1B6N0D"},
+          "data": {"amount": {"minor": 19900, "currency": "RUB", "exp": 2}, "method": "yookassa", "offer": "t_3_30"}}}
+```
+
+У каждого запроса, в том числе у запроса страницы, есть заголовки:
+
+| Заголовок | Что в нём |
+|---|---|
+| `Mikan-Item` | метка элемента, например `evt:81234`; верните её в своих вызовах панели |
+| `Mikan-Lane` | полоса очереди |
+| `Mikan-Lease` | аренда элемента |
+| `Mikan-Deadline` | сколько миллисекунд осталось на ответ |
+
+Путь `/mikan/` закрыт для страниц: подделать событие из браузера нельзя. На сам порт приложения снаружи контейнера не попасть.
+
+## Что отвечать
+
+| Ответ приложения | Что это значит |
+|---|---|
+| 2xx | готово. Тело — результат: JSON или текст, до 1 МиБ. У событий тело не нужно |
+| 404 без `code` в теле | приложение этот вид не обрабатывает. Событие пропускается, `configure` и `check` отвечают «в порядке» |
+| другой статус | ошибка с кодом из тела: `{"code": "partner_down", "retry": true}`. Без кода — `http_<статус>` |
+
+- `retry: true` просит прислать событие ещё раз, `retry: false` — пропустить его. Без `retry` relay решает по статусу: после 5xx и 429 событие приходит снова.
+- Отказ панели можно вернуть как есть, со статусом, телом и `Retry-After`: relay узнаёт коды панели.
+- Если вид обрабатывается, но объект не найден, пишите в ответ 404 поле `code`. Иначе relay решит, что такого пути нет.
+- Поля результата у `configure` и `check` — в [справочнике очереди](/mikan/addons-v3/reference/inbox/#виды-элементов).
+
+События приходят по одному, в порядке ленты. Аренду событий и `lifecycle.migrate` relay продлевает сам.
+
+## Как звать панель
+
+Приложение зовёт `http://127.0.0.1:8081/api/v1/…` без авторизации, токен добавляет relay. Доступны те же [операции](/mikan/addons-v3/reference/operations/), в пределах прав установки.
+
+**Возвращайте `Mikan-Item` как есть.** По нему relay добавляет ключ идемпотентности и взаимодействие с подписчиком. Событие, которое пришло второй раз, получит те же ключи, и панель не выполнит действие дважды. Для этого при повторе делайте те же вызовы в том же порядке.
+
+- Свой `Idempotency-Key` relay не трогает. Держателю бота он обязателен: апдейты `getUpdates` идут мимо relay, поэтому ставьте `upd:<update_id>:<n>` и `Mikan-Interaction` из поля `mikan` апдейта сами.
+- Вызов без `Mikan-Item` получает новый ключ каждый раз: повтор выполнит действие ещё раз.
+- Из заголовков приложения до панели доходят `Accept-Language`, `Content-Type`, `Idempotency-Key`, `If-Match`, `If-None-Match` и `Mikan-*`. `Authorization` и `Cookie` relay не передаёт.
+- Тело запроса — до 1 МиБ.
+
+Сессию, опрос очереди, подтверждения и ответы на элементы relay держит у себя, приложению они закрыты. Продлить аренду можно (`POST /api/v1/addon/inbox/{lease}/extend`), но сам relay ждёт ответа до прежнего срока. Отчёт о здоровье `POST /api/v1/addon/status` проходит, но следующий отчёт relay его заменит.
+
+Свои отказы relay даёт в том же виде, что панель, код — в поле `detail`:
+
+| Код | Статус | Причина |
+|---|---|---|
+| `relay_item` | 400 | в `Mikan-Item` не то, что пришло с элементом |
+| `relay_path` | 400 | путь не из `/api/v1/` или с сегментами `.` и `..` |
+| `relay_closed` | 403 | сессия, опрос, подтверждения и ответы — дело relay |
+| `body_too_large` | 413 | тело больше 1 МиБ |
+| `panel_unavailable` | 502 | панель не отвечает |
+| `panel_unavailable` | 503 | панель отказала аддону; причина в `title` и `hint` |
+
+Остальное, например запросы к сторонним сайтам, идёт мимо relay, через [прокси](/mikan/addons-v3/proxy/).
+
+## Пример
+
+Приложение на Python без библиотек дарит три дня за оплату и отвечает странице. Нужны права `events.payments:read`, `users:grant` с `objects: event` и `stats:read`, как в [примере для SDK](/mikan/addons-v3/sdk/#первый-аддон).
+
+```python title="app.py"
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+PANEL = "http://127.0.0.1:8081/api/v1"
+
+
+class App(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/overview":
+            return self.answer(404)
+        self.pass_on("GET", "/stats/overview")
+
+    def do_POST(self):
+        text = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path != "/mikan/v3/event":
+            return self.answer(404)  # остальные виды relay закроет сам
+        event = json.loads(text)["body"]
+        if event["type"] != "payment.paid":
+            return self.answer(204)
+        self.pass_on("POST", f"/users/{event['subject']['user']}/extend", {"days": 3})
+
+    def pass_on(self, method, path, body=None):
+        """Зовёт панель и отдаёт relay её ответ, отказ тоже."""
+        headers = {"Mikan-Item": self.headers["Mikan-Item"], "Content-Type": "application/json"}
+        data = None if body is None else json.dumps(body).encode()
+        try:
+            with urlopen(Request(PANEL + path, data, headers, method=method), timeout=15) as resp:
+                self.answer(resp.status, resp.read())
+        except HTTPError as refused:
+            self.answer(refused.code, refused.read(), refused.headers.get("Retry-After"))
+
+    def answer(self, status, body=b"", retry_after=None):
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        if retry_after:
+            self.send_header("Retry-After", retry_after)
+        self.end_headers()
+        self.wfile.write(body)
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("127.0.0.1", 8080), App).serve_forever()
+```
+
+## Остановка
+
+Relay перестаёт брать работу по SIGTERM и по просьбе панели, ждёт начатое до 8 секунд и передаёт SIGTERM приложению. Если приложение не завершится за 9,5 секунды от начала остановки, relay завершит его принудительно.
+
+Причина, по которой relay не смог работать, остаётся в журнале контейнера строкой `mikan: <код>: <подсказка>`. Самая частая на своём сервере — `bootstrap` не в `/run/mikan`: relay запустили вне контейнера.
