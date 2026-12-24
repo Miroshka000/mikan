@@ -2,6 +2,20 @@
 threat	check	file	test
 Данные подписчиков (ПДн)	событие и ручка аккаунта без взаимодействия ничего не открывают	internal/panel/app/addon_bot_attacks_test.go	TestAccountOpensByAnInteractionAlone
 Данные подписчиков (ПДн)	взаимодействие другого аккаунта, другой установки или старше 30 минут аккаунт не открывает	internal/panel/app/addon_bot_attacks_test.go	TestAccountOpensByAnInteractionAlone
+Данные подписчиков (ПДн)	каждая операция с объектом под каждым селектором: чужой и несуществующий — одинаковый 404 object_denied до обработчика	internal/panel/api/addon_v3_matrix_test.go	TestAddonV3ObjectMatrix
+Данные подписчиков (ПДн)	операция с объектом, которой нет в матрице, роняет CI	internal/panel/api/addon_v3_matrix_test.go	TestAddonMatrixCoversObjectOps
+Данные подписчиков (ПДн)	список показывает ровно то, что грант открывает по одному; список без строки в тесте роняет CI	internal/panel/api/addon_refusals_test.go	TestEveryListShowsWhatMatchOpens
+Данные подписчиков (ПДн)	операция без её области при всех остальных — 403 scope_denied, одинаковый для чужого и несуществующего объекта	internal/panel/api/addon_refusals_test.go	TestAddonWithoutTheScopeLearnsNothing
+Данные подписчиков (ПДн)	событие открывает одну свою область: чужое, недоставленное, старше недели и под отозванной областью — отказ	internal/panel/api/addon_v3_matrix_test.go	TestAddonEventOpensOneGrantAlone
+Данные подписчиков (ПДн)	операция аккаунта без взаимодействия, с чужим и с истёкшим — 403 до обработчика	internal/panel/api/addon_refusals_test.go	TestEveryAccountOperationTakesItsInteraction
+Данные подписчиков (ПДн)	новая установка не видит событий до гранта	internal/panel/addons/v3auth/v3store/feed_grants_test.go	TestTheEventCursorOfANewInstallation
+Данные подписчиков (ПДн)	расширенный грант не открывает событий до расширения	internal/panel/addons/v3auth/v3store/feed_rights_test.go	TestAWiderRightOpensNothingOfBefore
+Данные подписчиков (ПДн)	подтверждение ленты назад не мотает и вперёд выданного не идёт	internal/panel/addons/v3auth/v3store/feed_test.go	TestFeedGivesABatchUntilItIsAcked
+Данные подписчиков (ПДн)	users:read{all, pii} и users:write{all} — crit	internal/panel/addons/spec/danger_test.go	TestAssessDanger
+Данные подписчиков (ПДн)	сегмент по полю, которое аддон пишет сам, считается all	internal/panel/addons/spec/danger_test.go	TestAssessSelfWrittenSegment
+Данные подписчиков (ПДн)	поле ответа без класса роняет CI	internal/panel/api/addon_fields_test.go	TestAddonAnswersAreClassed
+Данные подписчиков (ПДн)	поиск по заметке, контакту и имени без права ничего о них не говорит	internal/panel/api/addon_v3_search_test.go	TestAddonV3SearchSkipsAdminFields
+Данные подписчиков (ПДн)	чтения ПДн через API, события и бота видны админу сводкой	internal/panel/app/addon_activity_test.go	TestPanelCountsWhatAddonsRead
 Ссылки подписок и ключи клиентов	плейсхолдер чужой и несуществующей подписки — 403 placeholder_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
 Ссылки подписок и ключи клиентов	плейсхолдер в href, text_link и вплотную к голому адресу — 403 placeholder_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
 Ссылки подписок и ключи клиентов	clash:// и happ:// с чужим адресом — 403 link_host_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
@@ -10,15 +24,72 @@ threat	check	file	test
 Ссылки подписок и ключи клиентов	эхо вымарано: sendMessage, edit*, callback_query.message, reply_to_message, quote, forward_origin, getChat, description	internal/panel/app/addon_bot_attacks_test.go	TestHolderReadsNoSecrets
 Ссылки подписок и ключи клиентов	код привязки: держатель видит /start, ответ на сообщение и t.me/…?start= кода не отдают, второй аккаунт — expired	internal/panel/app/addon_bot_attacks_test.go	TestHolderReadsNoLinkCode
 Ссылки подписок и ключи клиентов	строка буфера, записанная до v3: код вымаран, community-держателю она не приходит	internal/panel/app/addon_bot_attacks_test.go	TestHolderReadsNoLinkCode
+Ссылки подписок и ключи клиентов	адрес подписки не встречается ни в одном ответе и событии самому широкому community	internal/panel/api/addon_planted_secrets_test.go	TestPlantedSecretsReachNoAddon
+Ссылки подписок и ключи клиентов	notify:credentials закрыта до фазы 2	internal/panel/addons/spec/manifest_rules_test.go	TestPhases
+Ключи нод, REALITY, серверные ключи, payload платежей	операции «никогда» — 403 scope_never самому широкому official, обработчик не вызван	internal/panel/api/addon_refusals_test.go	TestNeverIsClosedToTheWidestGrant
+Ключи нод, REALITY, серверные ключи, payload платежей	посаженные ключи REALITY, нод и провайдеров не встречаются ни в одном ответе и событии	internal/panel/api/addon_planted_secrets_test.go	TestPlantedSecretsReachNoAddon
+Ключи нод, REALITY, серверные ключи, payload платежей	поле класса secret вырезается из ответа, даже если грант его называет	internal/panel/addons/v3auth/projector_test.go	TestProjectNeverSecret
 Токен бота	токена бота нет в ответах и апдейтах прокси: ошибка Telegram с адресом вызова, обрыв вызова и скачивания файла	internal/panel/app/addon_bot_attacks_test.go	TestHolderReadsNoSecrets
 Токен бота	setWebhook, logOut и другие методы вне списка — 403 bot_method_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderKeepsToItsChatsAndMethods
+Токен бота	посаженный токен бота не встречается ни в одном ответе и событии	internal/panel/api/addon_planted_secrets_test.go	TestPlantedSecretsReachNoAddon
+Токен бота	токен в настройке, секрете и ui.rpc, как бы он ни был записан, — 403 admin_credential_refused; в ответе, логе и журнале его нет	internal/panel/api/addon_threats_cross_test.go	TestCredentialsReachNoAddonByAnyEntrance
+Токен бота	CONNECT api.telegram.org — отказ, даже если хост в списке	internal/egress/proxy/server_test.go	TestRefusals
+Ключи платёжных провайдеров	настройки платежей и способов оплаты — 403 scope_never	internal/panel/api/addon_refusals_test.go	TestNeverIsClosedToTheWidestGrant
+Ключи платёжных провайдеров	платёжная запись реестра и источника — tier_denied	internal/panel/addons/v3trust/chain_test.go	TestPaymentProvidersAreOfficial
+Ключи платёжных провайдеров	новый api_hosts или checkout_hosts ждёт согласия	internal/panel/addons/spec/diff_test.go	TestDiffWidens
+Ключи платёжных провайдеров	запрос адаптера к хосту вне манифеста и по редиректу провайдера не уходит	internal/panel/app/addon_payments_test.go	TestAdapterOfV3StaysAtItsProvider
+Секреты по ссылке	3xx с секретом на хост из Location не повторяется	internal/panel/addons/netfetch/client_test.go	TestRedirectIsTheAnswer
+Секреты по ссылке	значение Basic и его части в ответе вымараны	internal/panel/addons/netfetch/inject_test.go	TestPartsOfAHeaderAreCut
+Секреты по ссылке	значения нет в ответе аддону, в логе и в журналах	internal/panel/api/addon_net_fetch_test.go	TestFetchCarriesTheSecretAndHidesIt
+Секреты по ссылке	чтение и /hmac без delivery: value — 403 secret_ref_only	internal/panel/api/addon_net_fetch_test.go	TestAddonUsesItsSecrets
+Секреты по ссылке	после десяти промахов за час /verify не отвечает ни да, ни нет	internal/panel/addons/v3secrets/verify_test.go	TestVerifyIsNoOracle
+Токены аддонов, свои и чужие	mat_ с чужого адреса — 401, прошлой эпохи — 409	internal/panel/api/addon_v3_test.go	TestAddonV3TokenBoundToAddressAndEpoch
+Токены аддонов, свои и чужие	mab_ с чужого адреса, прошлой эпохи и для другой сборки — отказ	internal/panel/addons/v3auth/tokens_test.go	TestExchangeRefusals
+Токены аддонов, свои и чужие	бессрочных нет: mat_ живёт 15 минут, itx_ — своё окно, mab_, mbt_ и живой mat_ умирают с эпохой	internal/panel/app/addon_threats_cross_test.go	TestNoTokenOfAnAddonIsForGood
+Токены аддонов, свои и чужие	в базе только хэши	internal/panel/addons/v3auth/v3store/tokens_test.go	TestTokensKeepOnlyHashes
+Токены аддонов, свои и чужие	в state.json и его копиях только хэши	installer/src/addon/v3/creds.rs	the_state_has_the_hashes_alone
+Токены аддонов, свои и чужие	в compose и окружении токенов нет	installer/src/addon/v3/compose.rs	the_environment_is_that_of_the_contract
+Токены аддонов, свои и чужие	в контейнере токены только в своих файлах	test/addons-net/driver/container_test.go	TestTokensAreInTheirFilesAlone
+Токены аддонов, свои и чужие	после rotate прежние токены ничего не открывают	test/addons-net/driver/session_test.go	TestPanelAfterARotation
 Учётные данные админа: `mk_`, `ms_`, cookie	кнопка login_url — 403 bot_method_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
+Учётные данные админа: `mk_`, `ms_`, cookie	cookie, mk_ и ms_ на слушателе аддонов — 403 admin_credential_refused	internal/panel/api/addon_request_test.go	TestAddonListenerCredentials
+Учётные данные админа: `mk_`, `ms_`, cookie	mk_ в настройке, секрете и ui.rpc, как бы он ни был записан, — 403; в ответе, логе и журнале его нет	internal/panel/api/addon_threats_cross_test.go	TestCredentialsReachNoAddonByAnyEntrance
+Учётные данные админа: `mk_`, `ms_`, cookie	что делает только сессия админа, не открывают mk_, mat_, mbt_ и оператор вне своего уровня	internal/panel/api/addon_refusals_test.go	TestSessionOnlyIsTheAdminsAlone
+Учётные данные админа: `mk_`, `ms_`, cookie	CONNECT на адрес панели — отказ, под каким бы именем он ни был	internal/egress/proxy/server_test.go	TestClosedAddressOfThePanel
+Учётные данные админа: `mk_`, `ms_`, cookie	SNI не совпал с CONNECT — обрыв	internal/egress/hello/hello_test.go	TestOpenJudgesTheName
+Учётные данные админа: `mk_`, `ms_`, cookie	ECH — обрыв	internal/egress/hello/hello_test.go	TestOpenRefusesAHiddenName
+Учётные данные админа: `mk_`, `ms_`, cookie	после перехода в KV аддонов нет учётных данных панели	internal/panel/addons/v3migrate/scan_test.go	TestScanTakesThePanelsCredentialsOut
+Сессия админа	кадр страницы не читает GET /auth/me и ничего не меняет, даже зная путь админки	test/addons-ui/ui.test.mjs	a page that knows the secret path gets nothing of the session
+Сессия админа	путь админки кадру не виден	test/addons-ui/ui.test.mjs	a page is told nothing of the secret path
+Сессия админа	страница и её файлы вне кадра — ничто	test/addons-ui/ui.test.mjs	a page and its files are nothing outside of the frame
+Сессия админа	после самоперехода кадр снят и без порта	test/addons-ui/ui.test.mjs	a frame that goes ${what} is taken down with its bridge
+Сессия админа	оператор не открывает страницу шире своего уровня	test/addons-ui/ui.test.mjs	an operator who may look opens no page of an addon that changes something
+Сессия админа	оператор поддержки: страница аддона с правами шире его уровня закрыта	internal/panel/api/addon_pages_v3_test.go	TestSupportOpensPages
+Сессия админа	изменяющий запрос со страницы домена аддонов — отказ и с CSRF-токеном	internal/panel/app/addon_frames_test.go	TestSameSiteChangeIsRefused
+Сессия админа	бандл с ../ и symlink — 422, на диск ничего не записано	internal/panel/api/addon_ui_bundle_test.go	TestAddonUIBundleRefusals
+Сессия админа	ссылка, устройство, FIFO и разреженный файл в tar — отказ	sdk/addon-go/uibundle/read_test.go	TestReadRefusesEntriesOfOtherTypes
 Деньги	allow_paid_broadcast, счета, подарки и возврат Stars через прокси — 403 bot_method_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderKeepsToItsChatsAndMethods
 Деньги	счёт с балансом от community — 202, без нажатия подписчика баланс цел	internal/panel/app/addon_bot_attacks_test.go	TestBalanceIsSpentByItsOwnersPress
 Деньги	чужая сессия Mini App: tgWebAppData в якоре, в ссылке на /tg и в кнопке меню — 403	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
 Деньги	чужой снимок перевода: сообщение другого чата — 404, file_id — 422, повтор картинки — 409 photo_used	internal/panel/app/addon_bot_attacks_test.go	TestTopupTakesItsOwnPicture
+Деньги	бюджет под гонкой не превышается	internal/panel/addons/v3auth/v3store/budgets_test.go	TestConcurrentSpendsKeepTheLimit
+Деньги	повтор колбэка Store.Tx не списывает дважды	internal/panel/addons/v3auth/v3store/budgets_test.go	TestSpendRollsBackWithTheAction
+Деньги	возврат, ручной баланс и настройки оплаты — 403 scope_never	internal/panel/api/addon_refusals_test.go	TestNeverIsClosedToTheWidestGrant
+Деньги	начисления сразу не проходят сумму дня	internal/panel/api/addon_balance_test.go	TestAddonCreditBudget
+Деньги	дни подписок сверх бюджета users:grant — 429 и 403	internal/panel/api/addon_grants_test.go	TestAddonGrantsAnswerByTheirBudgets
+Деньги	цена тарифа вне границ админа — отказ, каталог прежний	internal/panel/api/addon_prices_test.go	TestAddonV3TariffWithinTheBounds
+Деньги	хуки цены закрыты до фазы 3	internal/panel/addons/spec/manifest_rules_test.go	TestPhases
 Данные и секреты других аддонов	новый держатель не видит старых апдейтов, сообщений и взаимодействий; прежнему — 403 scope_denied	internal/panel/app/addon_bot_attacks_test.go	TestNewHolderGetsNothingOfTheOneBefore
+Данные и секреты других аддонов	ни одна открытая аддону операция не принимает имени установки; операции с {iid} — 403 scope_never и для своей, и для чужой	internal/panel/api/addon_threats_cross_test.go	TestInstallationIsTheTokensWordAlone
+Данные и секреты других аддонов	KV другой установки не читается, не меняется и в списке не видно	internal/panel/api/addon_kv_test.go	TestAddonKVOtherNamespaces
+Данные и секреты других аддонов	аннотации другой установки не видны и не меняются	internal/panel/api/addon_annotations_test.go	TestAddonAnnotationsAreItsOwn
+Данные и секреты других аддонов	секрет, переставленный в строку другой установки, не открывается	internal/panel/addons/v3secrets/keyring_test.go	TestSecretOpensOnlyWhereItWasSealed
+Данные и секреты других аддонов	данные удалённого неподписанного аддона прежнего имени — только по решению админа	internal/panel/api/addon_local_test.go	TestUnsignedLocalAddonGetsKeptDataByDecision
+Данные и секреты других аддонов	чтение чужих событий x.* закрыто до фазы 2	internal/panel/addons/spec/manifest_rules_test.go	TestCheckManifestLeavesInactiveOut
+Данные и секреты других аддонов	TCP и UDP между контейнерами не проходят	test/addons-net/driver/isolation_test.go	TestAddonsDoNotSeeEachOther
 Трафик подписчиков	чужой ключ vless:// в code, pre и copy_text — 403 link_host_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
+Трафик подписчиков	области ov в манифесте других уровней — tier_denied	internal/panel/addons/spec/manifest_check_test.go	TestCheckManifestByTier
+Трафик подписчиков	политика выдачи и свои серверы закрыты до фаз 2 и 3	internal/panel/addons/spec/manifest_rules_test.go	TestPhases
 Аудитория бота	чужой chat_id, @channel, чат админа — 403 chat_denied; апдейты из чата админа держателю не идут	internal/panel/app/addon_bot_attacks_test.go	TestHolderKeepsToItsChatsAndMethods
 Аудитория бота	ссылка, кнопка и картинка с чужого хоста — 403 link_host_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
 Аудитория бота	страница своего бандла на домене аддонов — 403 link_host_denied, даже если адрес вписал админ	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
@@ -34,4 +105,39 @@ threat	check	file	test
 Подписка подписчика	кнопка «~0:» от аддона — 403 bot_method_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderKeepsToItsChatsAndMethods
 Подписка подписчика	нажатие другого аккаунта и под другим сообщением не засчитывается	internal/panel/app/addon_bot_attacks_test.go	TestSubscriptionLeavesByItsOwnersPressAlone
 Подписка подписчика	«Да» после приостановки аддона не засчитывается	internal/panel/app/addon_bot_attacks_test.go	TestSubscriptionLeavesByItsOwnersPressAlone
+Тихое расширение и вредоносное обновление	сборка без согласия — 403 grant_digest	internal/panel/addons/v3auth/tokens_test.go	TestExchangeRefusals
+Тихое расширение и вредоносное обновление	отозванная версия теряет сессию и рукопожатие	internal/panel/app/addon_trust_test.go	TestRevokedAddonLosesItsAccess
+Тихое расширение и вредоносное обновление	отозванная версия не ставится	internal/panel/api/addon_market_v3_test.go	TestRevokedVersionIsNotInstalled
+Тихое расширение и вредоносное обновление	всё, что обновление прибавляет, видно в согласии	internal/panel/addons/v3consent/random_test.go	TestRandomUpdatesNeverWidenUnseen
+Тихое расширение и вредоносное обновление	корень каталога старше известного сборке — отказ и на новом сервере	internal/panel/addons/v3trust/chain_test.go	TestVerifyRootFloor
+Тихое расширение и вредоносное обновление	свежесть с номером из будущего — отказ	internal/panel/addons/v3trust/chain_test.go	TestVerifyTimestampFromAheadOfTheClock
+Тихое расширение и вредоносное обновление	прежний корень не принимает и установщик	installer/src/addon/v3/apply/trusted.rs	a_root_does_not_come_back
+Тихое расширение и вредоносное обновление	ключ API, оператор и сам аддон не ставят, не одобряют и не возвращают	internal/panel/api/addon_installs_test.go	TestInstallsAreTheOwnersAlone
+Тихое расширение через переход на v3	любой набор прав v2 даёт не больше отображения, потолка и манифеста	internal/panel/addons/v3migrate/carry_test.go	TestNoSetOfRightsGivesMore
+Тихое расширение через переход на v3	манифест бота, которому нужно больше одобренного, ждёт админа, а не грант	internal/panel/addons/v3migrate/move_test.go	TestTheRightsOfTheBot
+Тихое расширение через переход на v3	чужой код под id официального не переходит	internal/panel/addons/v3migrate/move_test.go	TestWhatIsNotOfficialStops
+Тихое расширение через переход на v3	запись с id официального, но другим образом установщик останавливает	installer/src/transition/survey.rs	what_is_not_sure_to_be_ours_stops
+Тихое расширение через переход на v3	репозиторий с тем же именем, но другим repo_id данных не получает	internal/panel/api/addon_takeover_test.go	TestDataOfAStoppedAddonGoToItsAuthorAlone
+Ключи провайдеров при переходе	ключи переезжают в addon_secrets, в settings их после перехода нет	internal/panel/addons/v3migrate/settings_test.go	TestMoveTheSettingsOfEachAdapter
+Ключи провайдеров при переходе	значения секрета нет ни в одном ответе, логе и журнале	internal/panel/api/addon_settings_secrets_test.go	TestSecretIsWrittenAndNeverRead
+Ключи провайдеров при переходе	net/fetch с ключом на чужой хост — отказ	internal/panel/app/addon_payments_test.go	TestAdapterOfV3StaysAtItsProvider
 Время после взлома	после приостановки getUpdates обрывается за секунду, прокси и рукопожатие — 403 grant_suspended, mat_ — 401	internal/panel/app/addon_bot_attacks_test.go	TestSuspendedHolderIsOutAtOnce
+Время после взлома	одна приостановка за секунду закрывает API, аккаунт, рукопожатие, Bot API, net/fetch, /verify, секреты и egress, обрывает ожидания; «Да» на прежние вопросы ничего не исполняет	internal/panel/app/addon_threats_cross_test.go	TestSuspensionClosesEveryWayAtOnce
+Время после взлома	mat_ приостановленного гранта — отказ, даже если строка токена осталась	internal/panel/api/addon_v3_test.go	TestAddonV3SuspendedGrantRefusesLiveToken
+Время после взлома	туннели вне новой политики обрываются за секунду	internal/egress/proxy/reload_test.go	TestPolicyEndsTunnels
+Время после взлома	приостановленный адаптер ничего не продаёт, запрос в пути обрывается	internal/panel/app/addon_payments_test.go	TestSuspendedAdapterOfV3SellsNothing
+Время после взлома	десять сессий одной установки делят один предел частоты	internal/panel/api/addon_threats_cross_test.go	TestTenSessionsShareOneRate
+Время после взлома	стоп не ждёт ни обновления, ни Docker	installer/src/host/addon_units.rs	an_emergency_stop_waits_for_nothing
+Время после взлома	стоп на сервере, пока установщик занят скачиванием	test/addons-net/driver/stop_test.go	TestEmergencyStop
+Выход с адресов нод и из внутренней сети	контейнер не достаёт ни одного порта сервера	test/addons-net/driver/isolation_test.go	TestServerIsClosed
+Выход с адресов нод и из внутренней сети	интернет, частные сети и metadata мимо прокси не достаются	test/addons-net/driver/isolation_test.go	TestNoWayOut
+Выход с адресов нод и из внутренней сети	ни один запрос DNS из контейнера не уходит	test/addons-net/driver/dns_test.go	TestNoNameGetsOut
+Выход с адресов нод и из внутренней сети	прокси пускает только к объявленным хостам	test/addons-net/driver/egress_test.go	TestProxyLetsOutToTheListAlone
+Выход с адресов нод и из внутренней сети	разрешённое имя, ведущее на сервер, мост, ноду или частную сеть, — отказ	internal/egress/proxy/server_test.go	TestClosedAddresses
+Выход с адресов нод и из внутренней сети	адрес проверяется при соединении: DNS rebinding не проходит	internal/egress/dial_test.go	TestDialRebinding
+Выход с адресов нод и из внутренней сети	то же для net/fetch	internal/panel/addons/netfetch/client_test.go	TestAddressIsJudgedAtTheDial
+Выход с адресов нод и из внутренней сети	у контейнера пределы CPU, памяти и процессов, прав ядра нет	test/addons-net/driver/container_test.go	TestContainerIsConfined
+Вывод через сговор аддонов	события x.* закрыты до фазы 2	internal/panel/addons/spec/manifest_rules_test.go	TestCheckManifestLeavesInactiveOut
+Вывод через сговор аддонов	всё, что читает данные, стоит в паре согласия	internal/panel/addons/spec/pairs_test.go	TestPairsReads
+Вывод через сговор аддонов	каждый канал вывода гранта назван в согласии	internal/panel/addons/spec/pairs_test.go	TestChannels
+Вывод через сговор аддонов	область без описания потока роняет CI	internal/panel/addons/spec/pairs_test.go	TestEveryScopeHasAFlow

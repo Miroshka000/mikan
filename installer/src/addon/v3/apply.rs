@@ -29,7 +29,7 @@ use super::{Net, enabled, state};
 use crate::DIR;
 use crate::addon::r#gen::{Last, Outcome, RuntimeType, Status, Stop, Tier, WantInstall};
 use crate::addon::validate::valid_id;
-use crate::addon::{ROOT_STATE, load_from};
+use crate::addon::{ROOT_STATE, load_from, save_in};
 use crate::config::Config;
 
 mod step;
@@ -50,7 +50,7 @@ struct Round<'r, 'a> {
     say: &'r mut dyn FnMut(&str),
     /// gen of the want.json it goes by.
     r#gen: u64,
-    /// The addons of protocols 1 and 2, whose ids are taken.
+    /// The addons of protocols 1 and 2 that run, whose ids are taken.
     others: BTreeSet<String>,
     /// The containers there were at its start.
     containers: BTreeMap<String, Container>,
@@ -104,9 +104,19 @@ pub fn apply(runner: &mut Runner, say: &mut dyn FnMut(&str)) -> Result<()> {
         say("The panel's want.json is older than the one this server runs by already: it changes nothing");
         return Ok(());
     }
-    let others = load_from(&runner.root.join(ROOT_STATE))?.adapters.into_keys().collect();
+    let others = load_from(&runner.root.join(ROOT_STATE))?.adapters.into_iter().filter(|(_, old)| !old.is_stopped());
+    let others = others.map(|(iid, _)| iid).collect();
     let containers = runner.containers()?;
     Round { runner, say, r#gen: want.r#gen, others, containers, ledger: None, faults: Faults::default() }.run(&want)
+}
+
+/// Takes the records of addons the move to v3 has stopped out of the state once want.json has something to say
+/// of their ids: another addon has the place of one, or the admin has removed it.
+fn forget_stopped(root: &Path, want: &Want) -> Result<()> {
+    let mut state = load_from(&root.join(ROOT_STATE))?;
+    let before = state.adapters.len();
+    state.adapters.retain(|iid, old| !old.is_stopped() || !(want.names(iid) || want.removed.contains(iid)));
+    if state.adapters.len() == before { Ok(()) } else { save_in(root, &mut state) }
 }
 
 impl Round<'_, '_> {
@@ -118,6 +128,7 @@ impl Round<'_, '_> {
             self.runner.save_anyway();
         }
         self.runner.save()?;
+        forget_stopped(self.runner.root, want)?;
         let (here, to_pull) = self.prepare(starts);
         self.try_all(here);
         for trial in to_pull {

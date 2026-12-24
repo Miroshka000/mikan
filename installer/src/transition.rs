@@ -21,16 +21,22 @@
 //!             the addons and what they say is in them, and the plan
 //!   room      whether the disks have the room for it
 //!   draft     the plan as the survey and the word of the admin make it
+//!   legacy    what there is of protocols 1 and 2 on the server: the entries, the containers, their network
+//!   adopt     the host's part once the panel has made its mark: the old addons go, those of v3 start
+//!   outcome   what the admin is told of it
 //!   requests  the queue of the panel from before v3, whose requests are refused as well
 //!   form      the rules both files are held to
 #![cfg_attr(not(test), expect(dead_code, reason = "the update calls the parts of the move one by one (§19, step 11)"))]
 
+pub mod adopt;
 pub mod confirm;
 pub mod draft;
 pub mod facts;
 mod form;
 pub mod images;
+mod legacy;
 pub mod official;
+pub mod outcome;
 pub mod plan;
 pub mod requests;
 mod room;

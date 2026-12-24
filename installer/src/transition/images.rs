@@ -8,11 +8,10 @@ use anyhow::{Context, Result, bail};
 
 use super::confirm::Crossing;
 use super::draft::{Draft, Making};
-use super::form;
+use super::legacy;
 use super::plan::{self, Basis, Phase};
 use super::room::{self, Needs};
 use crate::addon::r#gen::V3OffCode;
-use crate::addon::v3::bridge;
 use crate::addon::v3::catalog::Build;
 use crate::addon::v3::engine::Engine;
 use crate::addon::v3::engine::cli::Docker;
@@ -21,9 +20,6 @@ use crate::addon::v3::support::{self, Lack};
 use crate::ops::Install;
 use crate::setup::{self, SelfCheck};
 use crate::{DIR, backup, system, text};
-
-/// Docker's network of the addons of protocol 2.
-pub const OLD_NETWORK: &str = "mikan-addons";
 
 /// The archives an update keeps at once: the proof that one can be made, and the one of the stopped panel.
 const ARCHIVES: u64 = 2;
@@ -61,7 +57,7 @@ trait Server {
     /// Those so many archives need.
     fn room_for(&mut self, archives: u64) -> u64;
     fn self_check(&mut self, image: &RunRef) -> Result<SelfCheck>;
-    /// The subnet of OLD_NETWORK, None where there is no such network.
+    /// legacy::subnet.
     fn old_subnet(&mut self) -> Result<Option<String>>;
 }
 
@@ -153,7 +149,7 @@ fn name(build: &Build) -> String {
 }
 
 fn write_plan(server: &mut dyn Server, root: &Path, step: &Step, phase: Phase) -> Result<()> {
-    let old_subnet = server.old_subnet().with_context(|| format!("the network {OLD_NETWORK}"))?;
+    let old_subnet = server.old_subnet().context("the network of the addons of before")?;
     let making = Making { basis: Basis::Update, phase, release: step.to, from_release: step.from, old_subnet };
     let Crossing { survey, go, .. } = step.crossing;
     Draft::of(survey, *go, making)?.write(root).context("the plan of the move could not be written")
@@ -184,8 +180,7 @@ impl Server for Here<'_> {
     }
 
     fn old_subnet(&mut self) -> Result<Option<String>> {
-        let network = bridge::named(OLD_NETWORK)?;
-        Ok(network.and_then(|network| network.subnets().find(|subnet| form::is_bridge(subnet)).map(str::to_owned)))
+        legacy::subnet()
     }
 }
 

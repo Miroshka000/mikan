@@ -345,7 +345,7 @@ func (h *Holder) GiveUp(ctx context.Context, q *db.Queries, grants *v3store.Gran
 
 // OfficialReturns: the official bot answers in the bot again as soon as iid, which holds it, is stopped or
 // removed. GiveUp gives it the bot, or the panel installs it anew where it is not installed
-// (app/botaddon.go).
+// (app/botaddon_v3.go), under another iid when an addon stopped by the move to v3 has its own.
 func (h *Holder) OfficialReturns(ctx context.Context, q *db.Queries, grants *v3store.Grants, former Former, iid string) (bool, error) {
 	auto, err := Auto(ctx, q)
 	if err != nil || !auto {
@@ -355,11 +355,14 @@ func (h *Holder) OfficialReturns(ctx context.Context, q *db.Queries, grants *v3s
 	if err != nil || change != nil {
 		return err == nil, err
 	}
-	installed, err := q.AddonIIDInstalled(ctx, addons.OfficialBotID)
+	_, err = q.GetOfficialAddon(ctx, addons.OfficialBotRef)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
 	if err != nil {
 		return false, fmt.Errorf("holder: whether the official bot is installed: %w", err)
 	}
-	return !installed, nil
+	return false, nil
 }
 
 // dismiss has the panel bring the official bot back by itself no more, once the admin removed it: iid,

@@ -1,0 +1,20 @@
+{
+  "manifest": 3,
+  "ref": "local/contract-app",
+  "version": "1.0.0",
+  "name": {"ru": "Проверка контракта", "en": "The check of the contract"},
+  "description": {"ru": "Один сценарий на трёх SDK", "en": "One script on three SDKs"},
+  "engines": {"addon-api": ">=3.0 <4"},
+  "runtime": {"type": "external"},
+  "permissions": [
+    {"scope": "events.users:read", "objects": "all",
+     "why": {"ru": "Узнавать о новых подписках", "en": "Learn of new subscriptions"}},
+    {"scope": "users:grant", "objects": "all", "limits": {"days_per_day": 100},
+     "why": {"ru": "Дарить им дни", "en": "Give them days"}},
+    {"scope": "alerts:send", "optional": true,
+     "why": {"ru": "Сообщать о неполадках", "en": "Tell of troubles"}}
+  ],
+  "contributes": {
+    "events": {"subscribe": ["user.created"]}
+  }
+}

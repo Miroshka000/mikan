@@ -41,7 +41,7 @@ use crate::lock::{self, Wait};
 use crate::ops::Install;
 use crate::panelfs;
 use crate::transition::confirm::{self, Answer, Crossing, Decision, Start, Who};
-use crate::transition::{images, plan, stage, survey, text};
+use crate::transition::{adopt, images, outcome, plan, stage, survey, text};
 use crate::{DIR, addon, backup, docker, host, ops, release, setup, signals, terminal, tui};
 
 mod exchange;
@@ -133,6 +133,8 @@ struct Attempt {
     skipped: Option<String>,
     /// The release a node's panel asked for, which the update goes to and no further.
     upto: Option<String>,
+    /// What the admin is to know though the new version runs.
+    warnings: Vec<String>,
 }
 
 impl Attempt {
@@ -226,7 +228,7 @@ pub fn update(a: &UpdateArgs, say: &mut dyn FnMut(&str), progress: &mut dyn FnMu
     if (a.requested || at.started) && !(at.handed_off && at.skipped.is_none() && status_ended(install.node)) {
         let now = Install::load().unwrap_or(install);
         match (&r, &at.skipped) {
-            (Ok(()), None) => report(&now, Phase::Ok, &at.version, &at.from, ""),
+            (Ok(()), None) => report(&now, Phase::Ok, &at.version, &at.from, &outcome::one_line(&at.warnings)),
             (Ok(()), Some(why)) => report(&now, Phase::Failed, &at.version, &at.from, why),
             (Err(e), _) => report(&now, Phase::Failed, &at.version, &at.from, &format!("{e:#}")),
         }
@@ -601,8 +603,8 @@ fn prepare_settings(config: &mut Config, target: &Target) -> Result<()> {
     config.set("MIKAN_VERSION", &target.version)
 }
 
-/// The new version is up: the data is sealed, the units and the installer follow, and the
-/// next hop of the chain starts.
+/// The new version is up: the data is sealed, the units and the installer follow, the addons of before v3
+/// make way for those of v3, and the next hop of the chain starts.
 fn finish(install: &Install, target: Target, daily: bool, at: &mut Attempt, say: &mut dyn FnMut(&str)) -> Result<()> {
     seal_when_current(Path::new(DIR), &install.config, say);
     say(&format!("mikan {} is running.", target.version));
@@ -613,7 +615,10 @@ fn finish(install: &Install, target: Target, daily: bool, at: &mut Attempt, say:
     } else if let Err(e) = host::install_units(!install.node) {
         say(&format!("No automatic updates: {e:#}"));
     }
-    next_hop(target.ahead.as_deref(), daily, at, say)
+    // A later release may not know of the move to v3 any more: it waits until that is over.
+    let moved = adopt::settle(install, say);
+    at.warnings.extend(moved.warnings);
+    next_hop(target.ahead.as_deref().filter(|_| moved.complete), daily, at, say)
 }
 
 /// Retry an unhealthy release with the same version, but never turn a stale signed

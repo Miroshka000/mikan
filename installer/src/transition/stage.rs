@@ -7,17 +7,14 @@
 //! refused (refuse), and all else goes on.
 
 use std::collections::BTreeMap;
-use std::fs;
-use std::io::ErrorKind;
 use std::path::Path;
 
-use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use anyhow::{Result, bail};
 use serde_json::Value;
 
+use super::legacy;
 use super::plan::{self, Phase};
 use super::status::{self, State};
-use crate::addon::ROOT_STATE;
 use crate::config::{Config, Kind};
 use crate::release::{install_command, is_v3, valid_version};
 
@@ -153,6 +150,22 @@ pub fn refuse_addons(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Refuses another addon of protocol 1 or 2 as well where the panel is of v3: it would call none, and its
+/// record would keep the state from being written.
+pub fn refuse_old_addons(root: &Path) -> Result<()> {
+    refuse_old_addons_by(crate::version(), root)
+}
+
+fn refuse_old_addons_by(command: &str, root: &Path) -> Result<()> {
+    if keeps_state_by(command, root)? {
+        bail!(ADDONS_WAIT);
+    }
+    if by_versions(command, &Config::load(root)?) == Stage::Done {
+        bail!("this server runs addons v3 alone: install it in the panel");
+    }
+    Ok(())
+}
+
 /// Whether state.json of the server at root has to stay as the command from before v3 has left it: before
 /// the move, and in it for as long as an addon of protocol 1 or 2 is not stopped. What this command does
 /// not take for sound it leaves out of a state it writes, and the panel would lose an addon that runs.
@@ -177,28 +190,19 @@ fn any_left(root: &Path) -> Result<bool> {
     Ok(!left(root)?.is_empty())
 }
 
-/// The entries of protocol 1 or 2 in root's state that are not stopped, by their ids. They are as the file has
-/// them: one that addon::load_state would leave out may run all the same.
+/// The entries of protocol 1 or 2 in root's state that are not stopped, by their ids, as the file has them.
 pub fn left(root: &Path) -> Result<BTreeMap<String, Value>> {
-    #[derive(Deserialize)]
-    struct Entries {
-        #[serde(default)]
-        adapters: BTreeMap<String, Value>,
-    }
-    let text = match fs::read(root.join(ROOT_STATE)) {
-        Ok(text) => text,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(BTreeMap::new()),
-        Err(e) => return Err(e).with_context(|| format!("read {ROOT_STATE}")),
-    };
-    let mut state: Entries = serde_json::from_slice(&text).with_context(|| format!("{ROOT_STATE} is malformed"))?;
-    state.adapters.retain(|_, entry| entry.get("status").and_then(Value::as_str) != Some("stopped"));
-    Ok(state.adapters)
+    let mut entries = legacy::entries(root)?;
+    entries.retain(|_, entry| entry.get("status").and_then(Value::as_str) != Some("stopped"));
+    Ok(entries)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
-    use crate::addon::PANEL_DIR;
+    use crate::addon::{PANEL_DIR, ROOT_STATE};
     use crate::testdir::{file, tmpdir};
 
     const COMMAND: &str = "3.0.0-rc.1";
@@ -317,6 +321,8 @@ mod tests {
                 include_str!("../../../testdata/addons-v3/migrate/transition/need-plan.json"),
             );
             assert_eq!(keeps_state_by(COMMAND, &root).unwrap(), want, "{panel}: {state:?}");
+            // where nothing keeps the state, a panel of v3 has no use for another of them either
+            assert_eq!(refuse_old_addons_by(COMMAND, &root).is_ok(), panel == "dev", "{panel}: {state:?}");
             assert!(!keeps_state_by("0.5.4.0", &root).unwrap());
         }
         file(&root, crate::config::FILE, r#"{"MIKAN_VERSION":"3.0.0-rc.1"}"#);
