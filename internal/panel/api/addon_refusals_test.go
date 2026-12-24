@@ -217,14 +217,18 @@ type matrixList struct {
 }
 
 // Every list of the contract shows exactly what the same grant opens one by one (§4.7), under each
-// selector granted alone: its own objects, and none of the rest, which every other selector reaches. A selector that opens single objects
-// only is refused the list. A list without a row here fails: nobody has said what it shows.
+// selector granted alone: its own objects, and none of the rest, which every other selector reaches. A
+// selector that opens single objects only is refused the list, and every one but all a total over all
+// the objects there are. A list without a row here fails: nobody has said what it shows.
 func TestEveryListShowsWhatMatchOpens(t *testing.T) {
 	t.Parallel()
 	w := newMatrixWorld(t)
 	lists, but := matrixLists(w)
 	for id := range registeredOps(t) {
 		mark := mustMark(t, id)
+		if mark.Lists == addonauth.ListsAll {
+			w.closedToAPart(t, id, mark)
+		}
 		if !listsObjects(mark.Lists) {
 			continue
 		}
@@ -254,6 +258,22 @@ func TestEveryListShowsWhatMatchOpens(t *testing.T) {
 	}
 	for id := range lists {
 		t.Errorf("%s of matrixLists is no list of objects", id)
+	}
+}
+
+// closedToAPart holds the operation id apart from a grant of some of the objects it is over.
+func (w *matrixWorld) closedToAPart(t *testing.T, id string, mark addonauth.Mark) {
+	t.Helper()
+	for _, sel := range spec.Scopes[mark.Scope].Objects {
+		if addonauth.Selector(sel) == addonauth.SelectorAll {
+			continue
+		}
+		w.grant(matrixGrant(mark.Scope, addonauth.Selector(sel)), map[string]v3auth.Segment{mark.Scope: {Tags: []string{matrixTag}}})
+		before := w.handled.Load()
+		expect(t, id+"/"+string(sel), w.addon(mark.Method, at(mark.Path, v3Node), "{}"), http.StatusForbidden, "object_denied")
+		if w.handled.Load() != before {
+			t.Errorf("%s/%s: refused once the handler had run", id, sel)
+		}
 	}
 }
 
