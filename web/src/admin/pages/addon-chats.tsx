@@ -12,7 +12,7 @@ import { t } from "../../i18n";
 import { dateTime } from "../../lib/format";
 import { useRecordDrawer } from "../../lib/opening";
 import { NO_REAUTH, ReauthFields } from "../reauth-fields";
-import { chatFacts, chatKey, chatRefusalOf, lostText, readRef, readsOf, type Chat, type ChatCheck, type ChatRefusal } from "./addon-chats-model";
+import { chatFacts, chatKey, chatRefusalOf, lostText, mayGrant, readRef, readsOf, type Chat, type ChatCheck, type ChatRefusal } from "./addon-chats-model";
 import { DangerPill } from "./addon-consent-scopes";
 import { ShieldBanner } from "./market-parts";
 
@@ -186,7 +186,7 @@ function GrantDrawer({ iid, checked: { ref, check }, open, onClose, onClosed, on
       onClosed={onClosed}
       title={t("addonChats.grantTitle")}
       footer={
-        <DrawerFooter form={id} onCancel={close} loading={grant.isPending} disabled={withPassword && reauth.password === ""}>
+        <DrawerFooter form={id} onCancel={close} loading={grant.isPending} disabled={!mayGrant(check, reauth)}>
           {t("addonChats.grant")}
         </DrawerFooter>
       }

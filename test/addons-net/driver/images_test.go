@@ -213,16 +213,22 @@ func stopControls() {
 	_, _ = command("docker", "network", "rm", controlNetwork)
 }
 
-// tearDown leaves the installation to stand.sh, which takes it off with the switch.
-func tearDown() {
+// tearDown leaves the installation to stand.sh, which takes it off with the switch. false: something went
+// wrong that no test has told of.
+func tearDown() (ok bool) {
 	stopControls()
 	decoys.close()
+	ok = true
 	if ours != nil {
-		ours.close()
+		if err := ours.close(); err != nil {
+			fmt.Fprintln(os.Stderr, "the panel, after the last test:", err)
+			ok = false
+		}
 	}
 	if registered != nil {
 		if err := registered.close(); err != nil {
 			fmt.Fprintln(os.Stderr, "the stand:", err)
 		}
 	}
+	return ok
 }
