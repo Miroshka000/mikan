@@ -103,6 +103,16 @@ func newUnsoldWorld(t *testing.T, with ...func(*Options)) *payWorld {
 // startPayWorld is newUnsoldWorld with an adapter whose capabilities are can.
 func startPayWorld(t *testing.T, can []string, with ...func(*Options)) *payWorld {
 	t.Helper()
+	w := emptyTill(t, can, with...)
+	w.install()
+	w.run()
+	w.open()
+	return w
+}
+
+// emptyTill is a panel by the provider of the test, with no adapter and nobody signed in.
+func emptyTill(t *testing.T, can []string, with ...func(*Options)) *payWorld {
+	t.Helper()
 	w := &payWorld{provider: newPayProvider(t), can: can, stop: func() {}}
 	w.harness = newHarness(t, func(o *Options) {
 		// The addon's requests are counted by the second, so the clock goes.
@@ -115,9 +125,6 @@ func startPayWorld(t *testing.T, can []string, with ...func(*Options)) *payWorld
 		w.options = *o
 	})
 	t.Cleanup(func() { w.stop() })
-	w.install()
-	w.run()
-	w.open()
 	return w
 }
 
@@ -125,14 +132,8 @@ func startPayWorld(t *testing.T, can []string, with ...func(*Options)) *payWorld
 func (w *payWorld) install() {
 	w.t.Helper()
 	v3paytest.Install(w.t, w.st, shopIID)
-	var manifest map[string]any
-	body := bytes.ReplaceAll(v3paytest.Manifest(w.t, shopIID), []byte("api.yookassa.ru"), []byte(providerHost))
-	if err := json.Unmarshal(body, &manifest); err != nil {
-		w.t.Fatal(err)
-	}
+	manifest := w.manifest()
 	manifest["version"] = "3.0.1" // a version has one manifest, and 3.0.0 is there
-	manifest["egress"] = []any{map[string]any{"host": providerHost, "ports": []int{w.provider.port}}}
-	manifest["contributes"].(map[string]any)["payment"].(map[string]any)["capabilities"] = w.can
 	body, err := json.Marshal(manifest)
 	if err != nil {
 		w.t.Fatal(err)
@@ -140,6 +141,19 @@ func (w *payWorld) install() {
 	sum := v3paytest.Store(w.t, w.st, body)
 	w.exec(`UPDATE addon_installs SET version = '3.0.1', manifest_sha256 = $1`, sum)
 	w.exec(`UPDATE addon_grants_v3 SET manifest_sha256 = $1`, sum)
+}
+
+// manifest is that of the official adapter, by the provider of the test.
+func (w *payWorld) manifest() map[string]any {
+	w.t.Helper()
+	var manifest map[string]any
+	body := bytes.ReplaceAll(v3paytest.Manifest(w.t, shopIID), []byte("api.yookassa.ru"), []byte(providerHost))
+	if err := json.Unmarshal(body, &manifest); err != nil {
+		w.t.Fatal(err)
+	}
+	manifest["egress"] = []any{map[string]any{"host": providerHost, "ports": []int{w.provider.port}}}
+	manifest["contributes"].(map[string]any)["payment"].(map[string]any)["capabilities"] = w.can
+	return manifest
 }
 
 // run has the host tell the panel of the adapter, and waits until the policy of egress lets it out.
@@ -156,15 +170,21 @@ func (w *payWorld) run() {
 		cancel()
 		keeper.Wait()
 	}
-	w.until("the policy of egress", func() bool {
-		_, code := w.p.addonEgress.Policy().Allow(shopIID, providerHost, w.provider.port)
-		return code == egress.CodeOK
-	})
+	w.letOut()
 	// The port of the test's provider is open by egress, which no official adapter has: theirs is this one,
 	// by payment.api_hosts.
 	if _, code := w.p.addonEgress.Policy().Allow(shopIID, providerHost, 443); code != egress.CodeOK {
 		w.t.Fatalf("the provider by the api_hosts of the manifest: %s", code)
 	}
+}
+
+// letOut waits until the policy of egress lets the adapter to its provider.
+func (w *payWorld) letOut() {
+	w.t.Helper()
+	w.until("the policy of egress", func() bool {
+		_, code := w.p.addonEgress.Policy().Allow(shopIID, providerHost, w.provider.port)
+		return code == egress.CodeOK
+	})
 }
 
 // restart stops the panel and starts it anew on the same database, with the master key of digits.

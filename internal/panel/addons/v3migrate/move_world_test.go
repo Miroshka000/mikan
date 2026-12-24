@@ -1,6 +1,7 @@
 package v3migrate
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
@@ -45,6 +47,25 @@ type moveWorld struct {
 	manifests map[string]v3trusttest.Doc
 	// newer is the catalog the panel has read after that of the plan, nil for none.
 	newer *v3trust.Index
+	log   logBuffer
+}
+
+// logBuffer is what the panel has logged.
+type logBuffer struct {
+	mu    sync.Mutex
+	lines bytes.Buffer
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.lines.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.lines.String()
 }
 
 // movedHost runs what an admin approves unless err.
@@ -64,9 +85,18 @@ var rightsOfBot = []string{"bot", "users:read", "users:write", "billing:invoice"
 
 func newMoveWorld(t *testing.T) *moveWorld {
 	t.Helper()
-	w := &moveWorld{settingsWorld: newSettingsWorld(t), dir: t.TempDir(), host: &movedHost{}, manifests: map[string]v3trusttest.Doc{}}
+	w := moveWorldOn(newSettingsWorld(t))
+	w.exec(`INSERT INTO admins (id, username, password_hash, created_at) VALUES (1, 'owner', 'x', 1)`)
+	return w
+}
+
+// moveWorldOn is the panel over the database of s.
+func moveWorldOn(s *settingsWorld) *moveWorld {
+	t := s.t
+	t.Helper()
+	w := &moveWorld{settingsWorld: s, dir: t.TempDir(), host: &movedHost{}, manifests: map[string]v3trusttest.Doc{}}
 	w.perms = botPermissions(t)
-	log := slog.New(slog.DiscardHandler)
+	log := slog.New(slog.NewTextHandler(&w.log, nil))
 	w.grants = v3store.NewGrants(v3auth.Hooks{}, v3store.NewHostTable(), settingsNow)
 	bot := holder.New(holder.Deps{Store: w.st, Settings: settings.New(w.st.Q), LinkCode: func(string) bool { return false }, Log: log, Now: settingsNow})
 	w.install = v3install.New(v3install.Deps{Store: w.st, Grants: w.grants, Host: w.host, HostFeatures: func() []string { return hostOfPlan }, Seed: w.seed, Bot: bot, Log: log, Now: settingsNow})
@@ -81,7 +111,6 @@ func newMoveWorld(t *testing.T) *moveWorld {
 		w.catalog.Addons = append(w.catalog.Addons, v3trusttest.Addon{Ref: officialRef(o.ID), IID: o.ID, Keys: []ed25519.PrivateKey{key},
 			Versions: []v3trusttest.Version{{Version: "3.0.0"}}})
 	}
-	w.exec(`INSERT INTO admins (id, username, password_hash, created_at) VALUES (1, 'owner', 'x', 1)`)
 	return w
 }
 

@@ -8,8 +8,10 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"mikan/test/addons-net/panelapi"
 )
@@ -26,27 +28,44 @@ func ownBot(t *testing.T) map[string]string {
 	}
 	iid := approve(t, panelapi.Approval{Manifest: fileOf(t, "own-bot/mikan.addon.json"), TakeHolder: true})
 	env := credentials(t, iid)
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, env["MIKAN_API"]+"/api/v1/addon/session", strings.NewReader(`{"sdk":"curl","addon_api":["3.0"]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.Header.Set("Authorization", "Bootstrap "+credential(t, env["MIKAN_BOOTSTRAP_FILE"]))
-	request.Header.Set("Content-Type", "application/json")
-	// The panel looks at the host's files once a second.
-	status := 0
-	if !until(patience, func() bool {
-		request.Body, _ = request.GetBody()
+	handshake(t, env, `{"sdk":"curl","addon_api":["3.0"]}`)
+	ownBotEnv = env
+	return env
+}
+
+// handshake begins a session by the credentials of env and gives its token. The panel looks at the host's
+// files once a second, and takes six handshakes a minute.
+func handshake(t *testing.T, env map[string]string, body string) (token string) {
+	t.Helper()
+	var status int
+	if !until(startWait, func() bool {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, env["MIKAN_API"]+pathSession, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Authorization", "Bootstrap "+credential(t, env["MIKAN_BOOTSTRAP_FILE"]))
+		request.Header.Set("Content-Type", "application/json")
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer response.Body.Close()
 		status = response.StatusCode
-		return response.Body.Close() == nil && status == http.StatusOK
+		if status != http.StatusOK {
+			seconds, _ := strconv.Atoi(response.Header.Get("Retry-After")) // without one: at once
+			time.Sleep(time.Duration(seconds) * time.Second)
+			return false
+		}
+		var answer struct {
+			Token string `json:"token"`
+		}
+		err = json.NewDecoder(response.Body).Decode(&answer)
+		token = answer.Token
+		return err == nil && token != ""
 	}) {
 		t.Fatalf("the handshake is answered with %d", status)
 	}
-	ownBotEnv = env
-	return env
+	return token
 }
 
 func credential(t *testing.T, file string) string {
