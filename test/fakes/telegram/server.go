@@ -20,6 +20,8 @@ type Config struct {
 	// PollWait bounds a getUpdates with nothing to hand out, whatever timeout it asks for: a
 	// test's server closes only once its requests ended. 0: 200 ms.
 	PollWait time.Duration
+	// Limited holds the bot to Telegram's limits (limits.go). A test of anything else sends faster.
+	Limited bool
 }
 
 // DefaultBot is the bot of a Config without one.
@@ -84,6 +86,8 @@ type Server struct {
 	lastPay     int
 	menu        any // as setChatMenuButton left it
 	commands    any // as setMyCommands left them
+	all         *allowance
+	paces       map[int64]*allowance // by chat, of those the bot wrote to
 
 	calls   []Call
 	unknown []string
@@ -104,7 +108,7 @@ func New(cfg Config) *Server {
 	}
 	return &Server{cfg: cfg, changed: make(chan struct{}), lastUpdate: firstUpdate, chats: map[int64]*chat{}, messages: map[messageKey]*message{},
 		files: map[string]*file{}, invoices: map[string]*invoice{}, checkouts: map[string]checkout{}, payments: map[string]*payment{}, refuse: map[string]*refusing{},
-		answers: map[string]func(Call) (any, *Refusal){}}
+		answers: map[string]func(Call) (any, *Refusal){}, all: newAllowance(allRate, allBurst, cfg.Now()), paces: map[int64]*allowance{}}
 }
 
 // Download is the name Answer has for the downloads of files: f may hold or break one, and what it gives

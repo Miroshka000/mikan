@@ -421,9 +421,10 @@ func TestToken(t *testing.T) {
 func TestUnknownMethod(t *testing.T) {
 	w := start(t)
 	ctx := context.Background()
-	_, err := w.c.ChatMember(ctx, "@channel", anna.ID)
-	refused(t, err, 404, "Not Found")
-	if got := w.Unknown(); len(got) != 1 || got[0] != "getChatMember" {
+	if a := w.call("banChatMember", `{}`); a["error_code"] != 404.0 || a["description"] != "Not Found" {
+		t.Fatalf("a method it does not know: %v", a)
+	}
+	if got := w.Unknown(); len(got) != 1 || got[0] != "banChatMember" {
 		t.Fatalf("unknown: %v", got)
 	}
 	w.Answer("getChatMember", func(c Call) (any, *Refusal) {
@@ -435,7 +436,7 @@ func TestUnknownMethod(t *testing.T) {
 	if m, err := w.c.ChatMember(ctx, "@channel", anna.ID); err != nil || !m.In() {
 		t.Fatalf("answered by the test: %+v %v", m, err)
 	}
-	_, err = w.c.ChatMember(ctx, "@channel", 1)
+	_, err := w.c.ChatMember(ctx, "@channel", 1)
 	refused(t, err, 400, "user not found")
 	if n := w.Count(); n != 3 || len(w.Unknown()) != 1 {
 		t.Fatalf("%d calls, unknown %v", n, w.Unknown())
