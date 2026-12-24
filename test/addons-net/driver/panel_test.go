@@ -44,7 +44,7 @@ type panel interface {
 	want(addons ...addon) error
 	// stop asks for an emergency stop and does not wait for it.
 	stop(iid string) error
-	close()
+	close() error
 }
 
 const (
@@ -90,9 +90,10 @@ func newDriverPanel(from *images) *driverPanel {
 	return p
 }
 
-func (p *driverPanel) close() {
+func (p *driverPanel) close() error {
 	p.cancel()
 	p.over.Wait()
+	return nil
 }
 
 func (p *driverPanel) install(addons ...addon) error {

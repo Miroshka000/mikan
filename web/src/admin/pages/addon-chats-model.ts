@@ -52,6 +52,9 @@ export function readsOf({ reads, danger }: Pick<ChatCheck, "reads" | "danger">):
   return { lines, none: t(danger === "crit" ? "addonChats.readsUnknown" : "addonChats.readsNothing") };
 }
 
+/** Whether the admin may send his word for the checked chat: one with critical permissions takes his password. */
+export const mayGrant = ({ requires_reauth: withPassword }: Pick<ChatCheck, "requires_reauth">, { password }: Reauth): boolean => !withPassword || password !== "";
+
 export type ChatRefusal = { chat?: string; thread?: string; reauth: Partial<Reauth>; /** What stands at no field. */ text?: string; /** The chat or the permissions are no longer those of the check. */ changed?: boolean };
 
 /** Why the panel would not check a chat or grant it. */
