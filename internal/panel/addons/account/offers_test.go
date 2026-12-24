@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -171,6 +172,18 @@ func TestNothingIsOfferedPastTheRules(t *testing.T) {
 	if got := w.offers(buyer, 0, model.KindTrial); len(got) != 0 {
 		t.Errorf("a client is offered the trial: %+v", got)
 	}
+	// An account the admin tests it with takes it again, and hears of it without asking.
+	hasTrial := func() bool {
+		return slices.ContainsFunc(w.offers(buyer, 0), func(o account.Offer) bool { return o.Kind == model.KindTrial })
+	}
+	if hasTrial() {
+		t.Error("a client is offered the trial among the tariffs")
+	}
+	w.configure(func(c *billing.Config) { c.TrialTestTGIDs = []int64{buyer} })
+	if !hasTrial() {
+		t.Error("a test account is not offered the trial")
+	}
+	w.configure(func(c *billing.Config) { c.TrialTestTGIDs = nil })
 	if _, err := w.st.Q.ArchiveTariff(w.ctx, w.other.ID); err != nil {
 		t.Fatal(err)
 	}

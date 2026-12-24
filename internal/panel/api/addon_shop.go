@@ -25,7 +25,7 @@ type addonOffersInput struct {
 	AddonHintLang
 	Account string `path:"account" doc:"Ручка аккаунта acc_… этой установки"`
 	User    int64  `query:"user" minimum:"1" doc:"Только офферы этой подписки аккаунта"`
-	Kind    string `query:"kind" enum:"package,device,trial,free" doc:"Что ещё можно купить или взять; без него — продление и новые подписки"`
+	Kind    string `query:"kind" enum:"package,device,trial,free" doc:"Что ещё можно купить или взять; без него — продление и новые подписки, а тестовому аккаунту админа и пробный период"`
 }
 
 type addonOffersOutput struct {

@@ -28,7 +28,7 @@ func (b *Bot) Home(ctx context.Context, t *Turn) (Screen, error) {
 		return b.welcomeScreen(ctx, t), nil
 	}
 	// An account the admin tests the trial with takes it again beside the subscriptions it has.
-	rows := append(t.menuRows(), b.trialRow(ctx, t)...)
+	rows := append(t.menuRows(), t.trialRow(t.trialAgain())...)
 	// The free plan comes back to the menu once the account's free subscription has ended.
 	if b.offered(ctx, t, offerFree) != nil {
 		rows = append(rows, t.freeRow())
@@ -112,6 +112,16 @@ func (t *Turn) supportURL() string {
 		return ""
 	}
 	return *t.Service.SupportURL
+}
+
+// trialAgain is the trial among the account's offers, where the panel puts that of a test account alone;
+// nil: there is none.
+func (t *Turn) trialAgain() *api.Offer {
+	i := slices.IndexFunc(t.Account.Offers, func(o api.Offer) bool { return o.Kind == offerTrial })
+	if i < 0 {
+		return nil
+	}
+	return &t.Account.Offers[i]
 }
 
 // CanBuyNew: a new subscription is sold, and the account has room for it.
