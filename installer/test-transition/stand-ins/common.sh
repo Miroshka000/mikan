@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # After test-lib/fakes.sh's own beginning of every stand-in: what a scenario may do to any command.
 #
 #   fail-on      patterns of grep, one on a line: a command that has one ends with an error

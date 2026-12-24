@@ -113,8 +113,8 @@ old_server() {
   echo "$(reference "$OLD") $OLD $old_schema" >"$tmp/releases"
   printf '{\n  "MIKAN_IMAGE": "%s",\n  "MIKAN_VERSION": "%s",\n  "PANEL_PORT": "21355"\n}\n' "$(reference "$OLD")" "$OLD" >/opt/mikan/config.json
   printf 'services:\n  node:\n  panel:\n  postgres:\n' >/opt/mikan/compose.yaml
-  echo 'postgresql://mikan:livepassword@localhost/mikan?host=/run/postgresql' >/opt/mikan/secrets/database_url
-  echo livepassword >/opt/mikan/secrets/postgres_password
+  printf 'postgresql://mikan:livepassword@localhost/mikan?host=/run/postgresql' >/opt/mikan/secrets/database_url
+  printf livepassword >/opt/mikan/secrets/postgres_password
   chmod 600 /opt/mikan/config.json /opt/mikan/secrets/*
   printf 'schema %s\nlive users, payment77\n' "$old_schema" >"$tmp/docker/database"
   for service in node panel postgres; do echo running >"$tmp/docker/services/$service"; done
