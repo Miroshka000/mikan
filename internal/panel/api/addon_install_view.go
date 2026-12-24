@@ -18,18 +18,20 @@ type AddonInstallBrief struct {
 	Ref         string     `json:"ref" doc:"Издатель и имя: <ns>/<имя>"`
 	Name        AddonWords `json:"name" doc:"Название из манифеста, слова автора; пусто — эта версия панели манифест уже не принимает"`
 	Version     string     `json:"version" doc:"Версия, которая работает или ставится"`
+	Protocol    int        `json:"protocol" enum:"1,2,3" doc:"1 и 2 — аддон прежнего протокола: он не работает, его можно только удалить или поставить поверх версию v3"`
 	Tier        string     `json:"tier" enum:"official,verified,community,local"`
 	SourceKind  string     `json:"source_kind" enum:"catalog,registry,source,local" doc:"Откуда установка: каталог mikan, реестр сообщества, источник админа или свой аддон"`
 	Source      string     `json:"source,omitempty" doc:"Название источника, который добавил админ"`
 	PublisherFP string     `json:"publisher_fp,omitempty" doc:"Отпечаток ключа издателя; нет — свой аддон без подписи"`
 
 	State       string            `json:"state" enum:"pending_consent,installing,running,degraded,suspended,stopped,crashloop,revoked,outdated" doc:"degraded — работает с ошибками, почему — в degraded"`
-	StateReason string            `json:"state_reason,omitempty" doc:"Почему установка не работает. suspended: admin, emergency_stop, dev_mode; revoked: revoked, key_revoked; stopped: admin или причина сервера"`
-	Degraded    []string          `json:"degraded" enum:"session_stale,lane_silent,migrate_failed,reported,check_failed,restarts,out_of_memory,not_isolated" doc:"session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны"`
+	StateReason string            `json:"state_reason,omitempty" doc:"Почему установка не работает. suspended: admin, emergency_stop, dev_mode; revoked: revoked, key_revoked; stopped: admin, protocol_removed (аддон v1 или v2) или причина сервера"`
+	Degraded    []string          `json:"degraded" enum:"session_stale,lane_silent,migrate_failed,reported,check_failed,restarts,out_of_memory,not_isolated,adoption_failed" doc:"session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны. adoption_failed — аддон v1 или v2 не перешёл на v3, почему — в move_failure"`
 	Danger      string            `json:"danger,omitempty" enum:"low,sens,crit" doc:"Уровень всех прав вместе. crit и тогда, когда панель не может его узнать (refused)"`
 	Holder      bool              `json:"holder" doc:"Аддон — держатель бота: пока он не работает, бот молчит"`
 	Payment     bool              `json:"payment" doc:"Аддон принимает оплату: пока он не работает, его способ оплаты недоступен"`
 	Update      *AddonUpdateBrief `json:"update,omitempty" doc:"Одобренное обновление, которое сервер ещё не запустил"`
+	MoveFailure *AddonMoveFailure `json:"move_failure,omitempty" doc:"Почему аддон v1 или v2 не перешёл на v3. Данные целы, панель пробует снова сама"`
 	UpdatedAt   time.Time         `json:"updated_at"`
 }
 
@@ -51,6 +53,7 @@ type AddonInstallView struct {
 	Diff        *AddonGrantDiff   `json:"diff,omitempty" doc:"Чем права обновления отличаются от нынешних"`
 	Health      *AddonHealthView  `json:"health,omitempty" doc:"Нет — аддон ещё не прошёл рукопожатие"`
 	Outcome     *AddonOutcomeView `json:"outcome,omitempty" doc:"Чем кончился последний запуск, о котором панель просила сервер"`
+	KeptBytes   *int64            `json:"kept_bytes,omitempty" doc:"Сколько байт хранит аддон v1 или v2; у аддонов v3 нет"`
 }
 
 // AddonGrantView is a slot of the grant of an installation.
@@ -153,7 +156,7 @@ type AddonGrantChange struct {
 // addonBrief is an installation of the list, with what terms, those of the grant in force, tell.
 func addonBrief(card v3store.InstallCard, terms *v3auth.GrantTerms, health inbox.Health) AddonInstallBrief {
 	inst := card.Install
-	b := AddonInstallBrief{IID: inst.IID, Ref: inst.Ref, Version: inst.Version, Tier: string(inst.Tier), SourceKind: string(inst.SourceKind),
+	b := AddonInstallBrief{IID: inst.IID, Ref: inst.Ref, Version: inst.Version, Protocol: 3, Tier: string(inst.Tier), SourceKind: string(inst.SourceKind),
 		Source: card.Source, PublisherFP: card.PublisherFP, State: string(health.Shown(inst.State)), StateReason: inst.StateReason,
 		Degraded: make([]string, 0, len(health.Degraded)), UpdatedAt: card.UpdatedAt.UTC()}
 	for _, reason := range health.Degraded {

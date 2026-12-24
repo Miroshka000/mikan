@@ -49,8 +49,12 @@ func (s standing) incomplete() bool {
 
 // open: there is something to do, for which it takes a plan.
 func (s standing) open() bool {
-	return s.incomplete() || len(s.failed()) > 0 ||
-		slices.ContainsFunc(slices.Collect(maps.Values(s.runs)), func(r runStanding) bool { return !r.finished })
+	return s.incomplete() || len(s.failed()) > 0 || s.unfinished()
+}
+
+// unfinished: a run has something left to do besides what failed.
+func (s standing) unfinished() bool {
+	return slices.ContainsFunc(slices.Collect(maps.Values(s.runs)), func(r runStanding) bool { return !r.finished })
 }
 
 // failed are the codes of the addons that did not go over, by iid.
