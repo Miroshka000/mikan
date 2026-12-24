@@ -8,7 +8,7 @@ addon:
   iid: telegram                # прежний id: данные и буфер апдейтов остаются (§16.6)
   tier: official
   major: 3                     # версии 3.x; бот 0.5.1.0 остаётся только в замороженном index.json
-  image: ghcr.io/getmikan/telegram
+  image: ghcr.io/getmikan/tool-telegram
   build: "из SHA коммита mikan со своей версией 3.x, а не клоном тега"
   points: [bot.holder]
 
@@ -85,7 +85,7 @@ auto_install:
     - "у панели нет держателя бота"
     - "админ не удалял официальный бот (AutoBotKey не false)"
     - "в каталоге v3 есть версия 3.x, цепочка подписей «корень → свежесть → документ → манифест» сходится"
-  official_install: "официальной считается только установка из каталога (source пустой) с образом ghcr.io/getmikan/telegram@… (§16.5, шаг 2); своя установка с тем же id официальной не считается"
+  official_install: "официальной считается только установка из каталога (source пустой) с образом ghcr.io/getmikan/tool-telegram@… (§16.5, шаг 2); своя установка с тем же id официальной не считается"
   grant: "права манифеста ∩ потолок; лишнее не выдаётся"
   audit: true
   retry_after: 1h              # неудачная установка ждёт час до новой попытки (app/botaddon.go:31-32)
