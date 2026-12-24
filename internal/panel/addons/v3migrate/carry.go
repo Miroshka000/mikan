@@ -28,8 +28,9 @@ type Carried struct {
 	// Granted are the permissions of the new grant in the order of the manifest, each with its selector
 	// and its numbers.
 	Granted []spec.Permission
-	// Missing are the scopes the addon does not work without that are not given just as it asks: with
-	// any of them the installation waits for the admin (pending_consent).
+	// Missing are the scopes the addon does not work without that are not given just as it asks, and what
+	// else it asks that nobody approved: with any of them the installation waits for the admin
+	// (pending_consent).
 	Missing []string
 	// Withheld is all the manifest asks beyond the grant.
 	Withheld []spec.DiffEntry
@@ -72,6 +73,14 @@ func ceiled(asked []Need, ceiling []spec.Permission, tier spec.Tier) Carried {
 		}
 	}
 	return out
+}
+
+// besides is what g, which a manifest asks, has besides its permissions and the contributions of points: a
+// host, a page, a secret. No right of v2 stands for any of it.
+func besides(g spec.Grant, points []string, tier spec.Tier) []spec.DiffEntry {
+	most := spec.Grant{Permissions: g.Permissions, ContactsWindowDays: g.ContactsWindowDays, Runtime: g.Runtime, PublisherFP: g.PublisherFP, Contributes: points}
+	d := spec.Diff(g, most, tier)
+	return slices.Concat(d.Removed, d.Narrowed)
 }
 
 // beyond is what the permissions have that the granted do not, each once: the whole of a scope that is

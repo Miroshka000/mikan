@@ -15,7 +15,7 @@ const officialBotPath = "internal/panel/addons/spec/zz_official.go"
 
 func init() { register(target{name: "official bot", render: renderOfficialBot}) }
 
-// renderOfficialBot writes the ceiling of official/telegram.yaml as permissions of a grant.
+// renderOfficialBot writes the ceiling of official/telegram.yaml as permissions of a grant, and the points beside it.
 func renderOfficialBot(c *addonspec.Contract) (map[string][]byte, error) {
 	if len(c.Telegram.Ceiling) == 0 {
 		return nil, errors.New("official/telegram.yaml: the ceiling is empty")
@@ -30,7 +30,9 @@ func renderOfficialBot(c *addonspec.Contract) (map[string][]byte, error) {
 			return nil, fmt.Errorf("official/telegram.yaml: ceiling: %s: %w", e.Scope, err)
 		}
 	}
-	w.b.WriteString("}\n")
+	w.b.WriteString("}\n\n")
+	writeComment(&w.b, "// ", "OfficialBotPoints are the contributions it has without his consent, the points of official/telegram.yaml.")
+	fmt.Fprintf(&w.b, "var OfficialBotPoints = %s\n", panelStrings(c.Telegram.Addon.Points))
 	src, err := format.Source(w.b.Bytes())
 	if err != nil {
 		return nil, fmt.Errorf("format %s: %w", officialBotPath, err)

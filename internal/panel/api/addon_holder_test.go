@@ -360,6 +360,30 @@ func TestOfficialBotReturns(t *testing.T) {
 	}
 }
 
+// The official bot the admin removed is not the panel's to bring back, though he had stopped it first and it held
+// the bot no more: in thirty days, once nothing is left of it, the panel would install it anew.
+func TestRemovedOfficialBotStaysRemoved(t *testing.T) {
+	for name, stopped := range map[string]bool{"while it holds the bot": false, "stopped before": true} {
+		t.Run(name, func(t *testing.T) {
+			w := newMarketWorld(t)
+			w.shelf.put(shelfCatalog, asks(v3trusttest.Catalog(w.now()), bot, asksHolder, asksBot("bot:notices")))
+			w.approveChoices(bot, "3.0.2", `{}`)
+			w.runs("telegram", "current", 1)
+			w.wantHolder("installed", "telegram")
+			if stopped {
+				expect(t, "the stop", w.admin(http.MethodPost, addonInstallsPath+"/telegram/stop", ""), http.StatusOK, "")
+			}
+			if auto, err := holder.Auto(t.Context(), w.st.Q); err != nil || !auto {
+				t.Fatalf("before the removal the panel brings it back: %t, %v", auto, err)
+			}
+			expect(t, "the removal", w.admin(http.MethodPost, addonInstallsPath+"/telegram/remove", ""), http.StatusOK, "")
+			if auto, err := holder.Auto(t.Context(), w.st.Q); err != nil || auto {
+				t.Errorf("after the removal the panel brings it back: %t, %v", auto, err)
+			}
+		})
+	}
+}
+
 // A holder the admin stopped has the bot again by its next start, and by no approval before it, when nobody
 // else took it.
 func TestStoppedHolderStartsWithTheBot(t *testing.T) {
