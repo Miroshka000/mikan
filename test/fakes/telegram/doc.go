@@ -15,7 +15,11 @@
 //   - only the bot's own messages are edited, the same content is "not modified", and nothing
 //     older than 48 hours is deleted;
 //   - a chat that blocked the bot answers 403, one that became a supergroup says where it is
-//     now, and Refuse makes any method answer as the test wants, a 429 with its pause included.
+//     now, and Refuse makes any method answer as the test wants, a 429 with its pause included;
+//   - the bot asks who is in a channel only as its admin, and in no chat it is not in;
+//   - Config.Limited holds it to Telegram's limits on messages.
+//
+// Outside a test it is the program test/fakes/cmd/telegram, and its image.
 //
 // What it does not do: it takes no parse mode but HTML, puts no entities on bare links, and
 // writes to any private chat, one that never wrote to the bot included. A method it does not
