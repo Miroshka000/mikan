@@ -43,8 +43,8 @@ var (
 	addonUserWriteFields  = []string{"name", "tags", "folder_id"}
 	addonUserCreateFields = []string{"name", "tariff_id", "folder_id", "tags", "count", "name_pattern", "start"}
 	addonInboundFields    = []string{"port", "enabled", "server_name"}
-	addonTemplateFields   = []string{"name", "name_pattern", "tariff_id", "traffic_limit", "device_limit", "ip_limit", "speed_limit", "term_days", "starts_on_connect",
-		"folder_id", "group_id", "tags"}
+	addonTemplateFields   = []string{"name", "name_pattern", "tariff_id", "traffic_limit", "device_limit", "device_mode", "ip_limit", "speed_limit", "reset_strategy", "term_days",
+		"starts_on_connect", "folder_id", "group_id", "tags"}
 )
 
 // addonGranted: the installation's grant holds the scope.
