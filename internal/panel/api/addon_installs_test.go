@@ -343,7 +343,8 @@ func TestMaskLeavesInstallsWhole(t *testing.T) {
 }
 
 // What makes an installation degraded is told by inbox's codes: huma reads them from the tag, which
-// takes no constant, and the admin has words for those of the tag.
+// takes no constant, and the admin has words for those of the tag. The last is no word of inbox's: an addon
+// that did not go over to v3 is no installation yet.
 func TestDegradedReasonsAreToldToTheAdmin(t *testing.T) {
 	file, err := parser.ParseFile(token.NewFileSet(), "../addons/inbox/health.go", nil, 0)
 	if err != nil {
@@ -363,7 +364,7 @@ func TestDegradedReasonsAreToldToTheAdmin(t *testing.T) {
 		return true
 	})
 	told, _ := reflect.TypeFor[AddonInstallBrief]().FieldByName("Degraded")
-	if len(codes) == 0 || !slices.Equal(strings.Split(told.Tag.Get("enum"), ","), codes) {
-		t.Errorf("degraded is %s, inbox has %v", told.Tag.Get("enum"), codes)
+	if len(codes) == 0 || !slices.Equal(strings.Split(told.Tag.Get("enum"), ","), append(codes, degradedAdoption)) {
+		t.Errorf("degraded is %s, inbox has %v and the move %s", told.Tag.Get("enum"), codes, degradedAdoption)
 	}
 }

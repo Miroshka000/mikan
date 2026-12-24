@@ -224,8 +224,9 @@ func TestTwoHoldersApprovedAtOnce(t *testing.T) {
 	}
 	orders := []v3install.Order{w.order(notes, notesNew, together), w.order(tools, "0.2.0", together)}
 	errs := make([]error, len(orders))
+	installer := w.installer() // one for both, as the panel has it
 	for i, o := range orders {
-		done.Go(func() { _, errs[i] = w.installer().Install(context.Background(), o) })
+		done.Go(func() { _, errs[i] = installer.Install(context.Background(), o) })
 	}
 	done.Wait()
 	refused := errs[0]
