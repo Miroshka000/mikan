@@ -62,8 +62,8 @@ github.com/fxamacker/cbor/v2 v2.10.0 h1:HVF3T5vYwLqO81ebPirWEPNv2SMrUMD3HLnKgEr6
 github.com/fxamacker/cbor/v2 v2.10.0/go.mod h1:uSwlToFuT9BZAKRxxVm3qQC8DR4tlWl7D6pf20iRYH4=
 github.com/gaukas/godicttls v0.0.4 h1:NlRaXb3J6hAnTmWdsEKb9bcSBD6BvcIjdGdeb0zfXbk=
 github.com/gaukas/godicttls v0.0.4/go.mod h1:l6EenT4TLWgTdwslVb4sEMOCf7Bv0JAK67deKr9/NCI=
-github.com/getmikan/Citrus v1.19.33-0.20261223005031-2eff4c464857 h1:PwiC9g1KsJRCVx2s+PvT2cQmVsQ0Ho4YOv3/gHlahto=
-github.com/getmikan/Citrus v1.19.33-0.20261223005031-2eff4c464857/go.mod h1:cuFO9BN8MqOTkwuWCYA2oCzHyg3jBhdFUjEMdNUyjzM=
+github.com/getmikan/Citrus v1.19.33-0.20261223141910-95981355f027 h1:YnsmVta5MAzogQj2dt/ej1ZZc8DEG0wOnrgdkhTTeXM=
+github.com/getmikan/Citrus v1.19.33-0.20261223141910-95981355f027/go.mod h1:cuFO9BN8MqOTkwuWCYA2oCzHyg3jBhdFUjEMdNUyjzM=
 github.com/getmikan/http v0.1.8-citrus.2 h1:eBNDiHT/4KQMIhEZ+T81w4MrMo00gwMPm7jaY8GJYuc=
 github.com/getmikan/http v0.1.8-citrus.2/go.mod h1:Nxx0zZAo2AhRfanyL+fmmK6ACMtVsfpwIl1aFAik2Eg=
 github.com/getmikan/restls-client-go v0.1.10-0.20261020200739-f74a25fc969b h1:0uDJqnccF70Sbuykm/I1FYUwO3vaDt6LBil4bHnzyOw=
