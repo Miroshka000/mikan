@@ -103,8 +103,11 @@ for k in $PUBKEYS; do
   keys=$((keys + 1))
   printf '%s\n' '-----BEGIN PUBLIC KEY-----' "$k" '-----END PUBLIC KEY-----' >"$tmp/key-$keys.pem"
 done
-# signed FILE SIG: whether SIG is a release key's signature over FILE's exact bytes.
+# signed FILE SIG: whether SIG is a release key's signature over FILE's exact bytes, and FILE is
+# an object of JSON. The key signs other texts too (the addon contract), each after a line that
+# says what it is: one of those is neither an index nor a manifest, whatever stands further down.
 signed() {
+  [ "$(tr -d ' \t\r\n' <"$1" | head -c 1)" = '{' ] || return 1
   tr -d ' \n\r' <"$2" | base64 -d >"$tmp/check.bin" 2>/dev/null || return 1
   [ "$(wc -c <"$tmp/check.bin" | tr -d ' ')" = 64 ] || return 1
   for key in "$tmp"/key-*.pem; do
@@ -209,11 +212,16 @@ entry=$(tr -d '\n ' <"$tmp/manifest.json" | sed -n "s/.*\"$arch\":{\([^}]*\)}.*/
 url=$(printf '%s' "$entry" | sed -n 's/.*"url":"\([^"]*\)".*/\1/p')
 want=$(printf '%s' "$entry" | sed -n 's/.*"sha256":"\([0-9a-f]\{64\}\)".*/\1/p')
 [ -n "$url" ] && [ -n "$want" ] || fail "the release has no installer for $arch"
-# The binary comes from the release the manifest is of, not from whatever "latest" is now.
-case "$url" in
-  "https://github.com/$REPO/releases/download/v"*"/mikan-$arch") ;;
-  *) fail "the manifest names an installer at an address outside this project's releases: $url" ;;
+# The binary comes from the release the manifest is of, not from whatever "latest" is now. One
+# release: between the two ends of the address is a version, with no "/" and no ".." in it, which
+# curl would follow out of the project.
+of=${url#"https://github.com/$REPO/releases/download/v"}
+of=${of%"/mikan-$arch"}
+case "$of" in
+  "" | *[!A-Za-z0-9.-]* | *..*) fail "the manifest names an installer at an address outside this project's releases: $url" ;;
 esac
+[ "$url" = "https://github.com/$REPO/releases/download/v$of/mikan-$arch" ] ||
+  fail "the manifest names an installer at an address outside this project's releases: $url"
 if [ -n "$pinned" ] && [ "$url" != "$BASE/mikan-$arch" ]; then
   fail "the manifest names an installer from another release"
 fi

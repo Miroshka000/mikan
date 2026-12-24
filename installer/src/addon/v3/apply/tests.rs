@@ -6,7 +6,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::addon::PANEL_DIR;
+use crate::addon::archive::remember_loaded;
 use crate::addon::r#gen::{LocalBuild, Outcome, Status};
+use crate::addon::v3::compose;
 use crate::addon::v3::runner::stand::{Stand, stop};
 use crate::addon::v3::stops::{Marks, Request};
 use crate::testdir::file;
@@ -539,6 +541,22 @@ fn a_local_image_runs_when_mikan_has_built_it() {
     stand.want(&[("crm", &with(&wanted, "rev", json!(2)))]);
     stand.applied();
     assert_eq!((stand.last("crm").state, stand.docker.calls().last().map(String::as_str)), (Outcome::Done, Some("up crm 2")));
+}
+
+// A server without its registry: the image came in an archive, and Docker knows it by its ID. What the
+// panel is told is the digest the admin approved.
+#[test]
+fn a_loaded_image_runs_by_its_id() {
+    let stand = Stand::new("loaded-image");
+    let (a, id) = (stand.wanted("a", 1), format!("sha256:{}", "c".repeat(64)));
+    stand.docker.load("a", &id);
+    remember_loaded(&stand.root, a["digest"].as_str().unwrap(), &id).unwrap();
+    stand.answers(&a);
+    stand.want(&[("crm", &a)]);
+    stand.applied();
+    assert_eq!((stand.is("crm"), stand.docker.calls()), ("running 1 a".into(), vec!["up crm 1".to_owned()]));
+    let compose: Value = serde_json::from_slice(&fs::read(stand.root.join(compose::FILE)).unwrap()).unwrap();
+    assert_eq!(compose["services"]["crm"]["image"], id.as_str());
 }
 
 // An update that is refused costs the build that runs nothing.
