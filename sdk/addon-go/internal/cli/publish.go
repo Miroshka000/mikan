@@ -41,18 +41,20 @@ func runPublish(ctx context.Context, a *App, args []string) error {
 	flags := a.newFlags("publish")
 	dir := flags.String("dir", ".", "the folder of the project")
 	sameImage := flags.Bool("same-image", false, "the version changes the manifest alone: it goes out with the image of the last release")
+	check := flags.Bool("check", false, "make nothing: tell whether the version has a release already, before pack gives its tag to another image")
 	if _, err := parse(flags, args); err != nil {
 		return err
+	}
+	if *check {
+		return checkVersion(ctx, a, *dir)
 	}
 	b, err := openPublication(a, *dir)
 	if err != nil {
 		return err
 	}
-	tag := "v" + b.p.manifest.Version
-	if taken, err := b.release(ctx, tag); err != nil {
+	tag := b.tag()
+	if err := b.checkFree(ctx); err != nil {
 		return err
-	} else if taken != nil {
-		return fmt.Errorf("the version %s has a release already: a version is published once, so give the change a new one", b.p.manifest.Version)
 	}
 	if err := b.checkTag(ctx, tag); err != nil {
 		return err
@@ -82,6 +84,37 @@ func runPublish(ctx context.Context, a *App, args []string) error {
 	}
 	b.say("%s %s is published as %s.", b.p.manifest.Ref, b.p.manifest.Version, tag)
 	b.addTopic(ctx)
+	return nil
+}
+
+// checkVersion is publish --check: the project need not be packed or signed yet.
+func checkVersion(ctx context.Context, a *App, dir string) error {
+	p, err := openProject(dir)
+	if err != nil {
+		return err
+	}
+	b := &publication{App: a, p: p}
+	if p.manifest.Source != nil {
+		b.repo = p.manifest.Source.Repo
+	}
+	if err := b.checkFree(ctx); err != nil {
+		return err
+	}
+	a.say("%s has no release yet.", p.manifest.Version)
+	return nil
+}
+
+func (b *publication) tag() string { return "v" + b.p.manifest.Version }
+
+// checkFree refuses a version that is out already.
+func (b *publication) checkFree(ctx context.Context) error {
+	taken, err := b.release(ctx, b.tag())
+	if err != nil {
+		return err
+	}
+	if taken != nil {
+		return fmt.Errorf("the version %s has a release already: a version is published once, so give the change a new one", b.p.manifest.Version)
+	}
 	return nil
 }
 

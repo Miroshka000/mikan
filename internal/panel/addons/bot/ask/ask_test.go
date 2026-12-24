@@ -110,6 +110,14 @@ func TestPressesThatDoNotCount(t *testing.T) {
 			t.Fatalf("a press %s counted", name)
 		}
 	}
+	// Before the panel has noted the message of the question the chat alone tells whose answer it is.
+	noted := w.count(`SELECT message_id FROM addon_questions`)
+	w.exec(`UPDATE addon_questions SET message_id = 0`)
+	w.press(asker, elsewhere.MessageID, q.yes())
+	if w.ownerOf(phone) != owner.ID || w.count(`SELECT count(*) FROM addon_questions`) != 1 {
+		t.Fatal("a press from another chat counted while the message was not noted")
+	}
+	w.exec(`UPDATE addon_questions SET message_id = $1`, noted)
 	w.pass(time.Hour)
 	w.press(owner, q.ID, q.yes())
 	if got := w.becomes(owner, q.ID); got != bottext.Words("ru").TransferStale || w.ownerOf(phone) != owner.ID || w.told(phone, asker.ID) != "" {
