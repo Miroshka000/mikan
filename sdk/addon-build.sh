@@ -144,7 +144,7 @@ build_npm() {
       const { readFileSync, writeFileSync } = require("node:fs");
       const [version, stage] = process.argv.slice(1);
       const pkg = JSON.parse(readFileSync("package.json", "utf8"));
-      writeFileSync(`${stage}/package.json`, JSON.stringify({ ...pkg, version }, null, 2) + "\n");
+      writeFileSync(stage + "/package.json", JSON.stringify({ ...pkg, version }, null, 2) + "\n");
     ' "$1" "$stage"
     (cd "$stage" && npm pack --ignore-scripts --pack-destination "$out")
   done
