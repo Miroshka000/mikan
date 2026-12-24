@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -124,6 +125,8 @@ func (w *loadWorld) restarts() {
 // gauge stands between an addon and the panel and counts the answers it gets.
 type gauge struct {
 	url string
+	// late is how long the answers to the messages of the addon are on their way (time.Duration).
+	late atomic.Int64
 
 	mu       sync.Mutex
 	answered int
@@ -142,6 +145,9 @@ func newGauge(t *testing.T, panel string) *gauge {
 		Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(to) },
 		ModifyResponse: func(r *http.Response) error {
 			g.count(r.StatusCode, operationAt(r.Request.URL.Path))
+			if operationAt(r.Request.URL.Path) == "sendMessage" {
+				time.Sleep(time.Duration(g.late.Load()))
+			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {

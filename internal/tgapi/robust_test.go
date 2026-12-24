@@ -72,7 +72,7 @@ func TestOutboxQueueIsCheapToDrain(t *testing.T) {
 	if took := time.Since(start); took > 3*time.Second {
 		t.Fatalf("draining %d jobs took %s", jobs, took)
 	}
-	if o.pending(prioBulk) != 0 {
+	if o.BulkPending() != 0 {
 		t.Fatal("the lane is not empty")
 	}
 }

@@ -118,6 +118,28 @@ func TestBroadcastIsFedInBatches(t *testing.T) {
 	}
 }
 
+// The calls of an addon that writes to everybody stand in the lane of a broadcast too. However many of them
+// wait there, the broadcast goes on among them.
+func TestBroadcastGoesOnBesideAnAddons(t *testing.T) {
+	const addonCalls = 64 // the proxy of the Bot API lets as many wait
+	s, c := newSink(t)
+	lim := fast
+	lim.Workers, lim.Addon = 2, 1
+	o := tgapi.NewOutbox(c, lim, time.Now, nil, nil)
+	run(t, o)
+	over := make(chan struct{})
+	t.Cleanup(func() { close(over) })
+	for i := range int64(addonCalls) {
+		o.Do(i+1, "bulk", 1, func(context.Context, *tgapi.Client) error { <-over; return nil }, nil)
+	}
+	chats := make([]int64, 3*bulkBatch)
+	for i := range chats {
+		chats[i] = int64(1000 + i)
+	}
+	go New(Deps{}).feed(o, chats, func(chat int64) { o.Bulk(chat, say(chat, "x"), nil) })
+	s.wait(t, len(chats))
+}
+
 func TestBroadcastFeedStopsWithTheOutbox(t *testing.T) {
 	_, c := newSink(t)
 	o := tgapi.NewOutbox(c, fast, time.Now, nil, nil)

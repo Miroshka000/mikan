@@ -51,8 +51,12 @@ const (
 	// stopped had in hand.
 	comesAgain = time.Minute
 
-	// The memory the load may leave behind: what the fake Telegram keeps of each call, and the rest.
-	heldOfCall, heldAtAll = 12 << 10, 64 << 20
+	// The memory the load may leave behind: twice the 2.5 KiB the fake Telegram keeps of each call, so that
+	// as much lost of each message shows, and the rest.
+	heldOfCall, heldAtAll = 5 << 10, 16 << 20
+	// goroutinesMore may be there after the load, those of the connections that stay open: one lost for each
+	// message or notice is thousands.
+	goroutinesMore = 500
 	// connectionWithin is how long a statement may wait for a connection of the panel's on average.
 	connectionWithin = 50 * time.Millisecond
 )
@@ -448,9 +452,10 @@ func (w *loadWorld) unrefused(from int, addons map[string]*gauge) {
 
 // panelUses is what the process has taken: the memory, and how the statements waited for a connection.
 type panelUses struct {
-	heap   uint64
-	waits  int64
-	waited time.Duration
+	heap       uint64
+	goroutines int
+	waits      int64
+	waited     time.Duration
 }
 
 func (w *loadWorld) uses() panelUses {
@@ -458,7 +463,7 @@ func (w *loadWorld) uses() panelUses {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 	pool := w.st.DB.Stats()
-	return panelUses{heap: m.HeapAlloc, waits: pool.WaitCount, waited: pool.WaitDuration}
+	return panelUses{heap: m.HeapAlloc, goroutines: runtime.NumGoroutine(), waits: pool.WaitCount, waited: pool.WaitDuration}
 }
 
 // gaveBack: the memory of the load is free again but for what the fake keeps of its calls, and the panel had
@@ -467,9 +472,14 @@ func (w *loadWorld) gaveBack(before panelUses, calls int) {
 	w.t.Helper()
 	after := w.uses()
 	grown, waits, waited := int64(after.heap)-int64(before.heap), after.waits-before.waits, after.waited-before.waited
-	w.t.Logf("the heap has grown by %d KiB in %d calls of Telegram; %d waits for a connection took %v", grown>>10, calls, waits, waited.Round(time.Millisecond))
+	more := after.goroutines - before.goroutines
+	w.t.Logf("the heap has grown by %d KiB in %d calls of Telegram, and there are %d goroutines more; %d waits for a connection took %v",
+		grown>>10, calls, more, waits, waited.Round(time.Millisecond))
 	if grown > heldAtAll+int64(calls)*heldOfCall {
 		w.t.Errorf("%d MiB of memory are not given back", grown>>20)
+	}
+	if more > goroutinesMore {
+		w.t.Errorf("%d goroutines go on after the load", more)
 	}
 	if waits > 0 && waited/time.Duration(waits) > connectionWithin {
 		w.t.Errorf("%d statements waited %v for a connection", waits, waited)
@@ -501,9 +511,11 @@ func TestBotLoadWaitsOutAFlood(t *testing.T) {
 	}
 }
 
-// The bot is started anew in the middle of the reminders: they go on after its handshake, each told once.
+// The bot is started anew in the middle of the reminders: they go on after its handshake, each told once,
+// those too whose answer was still on its way when the bot was told to stop.
 func TestBotLoadOutlivesARestartOfTheBot(t *testing.T) {
 	w := newLoadWorld(t, 200)
+	w.toBot.late.Store(int64(200 * time.Millisecond)) // a few are on their way at any moment
 	from := w.tg.Count()
 	_, err := w.p.notices.Round(w.ctx)
 	w.must(err)

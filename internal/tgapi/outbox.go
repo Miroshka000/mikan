@@ -197,19 +197,20 @@ func (o *Outbox) Bulk(chat int64, do func(context.Context, *Client) error, done 
 	o.add(&job{chat: chat, prio: prioBulk, do: do, done: done})
 }
 
-// Pending is how many messages wait of a priority or below it (prioCount: all).
-func (o *Outbox) pending(p priority) int {
+// BulkPending is how many broadcast messages wait: a broadcast is fed in as they go. The calls of a bot
+// addon in the same lane are not counted, or one that writes to everybody would hold the broadcast up
+// for as long as it goes on.
+func (o *Outbox) BulkPending() int {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	n := 0
-	for i := p; i < prioCount; i++ {
-		n += o.queues[i].Len()
+	for e := o.queues[prioBulk].Front(); e != nil; e = e.Next() {
+		if !e.Value.(*job).addon {
+			n++
+		}
 	}
 	return n
 }
-
-// BulkPending is how many broadcast messages wait: a broadcast is fed in as they go.
-func (o *Outbox) BulkPending() int { return o.pending(prioBulk) }
 
 // Idle: nothing waits, and nothing is being sent.
 func (o *Outbox) Idle() bool {
