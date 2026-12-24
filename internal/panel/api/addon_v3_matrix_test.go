@@ -33,11 +33,16 @@ var matrixSelectors = []addonauth.Selector{addonauth.SelectorAll, addonauth.Sele
 const (
 	matrixTag     = "vip"
 	matrixMissing = 1 << 40 // the id of no object
+	matrixOther   = "inst2" // another installation of the same publisher
 )
 
 // matrixObjects are the ids of one resource the matrix calls an operation with: one every
-// selector reaches, one only all reaches, and one that does not exist.
-type matrixObjects struct{ in, out, missing any }
+// selector reaches, one the selector granted does not, and one that does not exist.
+type matrixObjects struct {
+	in, out, missing any
+	// but has every selector but sel reach out, and every one of another installation (allBut).
+	but func(sel addonauth.Selector)
+}
 
 // matrixOp is one operation of the matrix. objects makes its objects, anew for every selector when the
 // operation changes something; its body and the rest of its path are then those of
@@ -53,8 +58,9 @@ type matrixOp struct {
 	missing int
 }
 
-// matrixTables are the operations of the matrix by their area.
-var matrixTables = map[string][]matrixOp{"users": matrixUserOps, "nodes": matrixNodeOps, "catalog": matrixCatalogOps}
+// matrixTables are the operations of the matrix by their area, each table with a world of its own.
+var matrixTables = map[string][]matrixOp{"reads of users": matrixUserReads, "changes of users": matrixUserChanges, "gifts to users": matrixUserGifts,
+	"nodes": matrixNodeOps, "catalog": matrixCatalogOps}
 
 // matrixWorld is v3World with nodes behind it and the calls of testdata/action_calls.json, whose
 // fixtures are made over the same panel.
@@ -70,6 +76,8 @@ func newMatrixWorld(t *testing.T) *matrixWorld {
 	w.balance(true)
 	// Some of the scopes are closed to a community addon whatever its grant.
 	w.exec(`UPDATE addon_installs SET tier = 'verified' WHERE iid = $1`, v3IID)
+	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
+		SELECT $2, 'acme/inst2', publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, 1, 1 FROM addon_installs WHERE iid = $1`, v3IID, matrixOther)
 	return w
 }
 
@@ -98,6 +106,33 @@ func (w *matrixWorld) fixturesOf(t *testing.T, own map[string]any) *actionFixtur
 	return f
 }
 
+// allBut has every selector but sel reach the subscription user of account, and every selector of
+// another installation: what a grant of sel opens by mistake of the rest it opens here. made are
+// what is made of the subscription, by kind, which own reaches one by one.
+func (w *matrixWorld) allBut(sel addonauth.Selector, user, account int64, made map[string]int64) {
+	w.t.Helper()
+	const soon = 3600
+	kinds, ids := []string{v3auth.ResourceUser, v3auth.ResourceAccount}, []int64{user, account}
+	for kind, id := range made {
+		kinds, ids = append(kinds, kind), append(ids, id)
+	}
+	now := w.now().Unix()
+	w.exec(`DELETE FROM addon_object_access a USING unnest($1::TEXT[], $2::BIGINT[]) o(kind, id) WHERE a.kind = o.kind AND a.object_id = o.id::TEXT`, kinds, ids)
+	w.exec(`INSERT INTO addon_object_access (iid, kind, object_id, source) SELECT i.iid, o.kind, o.id::TEXT, 'own'
+		FROM addon_installs i, unnest($1::TEXT[], $2::BIGINT[]) o(kind, id) WHERE i.iid <> $3 OR $4::BOOLEAN`, kinds, ids, v3IID, sel != addonauth.SelectorOwn)
+	w.exec(`INSERT INTO addon_object_access (iid, kind, object_id, source, expires_at) SELECT i.iid, o.kind, o.id::TEXT, o.source, $5::BIGINT
+		FROM addon_installs i, (VALUES ($1, $2::BIGINT, 'interaction'), ($3, $4::BIGINT, 'slot')) o(kind, id, source) WHERE i.iid <> $6 OR $7::BOOLEAN`,
+		v3auth.ResourceAccount, account, v3auth.ResourceUser, user, now+soon, v3IID, sel != addonauth.SelectorSubject)
+	w.exec(`DELETE FROM addon_contacts WHERE tg_id = $1`, account)
+	w.exec(`INSERT INTO addon_contacts (iid, tg_id, first_at, last_at) SELECT iid, $1::BIGINT, $2::BIGINT, $2::BIGINT
+		FROM addon_installs WHERE iid <> $3 OR $4::BOOLEAN`, account, now, v3IID, sel != addonauth.SelectorContacts)
+	tags := `["` + matrixTag + `"]`
+	if sel == addonauth.SelectorSegment {
+		tags = "[]"
+	}
+	w.exec(`UPDATE users SET tags = $2 WHERE id = $1`, user, tags)
+}
+
 // wholePanel puts behind the API of w the nodes and what answers of a subscription.
 func wholePanel(w *v3World, d *Deps) {
 	withAnsweringNodes(w.t, d)
@@ -109,19 +144,22 @@ func wholePanel(w *v3World, d *Deps) {
 
 // The matrix «operation × selector × object» of §16.12 on the real API and database: an object
 // answers when the one selector granted reaches it and the scope allows that selector for the
-// operation; any other is 404 object_denied before the handler runs, the same for one out of reach as
-// for one that does not exist. A selector the operation excludes answers 403 object_denied whatever
-// the object. A scope without selectors opens every object there is.
+// operation; any other is 404 object_denied before the handler runs, the same for one every other
+// selector reaches as for one that does not exist. A selector the operation excludes answers 403
+// object_denied whatever the object. A scope without selectors opens every object there is.
 func TestAddonV3ObjectMatrix(t *testing.T) {
 	excluded := map[string][]string{}
 	for _, op := range objectOps(t) {
 		excluded[op.Op] = op.ExcludedObjects
 	}
-	for _, area := range slices.Sorted(maps.Keys(matrixTables)) {
-		w := newMatrixWorld(t)
-		for _, m := range matrixTables[area] {
-			t.Run(m.op, func(t *testing.T) { w.holds(t, m, excluded[m.op]) })
-		}
+	for area, ops := range matrixTables {
+		t.Run(area, func(t *testing.T) {
+			t.Parallel()
+			w := newMatrixWorld(t)
+			for _, m := range ops {
+				t.Run(m.op, func(t *testing.T) { w.holds(t, m, excluded[m.op]) })
+			}
+		})
 	}
 }
 
@@ -187,11 +225,19 @@ func (w *matrixWorld) holds(t *testing.T, m matrixOp, excluded []string) {
 	if len(scope.Objects) == 0 {
 		selectors = []addonauth.Selector{""}
 	}
+	for _, sel := range scope.Objects {
+		if !slices.Contains(selectors, addonauth.Selector(sel)) {
+			t.Errorf("the matrix has no object %s reaches", sel)
+		}
+	}
 	var objects matrixObjects
 	refusal := "" // the one body of every 404 of the operation
 	for i, sel := range selectors {
 		if i == 0 || mark.Idempotency {
 			objects = m.objects(w)
+		}
+		if objects.but != nil {
+			objects.but(sel)
 		}
 		w.grant(matrixGrant(mark.Scope, sel), map[string]v3auth.Segment{mark.Scope: {Tags: []string{matrixTag}}})
 		closed := slices.Contains(excluded, string(sel))
@@ -287,8 +333,6 @@ func TestAddonEventOpensOneGrantAlone(t *testing.T) {
 	user, other := people.in.(int64), people.out.(int64)
 	w.exec(`DELETE FROM addon_object_access`)
 	w.exec(`DELETE FROM addon_contacts`)
-	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
-		SELECT 'inst2', 'acme/inst2', publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, 1, 1 FROM addon_installs WHERE iid = $1`, v3IID)
 	const byEvent, payments = "users:grant", "events.payments:read"
 	perms := map[string]v3store.StoredPermission{payments: {Objects: []addonauth.Selector{addonauth.SelectorAll}}}
 	for _, scope := range []string{byEvent, "users:read", "users:write", "users:moderate", "users:annotate", "traffic:read"} {
@@ -311,7 +355,7 @@ func TestAddonEventOpensOneGrantAlone(t *testing.T) {
 	waiting := w.count(`SELECT max(id) FROM addon_events`)
 	key := func(id any) string { return fmt.Sprintf("%s%v:0", v3auth.EventKeyPrefix, id) }
 	done, theirs, old, taken := key(given[0].ID), key(given[1].ID), key(given[2].ID), key(given[3].ID)
-	w.exec(`UPDATE addon_event_deliveries SET iid = 'inst2' WHERE event_id = $1::BIGINT`, string(given[1].ID))
+	w.exec(`UPDATE addon_event_deliveries SET iid = $2 WHERE event_id = $1::BIGINT`, string(given[1].ID), matrixOther)
 	w.exec(`UPDATE addon_events SET created_at = $2 WHERE id = $1::BIGINT`, string(given[2].ID), w.now().Add(-events.Retention).Unix())
 	extend := func(id int64, key string) addonAnswer {
 		return w.addon(http.MethodPost, userPath(id)+"/extend", `{"days": 1}`, idempotencyHeader, key)

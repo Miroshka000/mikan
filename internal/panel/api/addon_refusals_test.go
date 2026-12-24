@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
@@ -16,6 +17,7 @@ import (
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/secure"
 	"mikan/internal/panel/support"
 )
 
@@ -44,6 +46,7 @@ func at(path string, id any) string { return pathParam.ReplaceAllString(path, fm
 // What the contract gives to no addon is refused to an official one that holds every scope there is,
 // before its handler runs (§6.3).
 func TestNeverIsClosedToTheWidestGrant(t *testing.T) {
+	t.Parallel()
 	w := newV3World(t)
 	w.exec(`UPDATE addon_installs SET ref = 'getmikan/' || iid, tier = 'official', source_kind = 'catalog' WHERE iid = $1`, v3IID)
 	w.grant(widestGrant(spec.TierOfficial), nil)
@@ -68,6 +71,7 @@ func TestNeverIsClosedToTheWidestGrant(t *testing.T) {
 // Without the scope of an operation every other scope there is opens none of it, and the refusal names
 // the scope alone: it is the same for an object that exists and one that does not (§4.1, §4.7).
 func TestAddonWithoutTheScopeLearnsNothing(t *testing.T) {
+	t.Parallel()
 	w := newMatrixWorld(t)
 	w.exec(`UPDATE addon_installs SET ref = 'getmikan/' || iid, tier = 'official', source_kind = 'catalog' WHERE iid = $1`, v3IID)
 	objects := map[string]matrixObjects{}
@@ -111,6 +115,7 @@ func TestAddonWithoutTheScopeLearnsNothing(t *testing.T) {
 // What the admin does in his own session alone takes no API key, no token of an addon on either
 // listener, and no support operator past what his level is given in testdata/access_decisions.tsv.
 func TestSessionOnlyIsTheAdminsAlone(t *testing.T) {
+	t.Parallel()
 	w := newV3World(t)
 	w.giveOwnerCredentials()
 	ops := operationsOf(w.panel)
@@ -168,6 +173,41 @@ func isSessionOnly(op *huma.Operation) bool {
 	return !public && !mark.AddonOnly && code == "session_only"
 }
 
+// Every operation of an account takes a live interaction of this very installation with that very
+// account: with none, one another installation was given, one that is over or the handle of another
+// account it answers alike whatever the operation, before the handler. An operation that comes later
+// is among them by its mark.
+func TestEveryAccountOperationTakesItsInteraction(t *testing.T) {
+	t.Parallel()
+	w, _ := newShopWorld(t)
+	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
+		SELECT $2, 'acme/inst2', publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, 1, 1 FROM addon_installs WHERE iid = $1`, v3IID, matrixOther)
+	theirs, over := v3auth.InteractionPrefix+strings.Repeat("a", v3auth.TokenChars-1)+"A", v3auth.InteractionPrefix+strings.Repeat("b", v3auth.TokenChars-1)+"A"
+	w.exec(`INSERT INTO addon_interactions (hash, iid, account, tg_id, source, created_at, expires_at) VALUES ($1, $2, $3, $4, 'bot', 1, $5), ($6, $7, $3, $4, 'bot', 1, 2)`,
+		secure.SHA256Hex(theirs), matrixOther, shopAccount, shopTgID, w.now().Add(time.Hour).Unix(), secure.SHA256Hex(over), v3IID)
+	w.grant(widestGrant(spec.TierCommunity), nil)
+	ops, asked, before := operationsOf(w.panel), 0, w.handled.Load()
+	for _, id := range slices.Sorted(maps.Keys(ops)) {
+		mark := mustMark(t, id)
+		if !mark.Interaction {
+			continue
+		}
+		asked++
+		of := func(account, itx string) addonAnswer {
+			return w.addon(mark.Method, at(strings.Replace(mark.Path, "{"+accountParam+"}", account, 1), 1), "{}", v3auth.InteractionHeader, itx)
+		}
+		expect(t, id+" without an interaction", of(shopAccount, ""), http.StatusForbidden, "interaction_required")
+		expect(t, id+" with another installation's", of(shopAccount, theirs), http.StatusForbidden, "interaction_required")
+		expect(t, id+" with one that is over", of(shopAccount, over), http.StatusForbidden, "interaction_expired")
+		if strings.Contains(mark.Path, "{"+accountParam+"}") {
+			expect(t, id+" of another account", of("acc_AAAAAAAAAAAAAAAAAAAA", shopItx), http.StatusNotFound, "object_denied")
+		}
+	}
+	if ran := w.handled.Load() - before; ran != 0 || asked == 0 {
+		t.Errorf("%d operations of an account refused, %d handlers ran", asked, ran)
+	}
+}
+
 // matrixList is a list of the contract as the matrix reads it: in is what it shows of the objects every
 // selector reaches, all what it shows of every object.
 type matrixList struct {
@@ -177,11 +217,12 @@ type matrixList struct {
 }
 
 // Every list of the contract shows exactly what the same grant opens one by one (§4.7), under each
-// selector granted alone: its own objects, and none of the rest. A selector that opens single objects
+// selector granted alone: its own objects, and none of the rest, which every other selector reaches. A selector that opens single objects
 // only is refused the list. A list without a row here fails: nobody has said what it shows.
 func TestEveryListShowsWhatMatchOpens(t *testing.T) {
+	t.Parallel()
 	w := newMatrixWorld(t)
-	lists := matrixLists(w)
+	lists, but := matrixLists(w)
 	for id := range registeredOps(t) {
 		mark := mustMark(t, id)
 		if !listsObjects(mark.Lists) {
@@ -196,6 +237,7 @@ func TestEveryListShowsWhatMatchOpens(t *testing.T) {
 		for _, sel := range spec.Scopes[mark.Scope].Objects {
 			name, sel := id+"/"+string(sel), addonauth.Selector(sel)
 			w.grant(matrixGrant(mark.Scope, sel), map[string]v3auth.Segment{mark.Scope: {Tags: []string{matrixTag}}})
+			but(sel)
 			got := call(w.via(v3Peer, true), mark.Method, list.path, list.body, "Authorization", bearerAccess+w.token)
 			if sel == addonauth.SelectorSubject || sel == addonauth.SelectorEvent {
 				expect(t, name, got, http.StatusForbidden, "object_denied")
@@ -238,8 +280,8 @@ func (l matrixList) shown(t *testing.T, name string, got addonAnswer) []int64 {
 }
 
 // matrixLists makes one of everything the contract lists for each subscription of usersInReach, and says
-// what each list shows of it.
-func matrixLists(w *matrixWorld) map[string]matrixList {
+// what each list shows of it. but is matrixObjects.but of all that is out of reach.
+func matrixLists(w *matrixWorld) (lists map[string]matrixList, but func(sel addonauth.Selector)) {
 	users, accounts := peopleInReach(w)
 	in, out := users.in.(int64), users.out.(int64)
 	// of makes one row for the object in reach and one for the other.
@@ -263,6 +305,9 @@ func matrixLists(w *matrixWorld) map[string]matrixList {
 	w.own(v3auth.ResourcePayment, payments[0])
 	w.own(v3auth.ResourceTopup, topups[0])
 	people := []int64{in, out}
+	but = func(sel addonauth.Selector) {
+		w.allBut(sel, out, accounts.out.(int64), map[string]int64{v3auth.ResourcePayment: payments[1], v3auth.ResourceTopup: topups[1]})
+	}
 	return map[string]matrixList{
 		"list-users":                 {path: "/api/v1/users", id: "id", in: people[:1], all: people},
 		"batch-get-users":            {path: "/api/v1/users/batch-get", body: fmt.Sprintf(`{"ids": [%d, %d]}`, in, out), id: "id", in: people[:1], all: people},
@@ -276,5 +321,5 @@ func matrixLists(w *matrixWorld) map[string]matrixList {
 		"list-promocode-redemptions": {path: "/api/v1/promocodes/redemptions", id: "promo_id", in: promos[:1], all: promos},
 		"promocode-stats":            {path: "/api/v1/promocodes/stats", in: []int64{1}, all: []int64{2}},
 		"list-campaigns":             {path: "/api/v1/campaigns", id: "id", in: links[:1], all: links},
-	}
+	}, but
 }

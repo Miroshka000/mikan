@@ -50,6 +50,14 @@ const plantedMenu = 991
 var shownElsewhere = []string{"the bot's token", "the chat of the alerts", "the admin path", "the Discord webhook", "the key of a provider", "a key of the addon",
 	"a provider's payload", "a link to pay", "the state before a payment", "a screenshot", "a slot's uuid", outboundPassword}
 
+// atRest are the secrets the database has encrypted.
+var atRest = []string{"the key of a provider", "a key of the addon"}
+
+// untoldEvents are the types of events nothing in the test brings about: their data are numbers, codes and
+// names of the panel's own (events/types.go).
+var untoldEvents = []string{"account.linked", "node.down", "node.up", "payment.failed", "promo.redeemed", "traffic.100", "traffic.90", "trial.not_given",
+	"user.expired", "user.expiring", "user.removed", "user.started"}
+
 // addonBodies are the calls of testdata/action_calls.json with a field that is the admin's alone, as an
 // addon makes them; "" leaves the call out, for nothing else is in it.
 var addonBodies = map[string]string{
@@ -92,6 +100,8 @@ func (w *plantedWorld) plantSettings() {
 		"the chat of the alerts": fmt.Sprint(int64(plantedAdminChat)), "a note": plantedNote, "a contact": plantedContact, "a provider's payload": plantedPayload,
 		"a link to pay": plantedPayURL, "the state before a payment": plantedRevert, "a screenshot": plantedPhoto,
 		"the servers of a group": plantedClientHost, "a field for the admin alone": plantedField})
+	w.create("/api/v1/routing/outbounds", map[string]any{"name": "Proxy", "type": "socks5", "server": "proxy.example.com", "port": 1080,
+		"config": map[string]any{"username": "u"}, "secret": answersProxyPass, "enabled": true})
 	w.create("/api/v1/custom-fields", map[string]any{"key": "inner", "label": "Inner", "kind": "text", "scope": "user", "class": "admin"})
 	group := fmt.Sprintf(`{"name": "Planted", "appearance": {"addresses": [{"inbound_id": %d, "address": %q}]}}`, w.inbound, plantedClientHost)
 	expect(w.t, "the servers of the group", w.admin(http.MethodPatch, fmt.Sprintf("/api/v1/groups/%d", w.group), group), http.StatusOK, "")
@@ -125,6 +135,47 @@ func (w *plantedWorld) plant() {
 	w.exec(`UPDATE user_templates SET note = $1`, plantedNote)
 	// What the admin writes of a change of the balance is for the subscriber: the account's history has it.
 	w.exec(`UPDATE balance_ops SET note = 'a gift'`)
+}
+
+// planted fails for a secret that lies nowhere in the database: whatever the answers showed, none would
+// hold it.
+func (w *plantedWorld) planted() {
+	w.t.Helper()
+	var kept strings.Builder
+	for _, table := range w.column(`SELECT quote_ident(table_name) FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'`) {
+		for _, row := range w.column(`SELECT to_jsonb(r)::TEXT FROM ` + table + ` r`) {
+			kept.WriteString(row)
+		}
+	}
+	for name, value := range w.secrets {
+		if !slices.Contains(atRest, name) && !strings.Contains(kept.String(), value) {
+			w.t.Errorf("%s is planted nowhere", name)
+		}
+	}
+}
+
+// happens has the panel do what no call of an addon brings about, for its events: the admin decides on a
+// top-up, turns an inbound off and marks a payment refunded, one that was paid is applied and one nobody
+// paid runs out.
+func (w *plantedWorld) happens() {
+	w.t.Helper()
+	pay := func(status string, at int64) int64 {
+		return w.insertID(`INSERT INTO payments (provider, payload, tg_id, kind, user_id, tariff_id, tariff_name, amount, currency, status, created_at)
+			VALUES ('yookassa', $1, $2, 'renew', $3, $4, 'Month', 10000, 'RUB', $5, $6) RETURNING id`, fmt.Sprint(status, at), answersAccount, w.user, w.tariff, status, at)
+	}
+	refunded := pay(billing.PaymentPaid, w.now().Unix())
+	w.plant()
+	for path, body := range map[string]string{
+		fmt.Sprintf("/api/v1/topups/%d/decide", w.count(`SELECT max(id) FROM topups WHERE status = 'pending'`)): `{"approve": true}`,
+		fmt.Sprintf("/api/v1/payments/%d/refunded-by-hand", refunded):                                           "",
+	} {
+		expect(w.t, path, w.admin(http.MethodPost, path, body), http.StatusOK, "")
+	}
+	expect(w.t, "the inbound", w.admin(http.MethodPatch, fmt.Sprintf("/api/v1/inbounds/%d", w.inbound), `{"enabled": false}`), http.StatusOK, "")
+	pay(billing.PaymentPaid, w.now().Unix()+1)
+	pay(billing.PaymentPending, 1)
+	w.plant()
+	w.billing.Reconcile(w.t.Context())
 }
 
 // closed are the values no answer may hold now, by what each is: those planted, and every link, slot's
@@ -196,6 +247,7 @@ func (w *plantedWorld) interact(tgID int64) string {
 // it calls and whatever event it gets (§9.1, §15). It makes every call its grant opens: each change of
 // testdata/action_calls.json, and each read of an object of the world.
 func TestPlantedSecretsReachNoAddon(t *testing.T) {
+	t.Parallel()
 	w := newPlantedWorld(t)
 	run := map[string]bool{}
 	for _, c := range loadActionCalls(t) {
@@ -222,6 +274,8 @@ func TestPlantedSecretsReachNoAddon(t *testing.T) {
 			t.Errorf("the admin's answers to the same reads hold %s: %t, want %t", name, shown[name], !hidden)
 		}
 	}
+	w.planted()
+	w.happens()
 	w.events(t)
 }
 
@@ -327,9 +381,10 @@ func (w *plantedWorld) reads(t *testing.T, op *huma.Operation, shown map[string]
 	}
 }
 
-// events polls everything that has happened since: each event as the addon gets it.
+// events polls everything that has happened since: each event as the addon gets it. A type of the contract
+// that has not happened fails, for nothing is known of what it holds.
 func (w *plantedWorld) events(t *testing.T) {
-	seen := 0
+	seen := map[string]bool{}
 	for {
 		w.ready()
 		got, items := w.poll(pollEvents)
@@ -338,10 +393,18 @@ func (w *plantedWorld) events(t *testing.T) {
 			break
 		}
 		w.holdsNone(t, "the events", got.body)
-		seen += len(items)
+		for _, item := range items {
+			var event struct{ Type string }
+			if err := json.Unmarshal(item.Body, &event); err != nil {
+				t.Fatal(err)
+			}
+			seen[event.Type] = true
+		}
 		expect(t, "the ack", w.addon(http.MethodPost, addonInboxPath+"/ack", fmt.Sprintf(`{"lane": "events", "upto": %s}`, items[len(items)-1].ID)), http.StatusOK, "")
 	}
-	if seen == 0 {
-		t.Error("the changes made no event the addon got")
+	for _, typ := range slices.Sorted(maps.Keys(spec.EventTypes)) {
+		if untold := slices.Contains(untoldEvents, typ); seen[typ] == untold {
+			t.Errorf("the addon got %s: %t, want %t", typ, seen[typ], !untold)
+		}
 	}
 }

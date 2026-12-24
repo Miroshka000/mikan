@@ -14,8 +14,8 @@ import (
 // addonBoost is a boost an addon may give: one of no speed limit has no volume to spend a budget by.
 const addonBoost = `{"speed_mbps": 100, "volume_bytes": 1073741824}`
 
-// matrixUserOps are the operations on a subscription, its account and the report of its app.
-var matrixUserOps = []matrixOp{
+// matrixUserReads are what is read of a subscription, of its account and of the report of its app.
+var matrixUserReads = []matrixOp{
 	{op: "get-user", objects: usersInReach},
 	{op: "user-traffic", objects: usersInReach},
 	{op: "user-nodes", objects: usersInReach},
@@ -34,6 +34,13 @@ var matrixUserOps = []matrixOp{
 	{op: "get-user-unbind-state", objects: usersInReach},
 	{op: "get-user-reissue-state", objects: usersInReach},
 	{op: "get-user-annotations", objects: usersInReach},
+	{op: "get-app-report", objects: reportsInReach},
+	// An account the panel has not met has the balance of one that never topped it up.
+	{op: "get-balance", objects: accountsInReach, missing: http.StatusOK},
+}
+
+// matrixUserChanges are the changes of a subscription itself, of its devices and of its access.
+var matrixUserChanges = []matrixOp{
 	{op: "put-user-annotations", objects: usersInReach},
 	{op: "update-user", objects: usersInReach},
 	{op: "rename-device", objects: usersInReach},
@@ -45,6 +52,10 @@ var matrixUserOps = []matrixOp{
 	{op: "reissue-user", objects: usersInReach},
 	{op: "reset-user-connections", objects: usersInReach},
 	{op: "lift-torrent-ban", objects: usersInReach},
+}
+
+// matrixUserGifts are what an addon gives a subscription or its account.
+var matrixUserGifts = []matrixOp{
 	{op: "extend-user", objects: usersInReach},
 	{op: "grant-traffic", objects: usersInReach},
 	{op: "grant-user-boost", objects: usersInReach, body: addonBoost},
@@ -52,15 +63,12 @@ var matrixUserOps = []matrixOp{
 	{op: "set-next-tariff", objects: usersInReach},
 	{op: "set-user-pools", objects: usersInReach},
 	{op: "reset-user-traffic", objects: usersInReach},
-	{op: "get-app-report", objects: reportsInReach},
-	// An account the panel has not met has the balance of one that never topped it up.
-	{op: "get-balance", objects: accountsInReach, missing: http.StatusOK},
 	{op: "credit-account-balance", objects: handlesInReach},
 }
 
 // usersInReach makes the subscription every selector reaches: its own (own), its subscriber
 // a contact (contacts) with a live interaction (subject), tagged for the segment; and one
-// of another subscriber no selector but all reaches.
+// of another subscriber, out of reach until but.
 func usersInReach(w *matrixWorld) matrixObjects {
 	users, _ := peopleInReach(w)
 	return users
@@ -84,7 +92,8 @@ func peopleInReach(w *matrixWorld) (users, accounts matrixObjects) {
 	w.exec(`INSERT INTO addon_contacts (iid, tg_id, first_at, last_at) VALUES ($1, $2, $3, $3)`, v3IID, account, now)
 	w.exec(`INSERT INTO addon_object_access (iid, kind, object_id, source, expires_at) VALUES ($1, 'account', $2::BIGINT::TEXT, 'interaction', $3)`, v3IID, account, now+3600)
 	w.own(v3auth.ResourceAccount, account)
-	return matrixObjects{in: in, out: out, missing: int64(matrixMissing)}, matrixObjects{in: account, out: stranger, missing: int64(matrixMissing)}
+	but := func(sel addonauth.Selector) { w.allBut(sel, out, stranger, nil) }
+	return matrixObjects{in: in, out: out, missing: int64(matrixMissing), but: but}, matrixObjects{in: account, out: stranger, missing: int64(matrixMissing), but: but}
 }
 
 // handlesInReach are accountsInReach by the handles the installation was given, and one it was not.
@@ -95,7 +104,7 @@ func handlesInReach(w *matrixWorld) matrixObjects {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return matrixObjects{in: handles[in], out: handles[out], missing: "acc_AAAAAAAAAAAAAAAAAAAA"}
+	return matrixObjects{in: handles[in], out: handles[out], missing: "acc_AAAAAAAAAAAAAAAAAAAA", but: accounts.but}
 }
 
 // reportsInReach are a report of each subscription of usersInReach.
@@ -105,7 +114,7 @@ func reportsInReach(w *matrixWorld) matrixObjects {
 		return w.insertID(`INSERT INTO app_reports (user_id, at, app, agent, ip, os, os_version, model, text, logs)
 			VALUES ($1, 1, 'mikan/1.5.0', '', '198.51.100.7', '', '', '', '', '') RETURNING id`, user)
 	}
-	return matrixObjects{in: report(users.in), out: report(users.out), missing: int64(matrixMissing)}
+	return matrixObjects{in: report(users.in), out: report(users.out), missing: int64(matrixMissing), but: users.but}
 }
 
 // The path of a subscription in reach opens no device and no ban of another's: the object the grant is

@@ -318,13 +318,15 @@ func TestHolderHasOneWayOut(t *testing.T) {
 	site := here.internet + ":443"
 	reach := func(command ...string) report.Outcome {
 		var found report.Report
-		readJSON(t, []byte(run(t, command[0], append(command[1:], "tcp", "-timeout", "3s", site)...)), &found)
+		readJSON(t, []byte(run(t, command[0], append(command[1:], "-timeout", "3s", site)...)), &found)
 		return found.Reach[0].Outcome
 	}
-	if got := reach(probe); got != report.Passed {
+	if got := reach(probe, "tcp"); got != report.Passed {
 		t.Fatalf("the site is %s from the server: nothing would be known", got)
 	}
-	if got := reach("nsenter", "-t", pid, "-n", probe); !got.Blocked() && got != report.Unsent {
+	// The routes of the container lead to its bridge alone, and what never leaves it tells nothing of the
+	// firewall: out of its interface the attempt goes whatever they say.
+	if got := reach("nsenter", "-t", pid, "-n", probe, "tcp", "-device", "eth0"); !got.Blocked() {
 		t.Errorf("the site is %s from the container", got)
 	}
 }

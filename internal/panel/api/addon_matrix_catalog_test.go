@@ -24,11 +24,14 @@ func promocodesInReach(w *matrixWorld) matrixObjects {
 	return codes
 }
 
-// catalogInReach makes an object of kind the installation created and one it did not.
+// catalogInReach makes an object of kind the installation created and one another installation did,
+// whose number is that of an account the installation has.
 func catalogInReach(kind string) func(w *matrixWorld) matrixObjects {
 	return func(w *matrixWorld) matrixObjects {
 		in, out := w.made(kind), w.made(kind)
 		w.own(kind, in)
+		w.exec(`INSERT INTO addon_object_access (iid, kind, object_id, source) VALUES ($1, $2, $3::BIGINT::TEXT, 'own'), ($4, $5, $3::BIGINT::TEXT, 'own')
+			ON CONFLICT DO NOTHING`, matrixOther, kind, out, v3IID, v3auth.ResourceAccount)
 		return matrixObjects{in: in, out: out, missing: int64(matrixMissing)}
 	}
 }
