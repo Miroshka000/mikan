@@ -78,6 +78,9 @@ func (s *Service) undo(ctx context.Context, q *db.Queries, w written, by int64) 
 	case w.isNew():
 		action = "addon.install_undone"
 		err = dropNew(ctx, q, w)
+		if err == nil && w.unseed != nil {
+			err = w.unseed(ctx, q)
+		}
 	case w.slot == v3auth.SlotNext:
 		err = s.dropNext(ctx, q, w, *held)
 	default:

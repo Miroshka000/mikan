@@ -38,6 +38,8 @@ type written struct {
 	migration db.GetAddonMigrationRow
 	// bot is who the bot was taken from, nil for an approval that does not hold it.
 	bot *holder.Eviction
+	// unseed is of a new installation, nil when nothing seeds them.
+	unseed Unseed
 }
 
 // isNew: there was no installation before the approval.
@@ -77,6 +79,11 @@ func (s *Service) write(ctx context.Context, q *db.Queries, o Order, confirmed s
 		return err
 	}
 	w.rev, w.apply = approved.Rev, approved.Apply
+	if s.d.Seed != nil && w.isNew() {
+		if w.unseed, err = s.d.Seed(ctx, q, w.iid); err != nil {
+			return err
+		}
+	}
 	if w.bot != nil {
 		if _, err := s.d.Bot.Take(ctx, q, w.iid, o.By); err != nil {
 			return err

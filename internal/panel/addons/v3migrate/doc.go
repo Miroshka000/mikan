@@ -44,6 +44,16 @@
 // of the API waits there for the admin to revoke or keep it. Scanner.KeysByAddress adds the keys that were
 // used from the server itself: an addon may have kept its key where no search finds it.
 //
+// # The settings of the payment adapters
+//
+// The panel kept what the admin set for an adapter of v1 as one setting, addon.<id>, the provider's keys in
+// the open among it. AdapterSettings.Move takes it apart in the transaction that writes the installation:
+// the keys are sealed (v3secrets), the rest goes into the form, the method stays on or off, and the setting
+// is deleted last. Each value is held to the rules of the admin's own save, and one that breaks them is left
+// out with a Warning rather than hold the others up. A key is let through though it looks like a token of the
+// panel's: only one that is such a token stays behind, and is counted as above. An adapter that was removed
+// in v1 left its setting too: installed from the catalog again, it finds it (v3install.Deps.Seed).
+//
 // # What goes with the package
 //
 // It is all of one use and leaves in the first release no server from before v3 updates to
