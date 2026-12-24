@@ -240,13 +240,7 @@ func (b *Bot) welcome(ctx context.Context, cfg bottext.Config, w *bottext.WordTa
 	if notice != "" {
 		text = html.EscapeString(notice) + "\n\n" + text
 	}
-	var rows [][]tgapi.Button
-	shop := b.d.Backend.Shop()
-	if o, _, ok := shop.TrialOffer(ctx, chat); ok {
-		rows = append(rows, []tgapi.Button{{Text: fmt.Sprintf(w.TrialPaid, cheapest(w, model.Offer{Stars: o.Stars, Rub: o.Rub})), CallbackData: "tr"}})
-	} else if shop.TrialOpen(ctx, chat) {
-		rows = append(rows, []tgapi.Button{{Text: w.Trial, CallbackData: "tr"}})
-	}
+	rows := b.trialRow(ctx, w, chat)
 	if btn, ok := b.freeButton(ctx, cfg, chat); ok {
 		rows = append(rows, []tgapi.Button{btn})
 	}
@@ -263,6 +257,18 @@ func (b *Bot) welcome(ctx context.Context, cfg bottext.Config, w *bottext.WordTa
 		return text, nil
 	}
 	return text, &tgapi.Keyboard{InlineKeyboard: rows}
+}
+
+// trialRow is the button of the trial, nothing when the account may not have it.
+func (b *Bot) trialRow(ctx context.Context, w *bottext.WordTable, chat int64) [][]tgapi.Button {
+	shop := b.d.Backend.Shop()
+	if o, _, ok := shop.TrialOffer(ctx, chat); ok {
+		return [][]tgapi.Button{{{Text: fmt.Sprintf(w.TrialPaid, cheapest(w, model.Offer{Stars: o.Stars, Rub: o.Rub})), CallbackData: "tr"}}}
+	}
+	if shop.TrialOpen(ctx, chat) {
+		return [][]tgapi.Button{{{Text: w.Trial, CallbackData: "tr"}}}
+	}
+	return nil
 }
 
 // menu is the admin's main menu as buttons.
@@ -283,6 +289,8 @@ func (b *Bot) menu(ctx context.Context, cfg bottext.Config, w *bottext.WordTable
 			rows = append(rows, []tgapi.Button{btn})
 		}
 	}
+	// An account the admin tests the trial with takes it again beside the subscriptions it has.
+	rows = append(rows, b.trialRow(ctx, w, chat)...)
 	// The free plan comes back to the menu once the account's free subscription has ended.
 	if btn, ok := b.freeButton(ctx, cfg, chat); ok {
 		rows = append(rows, []tgapi.Button{btn})

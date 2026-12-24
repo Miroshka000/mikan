@@ -1538,6 +1538,10 @@ type ListUsersQuery struct {
 	Source string
 	// Known values: hide, show, only.
 	Hidden string
+	// Known values: created, traffic, expiry, name.
+	Sort string
+	// Known values: asc, desc.
+	Order  string
 	Limit  *int64
 	Offset *int64
 	Cursor string
@@ -1562,6 +1566,12 @@ func (q ListUsersQuery) values() url.Values {
 	}
 	if q.Hidden != "" {
 		v.Set("hidden", q.Hidden)
+	}
+	if q.Sort != "" {
+		v.Set("sort", q.Sort)
+	}
+	if q.Order != "" {
+		v.Set("order", q.Order)
 	}
 	if q.Limit != nil {
 		v.Set("limit", strconv.FormatInt(*q.Limit, 10))

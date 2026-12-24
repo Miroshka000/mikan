@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -18,10 +19,11 @@ import (
 // The count's maximum is domain.MaxBatch.
 type createUsersBatchInput struct {
 	Body struct {
-		Count       int    `json:"count" minimum:"1" maximum:"500" doc:"Сколько клиентов создать"`
-		NamePattern string `json:"name_pattern" minLength:"1" maxLength:"100" doc:"Имена клиентов: {n} — номер клиента, {nnn} — номер не короче трёх цифр (007)"`
-		Start       int64  `json:"start,omitempty" minimum:"0" maximum:"999999999" default:"1" doc:"Номер первого клиента"`
-		TemplateID  int64  `json:"template_id,omitempty" minimum:"1" doc:"Шаблон клиентов, из которого взяты значения: только для журнала"`
+		Count       int        `json:"count" minimum:"1" maximum:"500" doc:"Сколько клиентов создать"`
+		NamePattern string     `json:"name_pattern" minLength:"1" maxLength:"100" doc:"Имена клиентов: {n} — номер клиента, {nnn} — номер не короче трёх цифр (007)"`
+		Start       int64      `json:"start,omitempty" minimum:"0" maximum:"999999999" default:"1" doc:"Номер первого клиента"`
+		TemplateID  int64      `json:"template_id,omitempty" minimum:"1" doc:"Шаблон клиентов, из которого взяты значения: только для журнала"`
+		ExpiresAt   *time.Time `json:"expires_at,omitempty" doc:"Точная дата и время окончания срока; нельзя одновременно с term_days"`
 		ClientSpecBody
 	}
 }
@@ -60,6 +62,9 @@ func (h *handlers) createUsersBatch(ctx context.Context, in *createUsersBatchInp
 		return nil, err
 	}
 	b := in.Body
+	if err := validateClientExpiry(b.TermDays, b.ExpiresAt); err != nil {
+		return nil, err
+	}
 	names, err := domain.BatchNames(b.NamePattern, b.Start, b.Count)
 	if err != nil {
 		return nil, mapDomainErr(err)
@@ -69,7 +74,9 @@ func (h *handlers) createUsersBatch(ctx context.Context, in *createUsersBatchInp
 			return nil, err
 		}
 	}
-	us, err := h.d.Users.CreateMany(ctx, names, b.spec())
+	spec := b.spec()
+	spec.ExpiresAt = b.ExpiresAt
+	us, err := h.d.Users.CreateMany(ctx, names, spec)
 	var taken *domain.NamesTakenError
 	switch {
 	case errors.As(err, &taken):

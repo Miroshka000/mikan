@@ -52,7 +52,7 @@ type sale struct {
 }
 
 // Offers are what the account tgID may buy or take now, of kinds (billing.Kind*); without any the
-// renewals and the new subscriptions. With userID they are the offers for that subscription alone,
+// renewals and the new subscriptions, and the trial for an account the admin tests it with. With userID they are the offers for that subscription alone,
 // ErrNotFound when it is not the account's. The number of queries goes by the subscriptions, of which
 // an account has up to model.MaxLinks, and never by the tariffs.
 func (s *Service) Offers(ctx context.Context, tgID, userID int64, kinds []string) ([]Offer, error) {
@@ -73,14 +73,19 @@ func (s *Service) Offers(ctx context.Context, tgID, userID int64, kinds []string
 	return c.offers(ctx, kinds)
 }
 
-// offers are the offers of kinds, the renewals and the new subscriptions without any.
+// offers are the offers of kinds, those Offers names without any. An account that tests the trial takes
+// it beside the subscriptions it has, and a menu must not ask for the trial of every subscriber apart.
 func (c sale) offers(ctx context.Context, kinds []string) ([]Offer, error) {
+	cfg := c.s.d.Billing.Config(ctx)
 	if len(kinds) == 0 {
 		kinds = []string{billing.KindRenew, billing.KindNew}
+		if cfg.IsTrialTester(c.tgID) {
+			kinds = append(kinds, model.KindTrial)
+		}
 	}
 	out := []Offer{}
 	if renew, fresh := slices.Contains(kinds, billing.KindRenew), slices.Contains(kinds, billing.KindNew); renew || fresh {
-		tariffs, err := c.tariffs(ctx, renew, fresh)
+		tariffs, err := c.tariffs(ctx, cfg.Model(), renew, fresh)
 		if err != nil {
 			return nil, err
 		}
@@ -104,12 +109,11 @@ func (c sale) offers(ctx context.Context, kinds []string) ([]Offer, error) {
 
 // tariffs are the tariffs on sale for each of the subscriptions (renew) and for a new one (fresh),
 // which is sold while the admin lets new buyers in and the account has room for it.
-func (c sale) tariffs(ctx context.Context, renew, fresh bool) ([]Offer, error) {
+func (c sale) tariffs(ctx context.Context, cfg model.Config, renew, fresh bool) ([]Offer, error) {
 	onSale, av, err := c.s.d.Billing.Offers(ctx)
 	if err != nil {
 		return nil, err
 	}
-	cfg := c.s.d.Billing.Config(ctx).Model()
 	tills := c.s.tills(ctx, av, c.lang)
 	var out []Offer
 	if renew {

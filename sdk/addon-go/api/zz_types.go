@@ -636,36 +636,46 @@ type CreateSubTemplateInputBody struct {
 }
 
 type CreateUserInputBody struct {
-	Contact         *string           `json:"contact,omitzero"`
-	CustomFields    map[string]string `json:"custom_fields,omitzero"`
-	DeviceLimit     *int64            `json:"device_limit,omitzero"`
-	FolderID        *int64            `json:"folder_id,omitzero"`
-	GroupID         *int64            `json:"group_id,omitzero"`
-	IPLimit         *int64            `json:"ip_limit,omitzero"`
-	Name            string            `json:"name"`
-	Note            *string           `json:"note,omitzero"`
-	SpeedLimit      *int64            `json:"speed_limit,omitzero"`
-	StartsOnConnect *bool             `json:"starts_on_connect,omitzero"`
-	Tags            []string          `json:"tags,omitzero"`
-	TariffID        int64             `json:"tariff_id"`
-	TemplateID      *int64            `json:"template_id,omitzero"`
-	TermDays        *int64            `json:"term_days,omitzero"`
-	TrafficLimit    *int64            `json:"traffic_limit,omitzero"`
+	Contact      *string           `json:"contact,omitzero"`
+	CustomFields map[string]string `json:"custom_fields,omitzero"`
+	DeviceLimit  *int64            `json:"device_limit,omitzero"`
+	// Known values: bound, online.
+	DeviceMode *string    `json:"device_mode,omitzero"`
+	ExpiresAt  *time.Time `json:"expires_at,omitzero"`
+	FolderID   *int64     `json:"folder_id,omitzero"`
+	GroupID    *int64     `json:"group_id,omitzero"`
+	IPLimit    *int64     `json:"ip_limit,omitzero"`
+	Name       string     `json:"name"`
+	Note       *string    `json:"note,omitzero"`
+	// Known values: none, month_start, period.
+	ResetStrategy   *string  `json:"reset_strategy,omitzero"`
+	SpeedLimit      *int64   `json:"speed_limit,omitzero"`
+	StartsOnConnect *bool    `json:"starts_on_connect,omitzero"`
+	Tags            []string `json:"tags,omitzero"`
+	TariffID        *int64   `json:"tariff_id,omitzero"`
+	TemplateID      *int64   `json:"template_id,omitzero"`
+	TermDays        *int64   `json:"term_days,omitzero"`
+	TrafficLimit    *int64   `json:"traffic_limit,omitzero"`
 }
 
 type CreateUsersBatchInputBody struct {
-	Count           int64    `json:"count"`
-	DeviceLimit     *int64   `json:"device_limit,omitzero"`
-	FolderID        *int64   `json:"folder_id,omitzero"`
-	GroupID         *int64   `json:"group_id,omitzero"`
-	IPLimit         *int64   `json:"ip_limit,omitzero"`
-	NamePattern     string   `json:"name_pattern"`
-	Note            *string  `json:"note,omitzero"`
+	Count       int64  `json:"count"`
+	DeviceLimit *int64 `json:"device_limit,omitzero"`
+	// Known values: bound, online.
+	DeviceMode  *string    `json:"device_mode,omitzero"`
+	ExpiresAt   *time.Time `json:"expires_at,omitzero"`
+	FolderID    *int64     `json:"folder_id,omitzero"`
+	GroupID     *int64     `json:"group_id,omitzero"`
+	IPLimit     *int64     `json:"ip_limit,omitzero"`
+	NamePattern string     `json:"name_pattern"`
+	Note        *string    `json:"note,omitzero"`
+	// Known values: none, month_start, period.
+	ResetStrategy   *string  `json:"reset_strategy,omitzero"`
 	SpeedLimit      *int64   `json:"speed_limit,omitzero"`
 	Start           *int64   `json:"start,omitzero"`
 	StartsOnConnect *bool    `json:"starts_on_connect,omitzero"`
 	Tags            []string `json:"tags,omitzero"`
-	TariffID        int64    `json:"tariff_id"`
+	TariffID        *int64   `json:"tariff_id,omitzero"`
 	TemplateID      *int64   `json:"template_id,omitzero"`
 	TermDays        *int64   `json:"term_days,omitzero"`
 	TrafficLimit    *int64   `json:"traffic_limit,omitzero"`
@@ -1735,6 +1745,7 @@ type PatchTorrentInputBody struct {
 type PatchUserInputBody struct {
 	BillingDay   *int64            `json:"billing_day,omitzero"`
 	Boost        *UserBoostConfig  `json:"boost,omitzero"`
+	ClearTariff  *bool             `json:"clear_tariff,omitzero"`
 	Contact      *string           `json:"contact,omitzero"`
 	CustomFields map[string]string `json:"custom_fields,omitzero"`
 	DeviceLimit  *int64            `json:"device_limit,omitzero"`
@@ -3024,33 +3035,39 @@ type UserSubLogOutputBody struct {
 }
 
 type UserTemplateBody struct {
-	DeviceLimit     *int64   `json:"device_limit,omitzero"`
-	FolderID        *int64   `json:"folder_id,omitzero"`
-	GroupID         *int64   `json:"group_id,omitzero"`
-	IPLimit         *int64   `json:"ip_limit,omitzero"`
-	Name            string   `json:"name"`
-	NamePattern     *string  `json:"name_pattern,omitzero"`
-	Note            *string  `json:"note,omitzero"`
+	DeviceLimit *int64 `json:"device_limit,omitzero"`
+	// Known values: bound, online.
+	DeviceMode  *string `json:"device_mode,omitzero"`
+	FolderID    *int64  `json:"folder_id,omitzero"`
+	GroupID     *int64  `json:"group_id,omitzero"`
+	IPLimit     *int64  `json:"ip_limit,omitzero"`
+	Name        string  `json:"name"`
+	NamePattern *string `json:"name_pattern,omitzero"`
+	Note        *string `json:"note,omitzero"`
+	// Known values: none, month_start, period.
+	ResetStrategy   *string  `json:"reset_strategy,omitzero"`
 	SpeedLimit      *int64   `json:"speed_limit,omitzero"`
 	StartsOnConnect *bool    `json:"starts_on_connect,omitzero"`
 	Tags            []string `json:"tags,omitzero"`
-	TariffID        int64    `json:"tariff_id"`
+	TariffID        *int64   `json:"tariff_id,omitzero"`
 	TermDays        *int64   `json:"term_days,omitzero"`
 	TrafficLimit    *int64   `json:"traffic_limit,omitzero"`
 }
 
 type UserTemplateView struct {
 	DeviceLimit     *int64    `json:"device_limit"`
+	DeviceMode      *string   `json:"device_mode"`
 	FolderID        *int64    `json:"folder_id"`
 	GroupID         *int64    `json:"group_id"`
 	ID              int64     `json:"id"`
 	IPLimit         *int64    `json:"ip_limit"`
 	Name            string    `json:"name"`
 	NamePattern     string    `json:"name_pattern"`
+	ResetStrategy   *string   `json:"reset_strategy"`
 	SpeedLimit      *int64    `json:"speed_limit"`
 	StartsOnConnect *bool     `json:"starts_on_connect"`
 	Tags            []string  `json:"tags"`
-	TariffID        int64     `json:"tariff_id"`
+	TariffID        *int64    `json:"tariff_id"`
 	TermDays        *int64    `json:"term_days"`
 	TrafficLimit    *int64    `json:"traffic_limit"`
 	UpdatedAt       time.Time `json:"updated_at"`

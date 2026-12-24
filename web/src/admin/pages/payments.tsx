@@ -22,6 +22,7 @@ import { PromoSection } from "./promocodes";
 import { CampaignsSection } from "./campaigns";
 import { TopupsSection } from "./topups";
 import { Select } from "../../components/select";
+import { formatTrialTestIDs, parseTrialTestIDs } from "./trial-testers";
 
 type Settings = Schemas["PaymentSettingsView"];
 type Payment = Schemas["PaymentView"];
@@ -395,6 +396,7 @@ const rulesForm = (s: Settings) => ({
   trial: s.trial_tariff_id ?? 0,
   trialStars: s.trial_stars ? String(s.trial_stars) : "",
   trialRub: s.trial_rub ? String(s.trial_rub / 100) : "",
+  trialTestIDs: formatTrialTestIDs(s.trial_test_tg_ids),
   free: s.free_tariff_id ?? 0,
   freeCondition: s.free_condition,
 });
@@ -413,8 +415,10 @@ function RulesCard({ s }: { s: Settings }) {
     const errs: Record<string, string> = {};
     const starsN = Number(form.trialStars);
     const rubN = parseHundredths(form.trialRub);
+    const testIDs = parseTrialTestIDs(form.trialTestIDs);
     if (form.trialStars.trim() && !isStars(starsN)) errs.trial_stars = t("tariffs.errStars");
     if (form.trialRub.trim() && !isKopecks(rubN)) errs.trial_rub = t("tariffs.errRub");
+    if (testIDs === null) errs.trial_test_tg_ids = t("payments.trialTestErr");
     setErrors(errs);
     if (Object.keys(errs).length) return;
     save.mutate(
@@ -427,6 +431,7 @@ function RulesCard({ s }: { s: Settings }) {
         // No trial, no price: a price left in the hidden fields does not come back later.
         trial_stars: form.trial && form.trialStars.trim() ? starsN : 0,
         trial_rub: form.trial ? (rubN ?? 0) : 0,
+        trial_test_tg_ids: testIDs ?? [],
         free_tariff_id: form.free,
         // Sent only when changed: a channel removed from the bot since does not block saving the rest.
         ...(form.freeCondition !== s.free_condition ? { free_condition: form.freeCondition } : {}),
@@ -479,6 +484,16 @@ function RulesCard({ s }: { s: Settings }) {
                 <p className="text-xs text-[var(--ink-500)] sm:col-span-2">{t("payments.trialPriceSub")}</p>
               </div>
             ) : null}
+            <Field label={t("payments.trialTestIDs")} htmlFor="pay-trial-test-ids" hint={t("payments.trialTestIDsSub")} error={errors.trial_test_tg_ids}>
+              <input
+                id="pay-trial-test-ids"
+                className="input"
+                value={form.trialTestIDs}
+                placeholder="123456789, 987654321"
+                onChange={(e) => setForm((f) => ({ ...f, trialTestIDs: e.target.value }))}
+                aria-invalid={!!errors.trial_test_tg_ids}
+              />
+            </Field>
           </div>
           <div className="pt-4">
             <Field label={t("payments.free")} htmlFor="pay-free" hint={`${t("payments.freeSub")}${s.free_plans ? ` ${t("payments.freeGiven", { n: s.free_plans })}` : ""}`}>

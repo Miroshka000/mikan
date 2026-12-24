@@ -17,9 +17,9 @@ import { UserDrawer } from "./user-drawer";
 import { FoldersDrawer, type Folder } from "./user-folders";
 import { GroupsDrawer } from "./groups/drawer";
 import { BulkBar } from "./users/bulk";
-import { ActiveFilters, FiltersMenu, StateChips } from "./users/filters";
+import { ActiveFilters, FiltersMenu, SortMenu, StateChips } from "./users/filters";
 import { EmptyList, ListFooter, MatchingNote } from "./users/list";
-import { usersSubtitle } from "./users/model";
+import { currentSort, nextSortPatch, usersSubtitle } from "./users/model";
 import { bulkFilter, filterKeyOf, useUsersSelection } from "./users/selection";
 import { TableSkeleton, UserCards, UsersTable } from "./users/table";
 import type { Group } from "./groups/model";
@@ -64,7 +64,7 @@ function useUsersPage() {
   // replaces it.
   const { text: q, setText: setQ, clear: clearQ } = useUrlSearchText(search.q, (next) => void navigate({ search: (s) => ({ ...s, q: next }), replace: true }));
   // The list hides the hidden unless asked: the API's own default shows everyone.
-  const users = useUsersPages({ state: search.state, q: search.q, folder: search.folder, group: search.group, source: search.source, hidden: search.hidden ?? "hide" });
+  const users = useUsersPages({ state: search.state, q: search.q, folder: search.folder, group: search.group, source: search.source, hidden: search.hidden ?? "hide", sort: search.sort, order: search.order });
   // The counts of the whole filter come with the first page.
   const first = users.head.data;
   const tariffs = useTariffs();
@@ -132,6 +132,7 @@ function UsersFilterBar({ page }: { page: UsersPageState }) {
             <Search size={16} aria-hidden />
             <input type="search" placeholder={t("users.searchPlaceholder")} value={page.q} onChange={(e) => page.typeQ(e.target.value)} aria-label={t("users.searchLabel")} />
           </label>
+          <SortMenu search={search} setFilter={setFilter} />
           <FiltersMenu search={search} first={first} folders={page.folderList} groups={page.groupList} setFilter={setFilter} />
         </div>
       </div>
@@ -156,7 +157,15 @@ function UsersList({ page }: { page: UsersPageState }) {
               ) : (
                 <>
                   <MatchingNote selection={selection} shown={items.length} total={data.total} />
-                  <UsersTable rows={items} lookups={lookups} choice={selection} binding={page.binding} onOpen={openUser} />
+                  <UsersTable
+                    rows={items}
+                    lookups={lookups}
+                    choice={selection}
+                    binding={page.binding}
+                    {...currentSort(page.search)}
+                    onSort={(col) => page.setFilter(nextSortPatch(page.search, col))}
+                    onOpen={openUser}
+                  />
                 </>
               )}
               <ListFooter users={users} shown={items.length} total={data.total} />

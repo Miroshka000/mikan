@@ -75,7 +75,7 @@ function CreateUserForm({ f }: { f: CreateUser }) {
           <TariffChoice tariffs={tariffs} draft={form} setDraft={setDraft} error={errors.tariff_id} />
         </div>
         <div>
-          <OverTariff draft={form} setDraft={setDraft} tariff={tariff} />
+          <OverTariff draft={form} setDraft={setDraft} tariff={tariff} error={errors.expires_at} />
           <Placement draft={form} setDraft={setDraft} errors={errors} />
         </div>
       </form>
@@ -131,6 +131,16 @@ function TariffChoice({ tariffs, draft, setDraft, error }: { tariffs: UseQueryRe
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label={t("userCreate.tariff")}>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={draft.tariffId === null}
+            className="opt"
+            onClick={() => setDraft((d) => ({ ...d, tariffId: null, wait: undefined }))}
+          >
+            <span className="font-semibold">{t("userCreate.noTariff")}</span>
+            <span className="text-xs text-[var(--ink-500)]">{t("userCreate.noTariffSub")}</span>
+          </button>
           {(tariffs.data ?? []).map((tr) => (
             <button
               key={tr.id}
@@ -138,8 +148,8 @@ function TariffChoice({ tariffs, draft, setDraft, error }: { tariffs: UseQueryRe
               role="radio"
               aria-checked={draft.tariffId === tr.id}
               className="opt"
-              // Another tariff has a word of its own on the wait.
-              onClick={() => setDraft((d) => ({ ...d, tariffId: tr.id, wait: undefined }))}
+              // Another tariff has a word of its own on the wait and reset strategy.
+              onClick={() => setDraft((d) => ({ ...d, tariffId: tr.id, wait: undefined, resetStrategy: undefined }))}
             >
               <span className="font-semibold">{tr.name}</span>
               <span className="text-xs text-[var(--ink-500)]">{tariffSummary(tr)}</span>

@@ -18,14 +18,7 @@ const (
 
 // welcomeScreen is what an account without a subscription sees: what it may take and buy.
 func (b *Bot) welcomeScreen(ctx context.Context, t *Turn) Screen {
-	var rows [][]tgapi.Button
-	if trial := b.offered(ctx, t, offerTrial); trial != nil {
-		label := t.W.Trial
-		if price := cheapest(t.W, []api.Offer{*trial}); price != "" {
-			label = fmt.Sprintf(t.W.TrialPaid, price)
-		}
-		rows = append(rows, []tgapi.Button{{Text: label, CallbackData: "tr"}})
-	}
+	rows := t.trialRow(b.offered(ctx, t, offerTrial))
 	if b.offered(ctx, t, offerFree) != nil {
 		rows = append(rows, t.freeRow())
 	}
@@ -41,6 +34,18 @@ func (b *Bot) welcomeScreen(ctx context.Context, t *Turn) Screen {
 		s.Keyboard = &tgapi.Keyboard{InlineKeyboard: rows}
 	}
 	return s
+}
+
+// trialRow is the button of the trial, nothing without one.
+func (t *Turn) trialRow(trial *api.Offer) [][]tgapi.Button {
+	if trial == nil {
+		return nil
+	}
+	label := t.W.Trial
+	if price := cheapest(t.W, []api.Offer{*trial}); price != "" {
+		label = fmt.Sprintf(t.W.TrialPaid, price)
+	}
+	return [][]tgapi.Button{{{Text: label, CallbackData: cmdTrial}}}
 }
 
 // offered is the offer of kind, the trial or the free plan, nil when the account may not have it.

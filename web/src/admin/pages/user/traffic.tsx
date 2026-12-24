@@ -8,7 +8,7 @@ import { Select } from "../../../components/select";
 import { useToast } from "../../../components/toast";
 import { Bar, Button, Field, Ring } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { bytes, dateShort, days, months, termMonths } from "../../../lib/format";
+import { bytes, dateShort, days, GiB, months, termMonths } from "../../../lib/format";
 import { draftOf, GroupModesField, modeShort, settingsOf, type GroupDraft } from "../pools";
 import { ResetPicker } from "../reset-picker";
 import { renewsTraffic, resetToSend, startReset, type Reset } from "../reset-rules";
@@ -22,6 +22,7 @@ export function TariffSection({ u }: { u: User }) {
   const toast = useToast();
   const update = useUserMutation(userActions.update);
   const [pick, setPick] = useState<number | null>(null);
+  const [detaching, setDetaching] = useState(false);
   const current = tariffs.data?.find((x) => x.id === u.tariff_id);
   const next = tariffs.data?.find((x) => x.id === pick);
   return (
@@ -44,6 +45,14 @@ export function TariffSection({ u }: { u: User }) {
           </Menu.Trigger>
           <Menu.Portal>
             <Menu.Content className="menu glass-strong" align="end" sideOffset={6}>
+              {u.tariff_id != null ? (
+                <>
+                  <Menu.Item className="menu-item" onSelect={() => setDetaching(true)}>
+                    <span className="flex-1">{t("userDrawer.detachTariff")}</span>
+                  </Menu.Item>
+                  <Menu.Separator className="menu-sep" />
+                </>
+              ) : null}
               {(tariffs.data ?? []).map((x) => (
                 <Menu.Item key={x.id} className="menu-item" onSelect={() => setPick(x.id)}>
                   <span className="flex-1">{x.name}</span>
@@ -56,6 +65,26 @@ export function TariffSection({ u }: { u: User }) {
       </div>
       <NextTariffRow u={u} />
       <SpeedRow u={u} />
+      <Confirm
+        open={detaching}
+        onOpenChange={setDetaching}
+        title={t("userDrawer.detachTitle", { name: current?.name ?? "" })}
+        text={t("userDrawer.detachText")}
+        confirm={t("userDrawer.detachConfirm")}
+        loading={update.isPending}
+        onConfirm={() =>
+          update.mutate(
+            { id: u.id, body: { clear_tariff: true } },
+            {
+              onSuccess: () => {
+                setDetaching(false);
+                toast.ok(t("userDrawer.tariffDetached"));
+              },
+              onError: (e) => toast.error(errorText(e)),
+            },
+          )
+        }
+      />
       <Confirm
         open={pick !== null}
         onOpenChange={(v) => !v && setPick(null)}
@@ -269,7 +298,57 @@ export function TrafficSection({ u }: { u: User }) {
         </div>
       </div>
       <div className="mt-3 text-xs text-[var(--ink-500)]">{t("userDrawer.allTime", { bytes: bytes(u.total_up + u.total_down) })}</div>
+      <TrafficLimitControl u={u} />
     </Section>
+  );
+}
+
+/** Main traffic limit and reset schedule editor inside the user card. */
+function TrafficLimitControl({ u }: { u: User }) {
+  const toast = useToast();
+  const update = useUserMutation(userActions.update);
+  const valueGiB = u.traffic_limit == null ? null : u.traffic_limit / GiB;
+  const formatLimit = (n: number) => (Number.isInteger(n) ? t("userCreate.gb", { n }) : bytes(n * GiB));
+  return (
+    <div className="mt-4 flex flex-col gap-3 border-t border-[var(--hairline)] pt-4">
+      <LimitPicker
+        label={t("userDrawer.trafficLimit")}
+        value={valueGiB}
+        presets={[10, 50, 100, 500]}
+        min={1}
+        max={100_000}
+        format={formatLimit}
+        fieldUnit={t("userCreate.gbUnit")}
+        busy={update.isPending}
+        onChange={(n, done) =>
+          update.mutate(
+            { id: u.id, body: n === null ? { traffic_unlimited: true } : { traffic_limit: n * GiB } },
+            {
+              onSuccess: () => {
+                done();
+                toast.ok(t("userDrawer.trafficLimitSaved"));
+              },
+              onError: (e) => toast.error(errorText(e)),
+            },
+          )
+        }
+      />
+      {u.traffic_limit != null ? (
+        <Field label={t("tariffs.whenReset")}>
+          <ResetPicker
+            value={u.reset_strategy}
+            billingDay={u.billing_day ?? null}
+            disabled={update.isPending}
+            onChange={(reset_strategy) =>
+              update.mutate(
+                { id: u.id, body: { reset_strategy } },
+                { onSuccess: () => toast.ok(t("userDrawer.trafficLimitSaved")), onError: (e) => toast.error(errorText(e)) },
+              )
+            }
+          />
+        </Field>
+      ) : null}
+    </div>
   );
 }
 

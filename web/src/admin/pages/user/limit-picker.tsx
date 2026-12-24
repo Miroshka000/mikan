@@ -9,13 +9,14 @@ import { typedLimit } from "./limit-picker-model";
  * the presets shows on the "Other" button itself. format names a value in words ("a week");
  * fieldUnit is what the typed number counts, when the buttons say it in words. inherit, when
  * given, is a first choice that leaves the limit to something else (a template's "as in the
- * tariff"): it stands for value undefined, and ∞ for null alone.
+ * tariff"): it stands for value undefined, and ∞ for null alone. idle, when something else sets the
+ * limit (an exact end in place of a term), leaves every choice unpressed.
  */
-export function LimitPicker({ label, value, presets, min, max, unit, fieldUnit, format = String, unlimited = true, inherit, busy, onChange }: LimitPickerProps) {
+export function LimitPicker({ label, value, presets, min, max, unit, fieldUnit, format = String, unlimited = true, inherit, idle, busy, onChange }: LimitPickerProps) {
   const [typing, setTyping] = useState<string | null>(null);
   const own = value != null && !presets.includes(value);
   const pick = (v: number | null) => onChange(v, () => setTyping(null));
-  const none = inherit ? value === null : value == null;
+  const none = !idle && (inherit ? value === null : value == null);
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
@@ -25,7 +26,7 @@ export function LimitPicker({ label, value, presets, min, max, unit, fieldUnit, 
           {inherit ? (
             <button
               type="button"
-              aria-pressed={value === undefined && typing === null}
+              aria-pressed={!idle && value === undefined && typing === null}
               disabled={busy}
               onClick={() => {
                 setTyping(null);
@@ -67,6 +68,7 @@ type LimitPickerProps = {
   format?: (n: number) => string;
   unlimited?: boolean;
   inherit?: { label: string; onPick: () => void };
+  idle?: boolean;
   busy?: boolean;
   onChange: (n: number | null, done: () => void) => void;
 };
@@ -123,6 +125,7 @@ type LimitFieldProps = {
   min: number;
   max: number;
   unit?: string;
+  idle?: boolean;
   busy?: boolean;
   onSet: (n: number) => void;
 };

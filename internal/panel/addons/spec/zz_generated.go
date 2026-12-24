@@ -3425,6 +3425,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 	},
 	"openapi.UserTemplateView": {
 		"device_limit":      FieldPublic,
+		"device_mode":       FieldPublic,
 		"folder_id":         FieldPublic,
 		"group_id":          FieldPublic,
 		"id":                FieldPublic,
@@ -3432,6 +3433,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"name":              FieldPublic,
 		"name_pattern":      FieldPublic,
 		"note":              FieldAdmin,
+		"reset_strategy":    FieldPublic,
 		"speed_limit":       FieldPublic,
 		"starts_on_connect": FieldPublic,
 		"tags":              FieldPublic,

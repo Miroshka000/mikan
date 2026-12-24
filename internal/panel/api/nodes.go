@@ -206,6 +206,7 @@ func (h *handlers) registerNodes() {
 	huma.Register(h.api, huma.Operation{OperationID: "rekey-node", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodPost, Path: "/api/v1/nodes/{id}/key", Summary: "Выпустить новый ключ ноды (старый перестаёт работать)", Tags: []string{"node"}}, h.rekeyNode)
 	huma.Register(h.api, huma.Operation{OperationID: "seed-node-defaults", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodPost, Path: "/api/v1/nodes/{id}/defaults", Summary: "Досоздать подключения по умолчанию на ноде", Tags: []string{"node"}}, h.seedNodeDefaults)
 	huma.Register(h.api, huma.Operation{OperationID: "order-nodes", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodPut, Path: "/api/v1/nodes/order", Summary: "Порядок нод в подписке", Tags: []string{"node"}, DefaultStatus: http.StatusNoContent}, h.orderNodes)
+	huma.Register(h.api, huma.Operation{OperationID: "bulk-nodes", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodPost, Path: "/api/v1/nodes/bulk", Summary: "Массовое действие с нодами", Tags: []string{"node"}}, h.bulkNodes)
 	huma.Register(h.api, huma.Operation{OperationID: "delete-node", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodDelete, Path: "/api/v1/nodes/{id}", Summary: "Удалить ноду", Tags: []string{"node"}, DefaultStatus: http.StatusNoContent}, h.deleteNode)
 }
 

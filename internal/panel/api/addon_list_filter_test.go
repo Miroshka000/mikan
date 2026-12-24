@@ -320,6 +320,12 @@ func TestAddonListCursor(t *testing.T) {
 			t.Errorf("node-clients, %s: %d %s", name, got.status, got.body)
 		}
 	}
+	// Pages go by the id, so no other order is taken in silence.
+	for _, query := range []string{"sort=traffic", "sort=name", "order=asc"} {
+		if got := w.addon(http.MethodGet, "/api/v1/users?"+query, ""); got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "sort_not_for_addons") {
+			t.Errorf("%s: %d %s", query, got.status, got.body)
+		}
+	}
 	if got := w.adminGet("/api/v1/users?cursor=" + *first.Next); got.status != http.StatusUnprocessableEntity {
 		t.Errorf("a cursor from the admin: %d %s", got.status, got.body)
 	}

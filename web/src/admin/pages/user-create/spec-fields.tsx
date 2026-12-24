@@ -7,7 +7,8 @@ import { SwitchRow } from "../../../components/switch";
 import { MAX_TAGS } from "../../../components/tags";
 import { Field } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { bytes, days, emojiName, GiB } from "../../../lib/format";
+import { bytes, days, emojiName, GiB, inputDateTime } from "../../../lib/format";
+import { ResetPicker } from "../reset-picker";
 import { tariffTerm } from "../tariffs/card-model";
 import { LimitPicker } from "../user/limit-picker";
 import type { Draft, Errors, Limit } from "./model";
@@ -25,31 +26,95 @@ const devicesWord = (n: number) => t("userDrawer.devicesShort", { n });
 const ipWord = (n: number) => t("userDrawer.ipLimitShort", { n });
 const speedWord = (n: number) => t("tariffs.speedShort", { n });
 
+function TermFields({
+  draft,
+  setDraft,
+  tariff,
+  inherit,
+  onPickTerm,
+  error,
+}: {
+  draft: Draft;
+  setDraft: SetDraft;
+  tariff?: Tariff;
+  inherit?: { label: string; onPick: () => void };
+  onPickTerm: (n: number | null, done: () => void) => void;
+  error?: string;
+}) {
+  // The wait means nothing to a term that never ends, nor to an end set by its date.
+  const hasTerm = !draft.expiresAt && draft.term !== null && (draft.term !== undefined || (tariff?.duration_days ?? 0) > 0);
+  return (
+    <>
+      <LimitPicker
+        label={t("userCreate.term")}
+        value={draft.expiresAt ? undefined : draft.term}
+        idle={!!draft.expiresAt}
+        presets={[7, 30, 90, 365]}
+        min={1}
+        max={3650}
+        format={days}
+        fieldUnit={t("userCreate.daysUnit")}
+        inherit={inherit}
+        onChange={onPickTerm}
+      />
+      <Field label={t("userCreate.exactExpiry")} hint={t("userCreate.exactExpiryHint")} error={error}>
+        <input
+          type="datetime-local"
+          className="input max-w-[260px]"
+          value={draft.expiresAt}
+          min={inputDateTime(new Date().toISOString())}
+          max="9999-12-31T23:59"
+          onChange={(e) => setDraft((d) => ({ ...d, expiresAt: e.target.value, ...(e.target.value ? { term: undefined } : {}) }))}
+        />
+      </Field>
+      {hasTerm ? (
+        <SwitchRow label={t("userCreate.wait")} sub={t("userCreate.waitSub")} checked={draft.wait ?? tariff?.starts_on_connect ?? false} onChange={(v) => setDraft((d) => ({ ...d, wait: v }))} />
+      ) : null}
+    </>
+  );
+}
+
 /**
  * What a new client gets over its tariff: the traffic, the devices, the speed and the term,
  * each as in the tariff unless set here, and whether the term waits for the first connection.
  * Folded away while everything is as in the tariff: the usual case needs none of it.
  */
-export function OverTariff({ draft, setDraft, tariff }: { draft: Draft; setDraft: SetDraft; tariff?: Tariff }) {
-  const set = (k: LimitKey, v: Limit) => setDraft((d) => ({ ...d, [k]: v }));
+export function OverTariff({ draft, setDraft, tariff, error }: { draft: Draft; setDraft: SetDraft; tariff?: Tariff; error?: string }) {
+  const noTariff = draft.tariffId === null;
   // The first choice of each limit says what the tariff gives: "as in the tariff · 150 GB".
-  const inherit = (k: LimitKey, said: (tr: Tariff) => string) => ({ label: t("userCreate.asTariff", { v: tariff ? said(tariff) : "…" }), onPick: () => set(k, undefined) });
+  const inherit = (k: LimitKey, said: (tr: Tariff) => string) =>
+    noTariff
+      ? undefined
+      : {
+          label: t("userCreate.asTariff", { v: tariff ? said(tariff) : "…" }),
+          onPick: () => setDraft((d) => ({ ...d, [k]: undefined, ...(k === "term" ? { expiresAt: "" } : {}) })),
+        };
   const orNone = (v: number | null, word: (n: number) => string) => (v == null ? "∞" : word(v));
   const pick = (k: LimitKey, scale = 1) => (n: number | null, done: () => void) => {
-    set(k, n === null ? null : n * scale);
+    setDraft((d) => ({
+      ...d,
+      [k]: n === null ? null : n * scale,
+      ...(k === "term" ? { expiresAt: "" } : {}),
+      ...(k === "traffic" && n === null ? { resetStrategy: undefined } : {}),
+    }));
     done();
   };
-  const own = [limitWord(draft.traffic, bytes), limitWord(draft.devices, devicesWord), limitWord(draft.ipLimit, ipWord), limitWord(draft.speed, speedWord), limitWord(draft.term, days)].filter(
-    (x): x is string => x !== null,
-  );
-  // The wait means nothing to a term that never ends.
-  const hasTerm = draft.term !== null && (draft.term !== undefined || (tariff?.duration_days ?? 0) > 0);
+  const own = [
+    limitWord(draft.traffic, bytes),
+    limitWord(draft.devices, devicesWord),
+    limitWord(draft.ipLimit, ipWord),
+    limitWord(draft.speed, speedWord),
+    draft.expiresAt ? draft.expiresAt.replace("T", " ") : limitWord(draft.term, days),
+  ].filter((x): x is string => x !== null);
+  const trafficLimited = draft.traffic != null || (!noTariff && draft.traffic === undefined && tariff?.traffic_limit != null);
+  const showReset = (noTariff && trafficLimited) || draft.resetStrategy !== undefined;
+  const open = noTariff || own.length > 0 || draft.wait !== undefined || !!error;
   return (
-    <details className="disclosure" open={own.length > 0 || draft.wait !== undefined || undefined}>
+    <details className="disclosure" open={open || undefined}>
       <summary>
         <ChevronRight size={16} aria-hidden />
-        <span className="disclosure-title">{t("userCreate.overTariff")}</span>
-        <span className="disclosure-sub truncate">{own.length ? own.join(" · ") : t("userCreate.overTariffNone")}</span>
+        <span className="disclosure-title">{noTariff ? t("userCreate.customConditions") : t("userCreate.overTariff")}</span>
+        <span className="disclosure-sub truncate">{own.length ? own.join(" · ") : t(noTariff ? "userCreate.customNone" : "userCreate.overTariffNone")}</span>
       </summary>
       <div className="disclosure-body flex flex-col gap-4">
         <LimitPicker
@@ -63,6 +128,11 @@ export function OverTariff({ draft, setDraft, tariff }: { draft: Draft; setDraft
           inherit={inherit("traffic", (tr) => orNone(tr.traffic_limit, bytes))}
           onChange={pick("traffic", GiB)}
         />
+        {showReset ? (
+          <Field label={t("tariffs.whenReset")}>
+            <ResetPicker value={draft.resetStrategy ?? "none"} onChange={(resetStrategy) => setDraft((d) => ({ ...d, resetStrategy }))} billingDay={null} />
+          </Field>
+        ) : null}
         <LimitPicker
           label={t("userCreate.devices")}
           value={draft.devices}
@@ -93,20 +163,7 @@ export function OverTariff({ draft, setDraft, tariff }: { draft: Draft; setDraft
           inherit={inherit("speed", (tr) => orNone(tr.speed_limit, speedWord))}
           onChange={pick("speed")}
         />
-        <LimitPicker
-          label={t("userCreate.term")}
-          value={draft.term}
-          presets={[7, 30, 90, 365]}
-          min={1}
-          max={3650}
-          format={days}
-          fieldUnit={t("userCreate.daysUnit")}
-          inherit={inherit("term", tariffTerm)}
-          onChange={pick("term")}
-        />
-        {hasTerm ? (
-          <SwitchRow label={t("userCreate.wait")} sub={t("userCreate.waitSub")} checked={draft.wait ?? tariff?.starts_on_connect ?? false} onChange={(v) => setDraft((d) => ({ ...d, wait: v }))} />
-        ) : null}
+        <TermFields draft={draft} setDraft={setDraft} tariff={tariff} inherit={inherit("term", tariffTerm)} onPickTerm={pick("term")} error={error} />
       </div>
     </details>
   );
@@ -163,7 +220,7 @@ export function Placement({ draft, setDraft, errors }: { draft: Draft; setDraft:
       <summary>
         <ChevronRight size={16} aria-hidden />
         <span className="disclosure-title">{t("userCreate.placement")}</span>
-        <span className="disclosure-sub truncate">{said.length ? said.join(" · ") : t("userCreate.placementNone")}</span>
+        <span className="disclosure-sub truncate">{said.length ? said.join(" · ") : t(draft.tariffId === null ? "userCreate.placementNoTariff" : "userCreate.placementNone")}</span>
       </summary>
       <div className="disclosure-body">
         <div className="grid gap-x-3 sm:grid-cols-2">

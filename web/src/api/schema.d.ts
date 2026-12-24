@@ -3111,6 +3111,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/nodes/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Массовое действие с нодами */
+        post: operations["bulk-nodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes/order": {
         parameters: {
             query?: never;
@@ -5602,7 +5619,7 @@ export interface paths {
         /** Список пользователей */
         get: operations["list-users"];
         put?: never;
-        /** Создать пользователя по тарифу */
+        /** Создать пользователя */
         post: operations["create-user"];
         delete?: never;
         options?: never;
@@ -9457,6 +9474,28 @@ export interface components {
             /** @description Пользователи по id; задаётся либо ids, либо filter */
             ids?: number[];
         };
+        BulkNodeResult: {
+            error?: string;
+            /** Format: int64 */
+            node_id: number;
+            ok: boolean;
+        };
+        BulkNodesInputBody: {
+            /**
+             * @description disable — выключить, enable — включить, restart — перезапустить контейнеры
+             * @enum {string}
+             */
+            action: "disable" | "enable" | "restart";
+            /** @description Ноды по id */
+            ids: number[];
+        };
+        BulkNodesOutputBody: {
+            /** Format: int64 */
+            affected: number;
+            /** Format: int64 */
+            failed: number;
+            results: components["schemas"]["BulkNodeResult"][];
+        };
         BulkOutputBody: {
             /** Format: int64 */
             affected: number;
@@ -10372,6 +10411,16 @@ export interface components {
              */
             device_limit?: number;
             /**
+             * @description Режим лимита устройств; не передан — как в тарифе (без тарифа: bound)
+             * @enum {string}
+             */
+            device_mode?: "bound" | "online";
+            /**
+             * Format: date-time
+             * @description Точная дата и время окончания срока; нельзя одновременно с term_days
+             */
+            expires_at?: string;
+            /**
              * Format: int64
              * @description Папка; не передана — вне папок
              */
@@ -10389,6 +10438,11 @@ export interface components {
             name: string;
             note?: string;
             /**
+             * @description Когда обнулять трафик; не передан — как в тарифе (без тарифа: none)
+             * @enum {string}
+             */
+            reset_strategy?: "none" | "month_start" | "period";
+            /**
              * Format: int64
              * @description Мбит/с в каждую сторону; 0 — без ограничения; не передан — как в тарифе
              */
@@ -10396,8 +10450,11 @@ export interface components {
             /** @description Срок начнётся с первого подключения; не задано — как у тарифа */
             starts_on_connect?: boolean;
             tags?: string[];
-            /** Format: int64 */
-            tariff_id: number;
+            /**
+             * Format: int64
+             * @description Тариф клиента; 0 или не задан — клиент без тарифа (свои условия)
+             */
+            tariff_id?: number;
             /**
              * Format: int64
              * @description Шаблон клиентов, из которого взяты значения: только для журнала
@@ -10426,6 +10483,16 @@ export interface components {
              */
             device_limit?: number;
             /**
+             * @description Режим лимита устройств; не передан — как в тарифе (без тарифа: bound)
+             * @enum {string}
+             */
+            device_mode?: "bound" | "online";
+            /**
+             * Format: date-time
+             * @description Точная дата и время окончания срока; нельзя одновременно с term_days
+             */
+            expires_at?: string;
+            /**
              * Format: int64
              * @description Папка; не передана — вне папок
              */
@@ -10444,6 +10511,11 @@ export interface components {
             name_pattern: string;
             note?: string;
             /**
+             * @description Когда обнулять трафик; не передан — как в тарифе (без тарифа: none)
+             * @enum {string}
+             */
+            reset_strategy?: "none" | "month_start" | "period";
+            /**
              * Format: int64
              * @description Мбит/с в каждую сторону; 0 — без ограничения; не передан — как в тарифе
              */
@@ -10457,8 +10529,11 @@ export interface components {
             /** @description Срок начнётся с первого подключения; не задано — как у тарифа */
             starts_on_connect?: boolean;
             tags?: string[];
-            /** Format: int64 */
-            tariff_id: number;
+            /**
+             * Format: int64
+             * @description Тариф клиента; 0 или не задан — клиент без тарифа (свои условия)
+             */
+            tariff_id?: number;
             /**
              * Format: int64
              * @description Шаблон клиентов, из которого взяты значения: только для журнала
@@ -13380,6 +13455,8 @@ export interface components {
              * @description Тариф пробного периода; 0 — выключить
              */
             trial_tariff_id?: number;
+            /** @description Telegram ID админов для повторного теста пробного периода */
+            trial_test_tg_ids?: number[];
             website?: boolean;
         };
         PatchSectionInputBody: {
@@ -13525,6 +13602,8 @@ export interface components {
             billing_day?: number;
             /** @description Переопределение правил автобуста для клиента: inherit, off или custom */
             boost?: components["schemas"]["UserBoostConfig"];
+            /** @description Отвязать клиента от тарифа: лимиты и срок остаются, а серверы и группа тарифа больше не действуют. Нельзя вместе с tariff_id */
+            clear_tariff?: boolean;
             contact?: string;
             /** @description Значения своих полей по ключу, только названные; пустая строка стирает значение */
             custom_fields?: {
@@ -13710,6 +13789,8 @@ export interface components {
              * @description Тариф пробного периода: один раз на Telegram-аккаунт без подписки и оплат, кнопка в приветствии бота; null — пробного периода нет. Работает и при выключенной продаже
              */
             trial_tariff_id: number | null;
+            /** @description Telegram ID админов, которым бот выдаёт пробный период снова и снова для проверки тарифа и текстов */
+            trial_test_tg_ids: number[];
             /**
              * Format: int64
              * @description Сколько пробных подписок выдано
@@ -16669,6 +16750,11 @@ export interface components {
              */
             device_limit?: number;
             /**
+             * @description Режим лимита устройств; не передан — как в тарифе (без тарифа: bound)
+             * @enum {string}
+             */
+            device_mode?: "bound" | "online";
+            /**
              * Format: int64
              * @description Папка; не передана — вне папок
              */
@@ -16688,6 +16774,11 @@ export interface components {
             name_pattern?: string;
             note?: string;
             /**
+             * @description Когда обнулять трафик; не передан — как в тарифе (без тарифа: none)
+             * @enum {string}
+             */
+            reset_strategy?: "none" | "month_start" | "period";
+            /**
              * Format: int64
              * @description Мбит/с в каждую сторону; 0 — без ограничения; не передан — как в тарифе
              */
@@ -16695,8 +16786,11 @@ export interface components {
             /** @description Срок начнётся с первого подключения; не задано — как у тарифа */
             starts_on_connect?: boolean;
             tags?: string[];
-            /** Format: int64 */
-            tariff_id: number;
+            /**
+             * Format: int64
+             * @description Тариф клиента; 0 или не задан — клиент без тарифа (свои условия)
+             */
+            tariff_id?: number;
             /**
              * Format: int64
              * @description Срок в днях с создания; 0 — бессрочно; не передан — как в тарифе
@@ -16714,6 +16808,8 @@ export interface components {
              * @description 0 — без лимита; null — как в тарифе
              */
             device_limit: number | null;
+            /** @description bound или online; null — как в тарифе */
+            device_mode: string | null;
             /**
              * Format: int64
              * @description null — вне папок
@@ -16735,6 +16831,8 @@ export interface components {
             /** @description Имена клиентов пачки, как name_pattern у POST /users/batch; пусто — предложит панель */
             name_pattern: string;
             note: string;
+            /** @description none, month_start или period; null — как в тарифе */
+            reset_strategy: string | null;
             /**
              * Format: int64
              * @description Мбит/с в каждую сторону; 0 — без ограничения; null — как в тарифе
@@ -16743,8 +16841,11 @@ export interface components {
             /** @description null — как у тарифа */
             starts_on_connect: boolean | null;
             tags: string[];
-            /** Format: int64 */
-            tariff_id: number;
+            /**
+             * Format: int64
+             * @description null — клиент без тарифа
+             */
+            tariff_id: number | null;
             /**
              * Format: int64
              * @description Срок в днях; 0 — бессрочно; null — как в тарифе
@@ -17528,7 +17629,7 @@ export interface operations {
             query?: {
                 /** @description Только офферы этой подписки аккаунта */
                 user?: number;
-                /** @description Что ещё можно купить или взять; без него — продление и новые подписки */
+                /** @description Что ещё можно купить или взять; без него — продление и новые подписки, а тестовому аккаунту админа и пробный период */
                 kind?: "package" | "device" | "trial" | "free";
             };
             header?: never;
@@ -23896,6 +23997,39 @@ export interface operations {
             };
         };
     };
+    "bulk-nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkNodesInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkNodesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "order-nodes": {
         parameters: {
             query?: never;
@@ -29967,6 +30101,10 @@ export interface operations {
                 source?: "all" | "admin" | "bot" | "web" | "trial" | "free" | "addon" | "import";
                 /** @description show — вместе со скрытыми (по умолчанию: скрытие касается только списка в панели); hide — без скрытых; only — только скрытые */
                 hidden?: "hide" | "show" | "only";
+                /** @description Сортировка: created — по дате создания, traffic — по трафику за период, expiry — по дате окончания, name — по имени */
+                sort?: "created" | "traffic" | "expiry" | "name";
+                /** @description Направление сортировки: asc — по возрастанию, desc — по убыванию */
+                order?: "asc" | "desc";
                 limit?: number;
                 /** @description Аддонам закрыто: их страницы — по cursor */
                 offset?: number;

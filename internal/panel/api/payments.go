@@ -27,6 +27,7 @@ type PaymentSettingsView struct {
 	TrialTariffID      *int64          `json:"trial_tariff_id" doc:"Тариф пробного периода: один раз на Telegram-аккаунт без подписки и оплат, кнопка в приветствии бота; null — пробного периода нет. Работает и при выключенной продаже"`
 	TrialStars         int64           `json:"trial_stars" doc:"Цена пробного периода в Stars; 0 вместе с trial_rub — бесплатно"`
 	TrialRub           int64           `json:"trial_rub" doc:"Цена пробного периода в копейках; с ценой пробный период покупают один раз в боте и Mini App, нужна включённая продажа"`
+	TrialTestTGIDs     []int64         `json:"trial_test_tg_ids" doc:"Telegram ID админов, которым бот выдаёт пробный период снова и снова для проверки тарифа и текстов"`
 	Trials             int64           `json:"trials" doc:"Сколько пробных подписок выдано"`
 	FreeTariffID       *int64          `json:"free_tariff_id" doc:"Тариф бесплатного тарифа: кнопка в боте и Mini App, снова взять можно, когда прошлая бесплатная подписка аккаунта закончилась, и не пока идёт его пробный период; null: бесплатного тарифа нет. Работает и при выключенной продаже"`
 	FreeCondition      string          `json:"free_condition" enum:"none,channel" doc:"Условие бесплатного тарифа: none: без условий, channel: подписка на канал бота (Telegram → Меню и тексты)"`
@@ -73,8 +74,9 @@ type patchPaymentSettingsInput struct {
 		TrialTariffID      *int64 `json:"trial_tariff_id,omitempty" minimum:"0" doc:"Тариф пробного периода; 0 — выключить"`
 		// The bounds are domain.MaxPriceStars and domain.MaxPriceRub, which a tag cannot
 		// name; the handler checks the prices against them.
-		TrialStars *int64 `json:"trial_stars,omitempty" minimum:"0" maximum:"10000" doc:"Цена пробного периода в Stars; 0 — не за Stars. Без пробного периода (trial_tariff_id 0) обе цены сбрасываются"`
-		TrialRub   *int64 `json:"trial_rub,omitempty" minimum:"0" maximum:"100000000" doc:"Цена пробного периода в копейках, от 100 (1 ₽); 0 — не за рубли. Обе 0 — пробный период бесплатный"`
+		TrialStars     *int64   `json:"trial_stars,omitempty" minimum:"0" maximum:"10000" doc:"Цена пробного периода в Stars; 0 — не за Stars. Без пробного периода (trial_tariff_id 0) обе цены сбрасываются"`
+		TrialRub       *int64   `json:"trial_rub,omitempty" minimum:"0" maximum:"100000000" doc:"Цена пробного периода в копейках, от 100 (1 ₽); 0 — не за рубли. Обе 0 — пробный период бесплатный"`
+		TrialTestTGIDs *[]int64 `json:"trial_test_tg_ids,omitempty" maxItems:"50" doc:"Telegram ID админов для повторного теста пробного периода"`
 		// The free plan: its tariff needs a term, as the trial's does, and the channel
 		// condition a channel set up in the bot.
 		FreeTariffID     *int64               `json:"free_tariff_id,omitempty" minimum:"0" doc:"Тариф бесплатного тарифа, нужен срок; 0: выключить"`
@@ -148,7 +150,10 @@ func (h *handlers) paymentSettings(ctx context.Context) (PaymentSettingsView, er
 	if err != nil {
 		return PaymentSettingsView{}, err
 	}
-	v := PaymentSettingsView{Enabled: c.Enabled, Stars: c.Stars, AllowNew: c.AllowNew, Website: c.Website, RenewResetsTraffic: c.RenewResetsTraffic, TrialStars: c.TrialStars, TrialRub: c.TrialRub}
+	v := PaymentSettingsView{Enabled: c.Enabled, Stars: c.Stars, AllowNew: c.AllowNew, Website: c.Website, RenewResetsTraffic: c.RenewResetsTraffic, TrialStars: c.TrialStars, TrialRub: c.TrialRub, TrialTestTGIDs: append([]int64{}, c.TrialTestTGIDs...)}
+	if v.TrialTestTGIDs == nil {
+		v.TrialTestTGIDs = []int64{}
+	}
 	if t, ok := h.d.Billing.TrialTariff(ctx); ok {
 		v.TrialTariffID = &t.ID
 	}
@@ -236,10 +241,14 @@ func (h *handlers) updatePaymentSettings(ctx context.Context, in *patchPaymentSe
 			return nil, fieldErr("body.trial_rub", code)
 		}
 	}
+	trialTestTGIDs, err := cleanTrialTestTGIDs(b.TrialTestTGIDs)
+	if err != nil {
+		return nil, err
+	}
 	// Read and written in one transaction: a change made meanwhile is not overwritten
 	// with the fields this request did not name.
 	var c billing.Config
-	err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
+	err = h.d.Store.Tx(ctx, func(q *db.Queries) error {
 		set := settings.New(q)
 		var err error
 		if c, err = billing.LoadConfig(ctx, set); err != nil {
@@ -263,6 +272,9 @@ func (h *handlers) updatePaymentSettings(ctx context.Context, in *patchPaymentSe
 		// come back with the next one.
 		if c.TrialTariffID == 0 {
 			c.TrialStars, c.TrialRub = 0, 0
+		}
+		if b.TrialTestTGIDs != nil {
+			c.TrialTestTGIDs = trialTestTGIDs
 		}
 		if b.FreeTariffID != nil {
 			c.FreeTariffID = *b.FreeTariffID
@@ -326,7 +338,7 @@ func (h *handlers) updatePaymentSettings(ctx context.Context, in *patchPaymentSe
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "payments.settings", "", "", map[string]any{"enabled": c.Enabled, "stars": c.Stars,
 		"allow_new": c.AllowNew, "website": c.Website, "renew_resets_traffic": c.RenewResetsTraffic, "trial_tariff_id": c.TrialTariffID,
-		"trial_stars": c.TrialStars, "trial_rub": c.TrialRub, "free_tariff_id": c.FreeTariffID, "free_condition": freeConditionView(c.FreeCondition),
+		"trial_stars": c.TrialStars, "trial_rub": c.TrialRub, "trial_test_tg_ids": c.TrialTestTGIDs, "free_tariff_id": c.FreeTariffID, "free_condition": freeConditionView(c.FreeCondition),
 		"extra_devices_keep": c.ExtraDevicesKeep, "balance": map[string]any{"enabled": c.Balance.Enabled, "currency": c.Balance.Currency, "rate": c.Balance.Rate,
 			"min": c.Balance.Min, "max": c.Balance.Max}})
 	v, err := h.paymentSettings(ctx)
@@ -334,6 +346,25 @@ func (h *handlers) updatePaymentSettings(ctx context.Context, in *patchPaymentSe
 		return nil, err
 	}
 	return &paymentSettingsOutput{Body: v}, nil
+}
+
+func cleanTrialTestTGIDs(in *[]int64) ([]int64, error) {
+	if in == nil {
+		return nil, nil
+	}
+	seen := make(map[int64]struct{}, len(*in))
+	out := make([]int64, 0, len(*in))
+	for _, id := range *in {
+		if id <= 0 {
+			return nil, fieldErr("body.trial_test_tg_ids", "bad_tg_id")
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out, nil
 }
 
 // refundedByHand closes a payment the admin refunded in the provider's dashboard: paid

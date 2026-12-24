@@ -2504,15 +2504,20 @@ class CreateUserInputBody:
     contact: str | None = None
     custom_fields: dict[str, str] | None = None
     device_limit: int | None = None
+    # Known values: bound, online.
+    device_mode: str | None = None
+    expires_at: datetime | None = None
     folder_id: int | None = None
     group_id: int | None = None
     ip_limit: int | None = None
     name: str
     note: str | None = None
+    # Known values: none, month_start, period.
+    reset_strategy: str | None = None
     speed_limit: int | None = None
     starts_on_connect: bool | None = None
     tags: list[str] | None = None
-    tariff_id: int
+    tariff_id: int | None = None
     template_id: int | None = None
     term_days: int | None = None
     traffic_limit: int | None = None
@@ -2524,11 +2529,14 @@ class CreateUserInputBody:
             contact=found.get("contact"),
             custom_fields=found.get("custom_fields"),
             device_limit=found.get("device_limit"),
+            device_mode=found.get("device_mode"),
+            expires_at=codec.optional(codec.time, found.get("expires_at")),
             folder_id=found.get("folder_id"),
             group_id=found.get("group_id"),
             ip_limit=found.get("ip_limit"),
             name=found.get("name"),
             note=found.get("note"),
+            reset_strategy=found.get("reset_strategy"),
             speed_limit=found.get("speed_limit"),
             starts_on_connect=found.get("starts_on_connect"),
             tags=found.get("tags"),
@@ -2542,19 +2550,22 @@ class CreateUserInputBody:
         return codec.fields(
             {
                 "name": self.name,
-                "tariff_id": self.tariff_id,
             },
             {
                 "contact": self.contact,
                 "custom_fields": self.custom_fields,
                 "device_limit": self.device_limit,
+                "device_mode": self.device_mode,
+                "expires_at": self.expires_at,
                 "folder_id": self.folder_id,
                 "group_id": self.group_id,
                 "ip_limit": self.ip_limit,
                 "note": self.note,
+                "reset_strategy": self.reset_strategy,
                 "speed_limit": self.speed_limit,
                 "starts_on_connect": self.starts_on_connect,
                 "tags": self.tags,
+                "tariff_id": self.tariff_id,
                 "template_id": self.template_id,
                 "term_days": self.term_days,
                 "traffic_limit": self.traffic_limit,
@@ -2566,16 +2577,21 @@ class CreateUserInputBody:
 class CreateUsersBatchInputBody:
     count: int
     device_limit: int | None = None
+    # Known values: bound, online.
+    device_mode: str | None = None
+    expires_at: datetime | None = None
     folder_id: int | None = None
     group_id: int | None = None
     ip_limit: int | None = None
     name_pattern: str
     note: str | None = None
+    # Known values: none, month_start, period.
+    reset_strategy: str | None = None
     speed_limit: int | None = None
     start: int | None = None
     starts_on_connect: bool | None = None
     tags: list[str] | None = None
-    tariff_id: int
+    tariff_id: int | None = None
     template_id: int | None = None
     term_days: int | None = None
     traffic_limit: int | None = None
@@ -2586,11 +2602,14 @@ class CreateUsersBatchInputBody:
         return cls(
             count=found.get("count"),
             device_limit=found.get("device_limit"),
+            device_mode=found.get("device_mode"),
+            expires_at=codec.optional(codec.time, found.get("expires_at")),
             folder_id=found.get("folder_id"),
             group_id=found.get("group_id"),
             ip_limit=found.get("ip_limit"),
             name_pattern=found.get("name_pattern"),
             note=found.get("note"),
+            reset_strategy=found.get("reset_strategy"),
             speed_limit=found.get("speed_limit"),
             start=found.get("start"),
             starts_on_connect=found.get("starts_on_connect"),
@@ -2606,18 +2625,21 @@ class CreateUsersBatchInputBody:
             {
                 "count": self.count,
                 "name_pattern": self.name_pattern,
-                "tariff_id": self.tariff_id,
             },
             {
                 "device_limit": self.device_limit,
+                "device_mode": self.device_mode,
+                "expires_at": self.expires_at,
                 "folder_id": self.folder_id,
                 "group_id": self.group_id,
                 "ip_limit": self.ip_limit,
                 "note": self.note,
+                "reset_strategy": self.reset_strategy,
                 "speed_limit": self.speed_limit,
                 "start": self.start,
                 "starts_on_connect": self.starts_on_connect,
                 "tags": self.tags,
+                "tariff_id": self.tariff_id,
                 "template_id": self.template_id,
                 "term_days": self.term_days,
                 "traffic_limit": self.traffic_limit,
@@ -6658,6 +6680,7 @@ class PatchTorrentInputBody:
 class PatchUserInputBody:
     billing_day: int | None = None
     boost: UserBoostConfig | None = None
+    clear_tariff: bool | None = None
     contact: str | None = None
     custom_fields: dict[str, str] | None = None
     device_limit: int | None = None
@@ -6692,6 +6715,7 @@ class PatchUserInputBody:
         return cls(
             billing_day=found.get("billing_day"),
             boost=codec.optional(UserBoostConfig.from_json, found.get("boost")),
+            clear_tariff=found.get("clear_tariff"),
             contact=found.get("contact"),
             custom_fields=found.get("custom_fields"),
             device_limit=found.get("device_limit"),
@@ -6725,6 +6749,7 @@ class PatchUserInputBody:
             {
                 "billing_day": self.billing_day,
                 "boost": self.boost,
+                "clear_tariff": self.clear_tariff,
                 "contact": self.contact,
                 "custom_fields": self.custom_fields,
                 "device_limit": self.device_limit,
@@ -11570,16 +11595,20 @@ class UserSubLogOutputBody:
 @dataclass(slots=True, kw_only=True)
 class UserTemplateBody:
     device_limit: int | None = None
+    # Known values: bound, online.
+    device_mode: str | None = None
     folder_id: int | None = None
     group_id: int | None = None
     ip_limit: int | None = None
     name: str
     name_pattern: str | None = None
     note: str | None = None
+    # Known values: none, month_start, period.
+    reset_strategy: str | None = None
     speed_limit: int | None = None
     starts_on_connect: bool | None = None
     tags: list[str] | None = None
-    tariff_id: int
+    tariff_id: int | None = None
     term_days: int | None = None
     traffic_limit: int | None = None
 
@@ -11588,12 +11617,14 @@ class UserTemplateBody:
         found = codec.members("UserTemplateBody", value)
         return cls(
             device_limit=found.get("device_limit"),
+            device_mode=found.get("device_mode"),
             folder_id=found.get("folder_id"),
             group_id=found.get("group_id"),
             ip_limit=found.get("ip_limit"),
             name=found.get("name"),
             name_pattern=found.get("name_pattern"),
             note=found.get("note"),
+            reset_strategy=found.get("reset_strategy"),
             speed_limit=found.get("speed_limit"),
             starts_on_connect=found.get("starts_on_connect"),
             tags=found.get("tags"),
@@ -11606,18 +11637,20 @@ class UserTemplateBody:
         return codec.fields(
             {
                 "name": self.name,
-                "tariff_id": self.tariff_id,
             },
             {
                 "device_limit": self.device_limit,
+                "device_mode": self.device_mode,
                 "folder_id": self.folder_id,
                 "group_id": self.group_id,
                 "ip_limit": self.ip_limit,
                 "name_pattern": self.name_pattern,
                 "note": self.note,
+                "reset_strategy": self.reset_strategy,
                 "speed_limit": self.speed_limit,
                 "starts_on_connect": self.starts_on_connect,
                 "tags": self.tags,
+                "tariff_id": self.tariff_id,
                 "term_days": self.term_days,
                 "traffic_limit": self.traffic_limit,
             },
@@ -11627,16 +11660,18 @@ class UserTemplateBody:
 @dataclass(slots=True, kw_only=True)
 class UserTemplateView:
     device_limit: int | None
+    device_mode: str | None
     folder_id: int | None
     group_id: int | None
     id: int
     ip_limit: int | None
     name: str
     name_pattern: str
+    reset_strategy: str | None
     speed_limit: int | None
     starts_on_connect: bool | None
     tags: list[str]
-    tariff_id: int
+    tariff_id: int | None
     term_days: int | None
     traffic_limit: int | None
     updated_at: datetime
@@ -11646,12 +11681,14 @@ class UserTemplateView:
         found = codec.members("UserTemplateView", value)
         return cls(
             device_limit=found.get("device_limit"),
+            device_mode=found.get("device_mode"),
             folder_id=found.get("folder_id"),
             group_id=found.get("group_id"),
             id=found.get("id"),
             ip_limit=found.get("ip_limit"),
             name=found.get("name"),
             name_pattern=found.get("name_pattern"),
+            reset_strategy=found.get("reset_strategy"),
             speed_limit=found.get("speed_limit"),
             starts_on_connect=found.get("starts_on_connect"),
             tags=found.get("tags"),
@@ -11665,12 +11702,14 @@ class UserTemplateView:
         return codec.fields(
             {
                 "device_limit": self.device_limit,
+                "device_mode": self.device_mode,
                 "folder_id": self.folder_id,
                 "group_id": self.group_id,
                 "id": self.id,
                 "ip_limit": self.ip_limit,
                 "name": self.name,
                 "name_pattern": self.name_pattern,
+                "reset_strategy": self.reset_strategy,
                 "speed_limit": self.speed_limit,
                 "starts_on_connect": self.starts_on_connect,
                 "tags": self.tags,
@@ -14906,10 +14945,10 @@ class UsersArea:
         """list_user_templates is list-user-templates, GET /api/v1/user-templates. Scope catalog:read."""
         return codec.optional(codec.list_of(UserTemplateView.from_json), await self._caller.json(Call(op=OPERATIONS["list-user-templates"])))
 
-    async def list_users(self, *, state: str | None = None, q: str | None = None, folder: str | None = None, group: str | None = None, source: str | None = None, hidden: str | None = None, limit: int | None = None, offset: int | None = None, cursor: str | None = None) -> ListUsersOutputBody:
+    async def list_users(self, *, state: str | None = None, q: str | None = None, folder: str | None = None, group: str | None = None, source: str | None = None, hidden: str | None = None, sort: str | None = None, order: str | None = None, limit: int | None = None, offset: int | None = None, cursor: str | None = None) -> ListUsersOutputBody:
         """list_users is list-users, GET /api/v1/users. Scope users:read. A narrower selector leaves in
         the answer only the users it opens."""
-        return ListUsersOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-users"], query=codec.query({"state": state, "q": q, "folder": folder, "group": group, "source": source, "hidden": hidden, "limit": limit, "offset": offset, "cursor": cursor}))))
+        return ListUsersOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-users"], query=codec.query({"state": state, "q": q, "folder": folder, "group": group, "source": source, "hidden": hidden, "sort": sort, "order": order, "limit": limit, "offset": offset, "cursor": cursor}))))
 
     async def order_folders(self, body: OrderFoldersInputBody, *, key: str | None = None) -> None:
         """order_folders is order-folders, PUT /api/v1/folders/order. Scope org:write."""

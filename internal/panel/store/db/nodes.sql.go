@@ -493,6 +493,40 @@ func (q *Queries) SetNodeTags(ctx context.Context, arg SetNodeTagsParams) error 
 	return err
 }
 
+const setNodesEnabled = `-- name: SetNodesEnabled :many
+UPDATE nodes SET enabled = $1, updated_at = $2 WHERE id = ANY($3::bigint[])
+RETURNING id
+`
+
+type SetNodesEnabledParams struct {
+	Enabled   int64
+	UpdatedAt int64
+	Ids       []int64
+}
+
+func (q *Queries) SetNodesEnabled(ctx context.Context, arg SetNodesEnabledParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, setNodesEnabled, arg.Enabled, arg.UpdatedAt, pq.Array(arg.Ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateNode = `-- name: UpdateNode :one
 UPDATE nodes SET name = $1, address = $2, public_host = $3, domain = $4, public_name = $5, enabled = $6, updated_at = $7 WHERE id = $8 RETURNING id, name, address, public_host, domain, cert_sha256, enabled, created_at, updated_at, public_name, sort, total_up, total_down, fair_share, channel_mbps, capacity, balance_group, http_redirect, sni_router, api_lockdown, api_allow, front_page, no_auto, billing_provider, pay_day, pay_months, remind_days, traffic_limit, reset_day, traffic_alert, tags, own_ports, sni_by_key, mode, self_steal_port, ipv6_host, ipv6_detected, ipv6_ok, egress_ip_version, country
 `

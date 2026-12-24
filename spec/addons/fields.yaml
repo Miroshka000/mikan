@@ -1066,8 +1066,10 @@ openapi.UserTemplateView:
   tariff_id: public
   traffic_limit: public
   device_limit: public
+  device_mode: public
   ip_limit: public
   speed_limit: public
+  reset_strategy: public
   term_days: public
   starts_on_connect: public
   folder_id: public

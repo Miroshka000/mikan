@@ -674,15 +674,18 @@ export interface CreateUserInputBody {
   contact?: string;
   custom_fields?: Record<string, string>;
   device_limit?: number;
+  device_mode?: "bound" | "online" | (string & {});
+  expires_at?: string;
   folder_id?: number;
   group_id?: number;
   ip_limit?: number;
   name: string;
   note?: string;
+  reset_strategy?: "none" | "month_start" | "period" | (string & {});
   speed_limit?: number;
   starts_on_connect?: boolean;
   tags?: string[];
-  tariff_id: number;
+  tariff_id?: number;
   template_id?: number;
   term_days?: number;
   traffic_limit?: number;
@@ -691,16 +694,19 @@ export interface CreateUserInputBody {
 export interface CreateUsersBatchInputBody {
   count: number;
   device_limit?: number;
+  device_mode?: "bound" | "online" | (string & {});
+  expires_at?: string;
   folder_id?: number;
   group_id?: number;
   ip_limit?: number;
   name_pattern: string;
   note?: string;
+  reset_strategy?: "none" | "month_start" | "period" | (string & {});
   speed_limit?: number;
   start?: number;
   starts_on_connect?: boolean;
   tags?: string[];
-  tariff_id: number;
+  tariff_id?: number;
   template_id?: number;
   term_days?: number;
   traffic_limit?: number;
@@ -1712,6 +1718,7 @@ export interface PatchTorrentInputBody {
 export interface PatchUserInputBody {
   billing_day?: number;
   boost?: UserBoostConfig;
+  clear_tariff?: boolean;
   contact?: string;
   custom_fields?: Record<string, string>;
   device_limit?: number;
@@ -2939,32 +2946,36 @@ export interface UserSubLogOutputBody {
 
 export interface UserTemplateBody {
   device_limit?: number;
+  device_mode?: "bound" | "online" | (string & {});
   folder_id?: number;
   group_id?: number;
   ip_limit?: number;
   name: string;
   name_pattern?: string;
   note?: string;
+  reset_strategy?: "none" | "month_start" | "period" | (string & {});
   speed_limit?: number;
   starts_on_connect?: boolean;
   tags?: string[];
-  tariff_id: number;
+  tariff_id?: number;
   term_days?: number;
   traffic_limit?: number;
 }
 
 export interface UserTemplateView {
   device_limit: number | null;
+  device_mode: string | null;
   folder_id: number | null;
   group_id: number | null;
   id: number;
   ip_limit: number | null;
   name: string;
   name_pattern: string;
+  reset_strategy: string | null;
   speed_limit: number | null;
   starts_on_connect: boolean | null;
   tags: string[];
-  tariff_id: number;
+  tariff_id: number | null;
   term_days: number | null;
   traffic_limit: number | null;
   updated_at: string;
@@ -4712,6 +4723,8 @@ export type ListUsersQuery = {
   group?: string;
   source?: "all" | "admin" | "bot" | "web" | "trial" | "free" | "addon" | "import" | (string & {});
   hidden?: "hide" | "show" | "only" | (string & {});
+  sort?: "created" | "traffic" | "expiry" | "name" | (string & {});
+  order?: "asc" | "desc" | (string & {});
   limit?: number;
   offset?: number;
   cursor?: string;

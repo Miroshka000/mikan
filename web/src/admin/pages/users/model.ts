@@ -4,7 +4,7 @@
 import type { Schemas } from "../../../api/client";
 import { t, type Key } from "../../../i18n";
 import { num } from "../../../lib/format";
-import type { UsersSearch } from "../../search";
+import type { UserOrder, UserSort, UsersSearch } from "../../search";
 
 /** The first page of the list: the counts of the whole filter come with it. */
 type FirstPage = Schemas["ListUsersOutputBody"];
@@ -79,4 +79,28 @@ export function emptyText(s: UsersSearch, total: number, hidden: number): { titl
   if (s.source) return { title: t("users.sourceEmptyTitle"), text: t("users.sourceEmptyText") };
   if (s.hidden === undefined && hidden === total) return { title: t("users.allHiddenTitle"), text: t("users.allHiddenText") };
   return { title: t("users.notFoundTitle"), text: t("users.notFoundGroup") };
+}
+
+/** The active sort column and direction, with defaults filled in. */
+export function currentSort(s: Pick<UsersSearch, "sort" | "order">): { sort: UserSort; order: UserOrder } {
+  return { sort: s.sort ?? "created", order: s.order ?? "desc" };
+}
+
+/** Natural first direction when switching to a column. */
+function defaultOrderFor(sort: UserSort): UserOrder {
+  return sort === "name" || sort === "expiry" ? "asc" : "desc";
+}
+
+/** URL patch produced by clicking a sort column header (toggles direction if already active). */
+export function nextSortPatch(s: Pick<UsersSearch, "sort" | "order">, column: UserSort): Pick<UsersSearch, "sort" | "order"> {
+  const cur = currentSort(s);
+  const order: UserOrder = cur.sort === column ? (cur.order === "asc" ? "desc" : "asc") : defaultOrderFor(column);
+  if (column === "created" && order === "desc") return { sort: undefined, order: undefined };
+  return { sort: column === "created" ? undefined : column, order };
+}
+
+/** URL patch produced by choosing a sort field or direction from the sort menu. */
+export function setSortPatch(sort: UserSort, order: UserOrder): Pick<UsersSearch, "sort" | "order"> {
+  if (sort === "created" && order === "desc") return { sort: undefined, order: undefined };
+  return { sort: sort === "created" ? undefined : sort, order };
 }

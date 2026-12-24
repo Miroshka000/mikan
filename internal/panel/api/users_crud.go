@@ -40,7 +40,8 @@ type createUserInput struct {
 		Contact string `json:"contact,omitempty" maxLength:"100"`
 		// What the client gets over its tariff: a template of clients fills it in the form.
 		ClientSpecBody
-		TemplateID int64 `json:"template_id,omitempty" minimum:"1" doc:"Шаблон клиентов, из которого взяты значения: только для журнала"`
+		ExpiresAt  *time.Time `json:"expires_at,omitempty" doc:"Точная дата и время окончания срока; нельзя одновременно с term_days"`
+		TemplateID int64      `json:"template_id,omitempty" minimum:"1" doc:"Шаблон клиентов, из которого взяты значения: только для журнала"`
 		// CustomFields are values of the admin's own fields, by key.
 		CustomFields map[string]string `json:"custom_fields,omitempty" maxProperties:"30" doc:"Значения своих полей по ключу; пустая строка — без значения"`
 	}
@@ -71,6 +72,7 @@ type patchUserInput struct {
 		BillingDay       *int64                  `json:"billing_day,omitempty" minimum:"0" maximum:"31" doc:"День оплаты 1–31; 0 — убрать"`
 		Inbounds         *[]int64                `json:"inbounds,omitempty"`
 		TariffID         *int64                  `json:"tariff_id,omitempty" minimum:"1" doc:"Применить тариф: лимиты из тарифа, срок — от сегодня"`
+		ClearTariff      bool                    `json:"clear_tariff,omitempty" doc:"Отвязать клиента от тарифа: лимиты и срок остаются, а серверы и группа тарифа больше не действуют. Нельзя вместе с tariff_id"`
 		Hidden           *bool                   `json:"hidden,omitempty" doc:"Скрыть пользователя из списка или вернуть в него; доступ он не теряет"`
 		FolderID         *int64                  `json:"folder_id,omitempty" minimum:"0" doc:"Положить в папку; 0 — убрать из папки"`
 		GroupID          *int64                  `json:"group_id,omitempty" minimum:"0" doc:"Своя группа клиента: от неё зависят серверы и адреса, которые он видит; 0 — убрать свою, клиент вернётся в группу тарифа"`
@@ -114,7 +116,11 @@ func (h *handlers) createUser(ctx context.Context, in *createUserInput) (*userOu
 	if err := addonShownName(ctx, "name", in.Body.Name, ""); err != nil {
 		return nil, err
 	}
+	if err := validateClientExpiry(in.Body.TermDays, in.Body.ExpiresAt); err != nil {
+		return nil, err
+	}
 	spec := in.Body.spec()
+	spec.ExpiresAt = in.Body.ExpiresAt
 	var err error
 	if spec.CustomFields, err = h.checkUserFields(ctx, in.Body.CustomFields); err != nil {
 		return nil, err
@@ -151,6 +157,9 @@ func (h *handlers) updateUser(ctx context.Context, in *patchUserInput) (*userOut
 	}
 	if b.ExpiresAt != nil && (b.ExpiresAt.Year() < 0 || b.ExpiresAt.Year() > 9999) {
 		return nil, fieldErr("body.expires_at", "bad_expiry")
+	}
+	if b.ClearTariff && b.TariffID != nil {
+		return nil, fieldErr("body.clear_tariff", "tariff_conflict")
 	}
 	p := userPatch(in)
 	// A rename is written down with the old name: the journal is where the admin finds who
@@ -197,7 +206,7 @@ func userPatch(in *patchUserInput) domain.Patch {
 		DeviceLimit: b.DeviceLimit, ClearDeviceLimit: b.DevicesUnlimited, DeviceMode: b.DeviceMode,
 		IPLimit: b.IPLimit, ClearIPLimit: b.IPUnlimited,
 		SpeedLimit: b.SpeedLimit, ClearSpeedLimit: b.SpeedUnlimited, FUP: b.FUP, Boost: b.Boost, ResetStrategy: b.ResetStrategy,
-		ExpiresAt: b.ExpiresAt, ClearExpiry: b.NeverExpires, Inbounds: b.Inbounds, TariffID: b.TariffID, Hidden: b.Hidden,
+		ExpiresAt: b.ExpiresAt, ClearExpiry: b.NeverExpires, Inbounds: b.Inbounds, TariffID: b.TariffID, ClearTariff: b.ClearTariff, Hidden: b.Hidden,
 		StartsOnConnect: b.StartsOnConnect,
 	}
 	if b.FolderID != nil {
@@ -231,6 +240,12 @@ func userUpdateAudit(in *patchUserInput, u db.User, before string) any {
 	var details map[string]any
 	if b.Name != nil && u.Name != before {
 		details = map[string]any{"name": u.Name, "name_was": before}
+	}
+	if b.ClearTariff {
+		if details == nil {
+			details = map[string]any{}
+		}
+		details["clear_tariff"] = true
 	}
 	if len(b.CustomFields) > 0 {
 		if details == nil {
