@@ -83,6 +83,13 @@ impl Catalog {
     pub fn by_digest(&self, digest: &str) -> Option<&Build> {
         self.builds.iter().find(|build| build.digest == digest)
     }
+
+    /// A catalog of these builds, for the tests of what goes by one.
+    #[cfg(test)]
+    pub fn of(builds: Vec<Build>) -> Self {
+        let root = Doc { doc: String::new(), bytes: Vec::new(), sig: String::new() };
+        Self { index: root.clone(), timestamp: root, builds }
+    }
 }
 
 /// What the registry of community addons has for an addon of protocol 1 or 2, by its repository.

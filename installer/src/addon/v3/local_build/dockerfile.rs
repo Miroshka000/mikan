@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use anyhow::{Context, Result, bail};
 
 use crate::addon::r#gen::{LOCAL_BUILD_LINE_MAX_BYTES, LOCAL_BUILD_LINES_MAX};
+use crate::text::{self, plain};
 
 /// The largest Dockerfile, in bytes and in lines. A continued line is read once for each of its lines.
 pub const MAX_BYTES: u64 = 64 << 10;
@@ -118,18 +119,6 @@ fn logical(lines: &[&str]) -> String {
         }
     }
     plain(&whole)
-}
-
-/// text without the characters that are not seen or that turn the order of the others, and with one space
-/// between its words.
-pub fn plain(text: &str) -> String {
-    let seen = text.chars().filter(|c| !is_hidden(*c) && (c.is_whitespace() || !c.is_control()));
-    seen.collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn is_hidden(c: char) -> bool {
-    matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
-        | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
 }
 
 /// The word of an instruction, in lower case, and what follows it. ONBUILD is of the one after it: a stage
@@ -250,7 +239,7 @@ fn shown(lines: Vec<String>) -> Result<Vec<String>> {
 
 /// The start of text, for an error.
 fn head(text: &str) -> String {
-    crate::text::head(&plain(text), 80).to_owned()
+    text::head(&plain(text), 80).to_owned()
 }
 
 #[cfg(test)]
