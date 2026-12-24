@@ -52,9 +52,8 @@ const CatalogSeqFloor = 0
 // publisher.key (ed25519: and the base64 of its SubjectPublicKeyInfo): whoever takes the
 // catalog's key lists no addon getmikan did not sign. It is the whole key and not a fingerprint:
 // a later key takes its place by a rotation this one signs, which only the key itself can check.
-// Empty until the owner makes the key, and with an empty one no official addon of protocol 3
-// verifies (internal/panel/addons/v3trust).
-const GetmikanKey = ""
+// With an empty one no official addon of protocol 3 verifies (internal/panel/addons/v3trust).
+const GetmikanKey = "ed25519:MCowBQYDK2VwAyEAC4KR8qc8Eo90f+gIXv+eAoTP6l2Ou+SQpNCCjdg48Es="
 
 // TrustedKeys are ReleaseKeys decoded.
 func TrustedKeys() []ed25519.PublicKey {
