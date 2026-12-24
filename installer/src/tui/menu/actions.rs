@@ -12,6 +12,7 @@ use crate::lock::{self, Wait};
 use crate::ops;
 use crate::release;
 use crate::sites;
+use crate::transition::confirm::{Answer, Meanwhile};
 use crate::tui::clipboard::{self, Mux};
 use crate::tui::widgets::{Input, Task};
 use crate::{DIR, backup, docker, localnode};
@@ -32,11 +33,29 @@ pub(super) enum Act {
     Restore(PathBuf),
     Join,
     Uninstall,
+    /// Who has the bot in the move to addons v3 (crossing.rs).
+    GiveBot(Meanwhile),
+    /// The update that makes the move, as the admin has confirmed it.
+    Cross(Answer),
 }
 
 pub(super) enum Prompt {
-    Confirm { question: String, then: Act },
-    Text { label: String, hint: String, input: Input, then: Act },
+    Confirm {
+        question: String,
+        then: Act,
+    },
+    Text {
+        label: String,
+        hint: String,
+        input: Input,
+        then: Act,
+    },
+    /// One of rows, each a label, a hint and what it does: None leaves all as it is.
+    Choose {
+        question: String,
+        rows: Vec<(&'static str, &'static str, Option<Act>)>,
+        at: usize,
+    },
 }
 
 pub(super) type Job = Task<Result<String, String>>;
@@ -118,9 +137,11 @@ impl Menu {
         };
         match self.section() {
             Section::Status => self.refresh_status(),
+            Section::Update if self.updating.is_some() => {}
+            Section::Update if self.waits() => self.go_on_crossing(),
             Section::Update => {
-                if self.updating.is_none() && self.newer().is_some() {
-                    self.start_update();
+                if self.newer().is_some() {
+                    self.start_update(Answer::default());
                 }
             }
             Section::Access if self.pick == 0 => self.copy_link(&mut std::io::stdout().lock(), Mux::from_env()),
@@ -178,6 +199,8 @@ impl Menu {
     fn act(&mut self, a: Act, value: String) {
         let restoring = matches!(a, Act::Restore(_));
         let (title, j): (&str, Job) = match a {
+            Act::GiveBot(to) => return self.give_bot(to),
+            Act::Cross(answer) => return self.start_update(answer),
             Act::ResetPassword => ("New admin password", job(|| admin_text(&["reset-password"]))),
             Act::ResetPath => ("New secret link", job(|| admin_text(&["reset-path"]))),
             Act::Disable2fa => ("2FA", job(|| admin_text(&["disable-2fa"]))),
@@ -241,8 +264,24 @@ impl Menu {
     }
 
     pub(super) fn prompt_key(&mut self, k: KeyEvent) {
+        if matches!(k.code, KeyCode::PageUp | KeyCode::PageDown) && self.scroll_lists(k) {
+            return;
+        }
         let Some(p) = &mut self.prompt else { return };
         match p {
+            Prompt::Choose { rows, at, .. } => match k.code {
+                KeyCode::Up | KeyCode::Char('k') => *at = at.saturating_sub(1),
+                KeyCode::Down | KeyCode::Char('j') => *at = (*at + 1).min(rows.len() - 1),
+                KeyCode::Enter => {
+                    let a = rows[*at].2.clone();
+                    self.prompt = None;
+                    if let Some(a) = a {
+                        self.act(a, String::new());
+                    }
+                }
+                KeyCode::Esc => self.prompt = None,
+                _ => {}
+            },
             Prompt::Confirm { then, .. } => match k.code {
                 KeyCode::Enter | KeyCode::Char('y') => {
                     let a = then.clone();

@@ -40,6 +40,11 @@ func newSettingsWorld(t *testing.T) *settingsWorld {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
+	return settingsWorldOn(t, st)
+}
+
+func settingsWorldOn(t *testing.T, st *store.Store) *settingsWorld {
+	t.Helper()
 	keys, err := v3secrets.NewKeyring(strings.Repeat("0a", 32))
 	if err != nil {
 		t.Fatal(err)

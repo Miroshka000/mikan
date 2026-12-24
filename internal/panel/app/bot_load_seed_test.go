@@ -76,7 +76,10 @@ type loadSubscriber struct{ user, chat int64 }
 // bot running.
 func newLoadWorld(t *testing.T, n int, with ...func(*botWorld)) *loadWorld {
 	t.Helper()
-	paced := func(w *botWorld) { w.limits, w.botLimits, w.limited = tgapi.DefaultLimits, paceOfBot(), true }
+	paced := func(w *botWorld) {
+		w.botLimits, w.limited = paceOfBot(), true
+		w.options = func(o *Options) { o.TelegramLimits = tgapi.DefaultLimits }
+	}
 	w := &loadWorld{botWorld: newBotWorld(t, "ru", officialBot, append(with, paced)...)}
 	w.subscribe(n)
 	t.Cleanup(w.runClock())

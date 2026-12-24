@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -70,10 +71,11 @@ type botWorld struct {
 	devices *domain.Devices
 	tg      *telegram.Server
 	addons  map[string]*botAddonProcess // by iid
+	data    string                      // the panel's data directory
+	options func(*Options)              // what a test starts the panel with besides, nil for nothing
 	stop    func()                      // ends what run started, and waits for it
-	// limits pace what the panel sends to Telegram and botLimits what the bot sends to the panel; a test
-	// waits for neither unless it says so (newBotWorld).
-	limits, botLimits tgapi.Limits
+	// botLimits pace what the bot sends to the panel: unpaced unless a test says otherwise.
+	botLimits tgapi.Limits
 	// limited: Telegram holds the bot to its own limits.
 	limited bool
 }
@@ -89,6 +91,7 @@ type botAddonProcess struct {
 	// reads them (addon.WithBootstrapFile).
 	bootstrapFile       string
 	bootstrap, botToken string
+	epoch               int64 // the host started it in, of its credentials
 	manifest            []byte
 	addr                netip.Addr // on the bridge
 	socket              net.Listener
@@ -100,28 +103,30 @@ type botAddonProcess struct {
 // newBotWorld starts the world in lang, "ru" or "en", with the bot held by holderIID, officialBot or
 // communityBot. Both installations have the rights of the official bot (spec.OfficialBotCeiling), the bot
 // itself as far as its manifest asks for them, with the budgets of their tiers; but bot:holder and what
-// goes with it is the holder's alone. with may change the limits and add installations for the host to run.
+// goes with it is the holder's alone. with changes what the world is made of before its panel starts.
 func newBotWorld(t *testing.T, lang, holderIID string, with ...func(*botWorld)) *botWorld {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	w := &botWorld{ctx: ctx, world: readWorld(t), lang: lang, limits: unpaced, botLimits: unpaced}
+	w := &botWorld{ctx: ctx, world: readWorld(t), lang: lang, botLimits: unpaced}
 	w.harness = &harness{t: t, now: w.world.Now}
 	v3net.Set(netip.MustParsePrefix(botWorldBridge.Subnet))
 	t.Cleanup(func() { v3net.Set(netip.Prefix{}) })
 	w.addons = map[string]*botAddonProcess{officialBot: w.process(officialBot, 5), communityBot: w.process(communityBot, 6)}
+	w.data = t.TempDir()
 	for _, f := range with {
 		f(w)
 	}
-	data := t.TempDir()
-	w.hostSays(data)
+	w.hostSays()
 	w.tg = telegram.New(telegram.Config{Token: realBotToken, Now: func() time.Time { return w.clock() }, Limited: w.limited})
 	api := httptest.NewServer(w.tg)
 	t.Cleanup(api.Close)
-	certs := w.trustedCert(data)
-	limits := w.limits
+	certs := w.trustedCert(w.data)
 	w.harness = newHarness(t, func(o *Options) {
-		o.AddonsV3, o.DataDir, o.TelegramAPI, o.TelegramLimits, o.Certs = true, data, api.URL, limits, certs
+		o.AddonsV3, o.DataDir, o.TelegramAPI, o.TelegramLimits, o.Certs = true, w.data, api.URL, unpaced, certs
+		if w.options != nil {
+			w.options(o)
+		}
 	})
 	w.setNow(w.world.Now)
 
@@ -185,10 +190,9 @@ func (w *botWorld) fill() {
 // epoch and a socket of the panel's that takes every connection for one from that address.
 func (w *botWorld) process(iid string, host byte) *botAddonProcess {
 	w.t.Helper()
-	letter := strings.ToUpper(iid[:1])
-	secret := strings.Repeat(letter, v3auth.TokenChars-1) + "A"
 	a := &botAddonProcess{t: w.t, iid: iid, addr: netip.AddrFrom4([4]byte{172, 30, 0, host}), http: &http.Client{Transport: &http.Transport{}},
-		bootstrap: v3auth.BootstrapPrefix + secret, botToken: "7" + v3auth.BotTokenMarker + secret, manifest: fmt.Appendf(nil, `{"iid":%q}`, iid)}
+		manifest: fmt.Appendf(nil, `{"iid":%q}`, iid)}
+	a.startOver()
 	w.t.Cleanup(a.http.CloseIdleConnections)
 	dir := w.t.TempDir()
 	a.bootstrapFile = filepath.Join(dir, "bootstrap")
@@ -199,17 +203,24 @@ func (w *botWorld) process(iid string, host byte) *botAddonProcess {
 	return a
 }
 
+// startOver gives a the credentials of its next epoch.
+func (a *botAddonProcess) startOver() {
+	a.epoch++
+	secret := strings.Repeat(strings.ToUpper(a.iid[:1]), v3auth.TokenChars-2) + strconv.FormatInt(a.epoch%10, 10) + "A"
+	a.bootstrap, a.botToken = v3auth.BootstrapPrefix+secret, "7"+v3auth.BotTokenMarker+secret
+}
+
 // build is the digest of the image of a.
 func (a *botAddonProcess) build() string { return "sha256:" + secure.SHA256Hex("image of "+a.iid) }
 
 // hostSays writes state.json of the server's host into the data directory of the panel: the payment
 // adapters of protocol 1, and the installations of protocol 3 running. It gives a bot token to both:
 // that one alone holds the bot is for the panel to see to.
-func (w *botWorld) hostSays(data string) {
+func (w *botWorld) hostSays() {
 	w.t.Helper()
 	installs := map[string]v3host.StateInstall{}
 	for iid, a := range w.addons {
-		installs[iid] = v3host.StateInstall{Runtime: v3host.RuntimeTypeContainer, UID: 70000 + uint32(a.addr.As4()[3]), Addr: a.addr.String(), Epoch: 1,
+		installs[iid] = v3host.StateInstall{Runtime: v3host.RuntimeTypeContainer, UID: 70000 + uint32(a.addr.As4()[3]), Addr: a.addr.String(), Epoch: a.epoch,
 			Digest: a.build(), ManifestSHA256: secure.SHA256Hex(string(a.manifest)), BootstrapSHA256: secure.SHA256Hex(a.bootstrap),
 			BotTokenSHA256: secure.SHA256Hex(a.botToken), Status: "running"}
 	}
@@ -220,8 +231,16 @@ func (w *botWorld) hostSays(data string) {
 		Installs     map[string]v3host.StateInstall `json:"installs"`
 	}{addons.State{Adapters: w.adapters()}, []string{"addons-v3"}, botWorldBridge, installs})
 	w.must(err)
-	w.must(os.MkdirAll(filepath.Join(data, addonHostDir), 0o755))
-	w.must(os.WriteFile(filepath.Join(data, addonHostDir, "state.json"), state, 0o600))
+	w.hostWrites(v3host.StateFile, state)
+}
+
+// hostWrites writes a file of the host's whole, as the host does: the panel may be reading.
+func (w *botWorld) hostWrites(name string, content []byte) {
+	w.t.Helper()
+	file := filepath.Join(w.data, addonHostDir, filepath.FromSlash(name))
+	w.must(os.MkdirAll(filepath.Dir(file), 0o755))
+	w.must(os.WriteFile(file+".tmp", content, 0o600))
+	w.must(os.Rename(file+".tmp", file))
 }
 
 // install writes iid down in the panel and approves the build the host runs of it.

@@ -143,12 +143,8 @@ func (s *Service) Window(ctx context.Context, r Request, lang spec.Lang) (v3cons
 
 // Install carries an approval out (package doc: the order).
 func (s *Service) Install(ctx context.Context, o Order) (Done, error) {
-	// Asked first: the host tells of what it can do only when it has seen the move done.
-	if s.d.Moving != nil && s.d.Moving() {
-		return Done{}, v3auth.ErrMigrationPending
-	}
-	if s.d.Host == nil || !slices.Contains(s.d.HostFeatures(), featureAddonsV3) {
-		return Done{}, v3auth.ErrHostOutdated
+	if err := s.ready(); err != nil {
+		return Done{}, err
 	}
 	a, err := s.approve(ctx, s.d.Store.Q, o)
 	if err != nil {
@@ -160,11 +156,9 @@ func (s *Service) Install(ctx context.Context, o Order) (Done, error) {
 	if err := s.checkRegistry(ctx, o.Version); err != nil {
 		return Done{}, err
 	}
-	var hostIDs []string
-	if s.d.HostIDs != nil {
-		if hostIDs, err = s.d.HostIDs(); err != nil {
-			return Done{}, fmt.Errorf("v3install: the ids the host has: %w", err)
-		}
+	hostIDs, err := s.hostIDs()
+	if err != nil {
+		return Done{}, err
 	}
 	var w written
 	err = s.d.Store.Tx(ctx, func(q *db.Queries) error {
@@ -184,6 +178,30 @@ func (s *Service) Install(ctx context.Context, o Order) (Done, error) {
 		return done, s.compensate(ctx, w, o.By, err)
 	}
 	return done, nil
+}
+
+// ready refuses while nothing can be installed here.
+func (s *Service) ready() error {
+	// Asked first: the host tells of what it can do only when it has seen the move done.
+	if s.d.Moving != nil && s.d.Moving() {
+		return v3auth.ErrMigrationPending
+	}
+	if s.d.Host == nil || !slices.Contains(s.d.HostFeatures(), featureAddonsV3) {
+		return v3auth.ErrHostOutdated
+	}
+	return nil
+}
+
+// hostIDs are the ids of v1 and v2 no iid takes (Deps.HostIDs).
+func (s *Service) hostIDs() ([]string, error) {
+	if s.d.HostIDs == nil {
+		return nil, nil
+	}
+	ids, err := s.d.HostIDs()
+	if err != nil {
+		return nil, fmt.Errorf("v3install: the ids the host has: %w", err)
+	}
+	return ids, nil
 }
 
 // approval is what an order approves, as the panel is now.

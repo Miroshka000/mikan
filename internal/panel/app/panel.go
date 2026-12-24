@@ -122,6 +122,8 @@ type Panel struct {
 	addonV3Host *v3host.Host
 	// AddonMove carries the addons of v1 and v2 over to v3; nil where addonV3Host is.
 	AddonMove *v3migrate.Runner
+	// botKeeper has the official bot answer where no addon does; nil where addonV3Host is.
+	botKeeper *botKeeper
 	// addonEgress keeps what the addons may reach outside; nil where addons v3 are off.
 	addonEgress *egresspolicy.Keeper
 	// addonFetches makes the requests the addons ask the panel for (spec §9.3); a change of a grant
@@ -291,6 +293,7 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	w.addonInstaller()
 	w.addonMigration()
 	w.addonStartRetry()
+	w.botKeeper()
 	w.addonTrust()
 	w.billing()
 	w.telegram()

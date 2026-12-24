@@ -23,10 +23,12 @@ use crate::release::{self, Manifest};
 use crate::sites::{self, Site};
 
 mod actions;
+mod crossing;
 mod status;
 mod view;
 
 use actions::{Job, Prompt, admin_text, job};
+use crossing::Crossing;
 use status::{Status, Upd, update_messages};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -54,6 +56,15 @@ impl Section {
             Section::Backups => "Backups",
             Section::Join => "Join key",
             Section::Uninstall => "Uninstall",
+        }
+    }
+
+    /// Whether opening it does already what Enter does in it. An update that may stop addons is looked at
+    /// first.
+    fn enters(self, waits: bool) -> bool {
+        match self {
+            Section::Update => !waits,
+            _ => matches!(self, Section::Status | Section::Join | Section::Uninstall),
         }
     }
 
@@ -91,6 +102,7 @@ pub struct Menu {
     upd_lines: Vec<String>,
     upd_progress: Option<f64>,
     upd_result: Option<Result<(), String>>,
+    crossing: Crossing,
     logs: Option<(Child, Receiver<String>)>,
     log_lines: VecDeque<String>,
     log_filter: usize,
@@ -132,6 +144,7 @@ impl Menu {
     fn with(install: Install) -> Self {
         let version = install.version();
         let sections = sections(install.kind());
+        let crossing = Crossing::of(&install);
         Self {
             install,
             version,
@@ -146,6 +159,7 @@ impl Menu {
             upd_lines: Vec::new(),
             upd_progress: None,
             upd_result: None,
+            crossing,
             logs: None,
             log_lines: VecDeque::new(),
             log_filter: 0,
@@ -202,6 +216,7 @@ impl Menu {
         self.sections = sections(install.kind());
         self.at = self.sections.iter().position(|s| *s == open).unwrap_or(0);
         self.log_filter = 0;
+        self.crossing = Crossing::of(&install);
         self.install = install;
         self.pick = self.pick.min(self.rows_len().saturating_sub(1));
     }
@@ -235,6 +250,7 @@ impl Menu {
         match self.section() {
             Section::Logs if self.logs.is_none() => self.start_logs(),
             Section::Backups => self.backups = backup::backups(),
+            Section::Update => self.look_at_crossing(),
             _ => self.read_panel(),
         }
     }
@@ -303,6 +319,7 @@ impl Screen for Menu {
         self.latest.poll();
         self.url.poll();
         self.nodes.poll();
+        self.crossing.lists.poll();
         if self.scan.poll()
             && let Some(Ok(s)) = self.scan.done()
         {
@@ -355,6 +372,8 @@ impl Screen for Menu {
                         self.upd_progress = None;
                         if let Ok(i) = Install::load() {
                             self.version = i.version();
+                            // What it has changed for the addons is read again when it is asked for.
+                            self.crossing = Crossing::of(&i);
                             self.install = i;
                         }
                         break;
@@ -400,7 +419,7 @@ impl Screen for Menu {
                 KeyCode::Enter | KeyCode::Right | KeyCode::Tab => {
                     self.inside = true;
                     self.open();
-                    if matches!(self.section(), Section::Update | Section::Status | Section::Join | Section::Uninstall) {
+                    if self.section().enters(self.waits()) {
                         self.enter();
                     }
                 }
@@ -411,6 +430,7 @@ impl Screen for Menu {
         }
         match k.code {
             KeyCode::Esc | KeyCode::Left => self.inside = false,
+            _ if self.scroll_lists(k) => {}
             KeyCode::Up | KeyCode::Char('k') if self.section() == Section::Logs => self.log_back += 1,
             KeyCode::Down | KeyCode::Char('j') if self.section() == Section::Logs => self.log_back = self.log_back.saturating_sub(1),
             KeyCode::PageUp if self.section() == Section::Logs => self.log_back += 20,
@@ -445,6 +465,8 @@ impl Screen for Menu {
         let refused = self.denied.is_some_and(|t| t.elapsed() < Duration::from_secs(4)) && self.busy();
         let keys: &[(&str, &str)] = if refused {
             &[("wait", "an operation is running: closing now would stop it half way")]
+        } else if matches!(self.prompt, Some(Prompt::Choose { .. })) {
+            &[("↑↓", "choose"), ("enter", "confirm"), ("esc", "cancel"), ("pgup pgdn", "scroll")]
         } else if self.prompt.is_some() {
             &[("enter", "confirm"), ("esc", "cancel")]
         } else if !self.inside {
@@ -455,6 +477,8 @@ impl Screen for Menu {
                 Kind::PanelAlone => &[("↑↓ pgup pgdn", "scroll"), ("tab", "panel · all"), ("esc", "back")],
                 Kind::Node => &[("↑↓ pgup pgdn", "scroll"), ("esc", "back")],
             }
+        } else if self.shows_crossing() {
+            &[("↑↓ pgup pgdn", "scroll"), ("enter", "run"), ("esc", "back"), ("q", "quit")]
         } else {
             &[("↑↓", "choose"), ("enter", "run"), ("esc", "back"), ("q", "quit")]
         };

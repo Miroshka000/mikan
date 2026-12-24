@@ -96,8 +96,8 @@ pub(super) fn up(state: &mut State, say: &mut dyn FnMut(&str)) -> Result<()> {
     let mut problems = Vec::new();
     let mut running = BTreeMap::new();
     let mut by_id = BTreeMap::new();
-    // An external addon has no container: nothing to fetch or run.
-    for (id, a) in state.adapters.iter().filter(|(id, a)| a.source != EXTERNAL && sound(id, a)) {
+    // An external addon has no container: nothing to fetch or run. One that has stopped stays so.
+    for (id, a) in state.adapters.iter().filter(|(id, a)| a.source != EXTERNAL && sound(id, a) && !a.is_stopped()) {
         match fetch(a, say) {
             Ok(image_id) => {
                 running.insert(id.clone(), a.clone());

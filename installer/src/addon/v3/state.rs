@@ -24,7 +24,7 @@ use super::sound::{one_line, sound_local_build, sound_v3};
 use super::{Net, Subnet, enabled};
 use crate::addon::r#gen::{EXTERNAL_ADDR, LocalBuild, RuntimeType, StateInstall, StateV3, V3Off, V3OffCode};
 use crate::addon::validate::valid_id;
-use crate::addon::{ROOT_STATE, load_from, save_in};
+use crate::addon::{ROOT_STATE, State, load_from, save_in};
 use crate::config::{ADDONS_V3, Config};
 
 /// The keys of v3 in state.json, each as the file has it: one that does not read, or an entry of a
@@ -123,6 +123,20 @@ pub fn has_installs(root: &Path) -> Result<bool> {
 /// panel or a container can see has been put on record. Refused, with nothing written, where
 /// addons v3 are off, and for an entry that is not sound. The caller holds the shared lock.
 pub fn save(host: &mut HostState) -> Result<()> {
+    let mut file = in_file(host)?;
+    save_in(&host.root, &mut file)
+}
+
+/// The state of the server at root with these features of the host in it, for a write that changes more of it
+/// (addon::save_moved). As in save, the epochs and the last address are on record already.
+pub(in crate::addon) fn with_features(root: &Path, features: Vec<String>) -> Result<State> {
+    let mut host = load(root, &Net::from_config(&Config::load(root)?)?)?;
+    host.v3.host_features = features;
+    in_file(&mut host)
+}
+
+/// The whole state with the keys of host in it.
+fn in_file(host: &mut HostState) -> Result<State> {
     if !enabled(&Config::load(&host.root)?) {
         bail!("addons v3 are off on this server ({ADDONS_V3} is not \"on\"): their state is not written");
     }
@@ -130,7 +144,7 @@ pub fn save(host: &mut HostState) -> Result<()> {
     host.floor.save(&host.root)?;
     let mut file = load_from(&host.root.join(ROOT_STATE))?;
     file.v3 = host.file_keys()?;
-    save_in(&host.root, &mut file)
+    Ok(file)
 }
 
 /// Tells the panel why addons v3 are off on the server at root, None: nothing that it lacks. Written

@@ -249,7 +249,7 @@ fn look_up(stops: &mut [Stopping], registry: impl FnOnce(&[&str]) -> Vec<InRegis
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub mod tests {
     use std::cell::RefCell;
 
     use anyhow::bail;
