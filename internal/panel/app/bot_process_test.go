@@ -58,6 +58,9 @@ func (w *botWorld) asksOf(raw []byte) []spec.Permission {
 // cmd/mikan-telegram): past its limit for an address the panel closes them.
 const botConns = 49
 
+// botFinishes is how long the bot has after a stop to send what is under way (finishTime of run.go).
+const botFinishes = 7 * time.Second
+
 // runningBot is the official bot of 3.x in the container of its installation: the screens of
 // internal/telegrambot on the SDK, wired as cmd/mikan-telegram/run.go does, which no test can import. Its
 // clock is the panel's, and its outbox keeps to botLimits of the world.
@@ -108,12 +111,20 @@ func (h *runningBot) updates(c *addon.Ctx, client *tgapi.Client, setUp chan<- er
 	api := telegrambot.NewAPI(c.API)
 	h.out = tgapi.NewOutbox(client, h.w.botLimits, time.Now, nil, func(err error) { c.Log.Warn("a message is not sent", "err", err) })
 	h.bot = telegrambot.New(telegrambot.Deps{API: api, Client: client, Outbox: h.out, Status: c, Go: h.aside, Log: c.Log, Now: h.w.clock})
+	// The outbox outlives a stop: the panel gives a notice again whose answer the bot has not heard.
+	life, end := context.WithCancel(context.WithoutCancel(c))
 	sent := make(chan struct{})
 	go func() {
 		defer close(sent)
-		h.out.Run(c)
+		h.out.Run(life)
 	}()
-	defer func() { <-sent }()
+	defer func() {
+		for over := time.Now().Add(botFinishes); !h.idle() && time.Now().Before(over); {
+			time.Sleep(5 * time.Millisecond)
+		}
+		end()
+		<-sent
+	}()
 	close(h.ready)
 	cfg, err := api.Config(c)
 	if err == nil {

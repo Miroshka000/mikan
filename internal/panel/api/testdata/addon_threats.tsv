@@ -115,10 +115,12 @@ threat	check	file	test
 Тихое расширение и вредоносное обновление	ключ API, оператор и сам аддон не ставят, не одобряют и не возвращают	internal/panel/api/addon_installs_test.go	TestInstallsAreTheOwnersAlone
 Тихое расширение через переход на v3	любой набор прав v2 даёт не больше отображения, потолка и манифеста	internal/panel/addons/v3migrate/carry_test.go	TestNoSetOfRightsGivesMore
 Тихое расширение через переход на v3	манифест бота, которому нужно больше одобренного, ждёт админа, а не грант	internal/panel/addons/v3migrate/move_test.go	TestTheRightsOfTheBot
+Тихое расширение через переход на v3	бот, которого панель ставит сама, с манифестом шире потолка ждёт админа без гранта	internal/panel/app/botaddon_v3_test.go	TestOfficialBotOverItsCeilingWaits
 Тихое расширение через переход на v3	чужой код под id официального не переходит	internal/panel/addons/v3migrate/move_test.go	TestWhatIsNotOfficialStops
 Тихое расширение через переход на v3	запись с id официального, но другим образом установщик останавливает	installer/src/transition/survey.rs	what_is_not_sure_to_be_ours_stops
 Тихое расширение через переход на v3	репозиторий с тем же именем, но другим repo_id данных не получает	internal/panel/api/addon_takeover_test.go	TestDataOfAStoppedAddonGoToItsAuthorAlone
 Ключи провайдеров при переходе	ключи переезжают в addon_secrets, в settings их после перехода нет	internal/panel/addons/v3migrate/settings_test.go	TestMoveTheSettingsOfEachAdapter
+Ключи провайдеров при переходе	после перехода целого сервера ключей нет ни в одной таблице, файле для хоста, логе и сводке	internal/panel/addons/v3migrate/world_test.go	TestTheWorldsOfBeforeV3
 Ключи провайдеров при переходе	значения секрета нет ни в одном ответе, логе и журнале	internal/panel/api/addon_settings_secrets_test.go	TestSecretIsWrittenAndNeverRead
 Ключи провайдеров при переходе	net/fetch с ключом на чужой хост — отказ	internal/panel/app/addon_payments_test.go	TestAdapterOfV3StaysAtItsProvider
 Время после взлома	после приостановки getUpdates обрывается за секунду, прокси и рукопожатие — 403 grant_suspended, mat_ — 401	internal/panel/app/addon_bot_attacks_test.go	TestSuspendedHolderIsOutAtOnce

@@ -172,7 +172,6 @@ func TestOutboxPacesAChat(t *testing.T) {
 	}
 }
 
-// Fast taps: the menu shows the last screen; the stale ones are not sent at all.
 // The reminders of a morning come one after another for minutes: a broadcast, or an addon's own message,
 // which gets a 429 after a while in the queue, has its turn among them.
 func TestOutboxNoticesLeaveABroadcastItsTurn(t *testing.T) {
@@ -199,6 +198,7 @@ func TestOutboxNoticesLeaveABroadcastItsTurn(t *testing.T) {
 	}
 }
 
+// Fast taps: the menu shows the last screen; the stale ones are not sent at all.
 func TestOutboxMergesScreens(t *testing.T) {
 	s, c := newSink(t)
 	o := NewOutbox(c, fast, time.Now, nil, nil)
