@@ -193,7 +193,9 @@ func (p *settingsPlan) fitSecrets(m *manifest.Manifest, entered map[string]*stri
 
 // tellMissing warns of what the method does not work without and v1 had no value of.
 func (p *settingsPlan) tellMissing(form *manifest.Settings, secrets []string, entered map[string]*string) {
-	told := func(name string) bool { return slices.ContainsFunc(p.warnings, func(w Warning) bool { return w.Field == name }) }
+	told := func(name string) bool {
+		return slices.ContainsFunc(p.warnings, func(w Warning) bool { return w.Field == name })
+	}
 	if form != nil {
 		for _, name := range slices.Sorted(slices.Values(form.Required)) {
 			if _, ok := p.values[name]; !ok && !told(name) {
