@@ -1,6 +1,6 @@
 -- name: CreateAPIKey :one
-INSERT INTO api_keys (admin_id, name, prefix, hash, scope, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO api_keys (admin_id, name, prefix, hash, scope, created_at, expires_at, allowed_cidrs)
+VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE(sqlc.arg(allowed_cidrs)::text[], '{}'))
 RETURNING *;
 
 -- name: GetAPIKeyByHash :one
@@ -11,6 +11,10 @@ SELECT * FROM api_keys ORDER BY id;
 
 -- name: CountAPIKeys :one
 SELECT count(*) FROM api_keys;
+
+-- name: SetAPIKeyNetworks :one
+UPDATE api_keys SET allowed_cidrs = sqlc.arg(allowed_cidrs)::text[] WHERE id = sqlc.arg(id)
+RETURNING *;
 
 -- name: DeleteAPIKey :execrows
 DELETE FROM api_keys WHERE id = $1;

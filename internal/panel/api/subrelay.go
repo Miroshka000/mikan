@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"mikan/internal/panel/auth"
+	"mikan/internal/panel/server"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/subrelay"
 )
@@ -24,7 +25,9 @@ func SubscriptionRelay(d Deps, sub http.Handler) func(http.ResponseWriter, *http
 		if !ok || len(token) != len(apiKeyPrefix)+apiKeyLen {
 			return false
 		}
-		ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+		// The relay's own address: a proxy in front of the panel names it, mikan-sub sends no
+		// X-Forwarded-For.
+		ip := server.ClientIP(r.Header, r.RemoteAddr, d.TrustProxy)
 		now := d.Now()
 		limit := "sub-key:" + auth.ClientKey(ip)
 		if ok, _ := d.IPLimit.Allowed(limit, now); !ok {
@@ -64,6 +67,15 @@ func SubscriptionRelay(d Deps, sub http.Handler) func(http.ResponseWriter, *http
 		}
 		if key.Scope != "subscription" {
 			return refused()
+		}
+		if !keyTakenFrom(key.AllowedCidrs, ip) {
+			d.IPLimit.Fail(limit, now)
+			if refused() {
+				return true
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, errKeyAddress, http.StatusForbidden)
+			return true
 		}
 		proof, err := signer.proof(r.Context(), token, true)
 		if err != nil {

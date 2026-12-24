@@ -11,6 +11,8 @@ subscription domain; each can have its own revocable subscription API key.
 1. Build/update the panel with this change (migration 0080 adds the key scope).
 2. In **API → New key**, select **Subscriptions**. Store the key securely: it is
    shown once. Ordinary read/full API keys are deliberately refused by the edge API.
+   Put the edge's public IP in **Works from**: a stolen key then opens no subscription
+   from another server.
 3. In subscription settings, enable **External mikan-sub** and set `sub.example.com`.
    This keeps the existing subscription path and puts new links on HTTPS port 443.
    DNS need not point to the panel. The panel no longer orders this domain's certificate.
@@ -91,6 +93,8 @@ own ACME account/certificates on disk. With a panel origin as `-upstream`, the e
 admin path does not affect edges. The relay is available on the panel listener only. Ordinary requests without a valid subscription key get the same 404/OwnSite
 response as unknown paths. Only an authenticated diagnostic ticket lets a previously
 authorized edge confirm that its key was revoked, without granting data access.
+A valid key used outside its addresses gets 403 `key_address_denied`, and a previously
+authorized edge learns there that its key is refused as if it were revoked.
 Revoke an edge's key in the panel to disconnect it. Do not share ACME directories
 between concurrently running instances: terminate TLS centrally or provision each
 instance separately. Moving the edge requires changing DNS, not subscription links.

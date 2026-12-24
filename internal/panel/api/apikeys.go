@@ -46,25 +46,27 @@ var (
 const keyAPIKey ctxKey = 100
 
 type APIKeyView struct {
-	ID         int64      `json:"id"`
-	Name       string     `json:"name"`
-	Prefix     string     `json:"prefix" doc:"Первые символы ключа, чтобы отличать ключи"`
-	Scope      string     `json:"scope" enum:"read,full,subscription"`
-	CreatedAt  time.Time  `json:"created_at"`
-	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
-	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
-	LastIP     string     `json:"last_ip,omitempty"`
+	ID           int64      `json:"id"`
+	Name         string     `json:"name"`
+	Prefix       string     `json:"prefix" doc:"Первые символы ключа, чтобы отличать ключи"`
+	Scope        string     `json:"scope" enum:"read,full,subscription"`
+	CreatedAt    time.Time  `json:"created_at"`
+	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
+	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
+	LastIP       string     `json:"last_ip,omitempty"`
+	AllowedCIDRs []string   `json:"allowed_cidrs" doc:"Сети, с которых действует ключ; пусто — отовсюду"`
 }
 
 type apiKeysOutput struct{ Body []APIKeyView }
 
 type createAPIKeyInput struct {
 	Body struct {
-		Name       string `json:"name" minLength:"1" maxLength:"60"`
-		Scope      string `json:"scope" enum:"read,full,subscription" doc:"subscription — только mikan-sub; read — только GET-запросы, без ссылок подписок и секретных адресов; full — изменения, кроме входа, сессий, ключей и операций, где уходят деньги, ключи и адреса клиентов (в справочнике помечены «только сессия»)"`
-		ExpireDays int    `json:"expire_days,omitempty" minimum:"0" maximum:"3650" doc:"Срок в днях; 0 — пока не отзовут"`
-		Password   string `json:"password" minLength:"1" maxLength:"256" doc:"Пароль админа: ключ не выпускается из одной лишь украденной сессии"`
-		TOTP       string `json:"totp,omitempty" maxLength:"16" doc:"Код из приложения, если включена 2FA"`
+		Name         string   `json:"name" minLength:"1" maxLength:"60"`
+		Scope        string   `json:"scope" enum:"read,full,subscription" doc:"subscription — только mikan-sub; read — только GET-запросы, без ссылок подписок и секретных адресов; full — изменения, кроме входа, сессий, ключей и операций, где уходят деньги, ключи и адреса клиентов (в справочнике помечены «только сессия»)"`
+		ExpireDays   int      `json:"expire_days,omitempty" minimum:"0" maximum:"3650" doc:"Срок в днях; 0 — пока не отзовут"`
+		Password     string   `json:"password" minLength:"1" maxLength:"256" doc:"Пароль админа: ключ не выпускается из одной лишь украденной сессии"`
+		TOTP         string   `json:"totp,omitempty" maxLength:"16" doc:"Код из приложения, если включена 2FA"`
+		AllowedCIDRs []string `json:"allowed_cidrs,omitempty" doc:"Сети и адреса (198.51.100.0/24, 203.0.113.5), с которых действует ключ, до 16; без них — отовсюду. С другого адреса — 403 key_address_denied"`
 	}
 }
 
@@ -83,19 +85,21 @@ func (h *handlers) registerAPIKeys() {
 	tags := []string{"api-keys"}
 	huma.Register(h.api, huma.Operation{OperationID: "list-api-keys", Method: http.MethodGet, Path: "/api/v1/api-keys", Summary: "Ключи API", Tags: tags}, h.listAPIKeys)
 	huma.Register(h.api, huma.Operation{OperationID: "create-api-key", Method: http.MethodPost, Path: "/api/v1/api-keys", Summary: "Создать ключ API", Tags: tags, DefaultStatus: http.StatusCreated}, h.createAPIKey)
+	huma.Register(h.api, huma.Operation{OperationID: "update-api-key", Method: http.MethodPatch, Path: "/api/v1/api-keys/{id}", Summary: "Сменить сети ключа API", Tags: tags}, h.updateAPIKey)
 	huma.Register(h.api, huma.Operation{OperationID: "delete-api-key", Method: http.MethodDelete, Path: "/api/v1/api-keys/{id}", Summary: "Отозвать ключ API", Tags: tags, DefaultStatus: http.StatusNoContent}, h.deleteAPIKey)
 }
 
 func viewAPIKey(k db.ApiKey) APIKeyView {
 	return APIKeyView{
-		ID:         k.ID,
-		Name:       k.Name,
-		Prefix:     k.Prefix,
-		Scope:      k.Scope,
-		CreatedAt:  store.Time(k.CreatedAt),
-		LastIP:     k.LastIp,
-		ExpiresAt:  store.TimePtr(k.ExpiresAt),
-		LastUsedAt: store.TimePtr(k.LastUsedAt),
+		ID:           k.ID,
+		Name:         k.Name,
+		Prefix:       k.Prefix,
+		Scope:        k.Scope,
+		CreatedAt:    store.Time(k.CreatedAt),
+		LastIP:       k.LastIp,
+		ExpiresAt:    store.TimePtr(k.ExpiresAt),
+		LastUsedAt:   store.TimePtr(k.LastUsedAt),
+		AllowedCIDRs: k.AllowedCidrs,
 	}
 }
 
@@ -121,6 +125,10 @@ func (h *handlers) createAPIKey(ctx context.Context, in *createAPIKeyInput) (*cr
 	if name == "" {
 		return nil, fieldErr("body.name", "name_blank")
 	}
+	networks, err := keyNetworks(in.Body.AllowedCIDRs)
+	if err != nil {
+		return nil, err
+	}
 	admin, err := h.d.Store.Q.GetAdmin(ctx, sessionOf(ctx).AdminID)
 	if err != nil {
 		return nil, err
@@ -142,11 +150,11 @@ func (h *handlers) createAPIKey(ctx context.Context, in *createAPIKeyInput) (*cr
 		expires = sql.NullInt64{Int64: now.Add(time.Duration(min(d, maxKeyDays)) * 24 * time.Hour).Unix(), Valid: true}
 	}
 	row, err := h.d.Store.Q.CreateAPIKey(ctx, db.CreateAPIKeyParams{AdminID: sessionOf(ctx).AdminID, Name: name, Prefix: key[:apiKeyShown],
-		Hash: hashAPIKey(key), Scope: in.Body.Scope, CreatedAt: now.Unix(), ExpiresAt: expires})
+		Hash: hashAPIKey(key), Scope: in.Body.Scope, CreatedAt: now.Unix(), ExpiresAt: expires, AllowedCidrs: networks})
 	if err != nil {
 		return nil, err
 	}
-	h.audit(ctx, sessionOf(ctx).AdminID, "api_key.create", "api_key", row.Prefix, map[string]any{"name": name, "scope": row.Scope})
+	h.audit(ctx, sessionOf(ctx).AdminID, "api_key.create", "api_key", row.Prefix, map[string]any{"name": name, "scope": row.Scope, "allowed_cidrs": networks})
 	out := &createAPIKeyOutput{}
 	out.Body.APIKeyView, out.Body.Key = viewAPIKey(row), key
 	return out, nil
@@ -174,27 +182,21 @@ func (h *handlers) bearer(ctx huma.Context, next func(huma.Context), mutating bo
 		return
 	}
 	token, ok := strings.CutPrefix(ctx.Header("Authorization"), "Bearer ")
+	if !ok {
+		token = "" // of another scheme: no key
+	}
 	token = strings.TrimSpace(token)
 	// A support grant's token (ms_…) is no API key: it has its own levels and its own refusals.
-	if ok && strings.HasPrefix(token, support.TokenPrefix) {
+	if strings.HasPrefix(token, support.TokenPrefix) {
 		h.supportBearer(ctx, next, mutating, token, ipKey)
 		return
 	}
-	var key db.ApiKey
-	var err error
-	if ok && strings.HasPrefix(token, apiKeyPrefix) && len(token) <= len(apiKeyPrefix)+apiKeyLen+8 {
-		key, err = h.d.Store.Q.GetAPIKeyByHash(ctx.Context(), hashAPIKey(token))
-	} else {
-		err = sql.ErrNoRows
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		h.d.Log.Error("api key lookup", "err", err)
-		_ = huma.WriteErr(h.api, ctx, http.StatusInternalServerError, "internal error")
-		return
-	}
-	if err != nil || (key.ExpiresAt.Valid && key.ExpiresAt.Int64 <= now.Unix()) {
-		h.d.IPLimit.Fail(ipKey, now)
-		_ = huma.WriteErr(h.api, ctx, http.StatusUnauthorized, "unauthorized")
+	key, status, code := h.liveKey(ctx.Context(), token, c.IP, now)
+	if status != 0 {
+		if status != http.StatusInternalServerError {
+			h.d.IPLimit.Fail(ipKey, now)
+		}
+		_ = huma.WriteErr(h.api, ctx, status, code)
 		return
 	}
 	if status, code := apiKeyGate(ctx.Operation(), mutating, key.Scope); status != 0 {
@@ -207,6 +209,27 @@ func (h *handlers) bearer(ctx huma.Context, next func(huma.Context), mutating bo
 	}
 	ctx = huma.WithValue(ctx, keySession, db.Session{AdminID: key.AdminID})
 	next(huma.WithValue(ctx, keyAPIKey, key))
+}
+
+// liveKey is the key token is, live and taken from ip: 0 with it, otherwise the status and the code
+// to refuse the request with.
+func (h *handlers) liveKey(ctx context.Context, token, ip string, now time.Time) (key db.ApiKey, status int, code string) {
+	if !strings.HasPrefix(token, apiKeyPrefix) || len(token) > len(apiKeyPrefix)+apiKeyLen+8 {
+		return key, http.StatusUnauthorized, "unauthorized"
+	}
+	key, err := h.d.Store.Q.GetAPIKeyByHash(ctx, hashAPIKey(token))
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return key, http.StatusUnauthorized, "unauthorized"
+	case err != nil:
+		h.d.Log.Error("api key lookup", "err", err)
+		return key, http.StatusInternalServerError, "internal error"
+	case key.ExpiresAt.Valid && key.ExpiresAt.Int64 <= now.Unix():
+		return key, http.StatusUnauthorized, "unauthorized"
+	case !keyTakenFrom(key.AllowedCidrs, ip):
+		return key, http.StatusForbidden, errKeyAddress
+	}
+	return key, 0, ""
 }
 
 // apiKeyGate is the decision for an operation a live API key of scope called: 0 lets it
