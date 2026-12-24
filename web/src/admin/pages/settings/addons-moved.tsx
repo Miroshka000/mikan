@@ -3,7 +3,7 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, codeText, unwrap } from "../../../api/client";
-import { qk, useAddonInstalls, useAddonMigration, useAddonsV3, useDecideFoundKeys, useDismissAddonMigration, type AddonMigration } from "../../../api/hooks";
+import { qk, useAddonInstalls, useAddonMigration, useAddonsV3, useDecideFoundKeys, useDismissAddonMigration, type AddonBrief, type AddonMigration } from "../../../api/hooks";
 import { useSupportMode } from "../../../api/support";
 import { CardHead } from "../../../components/layout";
 import { Confirm, useConfirmAction } from "../../../components/overlay";
@@ -13,7 +13,7 @@ import { t } from "../../../i18n";
 import { dateTime } from "../../../lib/format";
 import { localized } from "../../../lib/localized";
 import { RetryMove } from "../addon-stopped";
-import { decisionOf, foundKeys, inGroup, isShown, isTicked, isUndecided, kindText, nameOf, openBecause, otherFound, tickId, versionsOf, warningText, type FoundKey, type Moved, type Ticks } from "./addons-moved-model";
+import { decisionOf, foundKeys, inGroup, isShown, isTicked, isUndecided, kindText, nameOf, openBecause, otherFound, tickId, troubleOf, versionsOf, warningText, type FoundKey, type Moved, type Ticks } from "./addons-moved-model";
 
 type NameOf = (iid: string) => string;
 
@@ -39,7 +39,7 @@ function MovedCard({ m }: { m: AddonMigration }) {
       <CardHead title={t("addonsMoved.title")} sub={releasesText(m)} />
       <div className="flex flex-col gap-5 text-[13px]">
         <Progress m={m} />
-        <Addons m={m} name={name} readOnly={readOnly} />
+        <Addons m={m} installs={installs} name={name} readOnly={readOnly} />
         <Leftovers list={inGroup(m.addons, "leftover")} readOnly={readOnly} />
         <Webhooks m={m} name={name} />
         <Keys m={m} name={name} />
@@ -79,7 +79,7 @@ function Progress({ m }: { m: AddonMigration }) {
 
 const GROUPS = ["failed", "pending", "moved", "stopped", "removed"] as const;
 
-function Addons({ m, name, readOnly }: { m: AddonMigration; name: NameOf; readOnly: boolean }) {
+function Addons({ m, installs, name, readOnly }: { m: AddonMigration; installs: AddonBrief[] | undefined; name: NameOf; readOnly: boolean }) {
   return GROUPS.map((group) => {
     const list = inGroup(m.addons, group);
     if (list.length === 0) return null;
@@ -88,7 +88,7 @@ function Addons({ m, name, readOnly }: { m: AddonMigration; name: NameOf; readOn
         {group === "stopped" ? <p className="mb-2 text-[var(--ink-500)]">{t("addonsMoved.stoppedText")}</p> : null}
         <ul className="row-list">
           {list.map((a) => (
-            <MovedRow key={a.iid} a={a} name={name(a.iid)} readOnly={readOnly} />
+            <MovedRow key={a.iid} a={a} trouble={troubleOf(a, installs)} name={name(a.iid)} readOnly={readOnly} />
           ))}
         </ul>
       </Part>
@@ -99,7 +99,7 @@ function Addons({ m, name, readOnly }: { m: AddonMigration; name: NameOf; readOn
 /** The outcomes that leave no installation to open: those not over yet, and those the admin has removed. */
 const WITHOUT_CARD: readonly Moved["outcome"][] = ["pending", "leftover", "removed"];
 
-function MovedRow({ a, name, readOnly }: { a: Moved; name: string; readOnly: boolean }) {
+function MovedRow({ a, trouble, name, readOnly }: { a: Moved; trouble: ReturnType<typeof troubleOf>; name: string; readOnly: boolean }) {
   const versions = versionsOf(a);
   return (
     <li className="py-2">
@@ -114,6 +114,7 @@ function MovedRow({ a, name, readOnly }: { a: Moved; name: string; readOnly: boo
         {versions ? <span className="num text-[var(--ink-500)]">{versions}</span> : null}
         {a.outcome === "pending_consent" ? <Pill tone="warn">{t("addonInstall.state.pending_consent")}</Pill> : null}
         {a.outcome === "replaced" ? <Pill tone="ok">{t("addonsMoved.replaced")}</Pill> : null}
+        {trouble ? <Pill tone="bad">{trouble.state}</Pill> : null}
         {a.orphan ? <Pill tone="off">{t("addonsMoved.orphan")}</Pill> : null}
         {a.outcome === "failed" && !readOnly ? (
           <span className="ml-auto">
@@ -122,6 +123,7 @@ function MovedRow({ a, name, readOnly }: { a: Moved; name: string; readOnly: boo
         ) : null}
       </div>
       {a.code ? <p className="mt-1 text-[var(--berry-600)]">{localized(a.text, a.code)}</p> : null}
+      {trouble?.why ? <p className="mt-1 text-[var(--berry-600)]">{trouble.why}</p> : null}
       {a.warnings.map((w, i) => (
         <p key={i} className="mt-1 break-words text-[var(--honey-600)]">
           {warningText(w)}

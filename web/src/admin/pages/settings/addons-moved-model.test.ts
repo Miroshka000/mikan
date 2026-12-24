@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { AddonMigration } from "../../../api/hooks";
+import type { AddonBrief, AddonMigration } from "../../../api/hooks";
 import { t } from "../../../i18n";
-import { decisionOf, foundKeys, isShown, isTicked, openBecause, otherFound, versionsOf, warningText } from "./addons-moved-model";
+import { decisionOf, foundKeys, isShown, isTicked, openBecause, otherFound, troubleOf, versionsOf, warningText, type Moved } from "./addons-moved-model";
 
 type Found = AddonMigration["found"][number];
 type Key = NonNullable<Found["key"]>;
@@ -56,6 +56,16 @@ describe("the summary", () => {
   it("tells the other credentials by what they are, each addon once", () => {
     const token = { kind: "bot_token", key: undefined };
     expect(otherFound([foundOf(1), foundOf(2, token), foundOf(3, token), foundOf(4, { ...token, iid: "helper" })])).toEqual([{ kind: "bot_token", iids: ["shop", "helper"] }]);
+  });
+
+  it("tells of an addon that went over and does not work", () => {
+    const moved = (outcome: Moved["outcome"]): Moved => ({ iid: "yookassa", outcome, protocol: 1, orphan: false, warnings: [] });
+    const installs = (rest: Pick<AddonBrief, "state"> & Partial<AddonBrief>) => [{ iid: "yookassa", degraded: [], ...rest }];
+    const failed = installs({ state: "stopped", state_reason: "start_failed" });
+    expect(troubleOf(moved("moved"), failed)).toEqual({ state: t("addonInstall.state.stopped"), why: t("addonInstall.reason.start_failed") });
+    expect(troubleOf(moved("replaced"), installs({ state: "crashloop" }))?.state).toBe(t("addonInstall.state.crashloop"));
+    expect([troubleOf(moved("moved"), installs({ state: "running" })), troubleOf(moved("moved"), installs({ state: "stopped", state_reason: "admin" }))]).toEqual([undefined, undefined]);
+    expect([troubleOf(moved("stopped"), failed), troubleOf(moved("moved"), undefined)]).toEqual([undefined, undefined]);
   });
 
   it("names what did not go over, and why", () => {

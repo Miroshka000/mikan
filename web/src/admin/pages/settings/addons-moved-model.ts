@@ -4,6 +4,7 @@ import { apiCodeText, type Schemas } from "../../../api/client";
 import type { AddonBrief, AddonMigration } from "../../../api/hooks";
 import { t, tMaybe } from "../../../i18n";
 import { localized } from "../../../lib/localized";
+import { reasonsOf, stateOf as installStateOf } from "../addon-install-model";
 
 export type Moved = AddonMigration["addons"][number];
 type Found = AddonMigration["found"][number];
@@ -29,6 +30,19 @@ export const nameOf = (iid: string, installs: readonly Pick<AddonBrief, "iid" | 
 
 /** The versions an addon went between; an addon of the admin's own told none before v3. */
 export const versionsOf = ({ from_version: from, to_version: to }: Moved): string => [from, to].filter(Boolean).join(" → ");
+
+type Installed = Pick<AddonBrief, "iid" | "state" | "state_reason" | "degraded">;
+
+/**
+ * How an addon that went over stands where it does not work. The move is over once the panel has the
+ * installation, whether or not the server could start it, and its way of paying is off all the same.
+ */
+export function troubleOf({ iid, outcome }: Moved, installs: readonly Installed[] | undefined): { state: string; why: string } | undefined {
+  const install = outcome === "moved" || outcome === "replaced" ? installs?.find((i) => i.iid === iid) : undefined;
+  if (!install) return undefined;
+  const { tone, text } = installStateOf(install);
+  return tone === "bad" ? { state: text, why: reasonsOf(install).join(" ") } : undefined;
+}
 
 /** What did not go over with an addon, and why. */
 export function warningText({ code, field = "", reason }: Schemas["AddonMoveWarning"]): string {
