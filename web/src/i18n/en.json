@@ -518,6 +518,7 @@
       "api_keys_limit": "Too many keys, revoke the ones you do not need",
       "read_only_key": "The key is read-only",
       "session_only": "Only the admin panel can do this, not a key",
+      "key_address_denied": "The key works only from its own addresses",
       "support_denied": "A support operator cannot do this",
       "support_extended": "A support operator can do this in the extended mode only",
       "support_extended_level": "The extended mode is for the Change and Terminal levels",
@@ -5459,6 +5460,13 @@
     "expiry": "Expires",
     "expiryNever": "When I revoke it",
     "expiryDays": "In {d} days",
+    "networks": "Works from",
+    "networksHint": "Optional. IP addresses and networks, separated by commas, up to 16: a stolen key will not work anywhere else. Empty: the key works from everywhere.",
+    "networksEdit": "Addresses",
+    "networksTitle": "Addresses of the key “{name}”",
+    "networksOnly": "only from {list}",
+    "networksLast": "The last request with this key came from {ip}.",
+    "networksSaved": "The addresses of the key are saved",
     "madeTitle": "Key created",
     "madeOnce": "Copy the key now: the panel keeps only its fingerprint and will not show it again.",
     "madeDone": "I saved the key",
@@ -8476,6 +8484,7 @@
       },
       "api_key": {
         "create": "API key created",
+        "update": "API key addresses changed",
         "delete": "API key deleted"
       },
       "cli": {

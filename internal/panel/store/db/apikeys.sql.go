@@ -24,19 +24,20 @@ func (q *Queries) CountAPIKeys(ctx context.Context) (int64, error) {
 }
 
 const createAPIKey = `-- name: CreateAPIKey :one
-INSERT INTO api_keys (admin_id, name, prefix, hash, scope, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO api_keys (admin_id, name, prefix, hash, scope, created_at, expires_at, allowed_cidrs)
+VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::text[], '{}'))
 RETURNING id, admin_id, name, prefix, hash, scope, created_at, expires_at, last_used_at, last_ip, allowed_cidrs
 `
 
 type CreateAPIKeyParams struct {
-	AdminID   int64
-	Name      string
-	Prefix    string
-	Hash      string
-	Scope     string
-	CreatedAt int64
-	ExpiresAt sql.NullInt64
+	AdminID      int64
+	Name         string
+	Prefix       string
+	Hash         string
+	Scope        string
+	CreatedAt    int64
+	ExpiresAt    sql.NullInt64
+	AllowedCidrs []string
 }
 
 func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (ApiKey, error) {
@@ -48,6 +49,7 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Api
 		arg.Scope,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		pq.Array(arg.AllowedCidrs),
 	)
 	var i ApiKey
 	err := row.Scan(
@@ -150,6 +152,35 @@ func (q *Queries) ListAPIKeys(ctx context.Context) ([]ApiKey, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const setAPIKeyNetworks = `-- name: SetAPIKeyNetworks :one
+UPDATE api_keys SET allowed_cidrs = $1::text[] WHERE id = $2
+RETURNING id, admin_id, name, prefix, hash, scope, created_at, expires_at, last_used_at, last_ip, allowed_cidrs
+`
+
+type SetAPIKeyNetworksParams struct {
+	AllowedCidrs []string
+	ID           int64
+}
+
+func (q *Queries) SetAPIKeyNetworks(ctx context.Context, arg SetAPIKeyNetworksParams) (ApiKey, error) {
+	row := q.db.QueryRowContext(ctx, setAPIKeyNetworks, pq.Array(arg.AllowedCidrs), arg.ID)
+	var i ApiKey
+	err := row.Scan(
+		&i.ID,
+		&i.AdminID,
+		&i.Name,
+		&i.Prefix,
+		&i.Hash,
+		&i.Scope,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.LastUsedAt,
+		&i.LastIp,
+		pq.Array(&i.AllowedCidrs),
+	)
+	return i, err
 }
 
 const touchAPIKey = `-- name: TouchAPIKey :exec

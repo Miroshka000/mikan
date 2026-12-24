@@ -1542,7 +1542,8 @@ export interface paths {
         delete: operations["delete-api-key"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Сменить сети ключа API */
+        patch: operations["update-api-key"];
         trace?: never;
     };
     "/api/v1/app-reports/{id}": {
@@ -6389,6 +6390,8 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         APIKeyView: {
+            /** @description Сети, с которых действует ключ; пусто — отовсюду */
+            allowed_cidrs: string[];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -10208,6 +10211,8 @@ export interface components {
             server_name?: string;
         };
         CreateAPIKeyInputBody: {
+            /** @description Сети и адреса (198.51.100.0/24, 203.0.113.5), с которых действует ключ, до 16; без них — отовсюду. С другого адреса — 403 key_address_denied */
+            allowed_cidrs?: string[];
             /**
              * Format: int64
              * @description Срок в днях; 0 — пока не отзовут
@@ -10225,6 +10230,8 @@ export interface components {
             totp?: string;
         };
         CreateAPIKeyOutputBody: {
+            /** @description Сети, с которых действует ключ; пусто — отовсюду */
+            allowed_cidrs: string[];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -16634,6 +16641,14 @@ export interface components {
              */
             returns: "at_once" | "later" | "by_admin";
         };
+        UpdateAPIKeyInputBody: {
+            /** @description Сети и адреса, с которых действует ключ, до 16; список заменяет прежний, пустой — отовсюду */
+            allowed_cidrs: string[];
+            /** @description Пароль админа: одной украденной сессии мало, чтобы открыть ключ другим адресам */
+            password: string;
+            /** @description Код из приложения, если включена 2FA */
+            totp?: string;
+        };
         UpdateStatus: {
             /** @description RFC 3339 */
             at: string;
@@ -20339,6 +20354,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-api-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAPIKeyInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIKeyView"];
+                };
             };
             /** @description Error */
             default: {

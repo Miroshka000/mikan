@@ -4,6 +4,13 @@
       "APIKeyView": {
         "additionalProperties": false,
         "properties": {
+          "allowed_cidrs": {
+            "description": "Сети, с которых действует ключ; пусто — отовсюду",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -44,7 +51,8 @@
           "name",
           "prefix",
           "scope",
-          "created_at"
+          "created_at",
+          "allowed_cidrs"
         ],
         "type": "object"
       },
@@ -9845,6 +9853,13 @@
       "CreateAPIKeyInputBody": {
         "additionalProperties": false,
         "properties": {
+          "allowed_cidrs": {
+            "description": "Сети и адреса (198.51.100.0/24, 203.0.113.5), с которых действует ключ, до 16; без них — отовсюду. С другого адреса — 403 key_address_denied",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "expire_days": {
             "description": "Срок в днях; 0 — пока не отзовут",
             "format": "int64",
@@ -9888,6 +9903,13 @@
       "CreateAPIKeyOutputBody": {
         "additionalProperties": false,
         "properties": {
+          "allowed_cidrs": {
+            "description": "Сети, с которых действует ключ; пусто — отовсюду",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -9933,7 +9955,8 @@
           "name",
           "prefix",
           "scope",
-          "created_at"
+          "created_at",
+          "allowed_cidrs"
         ],
         "type": "object"
       },
@@ -26901,6 +26924,34 @@
         ],
         "type": "object"
       },
+      "UpdateAPIKeyInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_cidrs": {
+            "description": "Сети и адреса, с которых действует ключ, до 16; список заменяет прежний, пустой — отовсюду",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "password": {
+            "description": "Пароль админа: одной украденной сессии мало, чтобы открыть ключ другим адресам",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "totp": {
+            "description": "Код из приложения, если включена 2FA",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "allowed_cidrs",
+          "password"
+        ],
+        "type": "object"
+      },
       "UpdateStatus": {
         "additionalProperties": false,
         "properties": {
@@ -33187,6 +33238,58 @@
           }
         },
         "summary": "Отозвать ключ API",
+        "tags": [
+          "api-keys"
+        ],
+        "x-mikan-never": "admin_credentials"
+      },
+      "patch": {
+        "operationId": "update-api-key",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAPIKeyInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIKeyView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Сменить сети ключа API",
         "tags": [
           "api-keys"
         ],

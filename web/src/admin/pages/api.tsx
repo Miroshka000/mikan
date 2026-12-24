@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, Copy, KeyRound, Plus, Trash2 } from "lucide-react";
+import { ChevronLeft, Copy, KeyRound, Network, Plus, Trash2 } from "lucide-react";
 import { lazy, Suspense, useState, type FormEvent } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { meQuery, qk } from "../../api/hooks";
@@ -17,6 +17,7 @@ import { ago, dateShort } from "../../lib/format";
 import { CardHead } from "../../components/layout";
 import { Select } from "../../components/select";
 import { serverNow } from "../../lib/now";
+import { KeyNetworksDrawer, NetworksField, networksOf } from "./api-key-network";
 
 // The reference parses the whole OpenAPI spec: loaded only when the page opens.
 const ApiReference = lazy(() => import("./api-reference"));
@@ -50,6 +51,8 @@ function KeysCard() {
   const [adding, setAdding] = useState(false);
   const adder = useRecordDrawer(adding || null);
   const [made, setMade] = useState<string | null>(null);
+  const [bound, setBound] = useState<APIKey | null>(null);
+  const binder = useRecordDrawer(bound);
   const revoking = useConfirmAction({
     mutationFn: (k: APIKey) => unwrap(api.DELETE("/api/v1/api-keys/{id}", { params: { path: { id: k.id } } })),
     invalidate: [qk.apiKeys],
@@ -75,20 +78,21 @@ function KeysCard() {
           ) : (
             <ul className="row-list">
               {list.map((k) => (
-                <KeyRow key={k.id} k={k} onRevoke={() => revoking.ask(k)} />
+                <KeyRow key={k.id} k={k} onNetworks={() => setBound(k)} onRevoke={() => revoking.ask(k)} />
               ))}
             </ul>
           )
         }
       </QueryBoundary>
       {adder.record ? <NewKeyDrawer key={adder.key} open={adder.open} onClose={() => setAdding(false)} onClosed={adder.onClosed} onMade={setMade} /> : null}
+      {binder.record ? <KeyNetworksDrawer key={binder.key} apiKey={binder.record} open={binder.open} onClose={() => setBound(null)} onClosed={binder.onClosed} /> : null}
       <MadeKeyDrawer apiKey={made} onClose={() => setMade(null)} />
       {revoking.dialog}
     </section>
   );
 }
 
-function KeyRow({ k, onRevoke }: { k: APIKey; onRevoke: () => void }) {
+function KeyRow({ k, onNetworks, onRevoke }: { k: APIKey; onNetworks: () => void; onRevoke: () => void }) {
   const expired = !!k.expires_at && new Date(k.expires_at).getTime() <= serverNow();
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-3">
@@ -111,10 +115,16 @@ function KeyRow({ k, onRevoke }: { k: APIKey; onRevoke: () => void }) {
             t("apiPage.neverUsed")
           )}
         </div>
+        {k.allowed_cidrs.length > 0 ? <div className="mt-1 break-words text-xs text-[var(--ink-500)]">{t("apiPage.networksOnly", { list: k.allowed_cidrs.join(", ") })}</div> : null}
       </div>
-      <Button size="sm" variant="danger" onClick={onRevoke}>
-        <Trash2 size={16} aria-hidden /> {t("apiPage.revoke")}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="ghost" onClick={onNetworks}>
+          <Network size={16} aria-hidden /> {t("apiPage.networksEdit")}
+        </Button>
+        <Button size="sm" variant="danger" onClick={onRevoke}>
+          <Trash2 size={16} aria-hidden /> {t("apiPage.revoke")}
+        </Button>
+      </div>
     </li>
   );
 }
@@ -129,12 +139,13 @@ function NewKeyDrawer({ open, onClose, onClosed, onMade }: { open: boolean; onCl
   const [name, setName] = useState("");
   const [scope, setScope] = useState<Scope>("read");
   const [days, setDays] = useState<number>(0);
+  const [networks, setNetworks] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const me = useQuery(meQuery);
   const totp = !!me.data?.admin.totp_enabled;
   const create = useMutation({
-    mutationFn: () => unwrap(api.POST("/api/v1/api-keys", { body: { name: name.trim(), scope, expire_days: days, password, totp: code || undefined } })),
+    mutationFn: () => unwrap(api.POST("/api/v1/api-keys", { body: { name: name.trim(), scope, expire_days: days, allowed_cidrs: networksOf(networks), password, totp: code || undefined } })),
     // The key is shown once: it is shown even when the answer comes after the drawer shut.
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: qk.apiKeys });
@@ -185,6 +196,7 @@ function NewKeyDrawer({ open, onClose, onClosed, onMade }: { open: boolean; onCl
             ))}
           </Select>
         </Field>
+        <NetworksField id="k-networks" value={networks} error={errors.allowed_cidrs} onChange={setNetworks} />
         <Field label={t("apiPage.password")} htmlFor="k-pw" hint={t("apiPage.passwordHint")} error={errors.password}>
           <input id="k-pw" type="password" className="input" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" aria-invalid={!!errors.password} />
         </Field>
