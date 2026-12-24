@@ -1,7 +1,7 @@
 // What came of the update of the addons to v3 (spec §16.8), under the card of the updates: which went over,
 // which stopped or failed, what is left for the admin to decide on, and the button that closes it.
 import { Link } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, codeText, unwrap } from "../../../api/client";
 import { qk, useAddonInstalls, useAddonMigration, useAddonsV3, useDecideFoundKeys, useDismissAddonMigration, type AddonMigration } from "../../../api/hooks";
 import { useSupportMode } from "../../../api/support";
@@ -17,15 +17,25 @@ import { decisionOf, foundKeys, inGroup, isShown, isTicked, isUndecided, kindTex
 
 type NameOf = (iid: string) => string;
 
+const CARD_ID = "addons-moved";
+
 /** Nothing where no addon had to go over, and once the admin has closed it. */
 export function AddonsMovedCard() {
   const m = useAddonMigration().data;
-  const installs = useAddonInstalls(useAddonsV3() && isShown(m)).data;
+  return isShown(m) ? <MovedCard m={m} /> : null;
+}
+
+function MovedCard({ m }: { m: AddonMigration }) {
+  const installs = useAddonInstalls(useAddonsV3()).data;
   const readOnly = useSupportMode() !== undefined;
-  if (!isShown(m)) return null;
+  const card = useRef<HTMLElement>(null);
+  // The card appears once it is read, after the router has scrolled to where a link leads.
+  useEffect(() => {
+    if (window.location.hash === `#${CARD_ID}`) card.current?.scrollIntoView();
+  }, []);
   const name: NameOf = (iid) => nameOf(iid, installs);
   return (
-    <section id="addons-moved" className="card glass reveal">
+    <section ref={card} id={CARD_ID} className="card glass reveal scroll-mt-24">
       <CardHead title={t("addonsMoved.title")} sub={releasesText(m)} />
       <div className="flex flex-col gap-5 text-[13px]">
         <Progress m={m} />
@@ -296,7 +306,7 @@ export function AddonsMovedNotice() {
   return (
     <div className={`banner ${isWaiting ? "warn" : "info"} flex-wrap`} role="status">
       <span className="min-w-[min(100%,240px)] flex-1">{t(m.state === "done" || m.state === "none" ? "addonsMoved.notice" : `addonsMoved.state.${m.state}`)}</span>
-      <Link to="/settings" search={{ tab: "system" }} hash="addons-moved" className="link-btn">
+      <Link to="/settings" search={{ tab: "system" }} hash={CARD_ID} className="link-btn">
         {t("addonsMoved.noticeOpen")}
       </Link>
     </div>

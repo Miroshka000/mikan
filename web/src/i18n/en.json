@@ -6676,6 +6676,7 @@
   },
   "addonInstall": {
     "group": "Addons v3",
+    "formerGroup": "Addons of earlier versions",
     "open": "Open",
     "updateTo": "updating to {version}",
     "openLabel": "Open the card: {name}",
@@ -6939,7 +6940,7 @@
     "own": "This is your own addon: you build its version of v3 yourself. You can give it the data when you install it.",
     "install": "Install the version of v3 ({version})",
     "dataMayGo": "There is a version of v3 for the addon. You decide in the window of permissions whether it gets the data.",
-    "dataStay": "There is a version of v3 for the addon, but the earlier data do not go to it."
+    "dataStay": "There is a version of v3 for the addon."
   },
   "addonsMoved": {
     "title": "The move of addons to v3",
@@ -6969,7 +6970,7 @@
       "secret_not_moved": "The secret \"{field}\" was not moved: enter it again"
     },
     "warningReason": {
-      "credential": "it held credentials of the panel",
+      "credential": "there were credentials of the panel in it",
       "in_form": "this can only be chosen in the form"
     },
     "leftover": {
@@ -6986,7 +6987,7 @@
     },
     "keys": {
       "title": "API keys",
-      "text": "The addons had these keys. The panel has taken them out of the addons' data, but the addons could have read them. Decide which to revoke.",
+      "text": "The addons had these keys, or they came to the API from this server. The panel has taken them out of the addons' data, but the addons could have read them. Decide which to revoke.",
       "nameless": "A key without a name",
       "revoke": "Revoke the ticked",
       "keep": "Keep the others",
