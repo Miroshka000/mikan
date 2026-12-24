@@ -978,6 +978,8 @@
       "update_waiting": "The approved update does not run yet and has permissions of its own. Change them once it runs; a permission can be taken away whole right now",
       "host_unknown": "The server has not told which version of the addon it runs yet. Try again in a few seconds",
       "migration_pending": "The addons of before v3 are still being moved. Try again in a few seconds; if that does not help, run mikan update on the server",
+      "addon_keys_undecided": "First decide on the API keys that were found: revoke or keep them",
+      "addon_key_both": "This key is chosen both to be revoked and to stay: pick one",
       "version_unsafe": "This version is below the safe one: update the addon",
       "publisher_revoked": "The publisher's key is revoked: the addon can only be removed",
       "tier_denied": "This permission is not given to addons of this trust tier",
@@ -6679,12 +6681,14 @@
       "crashloop": "The addon crashed several times in a row, and the server stopped it.",
       "start_failed": "The addon did not start.",
       "host_refused": "The server refused to run this build.",
+      "protocol_removed": "The protocol of this addon was removed. Its data are intact; to work it needs a version of v3.",
       "host": "The addon was stopped on the server."
     },
     "degraded": {
       "session_stale": "The addon has not been in touch for a while.",
       "lane_silent": "The addon does not take work from its queue.",
       "migrate_failed": "The addon did not move its data after an update.",
+      "adoption_failed": "The addon of an earlier protocol did not move to v3. Its data are intact, and the panel tries again by itself.",
       "reported": "The addon itself reported a problem.",
       "check_failed": "The last check of the settings failed.",
       "restarts": "The container restarted several times within 10 minutes.",

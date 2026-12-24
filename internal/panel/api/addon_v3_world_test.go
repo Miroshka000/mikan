@@ -30,6 +30,7 @@ import (
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3consent"
+	"mikan/internal/panel/addons/v3migrate"
 	"mikan/internal/panel/addons/v3pay"
 	"mikan/internal/panel/addons/v3pay/v3paytest"
 	"mikan/internal/panel/addons/v3secrets"
@@ -202,6 +203,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		AddonPages: w.addonPages(set, log), Support: w.support,
 		AddonInstalls: w.outside.installs(),
 		AddonAlerts:   w.alerts,
+		AddonMove:     v3migrate.NewDesk(v3migrate.NewMover(v3migrate.MoverDeps{Store: st, Log: log, Now: w.now}), nil),
 		AddonQuestions: ask.New(ask.Deps{Store: st, Billing: w.billing, Bot: linksOutbox{w}, Told: w.users.Told, Log: log, Now: w.now,
 			Links: tglink.New(tglink.Deps{Store: st, Settings: set, Users: w.users, Now: w.now})}),
 		BotHolder:  w.holder,

@@ -30,6 +30,7 @@ import (
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3index"
 	"mikan/internal/panel/addons/v3install"
+	"mikan/internal/panel/addons/v3migrate"
 	"mikan/internal/panel/addons/v3pay"
 	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/audit"
@@ -87,6 +88,8 @@ type Deps struct {
 	AddonPayments *v3pay.Service
 	// AddonInstalls runs the installations of addons v3 and tells how they do (spec §11.4, §12.4).
 	AddonInstalls AddonInstalls
+	// AddonMove is what came of the addons of v1 and v2 (spec §16.8); nil where addons v3 are off.
+	AddonMove *v3migrate.Desk
 	// AddonAlerts keeps what addons v3 tell the admin and sends it to his alert channels (spec §8.8).
 	AddonAlerts *v3alerts.Service
 	// AddonQuestions asks the owner of a subscription what an addon v3 wants done with it (spec §8.5).
