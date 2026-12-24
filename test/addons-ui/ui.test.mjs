@@ -89,7 +89,8 @@ for (const [kind, launch] of Object.entries(BROWSERS)) describe(kind, { timeout:
       await act(desk);
     } catch (error) {
       const shown = await desk.text().catch(() => "nothing");
-      throw new Error(`${error.message}\nat ${desk.page.url().slice(base.length)} the panel shows:\n${shown}`, { cause: error });
+      const steps = await desk.page.evaluate(() => history.length).catch(() => "unknown");
+      throw new Error(`${error.message}\nat ${desk.page.url().slice(base.length)}, step ${steps} of the history, the panel shows:\n${shown}`, { cause: error });
     } finally {
       await desk.page.close();
     }
@@ -245,7 +246,9 @@ for (const [kind, launch] of Object.entries(BROWSERS)) describe(kind, { timeout:
       return !moves && [box.x + box.width / 2, box.y + box.height / 2];
     });
     await desk.page.keyboard.press("Escape");
-    await until("no drawer", async () => !(await desk.hasDialog()));
+    // Its address goes after it does: a link pressed in between would take the place of that step of the
+    // history, and the frame, which goes two back, would have nowhere to go.
+    await until("no drawer", async () => !(await desk.hasDialog()) && !(await desk.place()).search.size);
     await desk.openFromMenu("navigator");
     return spot;
   }
