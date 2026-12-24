@@ -147,6 +147,8 @@ type Deps struct {
 	TemplatePreview func(ctx context.Context, req subsrc.TemplatePreview) (subsrc.Preview, error)
 	// HappLink is the Happ crypt link of a user's subscription (subsrc.Handler.HappLink); nil: none.
 	HappLink func(ctx context.Context, u db.User) (string, error)
+	// HappGeoCheck reports the combined geoip/geosite size of a Happ routing setting.
+	HappGeoCheck func(ctx context.Context, routing string) *subsrc.GeoWeight
 	// ServerNames are the names a client given every server sees, by host id
 	// (subsrc.Handler.ServerNames); nil: the order of the subscription shows none.
 	ServerNames func(ctx context.Context) (map[int64]string, error)

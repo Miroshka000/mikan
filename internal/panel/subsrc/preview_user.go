@@ -31,6 +31,7 @@ type UserPreview struct {
 	// Left are the servers of the panel the subscription leaves out, and the addresses of its
 	// servers the user is not shown, with why.
 	Left []Left
+	Geo  *GeoWeight
 }
 
 // maskedToken stands for the link's token wherever a preview's answer names it.
@@ -84,7 +85,8 @@ func (h *Handler) PreviewUser(ctx context.Context, u db.User, in PreviewInput) (
 			return UserPreview{}, err
 		}
 	}
-	out := UserPreview{Preview: p, Group: sub.reach.group, ByGroup: sub.reach.byGroup, Own: sub.reach.access.Own(), Device: sub.admitted, Left: sub.reach.left}
+	out := UserPreview{Preview: p, Group: sub.reach.group, ByGroup: sub.reach.byGroup, Own: sub.reach.access.Own(), Device: sub.admitted, Left: sub.reach.left,
+		Geo: h.userPreviewGeo(ctx, p)}
 	out.Body = bytes.ReplaceAll(out.Body, []byte(u.SubToken), []byte(maskedToken))
 	for name, vs := range out.Header {
 		for i, v := range vs {

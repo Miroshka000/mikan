@@ -3,7 +3,7 @@ import { useBlocker } from "@tanstack/react-router";
 import { ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api, unwrap, type Schemas } from "../../../api/client";
-import { qk, useSubRules, useSubTemplates } from "../../../api/hooks";
+import { qk, useGroups, useSubRules, useSubTemplates, useTariffs } from "../../../api/hooks";
 import { Card, SaveBar } from "../../../components/layout";
 import { Confirm } from "../../../components/overlay";
 import { QueryBoundary } from "../../../components/query";
@@ -22,9 +22,12 @@ import { choiceName, CORES, coreName } from "./sub-templates/model";
 import { HeaderNames, WhenEditor, blankCond } from "./sub-rules-when";
 
 type Rule = Schemas["Rule"];
+type Cond = Schemas["Cond"];
 type Action = Schemas["Action"];
 type Group = Schemas["Group"];
 type Limits = Schemas["SubRuleLimits"];
+type Tariff = Schemas["TariffView"];
+type ClientGroup = Schemas["GroupView"];
 type Draft = { rules: Rule[]; builtin: boolean };
 
 const RESPONDS = ["serve", "stub", "403", "404", "html", "drop"] as const;
@@ -49,7 +52,7 @@ export function SubResponses() {
 const example = (name: string, when: Group, action: Action): Rule => ({ name, enabled: true, when, do: action });
 
 // Rules to start from, one tap each: the admin changes the words and the values.
-const EXAMPLES: { key: "scrapers" | "browsers" | "tv"; rule: () => Rule }[] = [
+const EXAMPLES: { key: "scrapers" | "browsers" | "tv" | "ios"; rule: () => Rule }[] = [
   {
     key: "scrapers",
     rule: () => example(t("settings.subRules.ex.scrapers"), { op: "or", conds: [{ header: "User-Agent", op: "regex", value: "(?i)curl|wget|python-requests|go-http-client", not: false }], groups: [] }, { respond: "403" }),
@@ -62,11 +65,34 @@ const EXAMPLES: { key: "scrapers" | "browsers" | "tv"; rule: () => Rule }[] = [
     key: "tv",
     rule: () => example(t("settings.subRules.ex.tv"), { op: "and", conds: [{ header: "User-Agent", op: "contains", value: "tv", not: false }], groups: [] }, { respond: "serve", skip_hwid: true }),
   },
+  {
+    key: "ios",
+    rule: () =>
+      example(
+        t("settings.subRules.ex.ios"),
+        {
+          op: "and",
+          conds: [{ header: "X-Device-Os", op: "equals", value: "ios", not: false }],
+          groups: [
+            {
+              op: "or",
+              conds: [
+                { header: "User-Agent", op: "contains", value: "happ", not: false },
+                { header: "User-Agent", op: "contains", value: "incy", not: false },
+              ],
+            },
+          ],
+        },
+        { respond: "serve", format: "xray" },
+      ),
+  },
 ];
 
 function ResponsesForm({ v }: { v: Schemas["SubRulesView"] }) {
   const qc = useQueryClient();
   const toast = useToast();
+  const tariffs = useTariffs().data ?? [];
+  const groups = useGroups().data ?? [];
   const { draft, setDraft, dirty, reset } = useDraft<Draft>({ rules: v.rules, builtin: v.builtin });
   const [open, setOpen] = useState<number | null>(null);
   // The place (from 1) of the rule the tester found; any edit makes it stale.
@@ -160,6 +186,8 @@ function ResponsesForm({ v }: { v: Schemas["SubRulesView"] }) {
                 errors={errors}
                 limits={v.limits}
                 formats={v.formats}
+                tariffs={tariffs}
+                groups={groups}
                 onToggle={() => setOpen(open === i ? null : i)}
                 onChange={(rule) => setRule(i, rule)}
                 onMove={(by) => move(i, by)}
@@ -177,7 +205,7 @@ function ResponsesForm({ v }: { v: Schemas["SubRulesView"] }) {
       <Card title={t("settings.subRules.builtinTitle")} sub={t("settings.subRules.builtinSub")} i={2}>
         <SwitchRow label={t("settings.subRules.builtinOn")} sub={draft.builtin ? t("settings.subRules.builtinOnSub") : t("settings.subRules.builtinOffSub")} checked={draft.builtin} onChange={(builtin) => edit((d) => ({ ...d, builtin }))} />
       </Card>
-      <RuleTester rules={draft.rules} builtin={draft.builtin} onResult={setFired} />
+      <RuleTester rules={draft.rules} builtin={draft.builtin} tariffs={tariffs} groups={groups} onResult={setFired} />
       <SaveBar
         dirty={dirty}
         saving={save.isPending}
@@ -193,13 +221,28 @@ function ResponsesForm({ v }: { v: Schemas["SubRulesView"] }) {
   );
 }
 
+function condSummary(c: Cond, tariffs: Tariff[], groups: ClientGroup[]): string {
+  const neg = c.not ? `${t("settings.subRules.not")} ` : "";
+  if (c.kind === "tariff") {
+    if (!c.value) return `${neg}${t("settings.subRules.noTariff")}`;
+    const name = tariffs.find((x) => String(x.id) === c.value)?.name ?? t("settings.subRules.tariffMissing", { id: c.value });
+    return `${neg}${t("settings.subRules.kinds.tariff")} «${name}»`;
+  }
+  if (c.kind === "group") {
+    if (!c.value) return `${neg}${t("settings.subRules.noGroup")}`;
+    const g = groups.find((x) => String(x.id) === c.value);
+    const name = g ? (g.emoji ? `${g.emoji} ${g.name}` : g.name) : t("settings.subRules.groupMissing", { id: c.value });
+    return `${neg}${t("settings.subRules.kinds.group")} «${name}»`;
+  }
+  return `${neg}${c.header ?? ""} ${t(`settings.subRules.op.${c.op ?? "contains"}`)} «${c.value}»`;
+}
+
 /** What a rule says in one line: the first condition, how many more, and the answer. */
-function summary(rule: Rule): string {
+function summary(rule: Rule, tariffs: Tariff[], groups: ClientGroup[]): string {
   const conds = [...rule.when.conds, ...rule.when.groups.flatMap((g) => g.conds)];
   let when = t("settings.subRules.everyRequest");
   if (conds[0]) {
-    const c = conds[0];
-    when = `${c.not ? `${t("settings.subRules.not")} ` : ""}${c.header} ${t(`settings.subRules.op.${c.op}`)} «${c.value}»${conds.length > 1 ? ` +${conds.length - 1}` : ""}`;
+    when = `${condSummary(conds[0], tariffs, groups)}${conds.length > 1 ? ` +${conds.length - 1}` : ""}`;
   }
   const format = rule.do.format ? ` · ${formatName(rule.do.format)}` : "";
   return `${when} → ${t(`settings.subRules.do.${rule.do.respond}`)}${format}`;
@@ -216,6 +259,8 @@ function RuleCard({
   errors,
   limits,
   formats,
+  tariffs,
+  groups,
   onToggle,
   onChange,
   onMove,
@@ -229,6 +274,8 @@ function RuleCard({
   errors: Record<string, string>;
   limits: Limits;
   formats: string[];
+  tariffs: Tariff[];
+  groups: ClientGroup[];
   onToggle: () => void;
   onChange: (r: Rule) => void;
   onMove: (by: -1 | 1) => void;
@@ -243,7 +290,7 @@ function RuleCard({
         <Switch checked={rule.enabled} label={t("settings.subRules.enabled", { name: rule.name })} onChange={(enabled) => onChange({ ...rule, enabled })} />
         <button type="button" className={`min-w-0 flex-1 basis-40 text-left ${rule.enabled ? "" : "opacity-60"}`} aria-expanded={open} aria-controls={id} onClick={onToggle}>
           <span className="block truncate text-[14px] font-medium">{rule.name || t("settings.subRules.unnamed")}</span>
-          <span className="line-clamp-2 text-xs break-words text-[var(--ink-500)]">{summary(rule)}</span>
+          <span className="line-clamp-2 text-xs break-words text-[var(--ink-500)]">{summary(rule, tariffs, groups)}</span>
         </button>
         {fires ? <Pill tone="ok">{t("settings.subRules.fires")}</Pill> : null}
         {wrong && !open ? <Pill tone="bad">{t("settings.subRules.hasError")}</Pill> : null}
@@ -268,7 +315,7 @@ function RuleCard({
             <h4 id={`${id}-when`} className="mb-2 text-[13px] font-semibold">
               {t("settings.subRules.when")}
             </h4>
-            <WhenEditor when={rule.when} onChange={(when) => onChange({ ...rule, when })} errors={errors} at={`${at}.when`} limits={limits} />
+            <WhenEditor when={rule.when} onChange={(when) => onChange({ ...rule, when })} errors={errors} at={`${at}.when`} limits={limits} tariffs={tariffs} groups={groups} />
           </section>
           <section aria-labelledby={`${id}-do`}>
             <h4 id={`${id}-do`} className="mb-2 text-[13px] font-semibold">

@@ -577,11 +577,13 @@ type ClientFormats struct {
 }
 
 type Cond struct {
-	Header string `json:"header"`
-	Not    *bool  `json:"not,omitzero"`
+	Header *string `json:"header,omitzero"`
+	// Known values: header, tariff, group.
+	Kind *string `json:"kind,omitzero"`
+	Not  *bool   `json:"not,omitzero"`
 	// Known values: equals, contains, regex.
-	Op    string `json:"op"`
-	Value string `json:"value"`
+	Op    *string `json:"op,omitzero"`
+	Value string  `json:"value"`
 }
 
 type ConnResetView struct {
@@ -903,6 +905,19 @@ type GeoCheck struct {
 	At      time.Time   `json:"at"`
 	Cached  bool        `json:"cached"`
 	Country *string     `json:"country,omitzero"`
+}
+
+type GeoFile struct {
+	// Known values: geosite, geoip.
+	Kind string `json:"kind"`
+	Size int64  `json:"size"`
+}
+
+type GeoWeight struct {
+	Exceeds bool      `json:"exceeds"`
+	Files   []GeoFile `json:"files"`
+	Limit   int64     `json:"limit"`
+	Total   int64     `json:"total"`
 }
 
 type GrantBoostInputBody struct {
@@ -1865,7 +1880,8 @@ type PreviewSubTemplateInputBody struct {
 }
 
 type PreviewSubTemplateOutputBody struct {
-	Notes []Note `json:"notes"`
+	Geo   *GeoWeight `json:"geo,omitzero"`
+	Notes []Note     `json:"notes"`
 }
 
 type ProbeView struct {
@@ -2248,7 +2264,8 @@ type RoutesPreviewInputBody struct {
 }
 
 type RoutesPreviewOutputBody struct {
-	Notes []Note `json:"notes"`
+	Geo   *GeoWeight `json:"geo,omitzero"`
+	Notes []Note     `json:"notes"`
 }
 
 type RoutingProfile struct {
@@ -2582,6 +2599,7 @@ type SubPreview struct {
 	Device string `json:"device"`
 	// Known values: "", clash, singbox, uri, xray, html.
 	Format  string             `json:"format"`
+	Geo     *GeoWeight         `json:"geo,omitzero"`
 	GroupID *int64             `json:"group_id"`
 	Headers []SubPreviewHeader `json:"headers"`
 	Left    []SubPreviewLeft   `json:"left"`
@@ -2843,8 +2861,10 @@ type TermView struct {
 
 type TestSubRulesInputBody struct {
 	Builtin   *bool    `json:"builtin,omitzero"`
+	GroupID   *int64   `json:"group_id,omitzero"`
 	Headers   []Header `json:"headers"`
 	Rules     []Rule   `json:"rules,omitzero"`
+	TariffID  *int64   `json:"tariff_id,omitzero"`
 	UserAgent string   `json:"user_agent"`
 }
 

@@ -636,7 +636,7 @@ description: "Каждая операция /api/v1 панели для аддо
 
 ## Операции панели
 
-Всего операций: 397. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 207. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
+Всего операций: 398. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 208. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
 
 Колонки таблиц:
 
@@ -1034,6 +1034,7 @@ description: "Каждая операция /api/v1 панели для аддо
 | `reset-admin-path` | `POST /api/v1/settings/reset-admin-path` | никогда: пути и домены админки | — | — | — | — |
 | `routes-catalog` | `GET /api/v1/settings/routes/catalog` | `traffic-control:write` | — | — | — | — |
 | `routes-preview` | `POST /api/v1/settings/routes/preview` | `traffic-control:write` | — | — | — | — |
+| `happ-geo-check` | `POST /api/v1/settings/happ/geo-check` | никогда: запрос панели по адресу из ввода | — | — | — | — |
 | `get-site-page` | `GET /api/v1/settings/site-page` | `pages:write` | — | — | — | — |
 | `put-site-page` | `PUT /api/v1/settings/site-page` | `pages:write` | — | — | — | да |
 | `clear-sub-certificate` | `DELETE /api/v1/settings/sub-certificate` | никогда: ключи и сертификаты нод и панели | — | — | — | — |

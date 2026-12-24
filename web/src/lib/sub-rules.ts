@@ -27,9 +27,17 @@ export function ruleLabel(rule: string): string {
 }
 
 type Rule = Schemas["Rule"];
+type Cond = Schemas["Cond"];
 type Action = Schemas["Action"];
 
 const takes = (a: Action, ...responds: Action["respond"][]) => responds.includes(a.respond);
+
+function cleanCond(c: Cond): Cond {
+  if (c.kind === "tariff" || c.kind === "group") {
+    return { kind: c.kind, op: "equals", value: c.value.trim(), not: !!c.not };
+  }
+  return { header: c.header, op: c.op ?? "contains", value: c.value, not: !!c.not };
+}
 
 /**
  * The rule as the API takes it: what its answer does not use is left out (the panel does the
@@ -45,5 +53,10 @@ export function cleanRule(r: Rule): Rule {
   if (takes(a, "stub") && a.text?.trim()) out.text = a.text.trim();
   if (takes(a, "html")) out.html = a.html ?? "";
   if (takes(a, "serve", "stub", "403", "404", "html") && a.headers?.length) out.headers = a.headers;
-  return { ...r, name: r.name.trim(), do: out };
+  const when = {
+    op: r.when.op,
+    conds: r.when.conds.map(cleanCond),
+    groups: r.when.groups.map((g) => ({ op: g.op, conds: g.conds.map(cleanCond) })),
+  };
+  return { ...r, name: r.name.trim(), when, do: out };
 }

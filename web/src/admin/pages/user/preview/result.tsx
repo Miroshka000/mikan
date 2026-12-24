@@ -2,6 +2,7 @@ import { useId, type ReactNode } from "react";
 import type { User } from "../../../../api/client";
 import { t } from "../../../../i18n";
 import { CoreNotes } from "../../settings/core-notes";
+import { GeoWeightWarning } from "../../settings/geo-weight";
 import { BodyBlock } from "./body-block";
 import { HeaderList } from "./header-list";
 import { LeftList } from "./left-list";
@@ -21,6 +22,7 @@ export function PreviewResult({ p, u }: { p: Preview; u: User }) {
   return (
     <div className="mt-4 flex flex-col gap-4">
       <PreviewSummary p={p} u={u} />
+      <GeoWeightWarning geo={p.geo} />
       {gave ? (
         <Part title={t("userDrawer.preview.proxies", { n: p.proxies.length })}>
           <ProxyList proxies={p.proxies} />

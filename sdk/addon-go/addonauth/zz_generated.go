@@ -1684,6 +1684,11 @@ var operations = map[string]operationRule{
 		idempotency: true,
 		bodyBudgets: []string{"volume_bytes"},
 	},
+	"happ-geo-check": {
+		method: "POST",
+		path:   "/api/v1/settings/happ/geo-check",
+		never:  "egress_bypass",
+	},
 	"hmac-addon-secret": {
 		method:    "POST",
 		path:      "/api/v1/addon/secrets/{name}/hmac",
@@ -3302,6 +3307,7 @@ var neverOperations = map[string]string{
 	"github-login":                       "admin_credentials",
 	"github-login-begin":                 "admin_credentials",
 	"grant-addon-install-chat":           "platform",
+	"happ-geo-check":                     "egress_bypass",
 	"identity-providers":                 "admin_credentials",
 	"import-bot":                         "data_dump",
 	"import-cancel":                      "data_dump",

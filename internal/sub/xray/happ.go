@@ -189,6 +189,44 @@ func happProfileOf(name string, rules []routing.Rule, final routing.Target) happ
 	return r
 }
 
+// HappRoutingGeoURLs extracts the geosite and geoip download URLs from a Happ or INCY
+// routing setting ("auto" or a happ:// / incy:// routing link). ok is false when the
+// value is empty, off, or invalid.
+func HappRoutingGeoURLs(link string) (geositeURL, geoipURL string, ok bool) {
+	link = strings.TrimSpace(link)
+	if link == HappRoutingAuto {
+		return routing.RunetfreedomGeosite, routing.RunetfreedomGeoIP, true
+	}
+	if link == "" || link == "happ://routing/off" || link == "incy://routing/off" {
+		return "", "", false
+	}
+	var payload string
+	for _, p := range []string{"happ://routing/onadd/", "happ://routing/add/", "incy://routing/onadd/", "incy://routing/add/"} {
+		if rest, found := strings.CutPrefix(link, p); found {
+			payload = rest
+			break
+		}
+	}
+	if payload == "" {
+		return "", "", false
+	}
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		raw, err := enc.DecodeString(payload)
+		if err != nil {
+			continue
+		}
+		var meta struct {
+			GeositeURL string `json:"Geositeurl"`
+			GeoipURL   string `json:"Geoipurl"`
+		}
+		if json.Unmarshal(raw, &meta) != nil {
+			return "", "", false
+		}
+		return strings.TrimSpace(meta.GeositeURL), strings.TrimSpace(meta.GeoipURL), true
+	}
+	return "", "", false
+}
+
 // IncyLink is a Happ routing link in INCY's own scheme: INCY takes any, its own is safest.
 func IncyLink(link string) string {
 	if rest, ok := strings.CutPrefix(link, "happ://"); ok {

@@ -6,6 +6,7 @@ import { Pill, Skeleton } from "../../../../components/ui";
 import { t, useLocale } from "../../../../i18n";
 import { useDebounced } from "../../../../lib/debounce";
 import { CoreNotes } from "../core-notes";
+import { GeoWeightWarning } from "../geo-weight";
 import type { Core, TemplateRouting } from "./model";
 
 /** What a preview is asked of: the core's profile of a text, or of a simple template's routing. */
@@ -44,6 +45,7 @@ export function LivePreview({ of, empty, aside, bare }: { of: PreviewOf | null; 
         </div>
       ) : preview.data ? (
         <>
+          <GeoWeightWarning geo={preview.data.geo} className="mb-3" />
           {preview.data.notes.length > 0 ? <CoreNotes notes={preview.data.notes} className="mb-3" /> : null}
           <pre className="panel-soft mono max-h-[70vh] overflow-auto p-3 text-[12px] leading-[1.45]" style={{ opacity: waiting ? 0.6 : 1 }}>
             {preview.data.profile}

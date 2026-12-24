@@ -8812,7 +8812,14 @@
         "properties": {
           "header": {
             "maxLength": 64,
-            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "header",
+              "tariff",
+              "group"
+            ],
             "type": "string"
           },
           "not": {
@@ -8832,8 +8839,6 @@
           }
         },
         "required": [
-          "header",
-          "op",
           "value"
         ],
         "type": "object"
@@ -12149,6 +12154,32 @@
         },
         "type": "object"
       },
+      "GeoFile": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "geosite",
+              "geoip"
+            ],
+            "type": "string"
+          },
+          "size": {
+            "description": "Размер файла в байтах; 0 — размер не удалось определить",
+            "format": "int64",
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "url",
+          "size"
+        ],
+        "type": "object"
+      },
       "GeoInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -12185,6 +12216,39 @@
           "geoip",
           "auto_update",
           "refreshing"
+        ],
+        "type": "object"
+      },
+      "GeoWeight": {
+        "additionalProperties": false,
+        "properties": {
+          "exceeds": {
+            "description": "true — файлы тяжелее лимита iOS (50 МиБ)",
+            "type": "boolean"
+          },
+          "files": {
+            "description": "Файлы geosite и geoip, которые использует профиль",
+            "items": {
+              "$ref": "#/components/schemas/GeoFile"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "description": "Лимит памяти приложения на iOS в байтах (50 МиБ)",
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Суммарный размер файлов geoip и geosite в байтах",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "total",
+          "limit",
+          "exceeds"
         ],
         "type": "object"
       },
@@ -13120,6 +13184,20 @@
           "servers",
           "hosts",
           "appearance"
+        ],
+        "type": "object"
+      },
+      "HappGeoCheckInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "happ_routing": {
+            "description": "Профиль маршрутизации Happ: auto или ссылка happ://routing/…",
+            "maxLength": 65536,
+            "type": "string"
+          }
+        },
+        "required": [
+          "happ_routing"
         ],
         "type": "object"
       },
@@ -19955,6 +20033,10 @@
       "PreviewSubTemplateOutputBody": {
         "additionalProperties": false,
         "properties": {
+          "geo": {
+            "$ref": "#/components/schemas/GeoWeight",
+            "description": "Размер geoip и geosite профиля и превышение лимита iOS (50 МиБ)"
+          },
           "notes": {
             "description": "Что sing-box и Xray делают с шаблоном Clash, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу",
             "items": {
@@ -22160,6 +22242,10 @@
       "RoutesPreviewOutputBody": {
         "additionalProperties": false,
         "properties": {
+          "geo": {
+            "$ref": "#/components/schemas/GeoWeight",
+            "description": "Размер geoip и geosite профиля и превышение лимита iOS (50 МиБ)"
+          },
           "notes": {
             "description": "Что ядра sing-box и Xray делают с профилем, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу",
             "items": {
@@ -24457,6 +24543,10 @@
             ],
             "type": "string"
           },
+          "geo": {
+            "$ref": "#/components/schemas/GeoWeight",
+            "description": "Размер geoip и geosite ответа и превышение лимита iOS (50 МиБ)"
+          },
           "group_id": {
             "description": "Группа, в которой клиент сейчас",
             "format": "int64",
@@ -26202,6 +26292,12 @@
             "description": "Встроенные правила вместо сохранённого выбора",
             "type": "boolean"
           },
+          "group_id": {
+            "description": "Группа клиентов для проверки правил; 0 — из тарифа или без группы",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "headers": {
             "description": "Остальные заголовки запроса: X-Device-Os, Accept, свои",
             "items": {
@@ -26217,6 +26313,12 @@
             },
             "maxItems": 100,
             "type": "array"
+          },
+          "tariff_id": {
+            "description": "Тариф подписчика для проверки правил; 0 — без тарифа",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
           },
           "user_agent": {
             "description": "User-Agent приложения",
@@ -42971,6 +43073,48 @@
         ],
         "x-mikan-never": "admin_paths",
         "x-session-only": true
+      }
+    },
+    "/api/v1/settings/happ/geo-check": {
+      "post": {
+        "operationId": "happ-geo-check",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HappGeoCheckInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeoWeight"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Вес geoip и geosite профиля маршрутизации Happ",
+        "tags": [
+          "settings"
+        ],
+        "x-mikan-never": "egress_bypass"
       }
     },
     "/api/v1/settings/reset-admin-path": {

@@ -1889,6 +1889,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 	},
 	"openapi.Cond": {
 		"header": FieldPublic,
+		"kind":   FieldPublic,
 		"not":    FieldPublic,
 		"op":     FieldPublic,
 		"value":  FieldPublic,
@@ -2034,6 +2035,17 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"cached":  FieldPublic,
 		"country": FieldPublic,
 		"ip":      FieldAdmin,
+	},
+	"openapi.GeoFile": {
+		"kind": FieldPublic,
+		"size": FieldPublic,
+		"url":  FieldAdmin,
+	},
+	"openapi.GeoWeight": {
+		"exceeds": FieldPublic,
+		"files":   FieldPublic,
+		"limit":   FieldPublic,
+		"total":   FieldPublic,
 	},
 	"openapi.GrantView": {
 		"active":       FieldPublic,
@@ -2646,6 +2658,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"platforms": FieldPublic,
 	},
 	"openapi.PreviewSubTemplateOutputBody": {
+		"geo":     FieldPublic,
 		"notes":   FieldPublic,
 		"profile": FieldAdmin,
 	},
@@ -2889,6 +2902,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"services": FieldPublic,
 	},
 	"openapi.RoutesPreviewOutputBody": {
+		"geo":     FieldPublic,
 		"notes":   FieldPublic,
 		"profile": FieldAdmin,
 	},
@@ -3119,6 +3133,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"by_group":        FieldPublic,
 		"device":          FieldPublic,
 		"format":          FieldPublic,
+		"geo":             FieldPublic,
 		"group_id":        FieldPublic,
 		"headers":         FieldPublic,
 		"left":            FieldPublic,

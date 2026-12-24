@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -293,10 +294,11 @@ func (w *answersWorld) hostRewrites() []rewrite {
 func (w *answersWorld) ruleRewrites() []rewrite {
 	w.t.Helper()
 	const list, blocked = "/api/v1/sub-rules", "/api/v1/sub-apps"
-	cond := jsonObject{"header": "User-Agent", "op": "contains", "value": "Old", "not": true}
+	conds := []any{jsonObject{"header": "User-Agent", "op": "contains", "value": "Old", "not": true},
+		jsonObject{"kind": "tariff", "op": "equals", "value": strconv.FormatInt(w.tariff, 10)}}
 	rule := func(name string, do jsonObject) jsonObject {
 		return jsonObject{"name": name, "enabled": true, "do": do,
-			"when": jsonObject{"op": "and", "conds": []any{cond}, "groups": []any{jsonObject{"op": "or", "conds": []any{cond}}}}}
+			"when": jsonObject{"op": "and", "conds": conds, "groups": []any{jsonObject{"op": "or", "conds": conds}}}}
 	}
 	w.save(http.MethodPut, blocked, jsonObject{"blocked": []string{apps.Catalog[0].ID}, "text": "take another app"})
 	w.save(http.MethodPut, list, jsonObject{"builtin": true, "rules": []any{

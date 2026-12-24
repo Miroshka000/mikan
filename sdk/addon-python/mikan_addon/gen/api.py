@@ -2265,10 +2265,12 @@ class ClientFormats:
 
 @dataclass(slots=True, kw_only=True)
 class Cond:
-    header: str
+    header: str | None = None
+    # Known values: header, tariff, group.
+    kind: str | None = None
     not_: bool | None = None
     # Known values: equals, contains, regex.
-    op: str
+    op: str | None = None
     value: str
 
     @classmethod
@@ -2276,6 +2278,7 @@ class Cond:
         found = codec.members("Cond", value)
         return cls(
             header=found.get("header"),
+            kind=found.get("kind"),
             not_=found.get("not"),
             op=found.get("op"),
             value=found.get("value"),
@@ -2284,12 +2287,13 @@ class Cond:
     def to_json(self) -> dict[str, Any]:
         return codec.fields(
             {
-                "header": self.header,
-                "op": self.op,
                 "value": self.value,
             },
             {
+                "header": self.header,
+                "kind": self.kind,
                 "not": self.not_,
+                "op": self.op,
             },
         )
 
@@ -3500,6 +3504,59 @@ class GeoCheck:
             {
                 "country": self.country,
             },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class GeoFile:
+    # Known values: geosite, geoip.
+    kind: str
+    size: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> GeoFile:
+        found = codec.members("GeoFile", value)
+        return cls(
+            kind=found.get("kind"),
+            size=found.get("size"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "kind": self.kind,
+                "size": self.size,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class GeoWeight:
+    exceeds: bool
+    files: list[GeoFile]
+    limit: int
+    total: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> GeoWeight:
+        found = codec.members("GeoWeight", value)
+        return cls(
+            exceeds=found.get("exceeds"),
+            files=codec.optional(codec.list_of(GeoFile.from_json), found.get("files")),
+            limit=found.get("limit"),
+            total=found.get("total"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "exceeds": self.exceeds,
+                "files": self.files,
+                "limit": self.limit,
+                "total": self.total,
+            },
+            {},
         )
 
 
@@ -7134,12 +7191,14 @@ class PreviewSubTemplateInputBody:
 
 @dataclass(slots=True, kw_only=True)
 class PreviewSubTemplateOutputBody:
+    geo: GeoWeight | None = None
     notes: list[Note]
 
     @classmethod
     def from_json(cls, value: Any) -> PreviewSubTemplateOutputBody:
         found = codec.members("PreviewSubTemplateOutputBody", value)
         return cls(
+            geo=codec.optional(GeoWeight.from_json, found.get("geo")),
             notes=codec.optional(codec.list_of(Note.from_json), found.get("notes")),
         )
 
@@ -7148,7 +7207,9 @@ class PreviewSubTemplateOutputBody:
             {
                 "notes": self.notes,
             },
-            {},
+            {
+                "geo": self.geo,
+            },
         )
 
 
@@ -8614,12 +8675,14 @@ class RoutesPreviewInputBody:
 
 @dataclass(slots=True, kw_only=True)
 class RoutesPreviewOutputBody:
+    geo: GeoWeight | None = None
     notes: list[Note]
 
     @classmethod
     def from_json(cls, value: Any) -> RoutesPreviewOutputBody:
         found = codec.members("RoutesPreviewOutputBody", value)
         return cls(
+            geo=codec.optional(GeoWeight.from_json, found.get("geo")),
             notes=codec.optional(codec.list_of(Note.from_json), found.get("notes")),
         )
 
@@ -8628,7 +8691,9 @@ class RoutesPreviewOutputBody:
             {
                 "notes": self.notes,
             },
-            {},
+            {
+                "geo": self.geo,
+            },
         )
 
 
@@ -9913,6 +9978,7 @@ class SubPreview:
     device: str
     # Known values: "", clash, singbox, uri, xray, html.
     format: str
+    geo: GeoWeight | None = None
     group_id: int | None
     headers: list[SubPreviewHeader]
     left: list[SubPreviewLeft]
@@ -9942,6 +10008,7 @@ class SubPreview:
             by_group=found.get("by_group"),
             device=found.get("device"),
             format=found.get("format"),
+            geo=codec.optional(GeoWeight.from_json, found.get("geo")),
             group_id=found.get("group_id"),
             headers=codec.optional(codec.list_of(SubPreviewHeader.from_json), found.get("headers")),
             left=codec.optional(codec.list_of(SubPreviewLeft.from_json), found.get("left")),
@@ -9983,6 +10050,7 @@ class SubPreview:
             },
             {
                 "body_cut": self.body_cut,
+                "geo": self.geo,
             },
         )
 
@@ -10848,8 +10916,10 @@ class TermView:
 @dataclass(slots=True, kw_only=True)
 class TestSubRulesInputBody:
     builtin: bool | None = None
+    group_id: int | None = None
     headers: list[Header]
     rules: list[Rule] | None = None
+    tariff_id: int | None = None
     user_agent: str
 
     @classmethod
@@ -10857,8 +10927,10 @@ class TestSubRulesInputBody:
         found = codec.members("TestSubRulesInputBody", value)
         return cls(
             builtin=found.get("builtin"),
+            group_id=found.get("group_id"),
             headers=codec.optional(codec.list_of(Header.from_json), found.get("headers")),
             rules=codec.optional(codec.list_of(Rule.from_json), found.get("rules")),
+            tariff_id=found.get("tariff_id"),
             user_agent=found.get("user_agent"),
         )
 
@@ -10870,7 +10942,9 @@ class TestSubRulesInputBody:
             },
             {
                 "builtin": self.builtin,
+                "group_id": self.group_id,
                 "rules": self.rules,
+                "tariff_id": self.tariff_id,
             },
         )
 

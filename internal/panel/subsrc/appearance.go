@@ -88,6 +88,13 @@ func groupLogos(base string, assets map[string]subpage.PageAsset) map[int64]stri
 	return out
 }
 
+// ApplyGroupTemplates returns ts with a group's template of each core (own) as the core's
+// default: a response rule that names a template still wins (serve.Template). A template of
+// own that is gone since leaves the core's default as it is.
+func ApplyGroupTemplates(ts []submodel.Template, own map[submodel.Core]int64) []submodel.Template {
+	return groupTemplates(ts, own)
+}
+
 // groupTemplates are ts with a group's template of each core (own) as the core's default: a
 // response rule that names a template still wins (serve.Template). A template of own that is
 // gone since leaves the core's default as it is.

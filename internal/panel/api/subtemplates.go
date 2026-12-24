@@ -122,8 +122,9 @@ type previewSubTemplateInput struct {
 
 type previewSubTemplateOutput struct {
 	Body struct {
-		Profile string          `json:"profile" doc:"Что получит пользователь со всеми подключениями: профиль Clash (YAML), конфиг sing-box или список конфигов Xray (JSON); ключи — заглушки"`
-		Notes   []submodel.Note `json:"notes" doc:"Что sing-box и Xray делают с шаблоном Clash, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу"`
+		Profile string            `json:"profile" doc:"Что получит пользователь со всеми подключениями: профиль Clash (YAML), конфиг sing-box или список конфигов Xray (JSON); ключи — заглушки"`
+		Notes   []submodel.Note   `json:"notes" doc:"Что sing-box и Xray делают с шаблоном Clash, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу"`
+		Geo     *subsrc.GeoWeight `json:"geo,omitempty" doc:"Размер geoip и geosite профиля и превышение лимита iOS (50 МиБ)"`
 	}
 }
 
@@ -431,6 +432,12 @@ func setTemplateDefault(ctx context.Context, q *db.Queries, row db.SubTemplate, 
 	return q.SetSubTemplateDefault(ctx, row.ID)
 }
 
+func (h *handlers) bumpSubConnVersion(ctx context.Context) {
+	if _, err := h.d.Store.Q.BumpSubConnVersion(ctx); err != nil {
+		h.d.Log.Warn("sub_conn_version bump", "err", err)
+	}
+}
+
 func (h *handlers) createSubTemplate(ctx context.Context, in *createSubTemplateInput) (*subTemplateOutput, error) {
 	core, name := submodel.Core(in.Body.Core), strings.TrimSpace(in.Body.Name)
 	if name == "" {
@@ -470,6 +477,7 @@ func (h *handlers) createSubTemplate(ctx context.Context, in *createSubTemplateI
 	}
 	// The subscriptions' config holds the templates: built again on the next fetch.
 	settings.Touch()
+	h.bumpSubConnVersion(ctx)
 	h.audit(ctx, sessionOf(ctx).AdminID, "sub_template.create", "sub_template", strconv.FormatInt(row.ID, 10),
 		map[string]any{"core": row.Core, "kind": templateKind(row.Routing.Valid), "name": row.Name, "default": row.IsDefault})
 	v, err := h.subTemplateView(ctx, row)
@@ -525,6 +533,7 @@ func (h *handlers) patchSubTemplate(ctx context.Context, in *patchSubTemplateInp
 		return nil, err
 	}
 	settings.Touch()
+	h.bumpSubConnVersion(ctx)
 	audit := map[string]any{"core": row.Core, "kind": templateKind(row.Routing.Valid), "name": row.Name, "default": row.IsDefault, "body": b.Body != nil, "routing": b.Routing != nil}
 	if wasSimple != row.Routing.Valid {
 		audit["kind_was"] = templateKind(wasSimple)
@@ -565,6 +574,7 @@ func (h *handlers) deleteSubTemplate(ctx context.Context, in *subTemplateIDInput
 		return nil, err
 	}
 	settings.Touch()
+	h.bumpSubConnVersion(ctx)
 	h.audit(ctx, sessionOf(ctx).AdminID, "sub_template.delete", "sub_template", strconv.FormatInt(in.ID, 10), nil)
 	return nil, nil
 }
@@ -610,7 +620,7 @@ func (h *handlers) previewSubTemplate(ctx context.Context, in *previewSubTemplat
 		return nil, err
 	}
 	out := &previewSubTemplateOutput{}
-	out.Body.Profile, out.Body.Notes = string(pv.Profile), pv.Notes
+	out.Body.Profile, out.Body.Notes, out.Body.Geo = string(pv.Profile), pv.Notes, pv.Geo
 	if out.Body.Notes == nil {
 		out.Body.Notes = []submodel.Note{}
 	}

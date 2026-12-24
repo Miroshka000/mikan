@@ -1,11 +1,14 @@
+import { useQuery } from "@tanstack/react-query";
 import type { FormEvent } from "react";
-import type { Schemas } from "../../../api/client";
+import { api, unwrap, type Schemas } from "../../../api/client";
 import { CardHead, FormActions } from "../../../components/layout";
 import { Field, Segmented } from "../../../components/ui";
 import { SwitchRow } from "../../../components/switch";
 import { t } from "../../../i18n";
+import { useDebounced } from "../../../lib/debounce";
 import { commit, useDraft } from "../../../lib/draft";
 import { fieldErrors } from "../../../lib/fields";
+import { GeoWeightWarning } from "./geo-weight";
 import { useSaveSettings } from "./shared";
 
 type Crypt = "off" | "api" | "local";
@@ -28,6 +31,20 @@ export function HappCard({ s }: { s: Schemas["SettingsView"] }) {
   const save = useSaveSettings();
   const { draft: form, setDraft: setForm, dirty, reset } = useDraft(happForm(s));
   const routingMode = form.mode;
+  const checkValue =
+    routingMode === "auto"
+      ? "auto"
+      : routingMode === "link" && /^happ:\/\/routing\/(?:on)?add\/.+/.test(form.happ_routing.trim())
+        ? form.happ_routing.trim()
+        : "";
+  const settledCheck = useDebounced(checkValue, 500);
+  const geoCheck = useQuery({
+    queryKey: ["happ", "geo-check", settledCheck],
+    queryFn: ({ signal }) => unwrap(api.POST("/api/v1/settings/happ/geo-check", { body: { happ_routing: settledCheck }, signal })),
+    enabled: settledCheck !== "",
+    retry: false,
+    staleTime: 60_000,
+  });
   const errors = fieldErrors(save.error);
   const provider = form.happ_provider_id.trim();
   const submit = (e: FormEvent) => {
@@ -82,6 +99,8 @@ export function HappCard({ s }: { s: Schemas["SettingsView"] }) {
           />
         </Field>
         ) : null}
+
+        <GeoWeightWarning geo={checkValue ? geoCheck.data : null} className="mb-4" />
 
         <Field label={t("settings.happProvider")} htmlFor="s-happ-provider" hint={t("settings.happProviderHint")} error={errors.happ_provider_id}>
           <input

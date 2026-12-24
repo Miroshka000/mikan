@@ -548,3 +548,78 @@ func TestTakesXrayJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestTariffAndGroupConditions(t *testing.T) {
+	r := responder(t, Policy{NoBuiltin: true, Rules: []Rule{
+		rule("ios-vip-tariff", Group{
+			Op: And,
+			Conds: []Cond{
+				{Header: "X-Device-Os", Op: OpEquals, Value: "ios"},
+				{Kind: CondTariff, Value: "5"},
+			},
+		}, Action{Respond: RespondServe, Format: "xray", Template: 10}),
+		rule("no-group", allOf(Cond{Kind: CondGroup, Value: ""}), Action{Respond: RespondServe, Template: 20}),
+		rule("not-group-2", allOf(Cond{Kind: CondGroup, Value: "2", Not: true}), Action{Respond: RespondServe, Template: 30}),
+	}})
+	if d := r.DecideFor(hdr("X-Device-Os", "ios"), Subject{Tariff: 5, Group: 2}); d.Rule != "ios-vip-tariff" || d.Action.Template != 10 {
+		t.Errorf("ios + tariff 5: %+v", d)
+	}
+	if d := r.DecideFor(hdr("X-Device-Os", "android"), Subject{Tariff: 5, Group: 2}); d.Rule != "" {
+		t.Errorf("android + tariff 5 + group 2: %+v", d)
+	}
+	if d := r.DecideFor(hdr("X-Device-Os", "ios"), Subject{Tariff: 1, Group: 0}); d.Rule != "no-group" || d.Action.Template != 20 {
+		t.Errorf("no group: %+v", d)
+	}
+	if d := r.DecideFor(hdr("X-Device-Os", "ios"), Subject{Tariff: 1, Group: 3}); d.Rule != "not-group-2" || d.Action.Template != 30 {
+		t.Errorf("not group 2: %+v", d)
+	}
+	// Clean drops header and normalizes op/kind.
+	cleaned := rule("c", Group{
+		Op:     And,
+		Conds:  []Cond{{Kind: CondTariff, Header: "User-Agent", Op: OpContains, Value: " 7 "}, {Kind: CondHeader, Header: "X-A", Op: OpEquals, Value: "1"}},
+		Groups: []Inner{{Op: Or, Conds: []Cond{{Kind: CondGroup, Header: "X-B", Value: " 3 "}}}},
+	}, Action{Respond: RespondServe}).Clean()
+	if got := cleaned.When.Conds[0]; got.Kind != CondTariff || got.Header != "" || got.Op != OpEquals || got.Value != "7" {
+		t.Errorf("clean tariff: %+v", got)
+	}
+	if got := cleaned.When.Conds[1]; got.Kind != "" || got.Header != "X-A" {
+		t.Errorf("clean header: %+v", got)
+	}
+	if got := cleaned.When.Groups[0].Conds[0]; got.Kind != CondGroup || got.Header != "" || got.Op != OpEquals || got.Value != "3" {
+		t.Errorf("clean nested group: %+v", got)
+	}
+}
+
+func TestCheckTariffAndGroup(t *testing.T) {
+	opts := CheckOpts{
+		Formats: []string{"clash", "xray"},
+		Tariff:  func(id int64) bool { return id == 5 },
+		Group:   func(id int64) bool { return id == 2 },
+	}
+	for _, c := range []struct {
+		name string
+		cond Cond
+		code string
+	}{
+		{"unknown kind", Cond{Kind: "plan", Value: "1"}, "resp_kind"},
+		{"bad tariff op", Cond{Kind: CondTariff, Op: OpContains, Value: "5"}, "resp_op"},
+		{"bad tariff id", Cond{Kind: CondTariff, Value: "abc"}, "resp_tariff"},
+		{"missing tariff", Cond{Kind: CondTariff, Value: "99"}, "resp_tariff"},
+		{"missing group", Cond{Kind: CondGroup, Value: "99"}, "resp_group"},
+	} {
+		err := rule("r", allOf(c.cond), Action{Respond: RespondServe}).Check("r", opts)
+		var ce *CheckError
+		if !errors.As(err, &ce) || ce.Code != c.code {
+			t.Errorf("%s: got %v, want %s", c.name, err, c.code)
+		}
+	}
+	// Existing and empty IDs pass; nil checkers let deleted groups load.
+	for _, cond := range []Cond{{Kind: CondTariff, Value: ""}, {Kind: CondTariff, Value: "5"}, {Kind: CondGroup, Value: ""}, {Kind: CondGroup, Value: "2"}} {
+		if err := rule("r", allOf(cond), Action{Respond: RespondServe}).Check("r", opts); err != nil {
+			t.Errorf("valid %+v: %v", cond, err)
+		}
+	}
+	if err := rule("r", allOf(Cond{Kind: CondGroup, Value: "999"}), Action{Respond: RespondServe}).Check("r", CheckOpts{Formats: []string{"clash"}}); err != nil {
+		t.Errorf("nil group checker should allow loading deleted group: %v", err)
+	}
+}

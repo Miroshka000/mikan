@@ -618,9 +618,10 @@ export interface ClientFormats {
 }
 
 export interface Cond {
-  header: string;
+  header?: string;
+  kind?: "header" | "tariff" | "group" | (string & {});
   not?: boolean;
-  op: "equals" | "contains" | "regex" | (string & {});
+  op?: "equals" | "contains" | "regex" | (string & {});
   value: string;
 }
 
@@ -920,6 +921,18 @@ export interface GeoCheck {
   at: string;
   cached: boolean;
   country?: string;
+}
+
+export interface GeoFile {
+  kind: "geosite" | "geoip" | (string & {});
+  size: number;
+}
+
+export interface GeoWeight {
+  exceeds: boolean;
+  files: GeoFile[];
+  limit: number;
+  total: number;
 }
 
 export interface GrantBoostInputBody {
@@ -1832,6 +1845,7 @@ export interface PreviewSubTemplateInputBody {
 }
 
 export interface PreviewSubTemplateOutputBody {
+  geo?: GeoWeight;
   notes: Note[];
 }
 
@@ -2203,6 +2217,7 @@ export interface RoutesPreviewInputBody {
 }
 
 export interface RoutesPreviewOutputBody {
+  geo?: GeoWeight;
   notes: Note[];
 }
 
@@ -2522,6 +2537,7 @@ export interface SubPreview {
   by_group: boolean;
   device: "" | "known" | "new" | "shared" | "inactive" | (string & {});
   format: "" | "clash" | "singbox" | "uri" | "xray" | "html" | (string & {});
+  geo?: GeoWeight;
   group_id: number | null;
   headers: SubPreviewHeader[];
   left: SubPreviewLeft[];
@@ -2761,8 +2777,10 @@ export interface TermView {
 
 export interface TestSubRulesInputBody {
   builtin?: boolean;
+  group_id?: number;
   headers: Header[];
   rules?: Rule[];
+  tariff_id?: number;
   user_agent: string;
 }
 

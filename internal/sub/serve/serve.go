@@ -119,6 +119,8 @@ type Config struct {
 	// Responses decides a request by its headers before anything is made for it: the apps
 	// the admin blocked and the response rules (rules.go); nil serves every request.
 	Responses *apps.Responder
+	// Subject identifies the subscriber's tariff and client group for response rules.
+	Subject apps.Subject
 	// XrayJSON: the apps that run whole xray configs (apps.XrayJSON) get the xray JSON
 	// profile in place of share links; a request that names a format gets it either way.
 	XrayJSON bool
@@ -327,7 +329,7 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, token string) {
 	// tester, which takes it as a header, does.
 	hdr := r.Header.Clone()
 	hdr.Set("Host", r.Host)
-	ex := &exchange{dec: cfg.Responses.Decide(hdr)}
+	ex := &exchange{dec: cfg.Responses.DecideFor(hdr, cfg.Subject)}
 	outcome := h.answer(w, r, sub, cfg, ex)
 	h.record(r, sub, ex, outcome)
 	if ex.abort {
@@ -453,7 +455,9 @@ func (h *Handler) serveProfile(f *profileFetch) Outcome {
 		internalError(f.w)
 		return ""
 	}
-	f.happRouting()
+	if f.ex.format != FormatXray {
+		f.happRouting()
+	}
 	app := apps.DetectRequest(r.Header)
 	return h.writeProfile(f, app, h.proxies(f, app, keys, ins))
 }
@@ -609,11 +613,23 @@ func (h *Handler) writeSingBox(f *profileFetch, prof profile.Profile, t model.Te
 // config of its own, of an own template too, named with its section's prefix.
 func (h *Handler) writeXray(f *profileFetch, app apps.App, prof profile.Profile, t model.Template) error {
 	prof.App = app // whether its xray splits the TLS hello by a mask (finalmask)
-	body, err := h.render(f.ex, t, func(t model.Template) ([]byte, error) { return xray.Render(prof, f.cfg.Groups, f.cfg.Mode, t) })
+	var ps []model.Proxy
+	var used model.Template
+	body, err := h.render(f.ex, t, func(t model.Template) (body []byte, err error) {
+		used = t
+		body, ps, err = xray.RenderServed(prof, f.cfg.Groups, f.cfg.Mode, t)
+		return body, err
+	})
 	if err != nil {
 		return err
 	}
-	ps := xray.Carried(build.Prefixed(prof.Proxies, prof.Sections))
+	// An own Xray template that rendered without geodata skips auto routing so Happ/INCY on
+	// iOS do not download ~87 MiB of geo files. Decide from the rendered body, not before.
+	if f.cfg.Happ.Routing != xray.HappRoutingAuto || used.Core != model.CoreXray || used.Body == "" {
+		f.happRouting()
+	} else if gs, gi := xray.ConfigUsesGeodata(body); gs || gi {
+		f.happRouting()
+	}
 	f.ex.trace.profile(prof, ps)
 	f.send(body, ps, "", routing.Groups{})
 	return nil

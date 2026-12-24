@@ -33,11 +33,25 @@ const proxyTag = "proxy"
 
 // Template renders the own xray template src for p: the list of configs.
 func Template(p profile.Profile, src string) ([]byte, error) {
-	cfgs, err := templateConfigs(p, src)
+	cfgs, _, err := templateConfigs(p, src)
 	if err != nil {
 		return nil, err
 	}
 	return json.MarshalIndent(cfgs, "", "  ")
+}
+
+// TemplateServed renders the own xray template src for p and returns the proxies carried by
+// the generated configs, named with their sections' prefixes.
+func TemplateServed(p profile.Profile, src string) ([]byte, []model.Proxy, error) {
+	cfgs, carried, err := templateConfigs(p, src)
+	if err != nil {
+		return nil, nil, err
+	}
+	body, err := json.MarshalIndent(cfgs, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	return body, carried, nil
 }
 
 // CheckTemplate finds what would break the configs made of src for p: JSON that does not
@@ -46,7 +60,7 @@ func Template(p profile.Profile, src string) ([]byte, error) {
 // that names an outbound or a balancer that is not there, and a rule's mikan that names the
 // configs it goes in in a way the panel does not read.
 func CheckTemplate(p profile.Profile, src string) error {
-	_, err := templateConfigs(p, src)
+	_, _, err := templateConfigs(p, src)
 	return err
 }
 
@@ -63,12 +77,13 @@ type frame struct {
 	own       []map[string]any // the template's outbounds
 	tags      map[string]bool  // their tags
 	outs      []tagged         // the user's servers xray carries
+	carried   []model.Proxy    // the user's proxies corresponding to outs, prefixed
 }
 
-func templateConfigs(p profile.Profile, src string) ([]map[string]any, error) {
+func templateConfigs(p profile.Profile, src string) ([]map[string]any, []model.Proxy, error) {
 	f, err := readFrame(p, src)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var out []map[string]any
 	for _, b := range f.choices {
@@ -77,7 +92,36 @@ func templateConfigs(p profile.Profile, src string) ([]map[string]any, error) {
 	for i := range f.outs {
 		out = append(out, f.config(f.outs[i].shown, &f.outs[i], ""))
 	}
-	return out, nil
+	return out, f.carried, nil
+}
+
+func filterTopLevelAsk(cfg map[string]any, p profile.Profile, outs []tagged, carried []model.Proxy) ([]tagged, []model.Proxy, error) {
+	v, asks := cfg["mikan"]
+	if !asks {
+		return outs, carried, nil
+	}
+	ask, ok := model.ReadAsk(v, nil)
+	if !ok {
+		return nil, nil, model.TemplateErr("template_ask", "mikan")
+	}
+	picked, err := ask.Take(carried, p.Nodes, p.Sections)
+	if err != nil {
+		return nil, nil, model.TemplateErr("template_ask", "mikan")
+	}
+	keep := map[string]bool{}
+	for _, x := range picked {
+		keep[x.Name] = true
+	}
+	var nextOuts []tagged
+	var nextCarried []model.Proxy
+	for i, o := range outs {
+		if keep[o.name] {
+			nextOuts = append(nextOuts, o)
+			nextCarried = append(nextCarried, carried[i])
+		}
+	}
+	delete(cfg, "mikan")
+	return nextOuts, nextCarried, nil
 }
 
 func readFrame(p profile.Profile, src string) (frame, error) {
@@ -86,7 +130,16 @@ func readFrame(p profile.Profile, src string) (frame, error) {
 		return frame{}, err
 	}
 	outs, carried := outboundsOf(p)
-	f := frame{cfg: cfg, outs: outs, servers: map[string][]tagged{}}
+	outs, carried, err = filterTopLevelAsk(cfg, p, outs, carried)
+	if err != nil {
+		return frame{}, err
+	}
+	prefixed := make([]model.Proxy, len(carried))
+	for i, x := range carried {
+		x.Name = outs[i].shown
+		prefixed[i] = x
+	}
+	f := frame{cfg: cfg, outs: outs, carried: prefixed, servers: map[string][]tagged{}}
 	raw, ok := cfg["outbounds"].([]any)
 	if !ok && cfg["outbounds"] != nil {
 		return frame{}, model.TemplateErr("template_shape", "outbounds")

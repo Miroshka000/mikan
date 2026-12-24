@@ -275,6 +275,7 @@ openapi.SubPreview:
   proxies: public           # openapi.SubPreviewProxy
   left: public              # openapi.SubPreviewLeft
   notes: public             # openapi.Note
+  geo: public               # openapi.GeoWeight
   body: admin               # профиль или ссылки: адреса серверов, SNI, имя подписки
   body_cut: public
 
@@ -1824,6 +1825,18 @@ openapi.RouteDirectSet:
 openapi.RoutesPreviewOutputBody:
   profile: admin            # профиль со всеми серверами: адреса нод, которых nodes:read не даёт
   notes: public             # openapi.Note
+  geo: public               # openapi.GeoWeight
+
+openapi.GeoWeight:
+  files: public             # openapi.GeoFile
+  total: public
+  limit: public
+  exceeds: public
+
+openapi.GeoFile:
+  kind: public
+  url: admin                # адрес из профиля или ссылки Happ, в нём бывает токен
+  size: public
 
 openapi.SubAppsView:
   apps: public              # openapi.SubAppView
@@ -1860,6 +1873,7 @@ openapi.Inner:
   conds: public
 
 openapi.Cond:
+  kind: public
   header: public
   op: public
   value: public
@@ -1933,6 +1947,7 @@ openapi.SubTemplate:
 openapi.PreviewSubTemplateOutputBody:
   profile: admin            # профиль со всеми серверами, как у openapi.RoutesPreviewOutputBody
   notes: public             # openapi.Note
+  geo: public               # openapi.GeoWeight
 
 openapi.ReadySubTemplatesOutputBody:
   templates: public         # openapi.ReadySubTemplate

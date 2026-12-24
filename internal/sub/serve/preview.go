@@ -59,7 +59,7 @@ func (h *Handler) Preview(sub Subscription, r *http.Request) Preview {
 	hdr := r.Header.Clone()
 	hdr.Set("Host", r.Host)
 	tr := &trace{}
-	ex := &exchange{dec: cfg.Responses.Decide(hdr), trace: tr}
+	ex := &exchange{dec: cfg.Responses.DecideFor(hdr, cfg.Subject), trace: tr}
 	rec := newRecorder()
 	outcome := h.answer(rec, r, sub, cfg, ex)
 	p := Preview{Status: rec.status, Header: rec.header, Body: rec.body.Bytes(), Outcome: outcome, Decision: ex.dec, Format: ex.format,

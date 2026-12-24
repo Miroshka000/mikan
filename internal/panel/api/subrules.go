@@ -12,6 +12,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/subsrc"
@@ -83,6 +84,8 @@ type testSubRulesInput struct {
 		Headers   []apps.Header `json:"headers" maxItems:"30" doc:"Остальные заголовки запроса: X-Device-Os, Accept, свои"`
 		Rules     *[]apps.Rule  `json:"rules,omitempty" maxItems:"100" doc:"Правила вместо сохранённых: проверить, пока они не сохранены"`
 		Builtin   *bool         `json:"builtin,omitempty" doc:"Встроенные правила вместо сохранённого выбора"`
+		TariffID  int64         `json:"tariff_id,omitempty" minimum:"0" doc:"Тариф подписчика для проверки правил; 0 — без тарифа"`
+		GroupID   int64         `json:"group_id,omitempty" minimum:"0" doc:"Группа клиентов для проверки правил; 0 — из тарифа или без группы"`
 	}
 }
 
@@ -218,7 +221,26 @@ func checkSubRules(ctx context.Context, q *db.Queries, rules []apps.Rule, field 
 	if err != nil {
 		return err
 	}
-	err = apps.CheckRules(rules, subsrc.RuleOpts(templates))
+	saved, err := subsrc.LoadRules(ctx, q)
+	if err != nil {
+		return err
+	}
+	tariffs, groups := subsrc.SavedCondIDs(saved)
+	ts, err := q.ListTariffs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range ts {
+		tariffs[t.ID] = true
+	}
+	gs, err := q.ListGroups(ctx)
+	if err != nil {
+		return err
+	}
+	for _, g := range gs {
+		groups[g.ID] = true
+	}
+	err = apps.CheckRules(rules, subsrc.RuleSaveOpts(templates, tariffs, groups))
 	var ce *apps.CheckError
 	if errors.As(err, &ce) {
 		return fieldErrValue("body."+field+listIndex.ReplaceAllString(strings.TrimPrefix(ce.Path, "rules"), "[$1]"), ce.Code, ce.Detail)
@@ -245,6 +267,7 @@ func (h *handlers) putSubRules(ctx context.Context, in *putSubRulesInput) (*subR
 		return nil, err
 	}
 	settings.Touch()
+	h.bumpSubConnVersion(ctx)
 	h.audit(ctx, sessionOf(ctx).AdminID, "sub_rules.update", "", "", map[string]any{"rules": len(in.Body.Rules), "builtin": in.Body.Builtin})
 	return h.getSubRules(ctx, nil)
 }
@@ -285,7 +308,14 @@ func (h *handlers) testSubRules(ctx context.Context, in *testSubRulesInput) (*te
 	if err != nil {
 		return nil, err
 	}
-	d := r.Decide(req)
+	groupID := in.Body.GroupID
+	if groupID == 0 && in.Body.TariffID > 0 {
+		groupID, err = domain.TariffGroup(ctx, h.d.Store.Q, sql.NullInt64{Int64: in.Body.TariffID, Valid: true})
+		if err != nil {
+			return nil, err
+		}
+	}
+	d := r.DecideFor(req, apps.Subject{Tariff: in.Body.TariffID, Group: groupID})
 	out := &testSubRulesOutput{}
 	out.Body = SubRuleTest{AppID: d.App.ID, AppName: d.App.Name, Rule: d.Rule, Position: d.Position, Respond: d.Responds(), Headers: []apps.Header{}, SkipHWID: d.Action.SkipHWID}
 	if d.Action.Headers != nil {
@@ -311,7 +341,7 @@ func (h *handlers) testSubRules(ctx context.Context, in *testSubRulesInput) (*te
 			out.Body.Text, out.Body.Format = serve.StubText(lang, d), serve.StubFormat(f)
 		default:
 			out.Body.Format = f
-			if out.Body.Template, err = h.testedTemplate(ctx, f, req.Get("User-Agent"), d.Action.Template); err != nil {
+			if out.Body.Template, err = h.testedTemplate(ctx, f, req.Get("User-Agent"), d.Action.Template, groupID); err != nil {
 				return nil, err
 			}
 		}
@@ -320,9 +350,9 @@ func (h *handlers) testSubRules(ctx context.Context, in *testSubRulesInput) (*te
 }
 
 // testedTemplate is the saved template a profile in format is made of for the app of the
-// User-Agent ua when the deciding rule names the template named, as Serve picks it
-// (serve.ProfileTemplate); 0 for the built-in profile.
-func (h *handlers) testedTemplate(ctx context.Context, format, ua string, named int64) (int64, error) {
+// User-Agent ua when the deciding rule names the template named and the subscriber belongs
+// to groupID, as Serve picks it (serve.ProfileTemplate); 0 for the built-in profile.
+func (h *handlers) testedTemplate(ctx context.Context, format, ua string, named, groupID int64) (int64, error) {
 	rows, err := h.d.Store.Q.ListSubTemplateHeads(ctx)
 	if err != nil {
 		return 0, err
@@ -330,6 +360,15 @@ func (h *handlers) testedTemplate(ctx context.Context, format, ua string, named 
 	ts := make([]submodel.Template, 0, len(rows))
 	for _, r := range rows {
 		ts = append(ts, submodel.Template{ID: r.ID, Core: submodel.Core(r.Core), Simple: r.Simple, Default: r.IsDefault})
+	}
+	if groupID != 0 {
+		looks, err := domain.LoadGroupAppearance(ctx, h.d.Store.Q)
+		if err != nil {
+			return 0, err
+		}
+		if a, ok := looks[groupID]; ok && len(a.Templates) > 0 {
+			ts = subsrc.ApplyGroupTemplates(ts, a.Templates)
+		}
 	}
 	return serve.ProfileTemplate(ts, format, named, apps.DetectApp(ua)).ID, nil
 }

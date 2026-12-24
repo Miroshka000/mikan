@@ -4,6 +4,7 @@ import { api, errorText, unwrap, type Schemas } from "../../../../api/client";
 import { Button } from "../../../../components/ui";
 import { t } from "../../../../i18n";
 import { CoreNotes } from "../core-notes";
+import { GeoWeightWarning } from "../geo-weight";
 import type { Mode, Routes } from "./model";
 
 // The built-in profile a user with every connection gets, before anything is saved: the
@@ -26,6 +27,7 @@ export function PreviewCard({ mode, routes, rules }: { mode: Mode; routes: Route
           {errorText(preview.error)}
         </p>
       ) : null}
+      <GeoWeightWarning geo={preview.data?.geo} className="mt-3" />
       {preview.data?.notes.length ? <PreviewNotes notes={preview.data.notes} /> : null}
       {preview.data ? <pre className="panel-soft mono mt-3 max-h-[70vh] overflow-auto p-3 text-[12px] leading-[1.45]">{preview.data.profile}</pre> : null}
     </section>

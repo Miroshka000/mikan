@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"time"
 
 	"mikan/internal/panel/settings"
@@ -37,10 +38,52 @@ func LogDays(ctx context.Context, set *settings.Settings) int {
 	return days
 }
 
-// RuleOpts is what the response rules are checked against: the formats the handler can
-// write, and the ids of the templates there are (TemplateIDs) for a rule to name.
+// RuleOpts is what the response rules are checked against on load: the formats the handler can
+// write, and the ids of the templates there are (TemplateIDs) for a rule to name. Tariff and
+// group ids are not checked on load so a deleted group never drops a saved rule.
 func RuleOpts(templates []int64) apps.CheckOpts {
 	return apps.CheckOpts{Formats: serve.Formats, Template: func(id int64) bool { return slices.Contains(templates, id) }}
+}
+
+// RuleSaveOpts is what the response rules are checked against on save: templates, tariffs, and
+// client groups (plus any ids already kept in saved rules).
+func RuleSaveOpts(templates []int64, tariffs, groups map[int64]bool) apps.CheckOpts {
+	return apps.CheckOpts{
+		Formats:  serve.Formats,
+		Template: func(id int64) bool { return slices.Contains(templates, id) },
+		Tariff:   func(id int64) bool { return tariffs[id] },
+		Group:    func(id int64) bool { return groups[id] },
+	}
+}
+
+// SavedCondIDs collects tariff and client group ids referenced in rules so deleting a group
+// does not block saving edits to other rules.
+func SavedCondIDs(rules []apps.Rule) (tariffs, groups map[int64]bool) {
+	tariffs, groups = map[int64]bool{}, map[int64]bool{}
+	collect := func(cs []apps.Cond) {
+		for _, c := range cs {
+			if c.Value == "" {
+				continue
+			}
+			id, err := strconv.ParseInt(c.Value, 10, 64)
+			if err != nil || id <= 0 {
+				continue
+			}
+			switch c.Kind {
+			case apps.CondTariff:
+				tariffs[id] = true
+			case apps.CondGroup:
+				groups[id] = true
+			}
+		}
+	}
+	for _, r := range rules {
+		collect(r.When.Conds)
+		for _, g := range r.When.Groups {
+			collect(g.Conds)
+		}
+	}
+	return tariffs, groups
 }
 
 // LoadRules reads the admin's response rules in their order.

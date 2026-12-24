@@ -4,10 +4,18 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"mikan/internal/sub/memo"
 )
+
+// Subject is who the subscription belongs to, as response rules see it: their tariff
+// and client group by id (0: none).
+type Subject struct {
+	Tariff int64
+	Group  int64
+}
 
 // Policy is what the admin decided about the requests for subscriptions.
 type Policy struct {
@@ -128,13 +136,19 @@ func NewResponder(p Policy) (*Responder, error) {
 // matches, else the first built-in one, else the list of blocked apps. A request nothing
 // matches is served as usual.
 func (r *Responder) Decide(h http.Header) Decision {
+	return r.DecideFor(h, Subject{})
+}
+
+// DecideFor says what to do with a request by its headers and subscriber subject (tariff
+// and client group).
+func (r *Responder) DecideFor(h http.Header, who Subject) Decision {
 	app, _ := Identify(h.Get("User-Agent"))
 	d := Decision{App: app}
 	if r == nil {
 		return d
 	}
 	switch {
-	case r.first(r.rules, h, &d), r.first(r.builtin, h, &d):
+	case r.first(r.rules, h, who, &d), r.first(r.builtin, h, who, &d):
 	case app.ID != "" && r.blocked[app.ID]:
 		d.Rule, d.Action = RuleApps, Action{Respond: RespondStub, Text: r.text}
 	}
@@ -144,9 +158,9 @@ func (r *Responder) Decide(h http.Header) Decision {
 	return d
 }
 
-func (r *Responder) first(rules []compiled, h http.Header, d *Decision) bool {
+func (r *Responder) first(rules []compiled, h http.Header, who Subject, d *Decision) bool {
 	for _, c := range rules {
-		if c.when.holds(h) {
+		if c.when.holds(h, who) {
 			d.Rule, d.Position, d.Action = c.label, c.pos, c.action
 			return true
 		}
@@ -162,9 +176,11 @@ type group struct {
 }
 
 type cond struct {
+	kind   string // "" / CondHeader, CondTariff, CondGroup
 	header string // canonical
 	op     string
 	value  string // lowercase for equals and contains
+	id     int64  // for CondTariff and CondGroup (0: none)
 	re     *regexp.Regexp
 	not    bool
 }
@@ -187,6 +203,18 @@ func compileRule(label string, r Rule) (compiled, error) {
 func compileGroup(op string, conds []Cond) (group, error) {
 	g := group{or: op == Or}
 	for _, c := range conds {
+		if c.Kind == CondTariff || c.Kind == CondGroup {
+			k := cond{kind: c.Kind, not: c.Not}
+			if c.Value != "" {
+				id, err := strconv.ParseInt(c.Value, 10, 64)
+				if err != nil {
+					return group{}, err
+				}
+				k.id = id
+			}
+			g.conds = append(g.conds, k)
+			continue
+		}
 		k := cond{header: canonical(c.Header), op: c.Op, value: strings.ToLower(c.Value), not: c.Not}
 		if c.Op == OpRegex {
 			re, err := memo.Regexp(c.Value)
@@ -202,24 +230,30 @@ func compileGroup(op string, conds []Cond) (group, error) {
 
 func canonical(name string) string { return http.CanonicalHeaderKey(name) }
 
-func (g group) holds(h http.Header) bool {
+func (g group) holds(h http.Header, who Subject) bool {
 	if len(g.conds)+len(g.groups) == 0 {
 		return true
 	}
 	for _, c := range g.conds {
-		if c.holds(h) == g.or {
+		if c.holds(h, who) == g.or {
 			return g.or
 		}
 	}
 	for _, in := range g.groups {
-		if in.holds(h) == g.or {
+		if in.holds(h, who) == g.or {
 			return g.or
 		}
 	}
 	return !g.or
 }
 
-func (c cond) holds(h http.Header) bool {
+func (c cond) holds(h http.Header, who Subject) bool {
+	switch c.kind {
+	case CondTariff:
+		return (who.Tariff == c.id) != c.not
+	case CondGroup:
+		return (who.Group == c.id) != c.not
+	}
 	v := strings.Join(h.Values(c.header), ", ")
 	if len(v) > MaxHeaderValue {
 		v = v[:MaxHeaderValue]

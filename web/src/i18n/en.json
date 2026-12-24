@@ -1041,6 +1041,9 @@
       "resp_conds": "Too many conditions in the rule: at most {value}",
       "resp_group_empty": "The nested group is empty: add a condition or remove it",
       "resp_groups": "Too many nested groups: at most {value}",
+      "resp_kind": "Unknown condition kind",
+      "resp_tariff": "Plan \"{value}\" was not found",
+      "resp_group": "Client group \"{value}\" was not found",
       "resp_header": "A header name: Latin letters, digits and - _ . up to 64 characters; \"{value}\" does not fit",
       "resp_value": "The value is too long or has a line break",
       "resp_value_empty": "Contains and a regular expression need a value",
@@ -4220,9 +4223,14 @@
       "hint": "Before a report is kept, the panel takes out the subscription link, keys, passwords and the device ID. One subscription sends at most 3 reports an hour and 10 a day, with up to 256 KB of logs, and keeps its 20 newest.",
       "offHint": "The apps send no reports, and the ones kept before go within ten minutes."
     },
+    "geoWeight": {
+      "title": "geoip and geosite files exceed the iOS limit: {total} of {limit}",
+      "body": "On iOS, VPN extensions (Happ, INCY) have roughly a 50 MB memory ceiling — loading large geo databases can crash the app. Switch to the ready template \"Lightweight profile · iOS (Happ, INCY)\" without geo files, or use smaller databases.",
+      "files": "Files: {list}"
+    },
     "subRules": {
       "title": "Response rules",
-      "sub": "How the subscription answers a request by its headers, before anything is made for it. The rules are checked top to bottom, the first that fits fires.",
+      "sub": "How the subscription answers a request: by its headers and by the client's plan and group, before anything is made for it. The rules are checked top to bottom, the first that fits fires.",
       "add": "Add a rule",
       "empty": "No rules yet: apps get the profile as usual. Start from an example.",
       "examples": "Example rules",
@@ -4230,7 +4238,8 @@
         "scrapers": "Refuse curl and scripts",
         "browsers": "A page for browsers",
         "browsersHtml": "<p>Open the subscription link in an app: Happ, INCY or Koala Clash.</p>",
-        "tv": "No device ID for TVs"
+        "tv": "No device ID for TVs",
+        "ios": "Lightweight profile for iOS (Happ, INCY)"
       },
       "full": "There are {n} rules already: no more can be added.",
       "order": "After your rules come the built-in protection and the list of blocked apps. If nothing fits, the app gets the profile as usual.",
@@ -4255,7 +4264,17 @@
       "everyRequest": "every request",
       "everyRequestNote": "With no conditions the rule fits every request.",
       "not": "not",
-      "notHint": "The condition the other way round: the header does not equal, contain or match",
+      "notHint": "The condition the other way round: does not equal, contain or match",
+      "kind": "Condition kind",
+      "kinds": {
+        "header": "Header",
+        "tariff": "Plan",
+        "group": "Group"
+      },
+      "noTariff": "No plan",
+      "noGroup": "No group",
+      "tariffMissing": "Plan #{id}",
+      "groupMissing": "Group #{id}",
       "header": "Header",
       "compare": "Comparison",
       "value": "Value",
@@ -4320,6 +4339,10 @@
         "sub": "Paste a User-Agent and the headers that matter and see which rule fires. The rules are checked as they are on screen, saved or not.",
         "agent": "User-Agent",
         "agentHint": "How the app names itself in the request: \"Happ/3.6.0\", \"ClashforWindows/0.20.39\".",
+        "tariff": "Plan",
+        "tariffNone": "No plan",
+        "group": "Client group",
+        "groupAuto": "From the plan / no group",
         "headers": "Headers",
         "removeHeader": "Remove the header",
         "run": "Check",
@@ -4407,11 +4430,13 @@
         "mikan-singbox": "A working sing-box config: TUN, DNS through the tunnel, local networks direct.",
         "mikan-xray": "A working Xray config: local SOCKS and HTTP, DNS through the tunnel, local networks direct.",
         "privwl-blocked": "What is blocked or slowed down in Russia, Telegram and the address ranges that are slowed down (Cloudflare, AWS and others) go through the VPN; the rest goes direct. In Happ and INCY (Xray configs) the privWL-clash lists do not work and everything goes direct: give those apps another template with a response rule, or turn their Xray configs off.",
-        "davoyan-ru-direct": "Russian sites and addresses go direct, the rest through the VPN, Telegram too: Russian domains from several lists and the networks of Russia and Belarus from the IPinfo and MaxMind databases, with no geo files. In Happ and INCY (Xray configs) the Davoyan/mihomo-rule-sets lists do not work and everything goes through the VPN, Russian sites too: give those apps another template with a response rule, or turn their Xray configs off."
+        "davoyan-ru-direct": "Russian sites and addresses go direct, the rest through the VPN, Telegram too: Russian domains from several lists and the networks of Russia and Belarus from the IPinfo and MaxMind databases, with no geo files. In Happ and INCY (Xray configs) the Davoyan/mihomo-rule-sets lists do not work and everything goes through the VPN, Russian sites too: give those apps another template with a response rule, or turn their Xray configs off.",
+        "ios-light": "A lightweight profile for iPhone and iPad within the 50 MB memory limit: no geoip or geosite, only VLESS and Trojan protocols, QUIC blocked, .ru/.рф/.su and local networks direct, everything else through VPN. Assign it with a response rule for iOS or a phone × plan pair."
       },
       "readyNames": {
         "privwl-blocked": "privWL · only what is blocked",
-        "davoyan-ru-direct": "Davoyan · Russia direct"
+        "davoyan-ru-direct": "Davoyan · Russia direct",
+        "ios-light": "Lightweight profile · iOS (Happ, INCY)"
       },
       "body": "Template text",
       "size": "{size} of {max}",
@@ -4427,7 +4452,7 @@
       "howServers": {
         "mihomo": "Leave proxies out: the panel adds the user's servers itself. A group gets them through include-all-proxies (with filter, as in mihomo) or through mikan: nodes (those nodes) and types (protocols). A group no server got into gets REJECT.",
         "singbox": "The panel adds the user's servers to outbounds itself, tagged by their names. A selector or an urltest with \"mikan\": {} gets every server, and nodes, types and filter narrow them down. A group without servers gets REJECT: no connection goes through it.",
-        "xray": "The template is one config, and the panel makes a config of it for each server: the server becomes the proxy outbound. A balancer with \"mikan\": {} gets every server (nodes, types and filter narrow them down), and one with \"choice\": true also gets a config of its own at the head of the list. A rule with \"mikan\": {\"in\": \"choices\"} goes in those configs alone, one with \"in\": \"servers\" in the servers' configs alone. A balancer without servers leads to the blackhole."
+        "xray": "The template is one config, and the panel makes a config of it for each server: the server becomes the proxy outbound. An optional top-level \"mikan\": {types, nodes, sections, filter} narrows the servers. A balancer with \"mikan\": {} gets every server, and one with \"choice\": true also gets a config of its own at the head of the list. A rule with \"mikan\": {\"in\": \"choices\"} goes in those configs alone, one with \"in\": \"servers\" in the servers' configs alone. A balancer without servers leads to the blackhole."
       },
       "howNodes": "The nodes to name in nodes, by name or number:",
       "howRest": {
