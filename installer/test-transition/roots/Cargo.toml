@@ -1,0 +1,11 @@
+# webpki-roots of the stand: the installer trusts one root, the stand's, and so reaches the stand's
+# GitHub (www.py) and no other. build.sh copies this crate beside the copy of an installer it builds,
+# with the version the installer's Cargo.lock names and the root made for the run.
+[package]
+name = "webpki-roots"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+pki-types = { package = "rustls-pki-types", version = "1", default-features = false }

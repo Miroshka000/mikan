@@ -14,6 +14,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::config::Kind;
 use crate::ops::Install;
+use crate::transition::stage;
 use crate::{DIR, release, system};
 
 mod old;
@@ -117,6 +118,7 @@ impl Plan {
     pub fn load(a: &MoveArgs) -> Result<Self> {
         let install = Install::load()?;
         install.require_panel()?;
+        stage::refuse(&install.config, "mikan move")?;
         let panel_port = install.panel_port().context("PANEL_PORT is not set in /opt/mikan/config.json")?;
         let rules = if install.ufw() { crate::doctor::moved_rules(&install) } else { Vec::new() };
         let plan = Self::new(a, panel_port, install.version(), install.ufw(), install.kind() == Kind::PanelAlone, rules)?;

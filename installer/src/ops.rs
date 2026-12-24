@@ -18,6 +18,7 @@ use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
 use crate::config::{Config, Kind};
 use crate::setup;
 use crate::terminal::{self, permit, permit::Permit};
+use crate::transition::stage;
 use crate::{DIR, acme, docker, hello, host, lock, panelfs, release, system};
 
 mod uninstall;
@@ -43,6 +44,17 @@ impl Install {
         })?;
         let node = config.get("MIKAN_MODE") == Some("node");
         Ok(Self { config, node })
+    }
+
+    /// Takes the shared lock, for as long as the guard lives, and reads the settings under it: the command
+    /// it has waited for, such as an update, may have changed them.
+    pub fn locked() -> Result<(Option<lock::Guard>, Self)> {
+        Self::locked_in(Path::new(DIR), Path::new(lock::FILE))
+    }
+
+    fn locked_in(root: &Path, file: &Path) -> Result<(Option<lock::Guard>, Self)> {
+        let guard = lock::acquire_at(file, lock::Wait::Block, &mut crate::out)?;
+        Ok((guard, Self::load_in(root)?))
     }
 
     /// The version installed: the settings know it since 0.3.9, the image before that.
@@ -118,8 +130,8 @@ pub fn cert_proxy(domain: &str, yes: bool) -> Result<()> {
     if !crate::net::valid_domain(&domain) && domain.parse::<IpAddr>().is_err() {
         bail!("{domain:?} is not a domain or an IP address: give the address clients reach this server by");
     }
-    let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
-    let mut install = Install::load()?;
+    let (_lock, mut install) = Install::locked()?;
+    stage::refuse(&install.config, "mikan cert proxy")?;
     // recreate writes this release's compose file, which runs the panel on PostgreSQL: a
     // panel still on SQLite moves there only through `mikan update`. Asked only where
     // something is about to change.
@@ -351,15 +363,18 @@ fn has_logs(kind: Kind, service: Option<&str>) -> Result<()> {
 }
 
 pub fn restart() -> Result<()> {
-    let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
-    // Read under the lock: the command it waited for, such as an update, may have changed them.
-    let install = Install::load()?;
-    // compose.yaml carries config.json's values: a setting changed by hand reaches the
-    // containers only through a fresh one, and `up` recreates the services it changed. One of
-    // MIKAN_LOCAL_NODE changes the directories they mount, which are made and given first.
-    docker::ensure_compose(Path::new(DIR), &install.config)?;
-    panelfs::own_dirs(Path::new(DIR), install.kind())?;
-    docker::up(install.kind())?;
+    let (_lock, install) = Install::locked()?;
+    if stage::waits(&install.config) {
+        // The compose.yaml of this release is not for the panel there is.
+        crate::out("This server waits for the move to addons v3 (mikan update): a setting changed in config.json counts after it.");
+    } else {
+        // compose.yaml carries config.json's values: a setting changed by hand reaches the
+        // containers only through a fresh one, and `up` recreates the services it changed. One of
+        // MIKAN_LOCAL_NODE changes the directories they mount, which are made and given first.
+        docker::ensure_compose(Path::new(DIR), &install.config)?;
+        panelfs::own_dirs(Path::new(DIR), install.kind())?;
+        docker::up(install.kind())?;
+    }
     docker::restart()?;
     setup::wait_ready(install.node_port(), Duration::from_secs(90))?;
     crate::out("Restarted.");
@@ -370,8 +385,8 @@ pub fn restart() -> Result<()> {
 /// --for root allows the support terminal on this server until D from now (terminal/permit.rs).
 /// Without --for the terminal stays as it is, and the last line says how it stands.
 pub fn support_access_on(terminal_for: Option<u64>) -> Result<()> {
-    let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
-    let mut install = Install::load()?;
+    let (_lock, mut install) = Install::locked()?;
+    stage::refuse(&install.config, "mikan support-access on")?;
     install.config.remove(host::SUPPORT_ACCESS);
     apply_support_access(&install)?;
     crate::out("Support access is back in the panel's hands: Settings, Security, Support access.");
@@ -385,15 +400,35 @@ pub fn support_access_on(terminal_for: Option<u64>) -> Result<()> {
 }
 
 /// `mikan support-access off`: root's permission for the terminal goes first (end_terminal),
-/// then support access itself.
+/// then support access itself. It waits for no move to addons v3.
 pub fn support_access_off() -> Result<()> {
-    end_terminal(Path::new(DIR))?;
-    let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
-    let mut install = Install::load()?;
+    let root = Path::new(DIR);
+    end_terminal(root)?;
+    let (_lock, mut install) = Install::locked()?;
     install.config.set(host::SUPPORT_ACCESS, "off")?;
-    apply_support_access(&install)?;
+    if stage::waits(&install.config) {
+        support_off_before_the_move(root, &install.config)?;
+        docker::compose_run(&["up", "-d", "panel"])?;
+        setup::wait_ready(None, Duration::from_secs(90))?;
+    } else {
+        apply_support_access(&install)?;
+    }
     crate::out("Support access is off on this server: the panel opens none, and no support terminal runs here.");
     Ok(())
+}
+
+/// Puts support access, off in config, in force on a server whose compose.yaml and units are not of this
+/// mikan's release: one line of the file changes. The settings keep it off after the move as well, so they
+/// are written first, whatever the file says.
+fn support_off_before_the_move(root: &Path, config: &Config) -> Result<()> {
+    // While there is a .env the settings are read from it.
+    if config.legacy() {
+        config.write_legacy()?
+    } else {
+        config.save()?
+    }
+    docker::patch_setting(root, host::SUPPORT_ACCESS, "off")
+        .context("the panel may still open support access; no support terminal runs here")
 }
 
 /// Takes root's permission for the terminal away, then reads the install in root: a session
@@ -818,6 +853,46 @@ mod tests {
         let Err(e) = end_terminal(&root) else { panic!("the settings were read") };
         assert!(format!("{e:#}").contains("MIKAN_MODE"), "{e:#}");
         assert!(!root.join(permit::FILE).exists(), "the permission is still there");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    // Before the move to addons v3 the switch turns support access off for the panel there is, for the one
+    // after the move, and for the terminal even where the compose file cannot be changed.
+    #[test]
+    fn support_access_goes_off_before_the_move() {
+        let compose = "name: mikan\nservices:\n  panel:\n    environment:\n      MIKAN_SUPPORT_ACCESS: \"on\"\n    old: true\n";
+        for (compose, changed) in [(compose, true), ("name: mikan\n", false)] {
+            let root = crate::testdir::tmpdir("off-before");
+            crate::testdir::file(&root, crate::config::FILE, r#"{"MIKAN_VERSION":"0.5.3.1","PANEL_PORT":"2053"}"#);
+            crate::testdir::file(&root, "compose.yaml", compose);
+            permit::allow(&root, u64::from(u32::MAX)).unwrap();
+            end_terminal(&root).unwrap();
+            let mut config = Config::load(&root).unwrap();
+            config.set(host::SUPPORT_ACCESS, "off").unwrap();
+            assert_eq!(support_off_before_the_move(&root, &config).is_ok(), changed);
+            assert!(!root.join(permit::FILE).exists());
+            assert!(host::support_off(&Config::load(&root).unwrap()));
+            assert_eq!(fs::read_to_string(root.join("compose.yaml")).unwrap(), compose.replace("\"on\"", "\"off\""));
+            fs::remove_dir_all(&root).unwrap();
+        }
+    }
+
+    // A restart, or any other command of the settings, that has waited for an update takes those the update
+    // has left.
+    #[test]
+    fn the_settings_are_read_once_the_lock_is_held() {
+        let root = crate::testdir::tmpdir("locked");
+        let settings = |version: &str| format!(r#"{{"MIKAN_VERSION":"{version}"}}"#);
+        crate::testdir::file(&root, crate::config::FILE, &settings("0.5.3.1"));
+        let lock_file = root.join("lock");
+        let update = lock::acquire_at(&lock_file, lock::Wait::Block, &mut |_| {}).unwrap();
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| Install::locked_in(&root, &lock_file).unwrap().1.version());
+            std::thread::sleep(Duration::from_millis(200));
+            crate::testdir::file(&root, crate::config::FILE, &settings("3.0.0"));
+            drop(update);
+            assert_eq!(waiting.join().unwrap(), "3.0.0");
+        });
         fs::remove_dir_all(&root).unwrap();
     }
 

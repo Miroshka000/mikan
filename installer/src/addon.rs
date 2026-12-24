@@ -24,12 +24,14 @@ use std::path::Path;
 use std::process::{Command, Output};
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
 use crate::lock::{self, Wait};
 use crate::panelfs::Dir;
+use crate::transition::requests;
+use crate::transition::stage::{self, ADDONS_WAIT, Stage};
 use crate::{clock, docker, panelfs, setup};
 
 mod archive;
@@ -43,12 +45,12 @@ mod validate;
 
 pub use archive::load;
 pub use firewall::{Door, door, parse_doors};
+pub use queue::{Request, take_all};
 pub use validate::{loopback, port_ok, valid_digest, valid_id, valid_reference};
 
 use catalog::catalog;
 use firewall::sync_firewall;
 use project::{fetch, up, wait_started};
-use queue::{REQUESTS, Request, drain, queue_dir};
 use validate::{bridge_api, external_listen, sound};
 
 /// The payment adapters' protocol (internal/panel/addons).
@@ -65,16 +67,10 @@ pub const EXTERNAL: &str = "external";
 pub const PANEL_DIR: &str = "data/panel/addons";
 const COMPOSE_DIR: &str = "/opt/mikan/addons";
 /// The state root trusts, below DIR: the panel cannot see or change it.
-const ROOT_STATE: &str = "addons/state.json";
+pub const ROOT_STATE: &str = "addons/state.json";
 const PROJECT: &str = "mikan-addons";
 /// The bridge network of custom addons, also the name of its interface (≤ 15 characters).
 const NETWORK: &str = "mikan-addons";
-
-/// The panel's side of the exchange, opened without following a link; None while the
-/// panel has not made it.
-fn panel_dir() -> Result<Option<Dir>> {
-    Dir::open(Path::new(crate::DIR), PANEL_DIR, false)
-}
 
 /// An addon this host runs. `token` is what the panel calls the addon with; `panel_token`
 /// (protocol 2) what the addon calls the panel with.
@@ -116,6 +112,19 @@ pub struct LastRequest {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub error: String,
     pub at: String,
+}
+
+impl LastRequest {
+    /// How req went, for the panel.
+    pub fn of(req: &Request, result: &Result<()>) -> Self {
+        Self {
+            id: req.id.clone(),
+            action: req.action.clone(),
+            state: if result.is_ok() { "done" } else { "failed" }.into(),
+            error: result.as_ref().err().map(|e| format!("{e:#}")).unwrap_or_default(),
+            at: clock::rfc3339(),
+        }
+    }
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -195,14 +204,20 @@ fn save_state(s: &mut State) -> Result<()> {
     save_in(Path::new(crate::DIR), s)
 }
 
-/// The one place that writes the state, of every protocol: root's copy below root first, then the
-/// panel's, which holds the tokens it calls adapters with. The keys of addons v3 are written
-/// only where their switch is on: a server it was turned off on, or one that restored the
-/// state of another, tells the panel of no addon and no feature it does not have, at most of why it
-/// has none. Root alone keeps
-/// who had the credentials of the admin's own processes and which images were made here, for when the
-/// switch is on again.
 fn save_in(root: &Path, s: &mut State) -> Result<()> {
+    save_as(crate::version(), root, s)
+}
+
+/// The one place that writes the state, of every protocol, for a mikan of this version. It fails where the
+/// state has to stay as a mikan from before v3 has left it. The keys of addons v3 are written only where
+/// their switch is on: a server it was turned off on, or one that restored the state of another, tells the
+/// panel of no addon and no feature it does not have, at most of why it has none. Root alone keeps who had
+/// the credentials of the admin's own processes and which images were made here, for when the switch is on
+/// again.
+fn save_as(version: &str, root: &Path, s: &mut State) -> Result<()> {
+    if stage::keeps_state_by(version, root)? {
+        bail!(ADDONS_WAIT);
+    }
     if s.v3 != s.v3.while_off() && !v3::enabled(&Config::load(root)?) {
         if let Err(e) = v3::alloc::keep_while_off(root, &s.v3) {
             crate::warn(&format!(
@@ -211,11 +226,16 @@ fn save_in(root: &Path, s: &mut State) -> Result<()> {
         }
         s.v3 = s.v3.while_off();
     }
-    s.host_version = crate::version().to_owned();
-    let data = serde_json::to_string_pretty(s)?;
-    panelfs::write_root(&root.join(ROOT_STATE), data.as_bytes())?;
+    version.clone_into(&mut s.host_version);
+    write_state(root, &serde_json::to_string_pretty(s)?)
+}
+
+/// Puts text in place as the state: root's copy below root first, then the panel's, which holds the tokens
+/// it calls adapters with. For save_as, and for requests::patch, which changes one key and reads no other.
+pub fn write_state(root: &Path, text: &str) -> Result<()> {
+    panelfs::write_root(&root.join(ROOT_STATE), text.as_bytes())?;
     let dir = Dir::open(root, PANEL_DIR, true)?.context("the panel's directory for the adapters is not there")?;
-    dir.write("state.json", data.as_bytes(), 0o600)
+    dir.write("state.json", text.as_bytes(), 0o600)
 }
 
 /// `docker`, whatever it answers. Each command for the addons has a time limit: a restore
@@ -280,6 +300,7 @@ pub fn install(id: &str, panel: &str, say: &mut dyn FnMut(&str)) -> Result<()> {
         bail!("no adapter {id:?}");
     }
     let _lock = lock::acquire(Wait::Block, say)?;
+    stage::refuse_addons(Path::new(crate::DIR))?;
     let entry = catalog(panel)?.into_iter().find(|e| e.id == id).with_context(|| format!("the marketplace has no adapter {id}"))?;
     let next = Installed {
         version: entry.version,
@@ -389,6 +410,7 @@ fn put(id: &str, mut next: Installed, say: &mut dyn FnMut(&str)) -> Result<()> {
 /// Stops an adapter and forgets it; the panel keeps its settings and payments.
 pub fn remove(id: &str, say: &mut dyn FnMut(&str)) -> Result<()> {
     let _lock = lock::acquire(Wait::Block, say)?;
+    stage::refuse_addons(Path::new(crate::DIR))?;
     let mut state = load_state()?;
     if state.adapters.remove(id).is_none() {
         bail!("{id} is not installed");
@@ -419,9 +441,14 @@ pub fn pending() -> bool {
 }
 
 /// Does what the panel asks for: the requests of its queue first, then what it wants of the addons of
-/// protocol 3. Neither waits for the other to succeed.
+/// protocol 3. Neither waits for the other to succeed. Where the addons do not change before the move to
+/// v3, the panel is told so of each request, and nothing else is done.
 pub fn apply(panel: &str, say: &mut dyn FnMut(&str)) -> Result<()> {
     let _lock = lock::acquire(Wait::Block, say)?;
+    let root = Path::new(crate::DIR);
+    if stage::keeps_state(root)? {
+        return both(requests::refuse_all(root, say), Err(anyhow!(ADDONS_WAIT)));
+    }
     let requests = take_requests(panel, say);
     both(requests, v3::apply::here(say))
 }
@@ -436,32 +463,15 @@ fn both(one: Result<()>, other: Result<()>) -> Result<()> {
 
 /// Does what the panel's queue asks for and tells it how each request went.
 fn take_requests(panel: &str, say: &mut dyn FnMut(&str)) -> Result<()> {
-    let Some(dir) = panel_dir()? else { return Ok(()) };
-    let queue = match queue_dir() {
-        Ok(q) => q,
-        Err(e) => {
-            say(&format!("addons/{REQUESTS} is not a directory, removed: {e:#}"));
-            dir.discard(REQUESTS)?;
-            None
-        }
-    };
-    let Some(queue) = queue else { return Ok(()) };
-    // The id is the queued name's, which request_name checked.
-    drain(&queue, say, &mut |req: &Request, say: &mut dyn FnMut(&str)| -> Result<()> {
+    take_all(Path::new(crate::DIR), say, &mut |req: &Request, say: &mut dyn FnMut(&str)| -> Result<()> {
         let result = match (req.action.as_str(), req.source.as_str()) {
             ("install", "") => install(&req.id, panel, say),
             ("install", _) => install_own(req, say),
             ("remove", _) => remove(&req.id, say),
-            _ => Err(anyhow::anyhow!("unknown request {} {:?}", req.action, req.id)),
+            _ => Err(anyhow!("unknown request {} {:?}", req.action, req.id)),
         };
         let mut state = load_state()?;
-        state.request = Some(LastRequest {
-            id: req.id.clone(),
-            action: req.action.clone(),
-            state: if result.is_ok() { "done" } else { "failed" }.into(),
-            error: result.as_ref().err().map(|e| format!("{e:#}")).unwrap_or_default(),
-            at: clock::rfc3339(),
-        });
+        state.request = Some(LastRequest::of(req, &result));
         save_state(&mut state)?;
         result
     })
@@ -494,6 +504,10 @@ pub fn list(panel: &str) -> Result<()> {
         }
         Err(e) => println!("\nThe marketplace is out of reach: {e:#}"),
     }
+    let root = Path::new(crate::DIR);
+    if let Stage::Waiting | Stage::Moving = stage::here(root, &Config::load(root)?)? {
+        println!("\nThe move to addons v3 is still ahead, and {ADDONS_WAIT}.");
+    }
     Ok(())
 }
 
@@ -517,10 +531,14 @@ pub fn drop_network() {
 /// the panel offers addons of protocol 2 only to a host that says it runs them, and a host
 /// that never installed one would otherwise never say so. Where addons v3 are on it writes what
 /// this host was seen to do of them as well, and where they are off nothing of theirs stays but why.
+/// Before the move to v3 is over it says nothing: a panel from before it is to know no newer host.
 pub fn touch(say: &mut dyn FnMut(&str)) {
     let run = |say: &mut dyn FnMut(&str)| -> Result<()> {
         let _lock = lock::acquire(Wait::Block, &mut |_| {})?;
         let root = Path::new(crate::DIR);
+        if stage::keeps_state(root)? {
+            return Ok(());
+        }
         tell_version(root)?;
         v3::features::tell(root, say)
     };
@@ -541,8 +559,13 @@ fn tell_version(root: &Path) -> Result<()> {
 /// Rebuild compose from validated state after restore; never run a compose file supplied
 /// by a backup archive. Synchronize the panel's adapter tokens with root's state, and the
 /// bridge's gateway, which a new server may have elsewhere. The addons of protocol 3 come after
-/// those, whatever became of them.
+/// those, whatever became of them. A backup from before v3 brings addons no panel of v3 can call: until
+/// the move is made none is started.
 pub fn resume(say: &mut dyn FnMut(&str)) -> Result<()> {
+    if stage::keeps_state(Path::new(crate::DIR))? {
+        say("The addons stay stopped until they have moved to v3: mikan update goes on with that.");
+        return Ok(());
+    }
     let mut state = load_state()?;
     let started = up(&mut state, say);
     save_state(&mut state)?;
@@ -551,6 +574,8 @@ pub fn resume(say: &mut dyn FnMut(&str)) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::catalog::CATALOG_URL;
     use super::*;
     use crate::testdir::tmpdir;
@@ -773,6 +798,61 @@ mod tests {
         tell_version(&d).unwrap();
         assert!(fs::read_to_string(d.join(ROOT_STATE)).unwrap().ends_with("}\n"), "nothing new to tell: nothing is written");
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    // An update to v3 that was refused, or whose panel has not carried the move out yet, must cost the
+    // panel no addon: not by a write of this mikan either, which reads some of the entries as none.
+    #[test]
+    fn before_the_move_to_v3_the_state_is_not_written() {
+        let d = tmpdir("before-v3");
+        let before = include_str!("../../testdata/addons-v3/migrate/transition/state-v2.json");
+        let copy = format!("{PANEL_DIR}/state.json");
+        for panel in ["0.5.3.1", "3.0.0-rc.1"] {
+            server(&d, &format!(r#"{{"MIKAN_VERSION":"{panel}"}}"#));
+            [ROOT_STATE, copy.as_str()].iter().for_each(|path| crate::testdir::file(&d, path, before));
+            let e = save_as("3.0.0-rc.1", &d, &mut State::default()).unwrap_err();
+            assert_eq!((e.to_string().as_str(), both_copies(&d).as_str()), (ADDONS_WAIT, before), "{panel}");
+        }
+        save_as("0.5.4.0", &d, &mut State::default()).unwrap();
+        assert!(both_copies(&d).contains(r#""host_version": "0.5.4.0""#));
+        save_as("3.0.0-rc.1", &d, &mut State::default()).unwrap();
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // Both copies are the panel's addons and their tokens: whoever else wrote them would pass the guard of
+    // save_as by.
+    #[test]
+    fn two_places_write_the_state() {
+        fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    sources(&path, found);
+                } else {
+                    found.push(path);
+                }
+            }
+        }
+        let mut found = Vec::new();
+        sources(Path::new("src"), &mut found);
+        let mut writers = Vec::new();
+        for path in found {
+            let text = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+            let code = text.split("#[cfg(test)]\nmod tests {").next().unwrap();
+            let writes = |line: &&str| line.contains("write_state(") || (line.contains("write") && line.contains("ROOT_STATE"));
+            let lines = code.lines().filter(|line| !line.starts_with("use ")).filter(writes);
+            writers.extend(lines.map(|line| format!("{}: {}", path.display(), line.trim())));
+        }
+        writers.sort();
+        assert_eq!(
+            writers,
+            [
+                "src/addon.rs: panelfs::write_root(&root.join(ROOT_STATE), text.as_bytes())?;",
+                "src/addon.rs: pub fn write_state(root: &Path, text: &str) -> Result<()> {",
+                "src/addon.rs: write_state(root, &serde_json::to_string_pretty(s)?)",
+                "src/transition/requests.rs: write_state(root, &serde_json::to_string_pretty(&state)?)",
+            ]
+        );
     }
 
     // The panel's API address comes from root's state only when it is a loopback address.
