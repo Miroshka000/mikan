@@ -11,6 +11,10 @@ operations:
     method: POST
     path: /api/v1/api-keys
     never: admin_credentials
+  - op: update-api-key
+    method: PATCH
+    path: "/api/v1/api-keys/{id}"
+    never: admin_credentials
   - op: delete-api-key
     method: DELETE
     path: "/api/v1/api-keys/{id}"

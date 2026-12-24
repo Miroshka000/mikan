@@ -4,7 +4,7 @@
 # Вход и учётки админа
 - match: {tag: auth}
   reason: admin_credentials
-- match: {ops: [list-api-keys, create-api-key, delete-api-key]}
+- match: {ops: [list-api-keys, create-api-key, update-api-key, delete-api-key]}
   reason: admin_credentials
 
 # Поддержка. WebSocket /support/terminal в OpenAPI не описан: его закрывает слушатель

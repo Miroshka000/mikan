@@ -475,7 +475,7 @@ fn check_key(upstream: &str, path: &str, key: &str) -> Result<()> {
         .context("cannot reach the panel over HTTPS")?;
     ensure!(
         response.headers().get("x-mikan-relay-authenticated").and_then(|v| v.to_str().ok()) == Some("1"),
-        "the relay did not authenticate; check the Subscriptions key, panel origin, subscription path and any temporary IP block"
+        "the relay did not authenticate; check the Subscriptions key and the addresses it works from, panel origin, subscription path and any temporary IP block"
     );
     ensure!(response.status().as_u16() == 200, "the panel accepted the key but the subscription page did not answer with HTTP 200");
     Ok(())

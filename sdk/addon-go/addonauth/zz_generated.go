@@ -2899,6 +2899,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/addon-installs/{iid}/settings",
 		never:  "platform",
 	},
+	"update-api-key": {
+		method: "PATCH",
+		path:   "/api/v1/api-keys/{id}",
+		never:  "admin_credentials",
+	},
 	"update-campaign": {
 		method:      "PATCH",
 		path:        "/api/v1/campaigns/{id}",
@@ -3417,6 +3422,7 @@ var neverOperations = map[string]string{
 	"update-addon":                       "money",
 	"update-addon-grant":                 "platform",
 	"update-addon-install-settings":      "platform",
+	"update-api-key":                     "admin_credentials",
 	"update-custom-field":                "server",
 	"update-ingress-list":                "egress_bypass",
 	"update-legacy-links":                "data_dump",

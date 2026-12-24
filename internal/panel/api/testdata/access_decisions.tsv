@@ -344,6 +344,7 @@ unlink-telegram	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 update-addon	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 update-addon-grant	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 update-addon-install-settings	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+update-api-key	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 update-campaign	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 update-custom-field	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 update-exit-dns	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
