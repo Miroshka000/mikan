@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3pay/v3paytest"
@@ -135,13 +136,13 @@ func TestTheBotThatWaitsIsApproved(t *testing.T) {
 	w.bot().Versions = []v3trusttest.Version{{Version: "3.0.0"}, {Version: "3.0.1"}}
 	before := w.snapshot()
 	w.host.err = errors.New("the disk is full")
-	if err := w.approveWindow("telegram"); err == nil {
+	if err := w.approveWindow("telegram", "telegram"); err == nil {
 		t.Fatal("installed by a host that does not take it")
 	}
 	want(t, "after a host that did not take it", w.stood("telegram"), "3 getmikan/telegram official catalog pending_consent 3.0.0 no grant")
 	w.wantSame(before, "audit_log", "addon_manifests", "settings", "addon_event_cursors", "addon_installs") // updated_at alone of the last
 	w.host.err = nil
-	if err := w.approveWindow(""); err != nil {
+	if err := w.approveWindow("telegram", ""); err != nil {
 		t.Fatal(err)
 	}
 	want(t, "approved", w.stood("telegram"), "3 getmikan/telegram official catalog installing 3.0.1 admin")
@@ -261,6 +262,9 @@ func TestWhereTheStoppedAreFrom(t *testing.T) {
 	if builds, err := w.st.Q.ListAddonBuildsToJudge(ctx); err != nil || len(builds) != 0 {
 		t.Errorf("the scanner judges %+v, %v", builds, err)
 	}
+	if healths, err := inbox.NewHealths(nil, v3store.NewRuntimes(w.st.Q), nil, inbox.SystemClock{}).HealthList(ctx, []string{"shop", "wata"}); err != nil || len(healths) != 0 {
+		t.Errorf("the healths of protocol 3 are %+v, %v", healths, err)
+	}
 	before := w.snapshot()
 	if err := v3store.Sweep(ctx, w.st.Q, settingsNow().AddDate(1, 0, 0)); err != nil {
 		t.Error(err)
@@ -291,19 +295,28 @@ func TestTheSettingsOfAnAdapterThatIsGone(t *testing.T) {
 }
 
 // Installed by the admin himself, the adapter has them too, and is no leftover any more; what the host does not
-// take leaves it one.
+// take leaves it one, with its key where it was.
 func TestALeftoverTheAdminInstalls(t *testing.T) {
 	const saved = `{"enabled": true, "values": {"api_token": "cardlink-key", "shop_id": "shop_1"}}`
 	w := newMoveWorld(t)
 	w.saved("cardlink", saved)
 	w.carryOut(w.planOf('a', nil, nil))
-	v3paytest.Install(t, w.st, "cardlink")
-	moved := w.mustMove("cardlink")
-	want(t, "installed", w.outcome("cardlink"), "replaced")
-	if err := w.st.Tx(t.Context(), func(q *db.Queries) error { return moved.PutBack(t.Context(), q) }); err != nil {
+	w.host.err = errors.New("the disk is full")
+	if err := w.approveWindow("cardlink", ""); err == nil {
+		t.Fatal("installed by a host that does not take it")
+	}
+	want(t, "after a host that did not take it", w.stood("cardlink")+" "+w.outcome("cardlink")+" "+w.kept("cardlink"), "none leftover "+saved)
+	w.host.err = nil
+	if err := w.approveWindow("cardlink", ""); err != nil {
 		t.Fatal(err)
 	}
-	want(t, "undone", w.outcome("cardlink")+" "+w.kept("cardlink"), "leftover "+saved)
+	want(t, "installed", w.stood("cardlink"), "3 getmikan/cardlink official catalog installing 3.0.0 admin")
+	want(t, "its outcome", w.outcome("cardlink"), "replaced")
+	want(t, "its method", w.text(`SELECT concat_ws(' ', enabled, values->>'shop_id') FROM addon_settings_v3 WHERE iid = 'cardlink'`), "t shop_1")
+	want(t, "its key in the open", w.kept("cardlink"), "none")
+	if key, err := w.secrets.Values(t.Context(), "cardlink", []string{"api_token"}, v3paytest.Secrets(t, "cardlink")); err != nil || key[0] != "cardlink-key" {
+		t.Errorf("its key is another: %v", err)
+	}
 }
 
 // Removed after the move, the bot can be installed again under its name once its 30 days are over, though its
@@ -324,7 +337,7 @@ func TestTheBotIsInstalledAgain(t *testing.T) {
 	}
 	want(t, "after its 30 days", w.stood("telegram"), "none")
 	want(t, "its grant of v2", w.text(`SELECT version FROM addon_grants WHERE addon_id = 'telegram'`), "2.0.2")
-	if err := w.approveWindow(""); err != nil {
+	if err := w.approveWindow("telegram", ""); err != nil {
 		t.Fatal(err)
 	}
 	want(t, "installed again", w.stood("telegram"), "3 getmikan/telegram official catalog installing 3.0.0 admin")
@@ -513,6 +526,29 @@ func TestTheKeysWaitForTheMasterKey(t *testing.T) {
 	w.carryOut(p)
 	want(t, "with the key", w.outcome("yookassa"), "moved")
 	want(t, "tries and causes", w.text(`SELECT concat_ws(' ', attempts, (SELECT count(*) FROM audit_log WHERE action = 'addon.adoption_failed')) FROM addon_migrations`), "2 1")
+}
+
+// A plan is tried again for days. What the panel has read of the catalog since holds a version back that the
+// plan's own does not speak against yet, and what it cannot tell holds nothing back.
+func TestAVersionRevokedSinceThePlan(t *testing.T) {
+	const saved = `{"enabled": true, "values": {"shop_id": "500100", "secret_key": "test_shop-key"}}`
+	w := newMoveWorld(t)
+	w.botOfV2("telegram", rightsOfBot...)
+	w.saved("yookassa", saved)
+	p := w.planOf('a', []string{"telegram", "yookassa"}, nil)
+	i := slices.IndexFunc(w.catalog.Addons, func(a v3trusttest.Addon) bool { return a.IID == "yookassa" })
+	w.catalog.Seq++
+	w.catalog.Addons[i].Revoked = []v3trusttest.Revoked{{What: "3.0.0", Reason: "charged twice"}}
+	w.newer = w.catalog.Index(t, settingsNow())
+	w.carryOut(p)
+	want(t, "the adapter", w.outcome("yookassa"), "failed "+v3trust.CodeAddonRevoked)
+	want(t, "its installation", w.stood("yookassa"), "none")
+	want(t, "its keys", w.kept("yookassa"), saved)
+	want(t, "the bot", w.outcome("telegram"), "moved")
+
+	delete(w.newer.Docs, officialRef("yookassa"))
+	w.carryOut(p)
+	want(t, "the adapter whose doc is not to be had", w.outcome("yookassa"), "moved")
 }
 
 // An outage of the database in the middle of an addon leaves it as it was, at each statement of its

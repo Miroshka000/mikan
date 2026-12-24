@@ -27,6 +27,7 @@ import (
 	"mikan/internal/panel/addons/v3trust/v3trusttest"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store/db"
 )
 
 // moveWorld is a panel after the update to v3, before its addons went over: the settings and the grants of
@@ -42,6 +43,8 @@ type moveWorld struct {
 	// perms are what the bot of the catalog asks, manifests the fields other addons have otherwise.
 	perms     []v3trusttest.Doc
 	manifests map[string]v3trusttest.Doc
+	// newer is the catalog the panel has read after that of the plan, nil for none.
+	newer *v3trust.Index
 }
 
 // movedHost runs what an admin approves unless err.
@@ -66,9 +69,10 @@ func newMoveWorld(t *testing.T) *moveWorld {
 	log := slog.New(slog.DiscardHandler)
 	w.grants = v3store.NewGrants(v3auth.Hooks{}, v3store.NewHostTable(), settingsNow)
 	bot := holder.New(holder.Deps{Store: w.st, Settings: settings.New(w.st.Q), LinkCode: func(string) bool { return false }, Log: log, Now: settingsNow})
-	w.install = v3install.New(v3install.Deps{Store: w.st, Grants: w.grants, Host: w.host, HostFeatures: func() []string { return hostOfPlan }, Bot: bot, Log: log, Now: settingsNow})
+	w.install = v3install.New(v3install.Deps{Store: w.st, Grants: w.grants, Host: w.host, HostFeatures: func() []string { return hostOfPlan }, Seed: w.seed, Bot: bot, Log: log, Now: settingsNow})
 	w.mover = NewMover(MoverDeps{Store: w.st, Installer: w.install, Scanner: NewScanner(w.st, settingsNow),
-		Settings: NewAdapterSettings(w.secrets, settingsNow), Log: log, Now: settingsNow})
+		Settings: NewAdapterSettings(w.secrets, settingsNow), Log: log, Now: settingsNow,
+		Newer: func(context.Context, *v3trust.Root, string) *v3trust.Index { return w.newer }})
 	key := v3trusttest.Key("getmikan")
 	w.catalog = v3trusttest.Catalog(settingsNow())
 	w.catalog.RevokedRefs, w.catalog.Edit = nil, w.edit
@@ -79,6 +83,12 @@ func newMoveWorld(t *testing.T) *moveWorld {
 	}
 	w.exec(`INSERT INTO admins (id, username, password_hash, created_at) VALUES (1, 'owner', 'x', 1)`)
 	return w
+}
+
+// seed gives an adapter the admin installs what its v1 had saved, as the panel does.
+func (w *moveWorld) seed(ctx context.Context, q *db.Queries, iid string) (v3install.Unseed, error) {
+	moved, err := w.mover.d.Settings.Move(ctx, q, iid)
+	return moved.PutBack, err
 }
 
 // botPermissions are those of the bot as the marketplace builds it.
@@ -273,12 +283,13 @@ func keyV2(name string) (key, fp string) {
 	return base64.StdEncoding.EncodeToString(pub), addontrust.Fingerprint(pub)
 }
 
-// approveWindow has the admin approve the newest version of the bot over the installation iid, "" for whichever it finds.
-func (w *moveWorld) approveWindow(iid string) error {
+// approveWindow has the admin approve the newest version of the official addon id over the installation iid, "" for
+// whichever it finds.
+func (w *moveWorld) approveWindow(id, iid string) error {
 	w.t.Helper()
 	ctx := w.t.Context()
 	x := w.catalog.Index(w.t, settingsNow())
-	doc := x.Docs[officialRef("telegram")]
+	doc := x.Docs[officialRef(id)]
 	version := doc.NewestFirst()[0]
 	v, err := v3trust.Link(doc, version.Version, w.catalog.Files()[v3trust.ManifestFile(version.ManifestSHA256)])
 	if err != nil {
