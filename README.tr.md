@@ -63,7 +63,7 @@ Ayrıntılar: [Installation](https://miroshka000.github.io/mikan/en/start/instal
 <tr>
 <td width="50%" valign="top">
 
-### Elle ayar gerektirmeden kurulur
+### 🚀 Elle ayar gerektirmeden kurulur
 Kurulum aracı Docker'ı kurar, alan adı olmasa bile bir HTTPS sertifikası alır, sunucunun
 yakınında kamuflaj siteleri bulur ve kullanıma hazır protokoller açar. Yönetim paneli yalnızca
 gizli bir bağlantıdan açılır, yabancılar onu bulamaz bile.
@@ -72,7 +72,7 @@ gizli bir bağlantıdan açılır, yabancılar onu bulamaz bile.
 </td>
 <td width="50%" valign="top">
 
-### Engellemelere dayanır
+### 🛡️ Engellemelere dayanır
 Farklı ağlardaki kullanıcılar bir protokole ulaşamaz olduğunda panel onu kendiliğinden boş bir
 porta taşır ya da kamuflaj sitesini değiştirir. Uygulamalar değişikliği bir sonraki abonelik
 güncellemesinde alır.
@@ -83,7 +83,7 @@ güncellemesinde alır.
 <tr>
 <td valign="top">
 
-### Korkmadan güncellenir
+### 🔄 Korkmadan güncellenir
 Panel her güncellemeden önce yedek alır ve yeni sürüm ayağa kalkmazsa geri döner. Bir düğüm
 çökerse ya da bir sertifika yenilenemezse size hemen Telegram'dan yazar.
 [Güncellemeler →](https://miroshka000.github.io/mikan/en/operations/updates/)
@@ -91,7 +91,7 @@ Panel her güncellemeden önce yedek alır ve yeni sürüm ayağa kalkmazsa geri
 </td>
 <td valign="top">
 
-### Kullanıcılar sizsiz idare eder
+### 🤖 Kullanıcılar sizsiz idare eder
 Telegram botunda ve Mini App'te kullanıcılar aboneliklerini kendileri satın alır ve yeniler,
 cihazlarını görür, süre bitmeden hatırlatma alır. Deneme süresi, promosyon kodları ve trafik
 paketleri de orada çalışır.
@@ -102,7 +102,7 @@ paketleri de orada çalışır.
 <tr>
 <td valign="top">
 
-### Sizinle birlikte büyür
+### 🌐 Sizinle birlikte büyür
 Yeni bir sunucu, panelden alınan bir anahtar ve tek komutla katılır, sonra güncellemelerini
 panelden alır. Trafik başka bir sunucu ya da Cloudflare WARP üzerinden çıkabilir.
 [Düğümler →](https://miroshka000.github.io/mikan/en/nodes/nodes/)
@@ -110,7 +110,7 @@ panelden alır. Trafik başka bir sunucu ya da Cloudflare WARP üzerinden çıka
 </td>
 <td valign="top">
 
-### Bağlantılar değişmeden taşınma
+### 🧳 Bağlantılar değişmeden taşınma
 Marzban, PasarGuard, Remnawave ve 3x-ui kullanıcıları süreleri ve trafikleriyle birlikte gelir.
 Eski alan adını mikan'a yönlendirin, eski abonelik bağlantıları çalışmaya devam etsin.
 [mikan'a taşınma →](https://miroshka000.github.io/mikan/en/start/migrate/)
@@ -119,7 +119,7 @@ Eski alan adını mikan'a yönlendirin, eski abonelik bağlantıları çalışma
 </tr>
 </table>
 
-## Kendi çekirdeği: Citrus
+## 🍋 Kendi çekirdeği: Citrus
 
 Çoğu panel Xray etrafında kurulur. mikan'ın kendi çekirdeği var:
 [Citrus](https://github.com/getmikan/Citrus), panelle birlikte geliştirdiğimiz mihomo çatalı.
@@ -252,7 +252,7 @@ cd installer && cargo test                    # kurulum aracı (Rust)
 
 Pull request'ler `dev` dalına gönderilir. Sürümler `main` dalından çıkar ve etiketlerden yayımlanır.
 
-## Çatallar ve üçüncü taraf derlemeler
+## ⛔ Çatallar ve üçüncü taraf derlemeler
 
 > [!CAUTION]
 > **Resmî mikan yalnızca burada:** `Miroshka000/mikan` deposu, `ghcr.io/miroshka000/mikan`

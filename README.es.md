@@ -64,7 +64,7 @@ Más en [Installation](https://miroshka000.github.io/mikan/en/start/install/).
 <tr>
 <td width="50%" valign="top">
 
-### Se instala sin ajustes a mano
+### 🚀 Se instala sin ajustes a mano
 El instalador pone Docker, obtiene un certificado HTTPS incluso sin dominio, encuentra sitios
 de camuflaje cerca del servidor y levanta protocolos listos para usar. El panel de
 administración solo se abre desde un enlace secreto, así que un extraño ni siquiera lo encuentra.
@@ -73,7 +73,7 @@ administración solo se abre desde un enlace secreto, así que un extraño ni si
 </td>
 <td width="50%" valign="top">
 
-### Sobrevive a los bloqueos
+### 🛡️ Sobrevive a los bloqueos
 Cuando usuarios de redes distintas dejan de llegar a un protocolo, el panel lo mueve a un puerto
 libre o cambia su sitio de camuflaje por su cuenta. Las aplicaciones recogen el cambio en la
 siguiente actualización de la suscripción.
@@ -84,7 +84,7 @@ siguiente actualización de la suscripción.
 <tr>
 <td valign="top">
 
-### Se actualiza sin miedo
+### 🔄 Se actualiza sin miedo
 Antes de cada actualización el panel hace una copia de seguridad y, si la nueva versión no
 arranca, vuelve atrás. Si un nodo se cae o un certificado no se renueva, te escribe enseguida
 por Telegram.
@@ -93,7 +93,7 @@ por Telegram.
 </td>
 <td valign="top">
 
-### Los usuarios se arreglan sin ti
+### 🤖 Los usuarios se arreglan sin ti
 En el bot de Telegram y la Mini App los usuarios compran y renuevan su suscripción, ven sus
 dispositivos y reciben avisos antes de que termine el plazo. Las pruebas gratuitas, los códigos
 promocionales y los paquetes de tráfico funcionan ahí mismo.
@@ -104,7 +104,7 @@ promocionales y los paquetes de tráfico funcionan ahí mismo.
 <tr>
 <td valign="top">
 
-### Crece contigo
+### 🌐 Crece contigo
 Un servidor nuevo se une con un comando y una clave del panel, y desde entonces se actualiza
 desde el panel. El tráfico puede salir por otro servidor o por Cloudflare WARP.
 [Nodos →](https://miroshka000.github.io/mikan/en/nodes/nodes/)
@@ -112,7 +112,7 @@ desde el panel. El tráfico puede salir por otro servidor o por Cloudflare WARP.
 </td>
 <td valign="top">
 
-### Mudanza sin enlaces nuevos
+### 🧳 Mudanza sin enlaces nuevos
 Los usuarios de Marzban, PasarGuard, Remnawave y 3x-ui llegan con su plazo y su tráfico. Apunta
 el dominio antiguo a mikan y sus enlaces de suscripción de siempre siguen funcionando.
 [Mudarse a mikan →](https://miroshka000.github.io/mikan/en/start/migrate/)
@@ -121,7 +121,7 @@ el dominio antiguo a mikan y sus enlaces de suscripción de siempre siguen funci
 </tr>
 </table>
 
-## Su propio núcleo: Citrus
+## 🍋 Su propio núcleo: Citrus
 
 La mayoría de los paneles se construyen alrededor de Xray. mikan tiene su propio núcleo,
 [Citrus](https://github.com/getmikan/Citrus): nuestro fork de mihomo, que desarrollamos junto con
@@ -254,7 +254,7 @@ cd installer && cargo test                    # el instalador (Rust)
 
 Los pull requests van a la rama `dev`. Las versiones salen de `main` y se publican desde etiquetas.
 
-## Forks y compilaciones de terceros
+## ⛔ Forks y compilaciones de terceros
 
 > [!CAUTION]
 > **El mikan oficial solo está aquí:** el repositorio `Miroshka000/mikan`, la imagen

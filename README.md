@@ -60,7 +60,7 @@ More in [Installation](https://miroshka000.github.io/mikan/en/start/install/).
 <tr>
 <td width="50%" valign="top">
 
-### Installs without the fiddling
+### 🚀 Installs without the fiddling
 The installer sets up Docker, gets an HTTPS certificate even without a domain, finds camouflage
 sites near the server and brings up ready-made protocols. The admin panel opens only from a
 secret link, so strangers cannot even find it.
@@ -69,7 +69,7 @@ secret link, so strangers cannot even find it.
 </td>
 <td width="50%" valign="top">
 
-### Survives blocking
+### 🛡️ Survives blocking
 When users from different networks stop reaching a protocol, the panel moves it to a free
 port or swaps its camouflage site on its own. Apps pick up the change at their next
 subscription update.
@@ -80,7 +80,7 @@ subscription update.
 <tr>
 <td valign="top">
 
-### Updates without fear
+### 🔄 Updates without fear
 The panel takes a backup before every update and rolls back if the new version does not come
 up. If a node goes down or a certificate fails to renew, it messages you in Telegram right away.
 [Updates →](https://miroshka000.github.io/mikan/en/operations/updates/)
@@ -88,7 +88,7 @@ up. If a node goes down or a certificate fails to renew, it messages you in Tele
 </td>
 <td valign="top">
 
-### Users manage without you
+### 🤖 Users manage without you
 In the Telegram bot and Mini App users buy and renew their subscription, see their devices
 and get reminders before the term runs out. Free trials, promo codes and traffic packs work
 there too.
@@ -99,7 +99,7 @@ there too.
 <tr>
 <td valign="top">
 
-### Grows with you
+### 🌐 Grows with you
 A new server joins with a command and a key from the panel, and from then on it updates from
 the panel. Traffic can leave through another server or through Cloudflare WARP.
 [Nodes →](https://miroshka000.github.io/mikan/en/nodes/nodes/)
@@ -107,7 +107,7 @@ the panel. Traffic can leave through another server or through Cloudflare WARP.
 </td>
 <td valign="top">
 
-### Move in, keep your links
+### 🧳 Move in, keep your links
 Users from Marzban, PasarGuard, Remnawave and 3x-ui come over with their term and traffic.
 Point the old domain at mikan and their old subscription links keep working.
 [Moving to mikan →](https://miroshka000.github.io/mikan/en/start/migrate/)
@@ -116,7 +116,7 @@ Point the old domain at mikan and their old subscription links keep working.
 </tr>
 </table>
 
-## Its own core: Citrus
+## 🍋 Its own core: Citrus
 
 Most panels are built around Xray. mikan has its own core,
 [Citrus](https://github.com/getmikan/Citrus): our fork of mihomo, developed together with the
@@ -248,7 +248,7 @@ cd installer && cargo test                    # the installer (Rust)
 
 Pull requests go to the `dev` branch. Releases come from `main` and are published from tags.
 
-## Forks and third-party builds
+## ⛔ Forks and third-party builds
 
 > [!CAUTION]
 > **The official mikan lives only here:** the repository `Miroshka000/mikan`, the image

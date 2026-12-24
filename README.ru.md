@@ -60,7 +60,7 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 <tr>
 <td width="50%" valign="top">
 
-### Ставится без ручной настройки
+### 🚀 Ставится без ручной настройки
 Установщик сам ставит Docker, получает HTTPS-сертификат, даже если домена нет, находит сайты
 для маскировки рядом с сервером и поднимает готовые подключения. Админка открывается только
 по секретной ссылке: посторонний её даже не найдёт.
@@ -69,7 +69,7 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 </td>
 <td width="50%" valign="top">
 
-### Переживает блокировки
+### 🛡️ Переживает блокировки
 Если клиенты из разных сетей перестают доходить до протокола, панель сама переносит его на
 свободный порт или меняет сайт маскировки. Приложения подхватят это при следующем обновлении
 подписки.
@@ -80,7 +80,7 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 <tr>
 <td valign="top">
 
-### Обновляется без страха
+### 🔄 Обновляется без страха
 Перед каждым обновлением панель делает бэкап, а если новая версия не поднялась, откатывается.
 Упадёт нода или не продлится сертификат — сразу напишет вам в Telegram.
 [Обновления →](https://miroshka000.github.io/mikan/operations/updates/)
@@ -88,7 +88,7 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 </td>
 <td valign="top">
 
-### Клиенты справляются без вас
+### 🤖 Клиенты справляются без вас
 В Telegram-боте и Mini App клиенты сами покупают и продлевают подписку, видят свои устройства
 и получают напоминания до конца срока. Пробный период, промокоды и пакеты трафика работают
 там же.
@@ -99,7 +99,7 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 <tr>
 <td valign="top">
 
-### Растёт вместе с вами
+### 🌐 Растёт вместе с вами
 Новый сервер подключается командой с ключом из панели и дальше обновляется прямо из неё.
 Трафик можно выпускать через другой сервер или через Cloudflare WARP.
 [Ноды →](https://miroshka000.github.io/mikan/nodes/nodes/)
@@ -107,7 +107,7 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 </td>
 <td valign="top">
 
-### Переезд без новых ссылок
+### 🧳 Переезд без новых ссылок
 Пользователи из Marzban, PasarGuard, Remnawave и 3x-ui переезжают вместе со сроком и
 трафиком. Переключите старый домен на mikan, и их прежние ссылки на подписку продолжат
 работать.
@@ -117,7 +117,7 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 </tr>
 </table>
 
-## Своё ядро — Citrus
+## 🍋 Своё ядро — Citrus
 
 Большинство панелей строятся вокруг Xray. У mikan своё ядро —
 [Citrus](https://github.com/getmikan/Citrus), наш форк mihomo, который мы развиваем вместе с
@@ -247,7 +247,7 @@ cd installer && cargo test                    # установщик (Rust)
 
 Пулл-реквесты идут в ветку `dev`. Релизы собираются из `main` и публикуются по тегам.
 
-## Форки и чужие сборки
+## ⛔ Форки и чужие сборки
 
 > [!CAUTION]
 > **Официальный mikan есть только здесь:** репозиторий `Miroshka000/mikan`, образ

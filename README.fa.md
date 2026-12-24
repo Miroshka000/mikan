@@ -70,14 +70,14 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 <tr>
 <td width="50%" valign="top">
 
-### بدون تنظیم دستی نصب می‌شود
+### 🚀 بدون تنظیم دستی نصب می‌شود
 نصب‌کننده Docker را نصب می‌کند، حتی بدون دامنه گواهی HTTPS می‌گیرد، نزدیک سرور سایت‌های استتار پیدا می‌کند و پروتکل‌های آماده را راه می‌اندازد. پنل مدیریت فقط از یک لینک مخفی باز می‌شود، پس غریبه‌ها حتی پیدایش نمی‌کنند.
 [نصب ←](https://miroshka000.github.io/mikan/en/start/install/)
 
 </td>
 <td width="50%" valign="top">
 
-### در برابر مسدودسازی دوام می‌آورد
+### 🛡️ در برابر مسدودسازی دوام می‌آورد
 وقتی کاربرانی از شبکه‌های مختلف دیگر به یک پروتکل نمی‌رسند، پنل خودش آن را به یک پورت آزاد می‌برد یا سایت استتارش را عوض می‌کند. برنامه‌ها تغییر را در به‌روزرسانی بعدی اشتراک می‌گیرند.
 [اصلاح خودکار ←](https://miroshka000.github.io/mikan/en/protocols/autotune/)
 
@@ -86,14 +86,14 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 <tr>
 <td valign="top">
 
-### بی‌دغدغه به‌روز می‌شود
+### 🔄 بی‌دغدغه به‌روز می‌شود
 پنل پیش از هر به‌روزرسانی پشتیبان می‌گیرد و اگر نسخهٔ جدید بالا نیاید، برمی‌گردد. اگر نودی از کار بیفتد یا گواهی‌ای تمدید نشود، فوراً در Telegram به شما خبر می‌دهد.
 [به‌روزرسانی‌ها ←](https://miroshka000.github.io/mikan/en/operations/updates/)
 
 </td>
 <td valign="top">
 
-### کاربران بدون شما کارشان را پیش می‌برند
+### 🤖 کاربران بدون شما کارشان را پیش می‌برند
 در ربات Telegram و Mini App، کاربران خودشان اشتراک می‌خرند و تمدید می‌کنند، دستگاه‌هایشان را می‌بینند و پیش از پایان مدت یادآوری می‌گیرند. دورهٔ آزمایشی، کدهای تخفیف و بسته‌های ترافیک هم همان‌جا کار می‌کنند.
 [Telegram ←](https://miroshka000.github.io/mikan/en/billing/telegram/)
 
@@ -102,14 +102,14 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 <tr>
 <td valign="top">
 
-### همراه شما بزرگ می‌شود
+### 🌐 همراه شما بزرگ می‌شود
 سرور جدید با یک دستور و کلیدی از پنل وصل می‌شود و از آن به بعد از خود پنل به‌روز می‌شود. ترافیک می‌تواند از سرور دیگری یا از Cloudflare WARP خارج شود.
 [نودها ←](https://miroshka000.github.io/mikan/en/nodes/nodes/)
 
 </td>
 <td valign="top">
 
-### مهاجرت بدون لینک‌های تازه
+### 🧳 مهاجرت بدون لینک‌های تازه
 کاربران Marzban، PasarGuard، Remnawave و 3x-ui همراه با مدت و ترافیکشان منتقل می‌شوند. دامنهٔ قدیمی را به mikan اشاره دهید تا لینک‌های اشتراک قبلی‌شان همچنان کار کند.
 [مهاجرت به mikan ←](https://miroshka000.github.io/mikan/en/start/migrate/)
 
@@ -119,7 +119,7 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 
 <div dir="rtl">
 
-## هستهٔ خودش: Citrus
+## 🍋 هستهٔ خودش: Citrus
 
 بیشتر پنل‌ها حول Xray ساخته می‌شوند. mikan هستهٔ خودش را دارد: [Citrus](https://github.com/getmikan/Citrus)، فورک ما از mihomo که همراه با پنل توسعه‌اش می‌دهیم. نود آن را به‌صورت کتابخانه درون خودش دارد، نه به‌صورت برنامه‌ای جدا. به همین دلیل:
 
@@ -244,7 +244,7 @@ cd installer && cargo test                    # the installer (Rust)
 
 pull requestها به شاخهٔ `dev` فرستاده می‌شوند. نسخه‌ها از `main` ساخته و از روی تگ‌ها منتشر می‌شوند.
 
-## فورک‌ها و بیلدهای شخص ثالث
+## ⛔ فورک‌ها و بیلدهای شخص ثالث
 
 > [!CAUTION]
 > **mikan رسمی فقط اینجاست:** مخزن `Miroshka000/mikan`، ایمیج `ghcr.io/miroshka000/mikan` و نسخه‌هایی که با کلید mikan امضا شده‌اند. افزونه‌های رسمی فقط از کاتالوگ `getmikan/marketplace` می‌آیند. فهرست جامعه `getmikan/marketplace-community` افزونه‌های شخص ثالثی را نشان می‌دهد که mikan آن‌ها را بررسی نمی‌کند و مسئولیتشان را ندارد. هر چیز دیگری، با هر نامی، mikan نیست.

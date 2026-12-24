@@ -59,7 +59,7 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 <tr>
 <td width="50%" valign="top">
 
-### 安装无需手动调整
+### 🚀 安装无需手动调整
 安装程序会装好 Docker，即使没有域名也能拿到 HTTPS 证书，在服务器附近找到伪装站点，并开好可直接使用的协议。
 管理面板只能通过秘密链接打开，陌生人连找都找不到。
 [安装 →](https://miroshka000.github.io/mikan/en/start/install/)
@@ -67,7 +67,7 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 </td>
 <td width="50%" valign="top">
 
-### 扛得住封锁
+### 🛡️ 扛得住封锁
 当来自不同网络的用户都连不上某个协议时，面板会自动把它迁到空闲端口，或更换伪装站点。
 客户端在下次更新订阅时就会拿到新配置。
 [自动修复 →](https://miroshka000.github.io/mikan/en/protocols/autotune/)
@@ -77,14 +77,14 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 <tr>
 <td valign="top">
 
-### 放心更新
+### 🔄 放心更新
 每次更新前面板都会先备份，新版本起不来就自动回滚。节点宕机或证书续期失败时，它会立刻在 Telegram 上通知你。
 [更新 →](https://miroshka000.github.io/mikan/en/operations/updates/)
 
 </td>
 <td valign="top">
 
-### 用户自己就能搞定
+### 🤖 用户自己就能搞定
 在 Telegram 机器人和 Mini App 里，用户可以自己购买和续订订阅、查看自己的设备，并在到期前收到提醒。
 试用期、优惠码和流量包也都在那里使用。
 [Telegram →](https://miroshka000.github.io/mikan/en/billing/telegram/)
@@ -94,14 +94,14 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 <tr>
 <td valign="top">
 
-### 随你一起扩展
+### 🌐 随你一起扩展
 新服务器用一条命令加上面板给的密钥即可加入，之后直接从面板更新。流量可以经由另一台服务器或 Cloudflare WARP 出站。
 [节点 →](https://miroshka000.github.io/mikan/en/nodes/nodes/)
 
 </td>
 <td valign="top">
 
-### 迁移不换链接
+### 🧳 迁移不换链接
 Marzban、PasarGuard、Remnawave 和 3x-ui 的用户连同到期时间和流量一起迁过来。把旧域名指向 mikan，
 他们原来的订阅链接照样能用。
 [迁移到 mikan →](https://miroshka000.github.io/mikan/en/start/migrate/)
@@ -110,7 +110,7 @@ Marzban、PasarGuard、Remnawave 和 3x-ui 的用户连同到期时间和流量�
 </tr>
 </table>
 
-## 自己的内核：Citrus
+## 🍋 自己的内核：Citrus
 
 大多数面板都围绕 Xray 构建。mikan 有自己的内核 [Citrus](https://github.com/getmikan/Citrus)：
 我们和面板一起开发的 mihomo 分支。节点把它作为库嵌入，而不是作为单独的程序运行。因此：
@@ -232,7 +232,7 @@ cd installer && cargo test                    # 安装程序（Rust）
 
 拉取请求提交到 `dev` 分支。版本从 `main` 构建，并通过标签发布。
 
-## 分支与第三方构建
+## ⛔ 分支与第三方构建
 
 > [!CAUTION]
 > **官方 mikan 只在这里：** 仓库 `Miroshka000/mikan`、镜像 `ghcr.io/miroshka000/mikan`，以及用
