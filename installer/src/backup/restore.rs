@@ -16,6 +16,7 @@ use crate::config::{self, ADDON_MASTER_KEY, ADDONS_PORT, ADDONS_SUBNET, ADDONS_V
 use crate::lock::{self, Wait};
 use crate::ops::Install;
 use crate::panelfs::{self, Dir};
+use crate::transition::stage;
 use crate::{DIR, docker, scratch, setup, signals};
 
 /// What an unpacked archive puts back: (where it is, where it goes below /opt/mikan).
@@ -404,6 +405,7 @@ fn start_restored(root: &Path, stage: &Stage, postgres: bool, node: bool, say: &
 pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> Result<()> {
     let _lock = lock::acquire(Wait::Block, say)?;
     let install = Install::load()?;
+    stage::refuse(&install.config, "mikan restore")?;
     let root = Path::new(DIR);
     let postgres = !install.node && install.config.get("MIKAN_DATABASE_URL").is_some();
     if !file.is_file() {

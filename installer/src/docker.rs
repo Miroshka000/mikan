@@ -370,6 +370,35 @@ pub fn put_compose(root: &Path, text: &str) -> Result<()> {
     write_private(&root.join("compose.yaml"), text.as_bytes())
 }
 
+/// Sets key to value in the environment compose.yaml gives a service, and changes nothing else in the file:
+/// for a panel whose release this mikan is not of, and so cannot write the file for.
+pub fn patch_setting(root: &Path, key: &str, value: &str) -> Result<()> {
+    let path = root.join("compose.yaml");
+    let text = fs::read_to_string(&path).context("read compose.yaml")?;
+    let patched = with_setting(&text, key, value)?;
+    if patched == text { Ok(()) } else { write_private(&path, patched.as_bytes()) }
+}
+
+/// compose with the one line that sets key setting it to value.
+fn with_setting(compose: &str, key: &str, value: &str) -> Result<String> {
+    if !crate::config::plain(value) {
+        bail!("{key}: the value cannot go into compose.yaml");
+    }
+    let sets_key = |line: &str| line.trim_start().strip_prefix(key).is_some_and(|rest| rest.starts_with(':'));
+    if compose.lines().filter(|line| sets_key(line)).count() != 1 {
+        bail!("compose.yaml does not set {key} in one line");
+    }
+    let patch = |line: &str| {
+        if !sets_key(line) {
+            return line.to_owned();
+        }
+        let indent = &line[..line.len() - line.trim_start().len()];
+        let end = if line.ends_with('\n') { "\n" } else { "" };
+        format!("{indent}{key}: \"{value}\"{end}")
+    };
+    Ok(compose.split_inclusive('\n').map(patch).collect())
+}
+
 /// How long a question to the engine may take (a version, the containers, a health check):
 /// a wedged dockerd must not hang `mikan doctor`, the menu's status or a wait for the panel.
 pub const ASK_LIMIT: Duration = Duration::from_secs(20);
@@ -835,6 +864,28 @@ services:
         }
         assert!(ensure_compose(&d, &node).unwrap().is_some());
         assert_eq!(fs::read_to_string(d.join("compose.yaml")).unwrap(), compose_text(&node).unwrap());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // The switch of support access is turned in a file of another release: the rest of it stays to the byte,
+    // and a file it is not in, or is in twice, is left alone.
+    #[test]
+    fn one_line_of_a_compose_file_is_changed() {
+        let compose = "services:\n  panel:\n    environment:\n      MIKAN_SUPPORT_ACCESS: \"on\"\n      # MIKAN_SUPPORT_ACCESS: old\n      MIKAN_SUPPORT_ACCESS_URL: x\n    x: 1";
+        let off = compose.replace("ACCESS: \"on\"", "ACCESS: \"off\"");
+        assert_eq!(with_setting(compose, "MIKAN_SUPPORT_ACCESS", "off").unwrap(), off);
+        assert_eq!(with_setting(&off, "MIKAN_SUPPORT_ACCESS", "off").unwrap(), off);
+        let from_env = compose.replace("\"on\"", "\"${MIKAN_SUPPORT_ACCESS:-on}\"");
+        assert_eq!(with_setting(&from_env, "MIKAN_SUPPORT_ACCESS", "off").unwrap(), off, "a compose.yaml of .env");
+        assert_eq!(with_setting("a: 1\nk: 2", "k", "3").unwrap(), "a: 1\nk: \"3\"");
+
+        let d = tmpdir("patch");
+        for bad in ["services: {}\n".to_owned(), format!("{compose}\n      MIKAN_SUPPORT_ACCESS: \"on\"\n")] {
+            fs::write(d.join("compose.yaml"), &bad).unwrap();
+            assert!(patch_setting(&d, "MIKAN_SUPPORT_ACCESS", "off").unwrap_err().to_string().contains("in one line"));
+            assert_eq!(fs::read_to_string(d.join("compose.yaml")).unwrap(), bad);
+        }
+        assert!(with_setting(compose, "MIKAN_SUPPORT_ACCESS", "off\"\n    privileged: true").is_err());
         fs::remove_dir_all(&d).unwrap();
     }
 

@@ -36,6 +36,7 @@ use crate::config::{Config, Kind};
 use crate::lock::{self, Wait};
 use crate::ops::Install;
 use crate::panelfs;
+use crate::transition::stage;
 use crate::{DIR, addon, backup, docker, host, release, setup, signals, terminal};
 
 mod exchange;
@@ -553,6 +554,7 @@ fn seal_when_current(root: &Path, config: &Config, say: &mut dyn FnMut(&str)) {
 pub fn converge(say: &mut dyn FnMut(&str)) -> Result<()> {
     let _lock = lock::acquire(Wait::Block, say)?;
     let install = Install::load()?;
+    stage::refuse(&install.config, "mikan post-update")?;
     let root = Path::new(DIR);
     // The pool of ports the panel moves a blocked inbound to may have grown since the
     // install opened it, and a node installed before public node certificates lacks port 80:

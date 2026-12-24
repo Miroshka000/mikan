@@ -1,0 +1,280 @@
+//! How far the move to addons v3 has come on this server. It is worked out each time and kept nowhere: the
+//! data of a server may be those of another moment, once a backup is restored.
+//!
+//! Between a refused update and the move the server waits, for as long as its admin likes: this command is
+//! of v3, and the panel, its addons, compose.yaml and the units are those of the release before it, which
+//! this command cannot write. So whatever would write them, or the settings or the state of the addons, is
+//! refused (refuse), and all else goes on.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::Path;
+
+use anyhow::{Context, Result, bail};
+use serde::Deserialize;
+use serde_json::Value;
+
+use super::plan::{self, Phase};
+use super::status::{self, State};
+use crate::addon::ROOT_STATE;
+use crate::config::{Config, Kind};
+use crate::release::is_v3;
+
+/// Why nothing changes the addons of protocols 1 and 2 before the move. The panel shows it as well.
+pub const ADDONS_WAIT: &str = "addons v1 and v2 do not change until the move to v3: run mikan update on the server";
+
+/// The version of a build that is no release's: neither it nor its server takes part in the move.
+const UNRELEASED: &str = "dev";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    /// The move is not of this server: a node, or a command or a panel that is no release of v3's time.
+    Plain,
+    /// The panel is from before v3, and this command is not.
+    Waiting,
+    /// The panel is of v3, and the move is not over.
+    Moving,
+    Done,
+}
+
+/// What of the move there is still to do on a server whose panel is of v3.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Facts {
+    /// The state has an addon of protocol 1 or 2 that has not been stopped.
+    pub left: bool,
+    /// A try was cut short after it began to change the server.
+    pub changing: bool,
+    /// The panel asks for a plan.
+    pub asked: bool,
+}
+
+impl Facts {
+    fn read(root: &Path) -> Result<Self> {
+        Ok(Self {
+            left: any_left(root)?,
+            changing: plan::read(root)?.is_some_and(|plan| plan.phase == Some(Phase::Changing)),
+            // The panel's to write: one that does not read asks for nothing, and whoever waits for it says why.
+            asked: status::read(root).is_ok_and(|mark| mark.is_some_and(|mark| mark.state == State::NeedPlan)),
+        })
+    }
+}
+
+/// The stage of the server of config, whose files are below root.
+pub fn here(root: &Path, config: &Config) -> Result<Stage> {
+    match by_versions(crate::version(), config) {
+        Stage::Done => Ok(of(crate::version(), panel_of(config), false, Facts::read(root)?)),
+        early => Ok(early),
+    }
+}
+
+/// The stage as far as the versions tell it: Done where only the facts could tell Moving.
+fn by_versions(command: &str, config: &Config) -> Stage {
+    of(command, panel_of(config), config.kind() == Kind::Node, Facts::default())
+}
+
+/// The stage of a server by the versions of its mikan command and of its panel. facts count only where the
+/// panel is of v3.
+pub fn of(command: &str, panel: &str, node: bool, facts: Facts) -> Stage {
+    if node || !is_v3(command) || panel == UNRELEASED {
+        Stage::Plain
+    } else if moves(panel) {
+        Stage::Waiting
+    } else if facts.left || facts.changing || facts.asked {
+        Stage::Moving
+    } else {
+        Stage::Done
+    }
+}
+
+/// Whether an update of v3 moves the addons of a panel of version prior. An update from one release of v3
+/// to another is none of the move's, even while the move is not over. A panel that names no version is an
+/// old one.
+pub fn moves(prior: &str) -> bool {
+    prior != UNRELEASED && !is_v3(prior)
+}
+
+/// Whether the server of config waits for the move.
+pub fn waits(config: &Config) -> bool {
+    by_versions(crate::version(), config) == Stage::Waiting
+}
+
+/// The version of the panel by the settings, empty where they are from before they had one. Docker is not
+/// asked: this is a question of every command, and of one that has to work without Docker.
+fn panel_of(config: &Config) -> &str {
+    config.get("MIKAN_VERSION").unwrap_or_default()
+}
+
+/// Refuses what (a command, as the admin types it) on a server that waits for the move. The caller has
+/// read config under the shared lock and has changed nothing yet.
+pub fn refuse(config: &Config, what: &str) -> Result<()> {
+    refuse_by(crate::version(), config, what)
+}
+
+fn refuse_by(command: &str, config: &Config, what: &str) -> Result<()> {
+    if by_versions(command, config) != Stage::Waiting {
+        return Ok(());
+    }
+    let panel = match panel_of(config) {
+        "" => "an older mikan".to_owned(),
+        version => format!("mikan {version}"),
+    };
+    bail!(
+        "nothing was changed: {what} works again after the move to addons v3. The panel here is {panel} still, which this command of mikan {command} cannot set up. To make the move: mikan update"
+    )
+}
+
+/// Refuses a change to the addons where their state is not to be written (keeps_state).
+pub fn refuse_addons(root: &Path) -> Result<()> {
+    if keeps_state(root)? {
+        bail!(ADDONS_WAIT);
+    }
+    Ok(())
+}
+
+/// Whether state.json of the server at root has to stay as the command from before v3 has left it: before
+/// the move, and in it for as long as an addon of protocol 1 or 2 is not stopped. This command reads such
+/// an entry as none that runs, and would write the state without it.
+pub fn keeps_state(root: &Path) -> Result<bool> {
+    keeps_state_by(crate::version(), root)
+}
+
+/// keeps_state for a mikan command of this version.
+pub fn keeps_state_by(command: &str, root: &Path) -> Result<bool> {
+    if !is_v3(command) {
+        return Ok(false);
+    }
+    match by_versions(command, &Config::load(root)?) {
+        Stage::Plain => Ok(false),
+        Stage::Waiting => Ok(true),
+        Stage::Moving | Stage::Done => any_left(root),
+    }
+}
+
+/// Whether root's state has an entry of protocol 1 or 2 that is not stopped. The entries are taken as they
+/// are: one that addon::load_state would leave out may run all the same.
+fn any_left(root: &Path) -> Result<bool> {
+    #[derive(Deserialize)]
+    struct Entries {
+        #[serde(default)]
+        adapters: BTreeMap<String, Value>,
+    }
+    let text = match fs::read(root.join(ROOT_STATE)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e).with_context(|| format!("read {ROOT_STATE}")),
+    };
+    let state: Entries = serde_json::from_slice(&text).with_context(|| format!("{ROOT_STATE} is malformed"))?;
+    Ok(state.adapters.values().any(|entry| entry.get("status").and_then(Value::as_str) != Some("stopped")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::addon::PANEL_DIR;
+    use crate::testdir::{file, tmpdir};
+
+    const COMMAND: &str = "3.0.0-rc.1";
+    const BEFORE: &str = include_str!("../../../testdata/addons-v3/migrate/transition/state-v2.json");
+    const AFTER: &str = include_str!("../../../testdata/addons-v3/migrate/transition/state-moved.json");
+
+    fn panel(version: &str) -> Config {
+        Config::from_env_text("x", &format!("MIKAN_VERSION={version}\n")).unwrap()
+    }
+
+    #[test]
+    fn the_stage_is_told_by_the_versions_and_by_what_is_left() {
+        use Stage::*;
+        let none = Facts::default();
+        let (left, changing, asked) = (Facts { left: true, ..none }, Facts { changing: true, ..none }, Facts { asked: true, ..none });
+        for (command, panel, node, facts, want) in [
+            (COMMAND, "0.5.3.1", true, none, Plain),
+            ("0.5.4.0", "0.5.3.1", false, left, Plain),
+            ("dev", "0.5.3.1", false, left, Plain),
+            (COMMAND, "dev", false, left, Plain),
+            (COMMAND, "0.5.3.1", false, none, Waiting),
+            (COMMAND, "0.5.4.0-rc.1", false, left, Waiting),
+            ("3.1.0", "", false, none, Waiting),
+            (COMMAND, "3.0.0-rc.1", false, left, Moving),
+            (COMMAND, "3.0.0-rc.1", false, changing, Moving),
+            ("3.0.0", "3.0.0-rc.1", false, asked, Moving),
+            (COMMAND, "3.0.0-rc.1", false, none, Done),
+        ] {
+            assert_eq!(of(command, panel, node, facts), want, "{command} on {panel:?}, node: {node}, {facts:?}");
+        }
+    }
+
+    // By the version of the panel alone, never by the stage: the addons that went over run by then.
+    #[test]
+    fn an_update_within_v3_moves_nothing() {
+        for (prior, want) in [("0.5.3.1", true), ("", true), ("unknown", true), ("3.0.0-rc.1", false), ("3.1.0", false), ("dev", false)] {
+            assert_eq!(moves(prior), want, "{prior:?}");
+        }
+    }
+
+    // A server just installed has no state; a backup of before v3 brings the entries back.
+    #[test]
+    fn what_is_left_is_read_from_the_files() {
+        let root = tmpdir("facts");
+        assert_eq!(Facts::read(&root).unwrap(), Facts::default());
+        file(&root, ROOT_STATE, BEFORE);
+        assert_eq!(Facts::read(&root).unwrap(), Facts { left: true, ..Facts::default() });
+        file(&root, ROOT_STATE, AFTER);
+        let mark = format!("{PANEL_DIR}/v3/status.json");
+        file(&root, &mark, include_str!("../../../testdata/addons-v3/migrate/transition/need-plan.json"));
+        assert_eq!(Facts::read(&root).unwrap(), Facts { asked: true, ..Facts::default() });
+        file(&root, &mark, "{");
+        assert_eq!(Facts::read(&root).unwrap(), Facts::default(), "what the panel wrote stops no command");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_server_that_waits_refuses_and_says_what_to_do() {
+        let e = refuse_by(COMMAND, &panel("0.5.3.1"), "mikan restore").unwrap_err().to_string();
+        for part in ["nothing was changed", "mikan restore works again", "mikan 0.5.3.1 still", COMMAND, "mikan update"] {
+            assert!(e.contains(part), "{part}: {e}");
+        }
+        let old = Config::from_env_text("x", "PANEL_PORT=2053\n").unwrap();
+        assert!(refuse_by(COMMAND, &old, "mikan move").unwrap_err().to_string().contains("an older mikan"));
+        assert!(refuse_by(COMMAND, &panel("3.0.0-rc.1"), "mikan restore").is_ok());
+        assert!(refuse_by("0.5.4.0", &panel("0.5.3.1"), "mikan restore").is_ok());
+        let node = Config::from_env_text("x", "MIKAN_MODE=node\nMIKAN_VERSION=0.5.3.1\n").unwrap();
+        assert!(refuse_by(COMMAND, &node, "mikan cert proxy").is_ok());
+    }
+
+    // In the move the state is written again once nothing of protocols 1 and 2 is left to lose, also when
+    // the panel asks for another plan: the addons that went over need it.
+    #[test]
+    fn the_state_is_kept_while_there_is_something_to_lose() {
+        let root = tmpdir("keeps");
+        let unsound = r#"{"adapters":{"mine":{"status":"running","image":"docker.io/me/mine"}}}"#;
+        let stopped = r#"{"adapters":{"mine":{"status":"stopped"}}}"#;
+        for (panel, state, want) in [
+            ("0.5.3.1", None, true),
+            ("0.5.3.1", Some(AFTER), true),
+            ("3.0.0-rc.1", None, false),
+            ("3.0.0-rc.1", Some(BEFORE), true),
+            ("3.0.0-rc.1", Some(unsound), true),
+            ("3.0.0-rc.1", Some(stopped), false),
+            ("3.0.0-rc.1", Some(AFTER), false),
+            ("dev", Some(BEFORE), false),
+        ] {
+            let _ = fs::remove_file(root.join(ROOT_STATE));
+            if let Some(state) = state {
+                file(&root, ROOT_STATE, state);
+            }
+            file(&root, crate::config::FILE, &format!(r#"{{"MIKAN_VERSION":"{panel}"}}"#));
+            file(
+                &root,
+                &format!("{PANEL_DIR}/v3/status.json"),
+                include_str!("../../../testdata/addons-v3/migrate/transition/need-plan.json"),
+            );
+            assert_eq!(keeps_state_by(COMMAND, &root).unwrap(), want, "{panel}: {state:?}");
+            assert!(!keeps_state_by("0.5.4.0", &root).unwrap());
+        }
+        file(&root, crate::config::FILE, r#"{"MIKAN_VERSION":"3.0.0-rc.1"}"#);
+        file(&root, ROOT_STATE, "{");
+        assert!(keeps_state_by(COMMAND, &root).is_err(), "nobody can tell what there is to lose");
+        fs::remove_dir_all(&root).unwrap();
+    }
+}
