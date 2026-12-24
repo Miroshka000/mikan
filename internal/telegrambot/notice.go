@@ -120,11 +120,11 @@ func (b *Bot) tellNotice(ctx context.Context, f form, acc string, n *bot.Notice)
 	}
 	silent := false
 	if f.reminder {
-		cfg, err := b.config(ctx)
+		s, err := b.recentSetup(ctx)
 		if err != nil {
 			return err
 		}
-		silent = cfg.QuietNight.has(b.d.Now())
+		silent = s.cfg.QuietNight.has(b.d.Now())
 	}
 	return b.Tell(ctx, n.TgID, silent, func(t *Turn) (Screen, error) { return f.write(t, n), nil })
 }

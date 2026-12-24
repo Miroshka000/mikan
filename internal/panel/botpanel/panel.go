@@ -109,17 +109,20 @@ func (p *Panel) Broadcast(ctx context.Context, text string) (int, error) {
 }
 
 // bulkBatch is how many broadcast messages wait in the outbox; feed tops the lane up when
-// fewer than bulkLow are left.
+// fewer than bulkLow are left. They are few: an addon's own message stands behind them in the same
+// lane, and after a while there its call gets a 429 or is given up.
 const (
-	bulkBatch = 500
-	bulkLow   = 100
+	bulkBatch = 20
+	bulkLow   = 10
+	// feedEvery is how often feed looks at the lane, well within the time bulkLow messages take.
+	feedEvery = 50 * time.Millisecond
 )
 
 // feed queues the rest of a broadcast in batches as the outbox sends. If the outbox stops
 // (the bot is reloaded or switched off) what is left is counted as failed, so the progress
 // ends.
 func (p *Panel) feed(out *tgapi.Outbox, rest []int64, queue func(chat int64)) {
-	t := time.NewTicker(200 * time.Millisecond)
+	t := time.NewTicker(feedEvery)
 	defer t.Stop()
 	for len(rest) > 0 {
 		select {

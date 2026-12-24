@@ -34,6 +34,7 @@ import (
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
 	"mikan/internal/panel/tlscert"
+	"mikan/internal/tgapi"
 	"mikan/test/fakes/telegram"
 )
 
@@ -70,6 +71,11 @@ type botWorld struct {
 	tg      *telegram.Server
 	addons  map[string]*botAddonProcess // by iid
 	stop    func()                      // ends what run started, and waits for it
+	// limits pace what the panel sends to Telegram and botLimits what the bot sends to the panel; a test
+	// waits for neither unless it says so (newBotWorld).
+	limits, botLimits tgapi.Limits
+	// limited: Telegram holds the bot to its own limits.
+	limited bool
 }
 
 // botAddonProcess is an installation in its container: an address of its own on the bridge, and there
@@ -94,24 +100,28 @@ type botAddonProcess struct {
 // newBotWorld starts the world in lang, "ru" or "en", with the bot held by holderIID, officialBot or
 // communityBot. Both installations have the rights of the official bot (spec.OfficialBotCeiling), the bot
 // itself as far as its manifest asks for them, with the budgets of their tiers; but bot:holder and what
-// goes with it is the holder's alone.
-func newBotWorld(t *testing.T, lang, holderIID string) *botWorld {
+// goes with it is the holder's alone. with may change the limits and add installations for the host to run.
+func newBotWorld(t *testing.T, lang, holderIID string, with ...func(*botWorld)) *botWorld {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	w := &botWorld{ctx: ctx, world: readWorld(t), lang: lang}
+	w := &botWorld{ctx: ctx, world: readWorld(t), lang: lang, limits: unpaced, botLimits: unpaced}
 	w.harness = &harness{t: t, now: w.world.Now}
 	v3net.Set(netip.MustParsePrefix(botWorldBridge.Subnet))
 	t.Cleanup(func() { v3net.Set(netip.Prefix{}) })
 	w.addons = map[string]*botAddonProcess{officialBot: w.process(officialBot, 5), communityBot: w.process(communityBot, 6)}
+	for _, f := range with {
+		f(w)
+	}
 	data := t.TempDir()
 	w.hostSays(data)
-	w.tg = telegram.New(telegram.Config{Token: realBotToken, Now: func() time.Time { return w.clock() }})
+	w.tg = telegram.New(telegram.Config{Token: realBotToken, Now: func() time.Time { return w.clock() }, Limited: w.limited})
 	api := httptest.NewServer(w.tg)
 	t.Cleanup(api.Close)
 	certs := w.trustedCert(data)
+	limits := w.limits
 	w.harness = newHarness(t, func(o *Options) {
-		o.AddonsV3, o.DataDir, o.TelegramAPI, o.TelegramLimits, o.Certs = true, data, api.URL, unpaced, certs
+		o.AddonsV3, o.DataDir, o.TelegramAPI, o.TelegramLimits, o.Certs = true, data, api.URL, limits, certs
 	})
 	w.setNow(w.world.Now)
 
@@ -336,18 +346,27 @@ func (a *botAddonProcess) post(path, authorization string, body any) (int, []byt
 // request is post with any method and headers; a nil body is none.
 func (a *botAddonProcess) request(method, path string, headers map[string]string, body any) (int, []byte) {
 	a.t.Helper()
+	status, answer, err := a.try(method, path, headers, body)
+	if err != nil {
+		a.t.Fatalf("%s: %v", a.iid, err)
+	}
+	return status, answer
+}
+
+// try is request for a goroutine of the test's, which may not end the test.
+func (a *botAddonProcess) try(method, path string, headers map[string]string, body any) (int, []byte, error) {
 	var raw []byte
 	if body != nil {
 		var err error
 		if raw, err = json.Marshal(body); err != nil {
-			a.t.Fatal(err)
+			return 0, nil, err
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*botPatience)
 	defer cancel()
 	r, err := http.NewRequestWithContext(ctx, method, a.url+path, bytes.NewReader(raw))
 	if err != nil {
-		a.t.Fatal(err)
+		return 0, nil, err
 	}
 	if body != nil {
 		r.Header.Set("Content-Type", "application/json")
@@ -360,14 +379,11 @@ func (a *botAddonProcess) request(method, path string, headers map[string]string
 	}
 	resp, err := a.http.Do(r)
 	if err != nil {
-		a.t.Fatalf("%s: %v", a.iid, err)
+		return 0, nil, err
 	}
 	defer resp.Body.Close()
 	answer, err := io.ReadAll(resp.Body)
-	if err != nil {
-		a.t.Fatalf("%s: %v", a.iid, err)
-	}
-	return resp.StatusCode, answer
+	return resp.StatusCode, answer, err
 }
 
 // botAnswer is an answer of the Bot API as a framework reads it.
