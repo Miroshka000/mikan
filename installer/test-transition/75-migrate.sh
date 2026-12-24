@@ -86,6 +86,20 @@ grep -q 'was cut short: putting mikan 0.5.3.1 back first' "$tmp/output" || die '
 runs_panel "$NEW"
 told ok
 
+say 'the mikan that has handed the update over is killed, and nobody begins another before this one is done'
+old_server yookassa
+publish "$NEW"
+publish_catalog getmikan/yookassa=3.0.0
+after_stop ' panel database migrate$' 'kill -9 "$(sed -n "s/^PPid:[[:space:]]*//p" "/proc/$MIKAN_PID/status")"
+sleep 3'
+if mikan update; then die 'it is not killed'; fi
+mikan update || die 'the update after it failed'
+grep -q 'waiting for it to finish' "$tmp/output" || die "two updates at once: $(cat "$tmp/output")"
+done_after_stop
+[ "$(grep -c ' panel database migrate$' "$tmp/trace")" = 1 ] || die 'the database has moved twice'
+runs_panel "$NEW"
+told ok
+
 say 'nothing but mikan update starts a server between two versions'
 killed_at ' panel database migrate$'
 for command_of in restart 'support-access off' 'addon v3 off'; do

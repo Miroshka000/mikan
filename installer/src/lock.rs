@@ -4,16 +4,19 @@
 //!
 //! The lock is an flock on a file in /run, so a crash or a kill frees it; a command that
 //! needs the lock inside another that holds it (an update that backs up first) takes it
-//! again for free.
+//! again for free. So does a command this one has started and waits for (HELD_ENV), which holds
+//! the lock itself from the moment the one that started it is gone.
 //!
 //! What must not wait for all that has a lock of its own, a narrow one: acquire_narrow holds
 //! one for the moment of a change, inside the shared lock or without it.
 
 use std::cell::Cell;
 use std::fs::{File, OpenOptions, TryLockError};
+use std::io::ErrorKind;
 use std::marker::PhantomData;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+use std::sync::Once;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -32,6 +35,8 @@ pub enum Wait {
     /// Wait for the other operation to finish.
     Block,
 }
+
+static TAKES_OVER: Once = Once::new();
 
 thread_local! {
     static DEPTH: Cell<usize> = const { Cell::new(0) };
@@ -55,8 +60,11 @@ pub fn acquire(wait: Wait, say: &mut dyn FnMut(&str)) -> Result<Option<Guard>> {
 }
 
 pub fn acquire_at(path: &Path, wait: Wait, say: &mut dyn FnMut(&str)) -> Result<Option<Guard>> {
-    let nested = DEPTH.with(|d| d.get()) > 0 || std::env::var_os(HELD_ENV).is_some();
-    let file = if nested {
+    let lent = std::env::var_os(HELD_ENV).is_some();
+    if lent {
+        TAKES_OVER.call_once(|| take_over(path));
+    }
+    let file = if lent || DEPTH.with(|d| d.get()) > 0 {
         None
     } else {
         let file = open(path)?;
@@ -79,6 +87,20 @@ pub fn acquire_at(path: &Path, wait: Wait, say: &mut dyn FnMut(&str)) -> Result<
     };
     DEPTH.with(|d| d.set(d.get() + 1));
     Ok(Some(Guard { _file: file, _thread: PhantomData }))
+}
+
+/// Has this process hold the lock at path once whoever has lent it is gone, and to its own end. Ctrl+C, the end
+/// of an ssh session or a kill ends that one alone, while an update it has handed over goes on (signals.rs): the
+/// next command would take the server for its own in the middle of it.
+fn take_over(path: &Path) {
+    let Ok(file) = open(path) else { return };
+    // Without the thread the lock is as good as the one that has lent it.
+    let _ = thread::Builder::new().spawn(move || {
+        while file.lock().is_err_and(|e| e.kind() == ErrorKind::Interrupted) {}
+        loop {
+            thread::park();
+        }
+    });
 }
 
 /// The file of a lock, made when it is not there and never through a link.
@@ -159,6 +181,27 @@ mod tests {
         .join()
         .unwrap();
         assert!(taken, "the lock was not freed");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    // An update goes on when the command that has handed it over is killed: nobody else gets in meanwhile.
+    #[test]
+    fn a_lent_lock_is_taken_over_when_its_holder_is_gone() {
+        let p = path("lent");
+        let is_free = || {
+            let other = p.clone();
+            thread::spawn(move || acquire_at(&other, Wait::Skip, &mut |_| {}).unwrap().is_some()).join().unwrap()
+        };
+        let first = acquire_at(&p, Wait::Skip, &mut |_| {}).unwrap().expect("free");
+        take_over(&p);
+        drop(first);
+        let start = Instant::now();
+        while is_free() {
+            assert!(start.elapsed() < Duration::from_secs(10), "nobody holds it");
+            thread::sleep(Duration::from_millis(50));
+        }
+        thread::sleep(Duration::from_millis(200));
+        assert!(!is_free(), "it is given back while its new holder is at work");
         let _ = std::fs::remove_file(&p);
     }
 
