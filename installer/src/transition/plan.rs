@@ -180,8 +180,10 @@ pub struct Bridge {
 pub fn write(root: &Path, plan: &Plan, documents: &[&[u8]]) -> Result<()> {
     let text = own_text(plan)?;
     let given: BTreeMap<String, &[u8]> = documents.iter().map(|bytes| (sha256_hex(bytes), *bytes)).collect();
-    let find = |sha256: &str| Ok(given.get(sha256).with_context(|| format!("no document has the sha256 {sha256} of the plan"))?.to_vec());
-    Place::own(root)?.put(plan, &text, find)
+    Place::own(root)?.put(plan, &text, |sha256| {
+        let bytes = given.get(sha256).with_context(|| format!("no document has the sha256 {sha256} of the plan"))?;
+        Ok(bytes.to_vec())
+    })
 }
 
 /// This host's own plan; None when it has written none.
@@ -272,7 +274,7 @@ impl Place {
     /// before the first is written.
     fn put(&self, plan: &Plan, text: &[u8], find: impl Fn(&str) -> Result<Vec<u8>>) -> Result<()> {
         let named = plan.documents();
-        let documents = named.iter().map(|sha256| Ok((*sha256, find(sha256)?))).collect::<Result<Vec<_>>>()?;
+        let documents = named.iter().map(|&sha256| Ok((sha256, find(sha256)?))).collect::<Result<Vec<_>>>()?;
         for (sha256, bytes) in documents {
             if bytes.len() as u64 > DOCUMENT_MAX_BYTES {
                 bail!("the document {sha256} is of {} bytes, over the limit of {DOCUMENT_MAX_BYTES}", bytes.len());
@@ -491,7 +493,8 @@ mod tests {
         let long = vec![b' '; usize::try_from(DOCUMENT_MAX_BYTES).unwrap() + 1];
         let mut plan = plan();
         plan.docs.as_mut().unwrap().index = sha256_hex(&long);
-        let e = write(&root, &plan, &[&BYTES[1..], &[&long]].concat()).unwrap_err().to_string();
+        let bytes: Vec<&[u8]> = BYTES.into_iter().skip(1).chain([long.as_slice()]).collect();
+        let e = write(&root, &plan, &bytes).unwrap_err().to_string();
         assert!(e.contains("over the limit of 1048576"), "{e}");
         assert_eq!(read(&root).unwrap(), None);
         fs::remove_dir_all(&root).unwrap();
