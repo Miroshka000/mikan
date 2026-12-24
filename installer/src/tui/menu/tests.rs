@@ -4,8 +4,13 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
 use super::actions::{Act, new_node_text};
+use super::crossing::{Lists, Next};
 use super::*;
+use crate::addon::Installed;
 use crate::config::Config;
+use crate::transition::confirm::{self, Answer, Meanwhile, Who};
+use crate::transition::survey::tests::build;
+use crate::transition::survey::{Bot, Moving, Origin, Stopping, Survey};
 use crate::tui::clipboard::{self, Mux};
 
 /// A panel's link with a domain, longer than the content of a 100-column menu.
@@ -200,4 +205,186 @@ fn an_update_thread_gone_without_a_word_ends_the_update() {
     m.updating = Some(rx);
     m.tick();
     assert!(!m.busy() && matches!(m.upd_result, Some(Ok(()))));
+}
+
+/// A server that waits for the move to addons v3, with these to stop. shop-bot has the bot, and nobody has it
+/// meanwhile unless official.
+fn waits_at_update(stops: &[&str], official: bool, who: Who) -> Menu {
+    let stopping =
+        |iid: &&str| Stopping { iid: (*iid).into(), entry: Installed::default(), version: "2.0.2".into(), origin: Origin::OwnImage };
+    let from = Installed { version: "1.0.7".into(), ..Installed::default() };
+    let survey = Survey {
+        moves: vec![Moving { iid: "yookassa".into(), from, to: build("getmikan/yookassa", "3.0.0") }],
+        stops: stops.iter().map(stopping).collect(),
+        bot: match stops {
+            ["shop-bot", ..] => {
+                Bot::Stops { iid: "shop-bot".into(), official: official.then(|| Box::new(build("getmikan/telegram", "3.0.0"))), auto: true }
+            }
+            _ => Bot::Apart,
+        },
+        catalog: None,
+        schema: 98,
+    };
+    let mut m = menu_at(Section::Update);
+    m.inside = true;
+    m.crossing.waiting = Some("the mikan command is 3.0.0, and this server waits for the move to addons v3".into());
+    m.crossing.read_at = Some(Instant::now());
+    let decision = confirm::decide(&survey, Answer::default(), who, None);
+    m.crossing.lists = Task::Done(Ok(Lists { survey, decision }));
+    m
+}
+
+/// The screen as one text, on a terminal of this size.
+fn screen(m: &mut Menu, width: u16, height: u16) -> String {
+    let mut t = Terminal::new(TestBackend::new(width, height)).unwrap();
+    t.draw(|f| m.draw(f)).unwrap();
+    rows(&t).join("\n")
+}
+
+fn press(m: &mut Menu, keys: &[KeyCode]) {
+    for key in keys {
+        m.key(KeyEvent::from(*key));
+    }
+}
+
+#[test]
+fn a_server_that_waits_for_the_move_shows_what_becomes_of_the_addons() {
+    let mut m = waits_at_update(&["shop-bot", "crm"], true, Who::Admin);
+    let shown = screen(&mut m, 100, 30);
+    for part in [
+        "Update ●",
+        "0.5.2.1",
+        "! the mikan command is 3.0.0",
+        "yookassa 1.0.7 → 3.0.0",
+        "  shop-bot 2.0.2: an image of your own",
+        "  crm 2.0.2: an image of your own",
+        "The bot: shop-bot has it and stops",
+        "› Update now   enter",
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+    m.at = 0;
+    assert!(screen(&mut m, 100, 30).contains("See Update."), "Status says where to go");
+}
+
+/// What the update is told when the admin answers the last question with a yes.
+fn confirmed(m: &mut Menu) -> Option<Answer> {
+    press(m, &[KeyCode::Down]);
+    match &m.prompt {
+        Some(Prompt::Choose { rows, at, .. }) => match rows[*at].2 {
+            Some(Act::Cross(answer)) => Some(answer),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+// The bot goes first to the one the lists have named.
+#[test]
+fn the_menu_asks_who_has_the_bot_and_then_whether_to_go_on() {
+    let answer = |bot| Some(Answer { stop_addons: true, bot });
+    for (keys, want) in
+        [(&[KeyCode::Enter][..], Meanwhile::Official), (&[KeyCode::Down, KeyCode::Down, KeyCode::Enter][..], Meanwhile::None)]
+    {
+        let mut m = waits_at_update(&["shop-bot", "crm"], true, Who::Admin);
+        press(&mut m, &[KeyCode::Enter]);
+        let shown = screen(&mut m, 100, 30);
+        assert!(shown.contains("› The official bot") && shown.contains("  Nobody") && shown.contains("  crm 2.0.2"), "{shown}");
+        press(&mut m, keys);
+        let shown = screen(&mut m, 100, 30);
+        assert!(shown.contains("Go on? 2 addons will stop") && shown.contains("› No"), "{shown}");
+        assert_eq!(confirmed(&mut m), answer(Some(want)));
+    }
+    for (stops, want) in [(&["shop-bot"][..], Some(Meanwhile::None)), (&["crm"][..], None)] {
+        let mut m = waits_at_update(stops, false, Who::Admin);
+        press(&mut m, &[KeyCode::Enter]);
+        assert_eq!(confirmed(&mut m), answer(want), "there is nobody to choose");
+    }
+}
+
+#[test]
+fn neither_esc_nor_enter_alone_starts_the_update() {
+    use KeyCode::{Enter, Esc};
+    for keys in [&[Enter, Esc][..], &[Enter, Enter, Esc][..], &[Esc][..], &[Enter, Enter, Enter][..]] {
+        let mut m = waits_at_update(&["shop-bot"], true, Who::Admin);
+        press(&mut m, keys);
+        assert!(m.prompt.is_none() && m.updating.is_none() && m.upd_result.is_none(), "{keys:?}");
+    }
+}
+
+#[test]
+fn an_operator_is_neither_asked_nor_starts_it() {
+    let mut m = waits_at_update(&["shop-bot"], true, Who::Support);
+    press(&mut m, &[KeyCode::Enter, KeyCode::Enter]);
+    assert!(m.prompt.is_none() && m.updating.is_none());
+    let shown = screen(&mut m, 100, 30);
+    assert!(shown.contains("only the admin confirms") && !shown.contains("Update now"), "{shown}");
+}
+
+#[test]
+fn enter_goes_by_what_was_read() {
+    let ask = || waits_at_update(&["crm"], true, Who::Admin);
+    assert_eq!(ask().next_of_crossing(), Next::Ask);
+    for who in [Who::Admin, Who::Support] {
+        assert_eq!(waits_at_update(&[], true, who).next_of_crossing(), Next::Update, "nothing stops");
+    }
+    let mut m = ask();
+    m.crossing.read_at = Instant::now().checked_sub(Duration::from_secs(3600));
+    assert_eq!(m.next_of_crossing(), Next::Read, "the lists are old");
+    m.crossing.lists = Task::Done(Err("what becomes of the addons is not known: ask PostgreSQL".into()));
+    assert_eq!(m.next_of_crossing(), Next::Read);
+    assert!(screen(&mut m, 100, 30).contains("ask PostgreSQL"));
+    let (_tx, rx) = mpsc::channel();
+    m.crossing.lists = Task::Running(rx);
+    press(&mut m, &[KeyCode::Enter]);
+    assert!(m.updating.is_none() && m.prompt.is_none(), "what is not known yet is not confirmed");
+    for (latest, want) in [("0.5.2.1", Next::Check), ("3.0.0", Next::Ask)] {
+        let mut m = ask();
+        let manifest = serde_json::json!({"version": latest, "published": "", "image": "", "digest": "", "installer": {}});
+        m.latest = Task::Done(Ok(serde_json::from_value(manifest).unwrap()));
+        assert_eq!(m.next_of_crossing(), want, "{latest}");
+    }
+}
+
+// To open Update is to look at it, and an update that has ended does not go on by itself.
+#[test]
+fn what_stops_is_seen_before_enter_goes_on() {
+    let mut m = waits_at_update(&["crm"], true, Who::Admin);
+    m.inside = false;
+    press(&mut m, &[KeyCode::Enter]);
+    assert!(m.inside && m.prompt.is_none());
+    m.upd_result = Some(Err("the backup failed".into()));
+    assert!(screen(&mut m, 100, 30).contains("the backup failed"));
+    press(&mut m, &[KeyCode::Enter]);
+    assert!(m.prompt.is_none() && screen(&mut m, 100, 30).contains("crm 2.0.2"));
+}
+
+// The admin of a small terminal can read all of what they confirm.
+#[test]
+fn long_lists_scroll_to_their_end() {
+    let stops: Vec<String> = (0..40).map(|i| format!("addon-{i}")).collect();
+    let stops: Vec<&str> = stops.iter().map(String::as_str).collect();
+    let mut m = waits_at_update(&stops, true, Who::Admin);
+    let shown = screen(&mut m, 72, 22);
+    assert!(shown.contains(" more") && !shown.contains("addon-39"), "{shown}");
+    for _ in 0..9 {
+        press(&mut m, &[KeyCode::PageDown]);
+    }
+    let shown = screen(&mut m, 72, 22);
+    assert!(shown.contains("addon-39") && !shown.contains(" more"), "{shown}");
+    press(&mut m, &[KeyCode::Up]);
+    assert!(screen(&mut m, 72, 22).contains("↓ 1 more"), "it went no further than the end");
+    press(&mut m, &[KeyCode::Enter, KeyCode::PageUp, KeyCode::PageUp, KeyCode::PageUp, KeyCode::PageUp, KeyCode::PageUp]);
+    let shown = screen(&mut m, 72, 22);
+    assert!(shown.contains("yookassa 1.0.7") && shown.contains("Go on? 40 addons will stop"), "{shown}");
+}
+
+// The log of an update is longer than a small terminal, and how it ended comes last.
+#[test]
+fn the_end_of_an_update_is_on_the_screen() {
+    let mut m = menu_at(Section::Update);
+    m.upd_lines = vec!["one\ntwo\n  three".into(); 20];
+    m.upd_result = Some(Err("the new version did not start".into()));
+    let shown = screen(&mut m, 72, 22);
+    assert!(shown.contains("did not start") && shown.contains("  three"), "{shown}");
 }

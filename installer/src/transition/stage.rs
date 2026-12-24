@@ -99,6 +99,16 @@ pub fn waits(config: &Config) -> bool {
     by_versions(crate::version(), config) == Stage::Waiting
 }
 
+/// What there is to say of a server that waits for the move; None of any other.
+pub fn waiting(config: &Config) -> Option<String> {
+    waiting_by(crate::version(), config)
+}
+
+fn waiting_by(command: &str, config: &Config) -> Option<String> {
+    (by_versions(command, config) == Stage::Waiting)
+        .then(|| format!("the mikan command is {command}, and this server waits for the move to addons v3"))
+}
+
 /// Whether an update of the server of config to version makes the move. A server that waits for it goes to
 /// nothing from before v3 any more: this command cannot set such a panel up.
 pub fn crosses(config: &Config, version: &str) -> Result<bool> {
@@ -267,6 +277,14 @@ mod tests {
         assert!(refuse_by("0.5.4.0", &panel("0.5.3.1"), "mikan restore").is_ok());
         let node = Config::from_env_text("x", "MIKAN_MODE=node\nMIKAN_VERSION=0.5.3.1\n").unwrap();
         assert!(refuse_by(COMMAND, &node, "mikan cert proxy").is_ok());
+    }
+
+    #[test]
+    fn a_server_that_waits_says_so() {
+        let said = waiting_by(COMMAND, &panel("0.5.3.1")).unwrap();
+        assert_eq!(said, format!("the mikan command is {COMMAND}, and this server waits for the move to addons v3"));
+        assert_eq!(waiting_by(COMMAND, &panel(COMMAND)), None);
+        assert_eq!(waiting_by("0.5.4.0", &panel("0.5.3.1")), None);
     }
 
     #[test]

@@ -380,12 +380,17 @@ echo '203.0.113.0/24 dev eth0 proto kernel scope link src 203.0.113.10'
 IP
 }
 
-# The egress proxy listens where compose.yaml tells it to for as long as it runs.
+# The egress proxy listens where compose.yaml tells it to for as long as it runs. No other port is asked for
+# but to find it free.
 fake_ss() {
   cat <<'SS'
 #!/bin/sh
 . "$TEST_STATE/common"
-[ "$*" = '-Hltnp' ] || unexpected "ss $*"
+case "$*" in
+  -Hltnp) ;;
+  '-Hlntp sport = :'*) exit 0 ;;
+  *) unexpected "ss $*" ;;
+esac
 [ "$(cat "$TEST_STATE/docker/services/egress" 2>/dev/null)" = running ] || exit 0
 listen=$(sed -n 's/.*MIKAN_EGRESS_LISTEN: "\(.*\)"/\1/p' /opt/mikan/compose.yaml)
 echo "LISTEN 0 4096 $listen 0.0.0.0:* users:((\"mikan-egress\",pid=77,fd=5))"

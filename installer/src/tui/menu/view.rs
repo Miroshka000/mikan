@@ -7,9 +7,12 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, LineGauge, Padding, Paragraph};
 
 use super::actions::Prompt;
+use super::crossing::{Lists, Next};
 use super::{Menu, Section};
 use crate::ops;
 use crate::release;
+use crate::transition::confirm::{self, Decision};
+use crate::transition::text;
 use crate::tui::widgets::{ACCENT, DIM, ERR, FAINT, OK, WARN, dim, field, item, link_field, spinner, wrap};
 
 impl Menu {
@@ -29,7 +32,7 @@ impl Menu {
                 Style::new().fg(if *s == Section::Uninstall { DIM } else { ratatui::style::Color::Reset })
             };
             let mut spans = vec![marker, Span::styled(s.label(), style)];
-            if *s == Section::Update && self.newer().is_some() {
+            if *s == Section::Update && (self.waits() || self.newer().is_some()) {
                 spans.push(Span::styled(" ●", Style::new().fg(ACCENT)));
             }
             lines.push(Line::from(spans));
@@ -95,6 +98,9 @@ impl Menu {
                 });
             }
         }
+        if let Some(waiting) = &self.crossing.waiting {
+            lines.extend(waits_lines(&format!("{waiting}. See Update."), area.width as usize));
+        }
         match self.latest.done() {
             None => lines.push(Line::from(vec![spinner(self.tick), dim(" looking for a new release…")])),
             Some(Err(e)) => {
@@ -112,7 +118,68 @@ impl Menu {
         f.render_widget(Paragraph::new(lines), area);
     }
 
+    /// Update on a server that waits for the move to addons v3: the lists, and what Enter does about them.
+    fn draw_crossing(&self, f: &mut Frame, area: Rect) {
+        let w = area.width as usize;
+        let mut head = field("This server", self.version.clone(), w);
+        if let Some(Ok(m)) = self.latest.done() {
+            head.extend(field("Latest", m.version.clone(), w));
+        }
+        head.extend(waits_lines(self.crossing.waiting.as_deref().unwrap_or_default(), w));
+        head.push(Line::from(""));
+        // The question is below, and the lists are what it is about.
+        let (head, area) = match &self.prompt {
+            Some(p) => (Vec::new(), Rect { height: area.height.saturating_sub(prompt_height(p)), ..area }),
+            None => (head, area),
+        };
+        let foot = if self.prompt.is_some() { Vec::new() } else { self.crossing_foot(w) };
+        let [top, body, more, bottom] = Layout::vertical([
+            Constraint::Length(head.len() as u16),
+            Constraint::Min(0),
+            Constraint::Length(1),
+            Constraint::Length(foot.len() as u16),
+        ])
+        .areas(area);
+        f.render_widget(Paragraph::new(head), top);
+        f.render_widget(Paragraph::new(foot), bottom);
+        let lists = self.crossing_lists(w);
+        let first = self.crossing.top.get().min(lists.len().saturating_sub(body.height as usize));
+        self.crossing.top.set(first);
+        let below = lists.len().saturating_sub(first + body.height as usize);
+        if below > 0 {
+            f.render_widget(Paragraph::new(Line::from(dim(format!("↓ {below} more")))), more);
+        }
+        f.render_widget(Paragraph::new(lists.into_iter().skip(first).collect::<Vec<_>>()), body);
+    }
+
+    fn crossing_lists(&self, width: usize) -> Vec<Line<'static>> {
+        match self.crossing.lists.done() {
+            _ if self.crossing.lists.running() => vec![Line::from(vec![spinner(self.tick), dim(" reading what becomes of the addons…")])],
+            None => Vec::new(),
+            Some(Ok(lists)) => text::full(&lists.survey).lines().flat_map(|line| list_line(line, width)).collect(),
+            Some(Err(e)) => wrap(e, width).into_iter().map(|l| Line::from(Span::styled(l, Style::new().fg(ERR)))).collect(),
+        }
+    }
+
+    /// What Enter does, or why it does nothing.
+    fn crossing_foot(&self, width: usize) -> Vec<Line<'static>> {
+        let what = match self.next_of_crossing() {
+            Next::Nothing => {
+                let refused = matches!(self.crossing.lists.done(), Some(Ok(Lists { decision: Decision::Refuse(_), .. })));
+                let why = if refused { confirm::no_further() } else { return Vec::new() };
+                return wrap(&why, width).into_iter().map(|l| Line::from(Span::styled(l, Style::new().fg(WARN)))).collect();
+            }
+            Next::Read => "Read the addons again",
+            Next::Check => "Check for updates",
+            Next::Update | Next::Ask => "Update now",
+        };
+        vec![Line::from(vec![Span::styled("› ", Style::new().fg(ACCENT).bold()), what.bold(), dim("   enter")])]
+    }
+
     fn draw_update(&self, f: &mut Frame, area: Rect) {
+        if self.shows_crossing() {
+            return self.draw_crossing(f, area);
+        }
         let w = area.width as usize;
         let mut lines = field("This server", self.version.clone(), w);
         match self.latest.done() {
@@ -149,8 +216,8 @@ impl Menu {
         lines.extend(field("Automatic", auto, w));
         if self.updating.is_some() || self.upd_result.is_some() {
             lines.push(Line::from(""));
-            for l in &self.upd_lines {
-                lines.push(Line::from(Span::raw(l.clone())));
+            for l in self.upd_lines.iter().flat_map(|l| l.lines()) {
+                lines.extend(list_line(l, w));
             }
             if self.updating.is_some() {
                 lines.push(Line::from(vec![spinner(self.tick), dim(" updating…")]));
@@ -164,6 +231,11 @@ impl Menu {
                 }
                 None => {}
             }
+        }
+        if self.updating.is_some() || self.upd_result.is_some() {
+            // How it goes, and how it ended, is at the end; the progress has a line below it.
+            let room = area.height as usize - usize::from(self.upd_progress.is_some());
+            lines.drain(..lines.len().saturating_sub(room));
         }
         let n = lines.len() as u16;
         f.render_widget(Paragraph::new(lines), area);
@@ -319,7 +391,7 @@ impl Menu {
     }
 
     fn draw_prompt(&self, f: &mut Frame, area: Rect, p: &Prompt) {
-        let h = if matches!(p, Prompt::Text { .. }) { 7 } else { 4 };
+        let h = prompt_height(p);
         let r = Rect { y: area.y + area.height.saturating_sub(h), height: h.min(area.height), ..area };
         f.render_widget(Clear, r);
         let block =
@@ -332,6 +404,11 @@ impl Menu {
                     vec![Line::from(question.clone().bold()), Line::from(vec!["enter".bold(), dim(" yes   "), "esc".bold(), dim(" no")])];
                 f.render_widget(Paragraph::new(lines), inner);
             }
+            Prompt::Choose { question, rows, at } => {
+                let rows = rows.iter().enumerate().map(|(i, (label, hint, _))| item(label, hint, i == *at, inner.width as usize));
+                let lines: Vec<Line> = std::iter::once(Line::from(question.clone().bold())).chain(rows).collect();
+                f.render_widget(Paragraph::new(lines), inner);
+            }
             Prompt::Text { label, hint, input, .. } => {
                 let [l, i, _] = Layout::vertical([Constraint::Length(1), Constraint::Length(3), Constraint::Min(0)]).areas(inner);
                 f.render_widget(Paragraph::new(Line::from(vec![label.clone().bold(), dim(format!("   {hint}"))])), l);
@@ -339,4 +416,23 @@ impl Menu {
             }
         }
     }
+}
+
+fn prompt_height(p: &Prompt) -> u16 {
+    match p {
+        Prompt::Confirm { .. } => 4,
+        Prompt::Text { .. } => 7,
+        Prompt::Choose { rows, .. } => 3 + rows.len() as u16,
+    }
+}
+
+fn waits_lines(waiting: &str, width: usize) -> Vec<Line<'static>> {
+    wrap(&format!("! {waiting}"), width).into_iter().map(|l| Line::from(Span::styled(l, Style::new().fg(WARN)))).collect()
+}
+
+/// A line of a list with its indent kept, also where it goes on.
+fn list_line(line: &str, width: usize) -> Vec<Line<'static>> {
+    let words = line.trim_start();
+    let indent = &line[..line.len() - words.len()];
+    wrap(words, width.saturating_sub(indent.len())).into_iter().map(|part| Line::from(format!("{indent}{part}"))).collect()
 }

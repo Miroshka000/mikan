@@ -312,7 +312,9 @@ pub fn qr(text: &str) -> Vec<Line<'static>> {
 }
 
 /// Work in a thread whose result the screen picks up on its next tick.
+#[derive(Default)]
 pub enum Task<T> {
+    #[default]
     Idle,
     Running(Receiver<T>),
     Done(T),
