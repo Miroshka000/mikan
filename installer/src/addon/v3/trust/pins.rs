@@ -1,5 +1,6 @@
-//! The keys of the sources an admin has added (§2.4), by the address of their index: the host takes the one
-//! the panel names when it first verifies an installation of the source, and no other later.
+//! Where the catalog and the registry are published, and the keys of the sources an admin has added (§2.4),
+//! by the address of their index: the host takes the one the panel names when it first verifies an
+//! installation of the source, and no other later.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -12,7 +13,11 @@ use serde::de::DeserializeOwned;
 
 use crate::panelfs;
 
-/// Where they are below DIR: root's own, and in no backup.
+/// The releases the catalog and the registry are published in, as the panel reads them (v3index).
+pub const CATALOG_RELEASE: &str = "https://github.com/getmikan/marketplace/releases/latest/download/";
+pub const REGISTRY_RELEASE: &str = "https://github.com/getmikan/marketplace-community/releases/latest/download/";
+
+/// Where the keys of the sources are below DIR: root's own, and in no backup.
 pub const FILE: &str = "addons/v3/sources.json";
 
 /// The most sources a server keeps a key of: the panel names them.
@@ -80,4 +85,16 @@ pub fn load_json<T: DeserializeOwned + Default>(root: &Path, file: &str) -> Resu
 
 pub fn save_json(root: &Path, file: &str, value: &impl Serialize) -> Result<()> {
     panelfs::write_root(&root.join(file), serde_json::to_string_pretty(value)?.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_releases_are_those_the_panel_reads() {
+        let go = fs::read_to_string("../internal/panel/addons/v3index/index.go").unwrap();
+        assert!(go.contains(&format!("catalogRelease  = \"{CATALOG_RELEASE}\"")), "v3index.catalogRelease differs");
+        assert!(go.contains(&format!("registryRelease = \"{REGISTRY_RELEASE}\"")), "v3index.registryRelease differs");
+    }
 }

@@ -48,7 +48,7 @@ pub fn valid_id(id: &str) -> bool {
     !b.is_empty() && b.len() <= 32 && b[0] != b'-' && b.iter().all(|&c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
 
-pub(super) fn valid_digest(d: &str) -> bool {
+pub fn valid_digest(d: &str) -> bool {
     d.strip_prefix("sha256:").is_some_and(release::is_sha256_hex)
 }
 
@@ -68,7 +68,7 @@ pub(super) fn valid_image(i: &str) -> bool {
 /// An image the admin named: any registry, but docker's own grammar and nothing more,
 /// lowercase and without a tag (the digest goes apart): [host[:port]/]path/name, so no value
 /// can carry YAML. The panel checks the same (ValidImage in internal/panel/addons).
-pub(super) fn valid_reference(r: &str) -> bool {
+pub fn valid_reference(r: &str) -> bool {
     if r.is_empty() || r.len() > 255 {
         return false;
     }
@@ -134,7 +134,7 @@ pub(super) fn port_of(addr: &str) -> &str {
 }
 
 /// A loopback address on an unprivileged port.
-pub(super) fn loopback(addr: &str) -> bool {
+pub fn loopback(addr: &str) -> bool {
     addr.strip_prefix("127.0.0.1:").is_some_and(port_ok)
 }
 

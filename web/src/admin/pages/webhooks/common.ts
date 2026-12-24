@@ -60,6 +60,12 @@ export function stateOf(w: Webhook): WebhookState {
   return w.last.status === "failed" ? "failed" : "ok";
 }
 
+/** Why the panel itself switched an address off; nothing for one that is on or that the admin switched off. */
+export function disabledText(w: Webhook): string | null {
+  if (w.disabled_reason !== "addon_stopped") return null;
+  return w.disabled_iid ? t("webhooks.stoppedAddon", { id: w.disabled_iid }) : t("webhooks.stoppedAddons");
+}
+
 export const STATE_TONE: Record<WebhookState, "ok" | "warn" | "bad" | "off"> = { paused: "off", failing: "bad", failed: "warn", ok: "ok", idle: "off" };
 
 export const DELIVERY_TONE: Record<Delivery["status"], "ok" | "warn" | "bad"> = { delivered: "ok", retrying: "bad", failed: "warn" };

@@ -17125,6 +17125,13 @@ export interface components {
             allow_local: boolean;
             /** Format: date-time */
             created_at: string;
+            /** @description Аддон, из-за которого адрес выключен; нет, если известна только его сеть */
+            disabled_iid?: string;
+            /**
+             * @description Почему адрес выключила сама панель: addon_stopped — он вёл на аддон, который остановило обновление. Нет — адрес включён или его выключил администратор. Когда администратор включает адрес, причина снимается
+             * @enum {string}
+             */
+            disabled_reason?: "addon_stopped";
             /** @description Выключенный адрес ничего не получает, события ждут его до недели */
             enabled: boolean;
             /** @description Какие события отправляются; пусто — все, и новые тоже */
@@ -17222,6 +17229,13 @@ export interface components {
             allow_local: boolean;
             /** Format: date-time */
             created_at: string;
+            /** @description Аддон, из-за которого адрес выключен; нет, если известна только его сеть */
+            disabled_iid?: string;
+            /**
+             * @description Почему адрес выключила сама панель: addon_stopped — он вёл на аддон, который остановило обновление. Нет — адрес включён или его выключил администратор. Когда администратор включает адрес, причина снимается
+             * @enum {string}
+             */
+            disabled_reason?: "addon_stopped";
             /** @description Выключенный адрес ничего не получает, события ждут его до недели */
             enabled: boolean;
             /** @description Какие события отправляются; пусто — все, и новые тоже */

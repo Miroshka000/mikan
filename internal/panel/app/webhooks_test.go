@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/store/db"
@@ -27,6 +29,8 @@ type webhookEndpoint struct {
 	SecretHint string   `json:"secret_hint"`
 	Secret     string   `json:"secret"`
 	Waiting    int64    `json:"waiting"`
+	Reason     string   `json:"disabled_reason"`
+	IID        string   `json:"disabled_iid"`
 	Last       *struct {
 		Status string `json:"status"`
 		Error  string `json:"error"`
@@ -50,6 +54,34 @@ func (r refusal) code(location string) string {
 		}
 	}
 	return ""
+}
+
+// An address the panel turned off itself says why and because of which addon, until the admin turns
+// it on; one he turned off has no reason.
+func TestWebhookTurnedOffForAStoppedAddon(t *testing.T) {
+	k := newKeyHarness(t)
+	his := mustWebhook(t, k, map[string]any{"name": "his", "url": "https://hooks.example.com/x", "enabled": false})
+	ep := mustWebhook(t, k, map[string]any{"name": "bot", "url": "http://127.0.0.1:45618/x", "allow_local": true})
+	if _, err := webhooks.New(webhooks.Deps{Store: k.st, Now: time.Now}).DisableTargets(context.Background(), []webhooks.Target{{Addr: netip.MustParseAddrPort("127.0.0.1:45618"), IID: "acme"}}); err != nil {
+		t.Fatal(err)
+	}
+	resp, out := k.do(http.MethodGet, k.api+"/webhooks", nil, k.csrf)
+	var list struct {
+		Items []webhookEndpoint `json:"items"`
+	}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(out, &list) != nil || len(list.Items) != 2 {
+		t.Fatalf("list: %d %s", resp.StatusCode, out)
+	}
+	if got := list.Items[0]; got.ID != his.ID || got.Reason != "" || got.IID != "" {
+		t.Errorf("the admin's own: %+v", got)
+	}
+	if got := list.Items[1]; got.Enabled || got.Reason != webhooks.ReasonAddonStopped || got.IID != "acme" {
+		t.Errorf("turned off by the panel: %+v", got)
+	}
+	resp, out = k.do(http.MethodPatch, k.api+"/webhooks/"+strconv.FormatInt(ep.ID, 10), map[string]any{"enabled": true}, k.csrf)
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(out), "disabled_") {
+		t.Errorf("turned on: %d %s", resp.StatusCode, out)
+	}
 }
 
 // The addresses events are sent to are the admin's session alone: a key, even a full one, can

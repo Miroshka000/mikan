@@ -183,6 +183,11 @@ func makeManifest(args []string) error {
 			*minInstaller = v
 		}
 	}
+	// An installer of before v3 that could not fetch the new one goes on by itself when the manifest
+	// asks for none: it would start the image of v3 on a host that has not been made ready for it.
+	if release.IsV3(*version) && !release.IsV3(*minInstaller) {
+		return fmt.Errorf("%s is a release of addons v3 and needs -min-installer of %s or later, not %q", *version, release.FirstV3, *minInstaller)
+	}
 	m := release.Manifest{Version: *version, MinInstaller: *minInstaller, Published: time.Now().UTC().Truncate(time.Second), Image: *image, Digest: *digest,
 		Installer: map[string]release.Asset{}, Notes: release.NotesFor(log, *version)}
 	for _, lang := range languages {

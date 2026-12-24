@@ -112,6 +112,65 @@ func (q *Queries) DeleteWebhook(ctx context.Context, id int64) (int64, error) {
 	return result.RowsAffected()
 }
 
+const disableWebhooks = `-- name: DisableWebhooks :many
+UPDATE webhook_endpoints AS w
+SET enabled = false, disabled_reason = $1::TEXT, disabled_iid = t.iid
+FROM (SELECT unnest($2::BIGINT[]) AS id, unnest($3::TEXT[]) AS url, unnest($4::TEXT[]) AS iid) AS t
+WHERE w.id = t.id AND w.url = t.url AND w.enabled
+RETURNING w.id, w.name, w.url, w.secret, w.events, w.enabled, w.allow_local, w.last_id, w.created_at, w.secret_at, w.disabled_reason, w.disabled_iid
+`
+
+type DisableWebhooksParams struct {
+	Reason string
+	Ids    []int64
+	Urls   []string
+	Iids   []string
+}
+
+// Turns off the endpoints ids for a reason of the panel's own; the nth goes to an address of the
+// addon iids[n]. One that was turned off or sent elsewhere since its address was judged is left as
+// it is. The cursor stays: what waits is sent if the admin turns the endpoint on.
+func (q *Queries) DisableWebhooks(ctx context.Context, arg DisableWebhooksParams) ([]WebhookEndpoint, error) {
+	rows, err := q.db.QueryContext(ctx, disableWebhooks,
+		arg.Reason,
+		pq.Array(arg.Ids),
+		pq.Array(arg.Urls),
+		pq.Array(arg.Iids),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WebhookEndpoint{}
+	for rows.Next() {
+		var i WebhookEndpoint
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Url,
+			&i.Secret,
+			pq.Array(&i.Events),
+			&i.Enabled,
+			&i.AllowLocal,
+			&i.LastID,
+			&i.CreatedAt,
+			&i.SecretAt,
+			&i.DisabledReason,
+			&i.DisabledIid,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const failLostWebhookDeliveries = `-- name: FailLostWebhookDeliveries :execrows
 UPDATE webhook_deliveries SET status = 'failed'
 WHERE status = 'retrying' AND event_id IS NOT NULL
@@ -399,7 +458,8 @@ func (q *Queries) SkipWebhookHistory(ctx context.Context, id int64) error {
 
 const updateWebhook = `-- name: UpdateWebhook :one
 UPDATE webhook_endpoints
-SET name = $2, url = $3, events = $4, enabled = $5, allow_local = $6
+SET name = $2, url = $3, events = $4, enabled = $5, allow_local = $6,
+  disabled_reason = CASE WHEN $5 THEN '' ELSE disabled_reason END, disabled_iid = CASE WHEN $5 THEN '' ELSE disabled_iid END
 WHERE id = $1
 RETURNING id, name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at, disabled_reason, disabled_iid
 `
@@ -413,6 +473,7 @@ type UpdateWebhookParams struct {
 	AllowLocal bool
 }
 
+// One that is on again was turned on by the admin: why the panel had turned it off is no longer so.
 func (q *Queries) UpdateWebhook(ctx context.Context, arg UpdateWebhookParams) (WebhookEndpoint, error) {
 	row := q.db.QueryRowContext(ctx, updateWebhook,
 		arg.ID,

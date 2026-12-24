@@ -166,7 +166,7 @@ impl<'a> Raw<'a> {
     }
 
     /// Reads the root of an origin and, of the catalog, its freshness; None when none is there.
-    fn open(&self, kind: SourceKind, now: i64, seen: &mut Seen) -> Result<Option<Index>> {
+    pub fn open(&self, kind: SourceKind, now: i64, seen: &mut Seen) -> Result<Option<Index>> {
         let Some(Hung { origin, kind: document }) = self.origin(kind) else { return Ok(None) };
         let Some(doc) = self.named(document) else { return Ok(None) };
         let signer = signed(document, doc, [&origin.key])?;
@@ -204,7 +204,7 @@ impl<'a> Raw<'a> {
 
     /// Reads the doc of an addon root lists, with the changes of its publisher's key. The author writes
     /// the latter: what is wrong with them comes beside the doc, and what the doc revokes holds.
-    fn document(&self, root: &Root, r#ref: &str, now: i64) -> Result<(Document, Result<()>)> {
+    pub fn document(&self, root: &Root, r#ref: &str, now: i64) -> Result<(Document, Result<()>)> {
         check_namespace(r#ref, root.origin)?;
         let none = |kind| missing(kind, r#ref);
         let entry = root.entry(r#ref).ok_or_else(|| none(&TRUST_ADDON_DOC))?;
@@ -296,6 +296,11 @@ pub mod tests {
     impl Vectors {
         pub fn read() -> Self {
             Self::parse(include_str!("../../../../../testdata/addons-v3/chains.json"))
+        }
+
+        /// Those of what the commands of the marketplace publish (catalog-dist, registry-dist).
+        pub fn marketplace() -> Self {
+            Self::parse(include_str!("../../../../../testdata/addons-v3/marketplace.json"))
         }
 
         fn parse(text: &str) -> Self {
@@ -394,7 +399,7 @@ pub mod tests {
     // TestMarketplaceVectors of v3trust.
     #[test]
     fn marketplace_vectors() {
-        Vectors::parse(include_str!("../../../../../testdata/addons-v3/marketplace.json")).hold();
+        Vectors::marketplace().hold();
     }
 
     #[test]

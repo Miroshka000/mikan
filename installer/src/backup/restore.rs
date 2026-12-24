@@ -694,6 +694,9 @@ mod tests {
             "data/panel/addons/v3/stops.json",
             "data/panel/addons/v3/health.json",
             "data/panel/addons/v3/handshakes/crm.json",
+            "data/panel/addons/v3/plan.json",
+            "data/panel/addons/v3/plan/index",
+            "data/panel/addons/v3/status.json",
         ];
         for path in HOSTS.iter().chain(&moment) {
             file(&root, path, "{}");
@@ -705,9 +708,19 @@ mod tests {
             let out = Command::new("tar").arg("-tzf").arg(archive).output().unwrap();
             let names = String::from_utf8_lossy(&out.stdout);
             assert!(names.lines().any(|name| name == "data/panel/addons/v3/want.json"), "{names}");
-            for left_out in
-                ["addons/v3/stops", "epochs", "seen", "sources", "v3/before", "restarts", "panel/addons/stop", "health", "handshakes"]
-            {
+            for left_out in [
+                "addons/v3/stops",
+                "epochs",
+                "seen",
+                "sources",
+                "v3/before",
+                "restarts",
+                "panel/addons/stop",
+                "health",
+                "handshakes",
+                "v3/plan",
+                "v3/status.json",
+            ] {
                 assert!(!names.contains(left_out), "{left_out}: {names}");
             }
         }

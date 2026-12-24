@@ -23,11 +23,11 @@ The Go SDK comes later. How to use them: <https://miroshka000.github.io/mikan/ap
 
 ## Versions
 
-An SDK has the number of the panel release it is built from. PyPI takes the tag as it is (`0.5.2.1`). npm versions have three numbers and a release has four, so npm's third is the release's third times 100 plus its fourth (`0.5.2.1` is `0.5.201`, `0.5.3.0` is `0.5.300`): a plain version that orders as the releases do. The fourth number must stay under 100. Install one exact version, the panel's, not a range.
+An SDK has the number of the panel release it is built from. From `3.0.0` on a release has three numbers, and npm and PyPI take the tag as it is; a fourth one npm would take for that of a later release (`3.0.0.1` and `3.0.1` make one number), so the build refuses it. Before `3.0.0` a release had four: PyPI has them as they are (`0.5.2.1`), and npm, whose versions have three, has the third times 100 plus the fourth in the third (`0.5.2.1` is `0.5.201`, `0.5.3.0` is `0.5.300`), a plain version that orders as the releases do. `version.mjs` makes both numbers. Install one exact version, the panel's, not a range.
 
 ## Release
 
-`release.yml` builds and publishes both after the release itself is published: a stable tag makes the release versions, a beta tag (`-rc.N`) makes pre-releases (npm `0.5.201-rc.2` under the dist-tag `beta`, PyPI `0.5.2.1rc2`), which `npm install` and `pip install` without a version do not take. The build job has no secret; the npm and PyPI jobs publish by trusted publishing, npm with the provenance of the run. A failed publish job leaves the release as it is: rerun the failed jobs. A version of a package cannot be taken back or reused, so a bad one is replaced by the next release.
+`release.yml` builds and publishes both after the release itself is published: a stable tag makes the release versions, a beta tag (`-rc.N`) makes pre-releases (npm `3.0.0-rc.1` under the dist-tag `beta`, PyPI `3.0.0rc1`), which `npm install` and `pip install` without a version do not take. The build job has no secret; the npm and PyPI jobs publish by trusted publishing, npm with the provenance of the run. A failed publish job leaves the release as it is: rerun the failed jobs. A version of a package cannot be taken back or reused, so a bad one is replaced by the next release.
 
 ## What the maintainer sets up once
 

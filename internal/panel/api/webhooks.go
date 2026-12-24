@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"strconv"
 	"time"
 
@@ -39,17 +38,19 @@ type WebhookDeliveryView struct {
 // WebhookView is an address as the admin's page shows it. The secret is not here: it is shown
 // once, when it is made.
 type WebhookView struct {
-	ID         int64                `json:"id"`
-	Name       string               `json:"name"`
-	URL        string               `json:"url"`
-	Events     []string             `json:"events" doc:"Какие события отправляются; пусто — все, и новые тоже"`
-	Enabled    bool                 `json:"enabled" doc:"Выключенный адрес ничего не получает, события ждут его до недели"`
-	AllowLocal bool                 `json:"allow_local" doc:"Можно ли слать на адреса этого сервера и его сети (localhost, 10.x, 192.168.x, 100.64.x). Адреса из диапазона 169.254 с метаданными облака и подобные закрыты всегда"`
-	SecretHint string               `json:"secret_hint" doc:"Последние символы секрета: чтобы понять, какой из них у получателя"`
-	SecretAt   time.Time            `json:"secret_at" doc:"Когда секрет создан или заменён"`
-	CreatedAt  time.Time            `json:"created_at"`
-	Waiting    int64                `json:"waiting" doc:"Сколько событий ждёт отправки этому адресу"`
-	Last       *WebhookDeliveryView `json:"last,omitempty" doc:"Последняя доставка: по ней видно, всё ли в порядке"`
+	ID             int64                `json:"id"`
+	Name           string               `json:"name"`
+	URL            string               `json:"url"`
+	Events         []string             `json:"events" doc:"Какие события отправляются; пусто — все, и новые тоже"`
+	Enabled        bool                 `json:"enabled" doc:"Выключенный адрес ничего не получает, события ждут его до недели"`
+	DisabledReason string               `json:"disabled_reason,omitempty" enum:"addon_stopped" doc:"Почему адрес выключила сама панель: addon_stopped — он вёл на аддон, который остановило обновление. Нет — адрес включён или его выключил администратор. Когда администратор включает адрес, причина снимается"`
+	DisabledIID    string               `json:"disabled_iid,omitempty" doc:"Аддон, из-за которого адрес выключен; нет, если известна только его сеть"`
+	AllowLocal     bool                 `json:"allow_local" doc:"Можно ли слать на адреса этого сервера и его сети (localhost, 10.x, 192.168.x, 100.64.x). Адреса из диапазона 169.254 с метаданными облака и подобные закрыты всегда"`
+	SecretHint     string               `json:"secret_hint" doc:"Последние символы секрета: чтобы понять, какой из них у получателя"`
+	SecretAt       time.Time            `json:"secret_at" doc:"Когда секрет создан или заменён"`
+	CreatedAt      time.Time            `json:"created_at"`
+	Waiting        int64                `json:"waiting" doc:"Сколько событий ждёт отправки этому адресу"`
+	Last           *WebhookDeliveryView `json:"last,omitempty" doc:"Последняя доставка: по ней видно, всё ли в порядке"`
 }
 
 // WebhookCreatedView is an address with the secret, which is shown this once.
@@ -139,6 +140,7 @@ func webhookDeliveryView(d db.WebhookDelivery) WebhookDeliveryView {
 
 func webhookView(e webhooks.Endpoint) WebhookView {
 	v := WebhookView{ID: e.ID, Name: e.Name, URL: e.Url, Events: append([]string{}, e.Events...), Enabled: e.Enabled, AllowLocal: e.AllowLocal,
+		DisabledReason: e.DisabledReason, DisabledIID: e.DisabledIid,
 		SecretHint: webhooks.SecretHint(e.Secret), SecretAt: store.Time(e.SecretAt), CreatedAt: store.Time(e.CreatedAt), Waiting: e.Waiting}
 	if e.Last != nil {
 		last := webhookDeliveryView(*e.Last)
@@ -188,16 +190,6 @@ func webhookErr(err error) error {
 	return err
 }
 
-// webhookHost is the host of an address, for the journal: the path and the query may hold a
-// token, and nothing but the host is written down.
-func webhookHost(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return ""
-	}
-	return u.Host
-}
-
 func (h *handlers) listWebhooks(ctx context.Context, _ *struct{}) (*webhooksOutput, error) {
 	rows, err := h.d.Webhooks.List(ctx)
 	if err != nil {
@@ -223,7 +215,7 @@ func (h *handlers) createWebhook(ctx context.Context, in *createWebhookInput) (*
 		return nil, webhookErr(err)
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "webhook.create", "webhook", strconv.FormatInt(row.ID, 10),
-		map[string]any{"name": row.Name, "host": webhookHost(row.Url), "events": row.Events, "allow_local": row.AllowLocal})
+		map[string]any{"name": row.Name, "host": webhooks.Host(row.Url), "events": row.Events, "allow_local": row.AllowLocal})
 	out := &webhookCreatedOutput{}
 	out.Body.WebhookView, out.Body.Secret = webhookView(webhooks.Endpoint{WebhookEndpoint: row}), row.Secret
 	return out, nil
@@ -245,7 +237,7 @@ func (h *handlers) updateWebhook(ctx context.Context, in *patchWebhookInput) (*w
 			fields = append(fields, f.name)
 		}
 	}
-	h.audit(ctx, sessionOf(ctx).AdminID, "webhook.update", "webhook", strconv.FormatInt(row.ID, 10), map[string]any{"fields": fields, "host": webhookHost(row.Url)})
+	h.audit(ctx, sessionOf(ctx).AdminID, "webhook.update", "webhook", strconv.FormatInt(row.ID, 10), map[string]any{"fields": fields, "host": webhooks.Host(row.Url)})
 	return &webhookOutput{Body: webhookView(webhooks.Endpoint{WebhookEndpoint: row})}, nil
 }
 
