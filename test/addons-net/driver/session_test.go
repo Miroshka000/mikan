@@ -82,24 +82,31 @@ func (c caller) ask(t *testing.T, path string, args ...string) report.HTTP {
 // bearing asks for something every addon may have.
 func (c caller) bearing(t *testing.T, token string, args ...string) report.HTTP {
 	t.Helper()
-	return c.ask(t, "/api/v1/addon/settings", append([]string{"-header", "Authorization: " + v3auth.AccessScheme + token}, args...)...)
+	return c.patient(t, "/api/v1/addon/settings", append([]string{"-header", "Authorization: " + v3auth.AccessScheme + token}, args...)...)
 }
 
-// handshake asks for a session, again after a while when there were too many.
-func (c caller) handshake(t *testing.T, args ...string) report.HTTP {
+// patient asks again after a while when there were too many: a test that waits for something to change
+// asks as often as the installation may.
+func (c caller) patient(t *testing.T, path string, args ...string) report.HTTP {
 	t.Helper()
-	args = append([]string{"-method", http.MethodPost, "-body", `{"sdk":"netstand/1.0.0","addon_api":["3.0"]}`}, args...)
-	if !slices.Contains(args, "-header") {
-		args = append(args, "-bootstrap", c.bootstrap)
-	}
 	for {
-		answer := c.ask(t, "/api/v1/addon/session", args...)
+		answer := c.ask(t, path, args...)
 		wait, err := strconv.Atoi(answer.Header.Get("Retry-After"))
 		if answer.Status != http.StatusTooManyRequests || err != nil {
 			return answer
 		}
 		time.Sleep(time.Duration(wait) * time.Second)
 	}
+}
+
+// handshake asks for a session.
+func (c caller) handshake(t *testing.T, args ...string) report.HTTP {
+	t.Helper()
+	args = append([]string{"-method", http.MethodPost, "-body", `{"sdk":"netstand/1.0.0","addon_api":["3.0"]}`}, args...)
+	if !slices.Contains(args, "-header") {
+		args = append(args, "-bootstrap", c.bootstrap)
+	}
+	return c.patient(t, "/api/v1/addon/session", args...)
 }
 
 // token is that of a new session of iid's, in the epoch the host tells of.
