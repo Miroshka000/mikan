@@ -221,10 +221,17 @@ func (x *Index) Newer(ctx context.Context, root *v3trust.Root, ref string) *v3tr
 	if c == nil || c.root.Seq <= root.Seq {
 		return nil
 	}
-	if err := x.documents(ctx, p, c, []string{ref}); err != nil && ctx.Err() == nil {
+	x.warnUnread(ctx, p, x.documents(ctx, p, c, []string{ref}))
+	return c.index()
+}
+
+// warnUnread says once that docs of p were not read for err: not each time an old failure is given again, nor
+// when the caller of ctx has left.
+func (x *Index) warnUnread(ctx context.Context, p *place, err error) {
+	var paused *pausedError
+	if err != nil && ctx.Err() == nil && !errors.As(err, &paused) {
 		x.log.Warn("addons: docs of protocol 3 were not read", "url", p.root, "err", err)
 	}
-	return c.index()
 }
 
 // Read reads the docs of those of refs each place lists, and its index too when that is out of date, for
@@ -252,14 +259,10 @@ func (x *Index) look(ctx context.Context, p *place, refs []string) *v3trust.Inde
 	if err != nil {
 		return v3trust.Unread(p.origin)
 	}
-	err = x.under(ctx, p, c, func(at *chain) error {
+	x.warnUnread(ctx, p, x.under(ctx, p, c, func(at *chain) error {
 		c = at
 		return x.documents(ctx, p, at, refs)
-	})
-	var paused *pausedError
-	if err != nil && ctx.Err() == nil && !errors.As(err, &paused) {
-		x.log.Warn("addons: docs of protocol 3 were not read", "url", p.root, "err", err)
-	}
+	}))
 	return c.index()
 }
 
