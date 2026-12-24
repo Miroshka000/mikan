@@ -89,6 +89,11 @@ pub fn look() -> Result<Found> {
     look_by(&resolvers::outside(), &mut on_this_server)
 }
 
+/// Docker's network of this name; None: there is none.
+pub fn named(name: &str) -> Result<Option<Network>> {
+    named_by(name, &mut on_this_server)
+}
+
 fn ensure_by(net: &Net, name_servers: &BTreeSet<IpAddr>, run: Run) -> Result<()> {
     if let Some(bridge) = bridge(run)? {
         let faults = bridge.faults(net);
@@ -153,10 +158,15 @@ fn look_by(name_servers: &BTreeSet<IpAddr>, run: Run) -> Result<Found> {
     Found::read(&inspect(&ids, run)?, &run(&["ip", "-4", "route", "show", "table", "all"])?, name_servers)
 }
 
-/// The network of the bridge's name, found by the whole name: a filter of Docker's takes a part
-/// of one, and its error for a missing network is that of a daemon that does not answer.
+/// The network of the bridge's name.
 fn bridge(run: Run) -> Result<Option<Network>> {
-    let Some((id, _)) = list(run)?.into_iter().find(|(_, name)| name == BRIDGE_NAME) else { return Ok(None) };
+    named_by(BRIDGE_NAME, run)
+}
+
+/// The network is found by its whole name: a filter of Docker's takes a part of one, and its error for a
+/// missing network is that of a daemon that does not answer.
+fn named_by(wanted: &str, run: Run) -> Result<Option<Network>> {
+    let Some((id, _)) = list(run)?.into_iter().find(|(_, name)| name == wanted) else { return Ok(None) };
     Ok(network::parse(&inspect(&[id], run)?)?.pop())
 }
 
