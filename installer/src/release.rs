@@ -524,8 +524,6 @@ fn semver(v: &str) -> Option<Version<'_>> {
     parts.next().is_none().then_some((n, pre))
 }
 
-/// Whether version a is later than b, as internal/release.Newer: a pre-release comes
-/// before its release, and "dev" or anything unparsable is older than every release.
 /// The last release whose panel moves a database from SQLite to PostgreSQL.
 pub const LAST_SQLITE_MOVE: &str = "0.5.0.4";
 
@@ -536,6 +534,18 @@ pub fn moves_sqlite(version: &str) -> bool {
     semver(version).is_none() || newer("0.5.1.0-0", version)
 }
 
+/// The lowest version whose panel and host run the addons of protocol 3 alone, a pre-release of it too: an
+/// update that crosses it moves those of protocols 1 and 2 (internal/release.FirstV3 says why it is a
+/// version and no switch of the build).
+pub const FIRST_V3: &str = "3.0.0-0";
+
+/// Whether version is a release from FIRST_V3 on. A version that is not a release is not.
+pub fn is_v3(version: &str) -> bool {
+    valid_version(version) && !newer(FIRST_V3, version)
+}
+
+/// Whether version a is later than b, as internal/release.Newer: a pre-release comes
+/// before its release, and "dev" or anything unparsable is older than every release.
 pub fn newer(a: &str, b: &str) -> bool {
     match (semver(a), semver(b)) {
         (None, _) => false,
@@ -973,6 +983,9 @@ mod tests {
             pairs: Vec<Pair>,
             valid: Vec<String>,
             invalid: Vec<String>,
+            first_v3: String,
+            v3: Vec<String>,
+            before_v3: Vec<String>,
         }
         let table: Table = serde_json::from_str(include_str!("../../testdata/versions.json")).unwrap();
         assert!(!table.pairs.is_empty() && !table.valid.is_empty() && !table.invalid.is_empty());
@@ -985,6 +998,13 @@ mod tests {
         }
         for v in &table.invalid {
             assert!(semver(v).is_none(), "{v:?} accepted");
+        }
+        assert_eq!(FIRST_V3, table.first_v3);
+        assert!(!table.v3.is_empty() && !table.before_v3.is_empty());
+        for (versions, v3) in [(&table.v3, true), (&table.before_v3, false)] {
+            for v in versions {
+                assert_eq!(is_v3(v), v3, "is_v3({v:?})");
+            }
         }
     }
 

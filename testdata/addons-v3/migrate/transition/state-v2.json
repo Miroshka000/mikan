@@ -1,0 +1,84 @@
+{
+  "adapters": {
+    "yookassa": {
+      "version": "1.4.0",
+      "image": "ghcr.io/getmikan/adapter-yookassa",
+      "digest": "sha256:9c73c3f0755f776d0ae7a03e8dc473e00b511b3a1938f8a0b286fe4cbdcb6f62",
+      "listen": "127.0.0.1:41873",
+      "token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "status": "running",
+      "at": "2026-08-02T08:00:00Z"
+    },
+    "cryptobot": {
+      "version": "1.2.1",
+      "image": "ghcr.io/getmikan/adapter-cryptobot",
+      "digest": "sha256:69eb6baa6fbb4637fec79476fc493e86708dab59dc31163bc191e73309c7f459",
+      "listen": "127.0.0.1:41902",
+      "token": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "protocol": 1,
+      "kind": "payment",
+      "mode": "http",
+      "status": "running",
+      "at": "2026-11-02T08:00:00Z"
+    },
+    "telegram": {
+      "version": "2.6.0",
+      "image": "ghcr.io/getmikan/tool-telegram",
+      "digest": "sha256:1e24ee76453e4bb09d3f293390eb1b3c94f6c0a9cdc083de3337a957e6f80bcf",
+      "listen": "127.0.0.1:41915",
+      "token": "cccccccccccccccccccccccccccccccccccccccccccccccc",
+      "protocol": 2,
+      "kind": "bot",
+      "mode": "http",
+      "panel_token": "dddddddddddddddddddddddddddddddddddddddddddddddd",
+      "mem_mb": 128,
+      "status": "running",
+      "at": "2026-11-20T08:00:00Z"
+    },
+    "shop-bot": {
+      "version": "",
+      "image": "ghcr.io/acme/shop-bot",
+      "digest": "sha256:23fe7cca3e94114955ade0a62125e9a7639c7ebc56eb26d0113901aa01332384",
+      "listen": "127.0.0.1:41931",
+      "token": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "protocol": 2,
+      "source": "custom",
+      "kind": "bot",
+      "mode": "http",
+      "permissions": [
+        "bot",
+        "users:read",
+        "kv"
+      ],
+      "panel_token": "ffffffffffffffffffffffffffffffffffffffffffffffff",
+      "status": "running",
+      "at": "2026-11-21T08:00:00Z"
+    },
+    "crm": {
+      "version": "",
+      "image": "",
+      "digest": "",
+      "listen": "127.0.0.1:8099",
+      "token": "gggggggggggggggggggggggggggggggggggggggggggggggg",
+      "protocol": 2,
+      "source": "external",
+      "kind": "generic",
+      "mode": "http",
+      "permissions": [
+        "events"
+      ],
+      "panel_token": "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh",
+      "status": "running",
+      "at": "2026-12-01T08:00:00Z"
+    }
+  },
+  "request": {
+    "id": "crm",
+    "action": "install",
+    "state": "done",
+    "at": "2026-12-01T08:00:03Z"
+  },
+  "panel_api": "127.0.0.1:41890",
+  "panel_api_bridge": "172.18.0.1:41890",
+  "host_version": "0.5.3.1"
+}

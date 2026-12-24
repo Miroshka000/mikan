@@ -175,11 +175,14 @@ func TestVersionTable(t *testing.T) {
 			Newer bool
 		}
 		Valid, Invalid []string
+		FirstV3        string `json:"first_v3"`
+		V3             []string
+		BeforeV3       []string `json:"before_v3"`
 	}
 	if err := json.Unmarshal(data, &table); err != nil {
 		t.Fatal(err)
 	}
-	if len(table.Pairs) == 0 || len(table.Valid) == 0 || len(table.Invalid) == 0 {
+	if len(table.Pairs) == 0 || len(table.Valid) == 0 || len(table.Invalid) == 0 || len(table.V3) == 0 || len(table.BeforeV3) == 0 {
 		t.Fatal("empty version table")
 	}
 	for _, c := range table.Pairs {
@@ -198,6 +201,16 @@ func TestVersionTable(t *testing.T) {
 	for _, v := range table.Invalid {
 		if versionParts(v) != nil {
 			t.Errorf("%q accepted", v)
+		}
+	}
+	if FirstV3 != table.FirstV3 {
+		t.Errorf("FirstV3 is %q, the table has %q", FirstV3, table.FirstV3)
+	}
+	for v3, versions := range map[bool][]string{true: table.V3, false: table.BeforeV3} {
+		for _, v := range versions {
+			if IsV3(v) != v3 {
+				t.Errorf("IsV3(%q) = %v", v, !v3)
+			}
 		}
 	}
 }

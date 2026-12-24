@@ -213,6 +213,15 @@ func Valid(v string) bool { return len(v) <= MaxVersionLen && versionParts(v) !=
 // AtLeast says whether version a is b or later. A version that is not a release is never.
 func AtLeast(a, b string) bool { return Valid(a) && Valid(b) && !Newer(b, a) }
 
+// FirstV3 is the lowest version whose panel and host run the addons of protocol 3 alone, a pre-release
+// of it too: an update that crosses it moves those of protocols 1 and 2 (installer/src/transition.rs).
+// It is a version and no switch of the build: what makes the move is in releases before it as well, and
+// none of those is to begin it.
+const FirstV3 = "3.0.0-0"
+
+// IsV3 says whether version is a release from FirstV3 on. A version that is not a release is not.
+func IsV3(version string) bool { return AtLeast(version, FirstV3) }
+
 // Newer says whether version a is later than b. A pre-release (1.2.3-rc.1) comes before
 // its release; "dev" and other unparsable versions are older than everything.
 func Newer(a, b string) bool {
