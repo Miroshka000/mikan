@@ -57,8 +57,9 @@ type RunnerDeps struct {
 	Host    Host
 	// Wake has the host look at the mark (hostchan.Channel.WakeAddons).
 	Wake func() error
-	// Webhooks turns off the endpoints that go where the stopped addons answered.
-	Webhooks func(ctx context.Context, targets []webhooks.Target) (webhooks.Disabled, error)
+	// Webhooks turns off the endpoints that go where the stopped addons answered, but for those of before,
+	// which it has turned off already.
+	Webhooks func(ctx context.Context, targets []webhooks.Target, before []int64) (webhooks.Disabled, error)
 	// Own are the addresses of this server.
 	Own func(ctx context.Context) []netip.Addr
 	// Tell tells the admin of a run that is over, and TellWaiting that the addons wait for a plan the host
@@ -463,7 +464,11 @@ func (r *Runner) turnOffWebhooks(ctx context.Context, c Checked) error {
 	if err != nil || len(targets) == 0 {
 		return err
 	}
-	done, err := r.d.Webhooks(ctx, targets)
+	before, err := r.turnedOff(ctx)
+	if err != nil {
+		return err
+	}
+	done, err := r.d.Webhooks(ctx, targets, before)
 	if err != nil {
 		return fmt.Errorf("v3migrate: the webhooks to the stopped addons: %w", err)
 	}
@@ -482,6 +487,27 @@ func (r *Runner) turnOffWebhooks(ctx context.Context, c Checked) error {
 		return fmt.Errorf("v3migrate: note the webhooks to the stopped addons: %w", err)
 	}
 	return nil
+}
+
+// turnedOff are the endpoints the runs so far have turned off.
+func (r *Runner) turnedOff(ctx context.Context) ([]int64, error) {
+	runs, err := r.d.Mover.d.Store.Q.ListAddonMoveRuns(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("v3migrate: the runs of the move: %w", err)
+	}
+	var ids []int64
+	for _, run := range runs {
+		list, err := webhooksOf(run)
+		if err != nil {
+			return nil, err
+		}
+		for _, w := range list {
+			if !w.Unresolved {
+				ids = append(ids, w.ID)
+			}
+		}
+	}
+	return ids, nil
 }
 
 // targetsOf are where the addons that stop answered: their published ports first, which tell whose they were,

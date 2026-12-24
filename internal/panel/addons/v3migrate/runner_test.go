@@ -34,6 +34,8 @@ type runnerWorld struct {
 	at      func(what string)
 	told    []Told
 	waiting int
+	// before is what the Runner said last of the endpoints an earlier look had turned off.
+	before []int64
 }
 
 func newRunnerWorld(t *testing.T) *runnerWorld {
@@ -52,8 +54,9 @@ func (w *runnerWorld) start() {
 			return nil
 		},
 		Wake: func() error { w.does("wake " + string(w.mark().State)); return nil },
-		Webhooks: func(ctx context.Context, targets []webhooks.Target) (webhooks.Disabled, error) {
+		Webhooks: func(ctx context.Context, targets []webhooks.Target, before []int64) (webhooks.Disabled, error) {
 			w.does("webhooks")
+			w.before = before
 			var d webhooks.Disabled
 			for i, t := range targets {
 				d.Off = append(d.Off, webhooks.Named{ID: int64(i), Host: t.Addr.String() + " " + t.Net.String(), IID: t.IID})
@@ -409,6 +412,25 @@ func TestWhatFailedIsTriedAgain(t *testing.T) {
 	}
 	if len(w.told) != 2 || len(w.told[0].Failed) != 2 || !slices.Equal(w.told[1].Moved, []string{"tribute"}) {
 		t.Errorf("the admin is told %+v", w.told)
+	}
+}
+
+// Another plan names what the first one did, as the network of the old addons outlives them where something else
+// is in it: the webhooks the panel has turned off once are the admin's from then on.
+func TestAnotherPlanLeavesTheWebhooksToTheAdmin(t *testing.T) {
+	w := newRunnerWorld(t)
+	w.saved("tribute", `{"enabled": true, "values": {"api_key": "tribute-key"}}`)
+	w.manifests["tribute"] = v3trusttest.Doc{"secrets": v3trusttest.Doc{}}
+	for _, id := range []byte("ab") {
+		p := w.planOf(id, []string{"tribute"}, nil, PlanStop{IID: "shop", Protocol: 2, Source: "custom", Kind: "bot", Listen: "127.0.0.1:18081"})
+		p.OldBridge = &PlanBridge{Subnet: "172.18.0.0/16"}
+		w.host(p)
+		if w.round(false) || !slices.Contains(w.did, "webhooks") {
+			t.Fatalf("the plan %c: %q", id, w.did)
+		}
+	}
+	if !slices.Equal(w.before, []int64{0, 1}) {
+		t.Errorf("turned off before: %v", w.before)
 	}
 }
 

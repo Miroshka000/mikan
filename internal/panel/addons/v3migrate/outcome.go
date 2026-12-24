@@ -165,9 +165,9 @@ func (s *Summary) readRuns(runs []db.ListAddonMoveRunsRow) error {
 		if run.FinishedAt != 0 {
 			s.FinishedAt = time.Unix(run.FinishedAt, 0)
 		}
-		var list []RunWebhook
-		if err := json.Unmarshal([]byte(run.Webhooks), &list); err != nil {
-			return fmt.Errorf("v3migrate: the webhooks of the run %s: %w", run.ID, err)
+		list, err := webhooksOf(run)
+		if err != nil {
+			return err
 		}
 		for _, w := range list {
 			hooks[w.ID] = w
@@ -175,6 +175,13 @@ func (s *Summary) readRuns(runs []db.ListAddonMoveRunsRow) error {
 	}
 	s.Webhooks = slices.SortedFunc(maps.Values(hooks), func(a, b RunWebhook) int { return cmp.Compare(a.ID, b.ID) })
 	return nil
+}
+
+func webhooksOf(run db.ListAddonMoveRunsRow) (list []RunWebhook, err error) {
+	if err := json.Unmarshal([]byte(run.Webhooks), &list); err != nil {
+		return nil, fmt.Errorf("v3migrate: the webhooks of the run %s: %w", run.ID, err)
+	}
+	return list, nil
 }
 
 // dismissed: he closed it, and since then no addon has gone over, stopped or left settings, and no key waits

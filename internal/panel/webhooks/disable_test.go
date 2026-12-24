@@ -41,9 +41,9 @@ func (w *world) to(url string) db.WebhookEndpoint {
 	return w.endpointIn(Input{Name: url, URL: url, Enabled: true, AllowLocal: true})
 }
 
-func (w *world) disable() Disabled {
+func (w *world) disable(before ...int64) Disabled {
 	w.t.Helper()
-	got, err := w.s.DisableTargets(context.Background(), stopped)
+	got, err := w.s.DisableTargets(context.Background(), stopped, before)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -171,11 +171,34 @@ func TestDisableTargetsStops(t *testing.T) {
 		cancel()
 		return nil, ctx.Err()
 	}
-	if got, err := w.s.DisableTargets(ctx, stopped); !errors.Is(err, context.Canceled) || len(got.Unresolved) != 0 {
+	if got, err := w.s.DisableTargets(ctx, stopped, nil); !errors.Is(err, context.Canceled) || len(got.Unresolved) != 0 {
 		t.Errorf("got %+v, %v", got, err)
 	}
 	if !w.get(near.ID).Enabled || !w.get(far.ID).Enabled {
 		t.Error("turned off halfway")
+	}
+}
+
+// One the panel has turned off before is on again by the admin's word: another program answers him there. The
+// panel does not argue with him, whatever it is asked to turn off since.
+func TestDisableTargetsOnce(t *testing.T) {
+	w := newWorld(t)
+	w.names(nil)
+	his, other := w.to("http://127.0.0.1:45618/his"), w.to("http://172.18.0.9:5678/other")
+	w.disable()
+	on := true
+	if _, err := w.s.Update(context.Background(), his.ID, Patch{Enabled: &on}); err != nil {
+		t.Fatal(err)
+	}
+	again := w.disable(his.ID, other.ID)
+	if ep := w.get(his.ID); !ep.Enabled || ep.DisabledReason != "" {
+		t.Errorf("the admin's own is off again: on %t, %q", ep.Enabled, ep.DisabledReason)
+	}
+	if len(again.Off) != 1 || again.Off[0].ID != other.ID {
+		t.Errorf("off are %+v", again.Off)
+	}
+	if fresh := w.to("http://127.0.0.1:45618/fresh"); len(w.disable(his.ID, other.ID).Off) != 2 || w.get(fresh.ID).Enabled {
+		t.Error("one the panel has not turned off yet is left on")
 	}
 }
 

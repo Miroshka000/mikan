@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -61,13 +62,15 @@ func named(ep db.WebhookEndpoint) Named {
 
 // DisableTargets turns off the endpoints whose deliveries go to one of targets, says why in their
 // rows and in the journal, and leaves their cursors where they are. One the admin had turned off
-// himself is not touched. Names are looked up first, outside the transaction.
-func (s *Service) DisableTargets(ctx context.Context, targets []Target) (Disabled, error) {
+// himself is not touched, nor is one of before, which an earlier call has turned off: it is on by his word
+// since. Names are looked up first, outside the transaction.
+func (s *Service) DisableTargets(ctx context.Context, targets []Target, before []int64) (Disabled, error) {
 	var out Disabled
 	rows, err := s.d.Store.Q.ListWebhooks(ctx)
 	if err != nil {
 		return out, err
 	}
+	rows = slices.DeleteFunc(rows, func(ep db.WebhookEndpoint) bool { return slices.Contains(before, ep.ID) })
 	hit := db.DisableWebhooksParams{Reason: ReasonAddonStopped}
 	for i, w := range s.whereTo(ctx, rows) {
 		if w.unknown {

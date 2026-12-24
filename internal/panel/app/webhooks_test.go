@@ -62,7 +62,7 @@ func TestWebhookTurnedOffForAStoppedAddon(t *testing.T) {
 	k := newKeyHarness(t)
 	his := mustWebhook(t, k, map[string]any{"name": "his", "url": "https://hooks.example.com/x", "enabled": false})
 	ep := mustWebhook(t, k, map[string]any{"name": "bot", "url": "http://127.0.0.1:45618/x", "allow_local": true})
-	if _, err := webhooks.New(webhooks.Deps{Store: k.st, Now: time.Now}).DisableTargets(context.Background(), []webhooks.Target{{Addr: netip.MustParseAddrPort("127.0.0.1:45618"), IID: "acme"}}); err != nil {
+	if _, err := webhooks.New(webhooks.Deps{Store: k.st, Now: time.Now}).DisableTargets(context.Background(), []webhooks.Target{{Addr: netip.MustParseAddrPort("127.0.0.1:45618"), IID: "acme"}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	resp, out := k.do(http.MethodGet, k.api+"/webhooks", nil, k.csrf)
