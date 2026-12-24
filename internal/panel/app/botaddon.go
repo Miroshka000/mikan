@@ -20,7 +20,7 @@ import (
 // bot once it runs. The admin may hand the bot to another addon (PUT
 // /api/v1/telegram/bot-addon); then this leaves it alone. Once the admin removes the bot
 // addon it stays removed (panelapi.AutoBotKey) until they turn the bot on again or install
-// a bot from the catalog.
+// a bot from the catalog. All of it is of the addons of v2: where the host runs those of v3, botKeeper does it.
 
 // OfficialBot is the id of the official bot addon in the catalog.
 const OfficialBot = addons.OfficialBotID
@@ -43,7 +43,7 @@ func (b *botAddon) Run(ctx context.Context) {
 
 func (b *botAddon) check(ctx context.Context) {
 	p := b.p
-	if p.Addons == nil || !p.Addons.Supported() {
+	if p.Addons == nil || !p.Addons.Supported() || p.addonReader.RunsV3() { // there the official bot is of v3 (botKeeper)
 		return
 	}
 	on, _, err := settings.Get[bool](ctx, p.Settings, tgate.KeyEnabled)
