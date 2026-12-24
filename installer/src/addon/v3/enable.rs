@@ -92,10 +92,37 @@ pub fn enable(config: &mut Config, port_hint: Option<u16>, say: &mut dyn FnMut(&
     enable_on(&mut Here, config, port_hint, say)
 }
 
+/// Has addons v3 on for the release an update goes to, whether they are on already or not. A server that cannot
+/// have them is updated all the same unless something needs them there: it has what it had, and the reason is
+/// given back.
+pub fn keep_on(config: &mut Config, port_hint: Option<u16>, needed: bool, say: &mut dyn FnMut(&str)) -> Result<Option<String>> {
+    keep_on_by(&mut Here, config, port_hint, needed, say)
+}
+
+fn keep_on_by(
+    site: &mut dyn Site,
+    config: &mut Config,
+    port_hint: Option<u16>,
+    needed: bool,
+    say: &mut dyn FnMut(&str),
+) -> Result<Option<String>> {
+    match enable_on(site, config, port_hint, say) {
+        // The switch goes on in the settings before anything is made.
+        Err(e) if !needed && !enabled(config) => Ok(Some(format!("{e:#}"))),
+        on => on.map(|()| None),
+    }
+}
+
 /// Switches addons v3 off, whether they are on or were switched on in part. What cannot be taken away
 /// is in the error; the switch is off all the same, unless something may still run.
 pub fn disable(config: &mut Config, say: &mut dyn FnMut(&str)) -> Result<()> {
     disable_on(&mut Here, config, say)
+}
+
+/// Takes away what enable has made on a server that had none of it, whichever step it came to: for an update
+/// that goes back. The settings and compose.yaml are the caller's to put back.
+pub fn take_away(config: &Config, say: &mut dyn FnMut(&str)) -> Result<()> {
+    clear(&mut Here, has_ufw(config), say)?.settle()
 }
 
 /// Whether addons v3 are on here or ever were: the subnet stays in the settings when they go off.
@@ -163,6 +190,17 @@ fn enable_on(site: &mut dyn Site, config: &mut Config, port_hint: Option<u16>, s
 
 fn disable_on(site: &mut dyn Site, config: &mut Config, say: &mut dyn FnMut(&str)) -> Result<()> {
     need_panel(config)?;
+    let mut faults = clear(site, has_ufw(config), say)?;
+    config.remove(ADDONS_V3);
+    if faults.take(site.write(config)).is_some() {
+        faults.take(site.restart(false));
+    }
+    faults.settle()
+}
+
+/// Takes all of addons v3 off the server but its settings. An error is of what may still run, and the rest is
+/// there as well then; what else did not go is in the faults.
+fn clear(site: &mut dyn Site, ufw: bool, say: &mut dyn FnMut(&str)) -> Result<Faults> {
     // The tables hold what runs, and the units the tables: after an error all the rest stays. None of the
     // units starts a container meanwhile, as that takes the lock the caller holds.
     site.remove_containers()?;
@@ -176,14 +214,10 @@ fn disable_on(site: &mut dyn Site, config: &mut Config, say: &mut dyn FnMut(&str
     let mut faults = Faults::default();
     faults.take(site.remove_tables());
     faults.take(site.remove_bridge());
-    if has_ufw(config) {
+    if ufw {
         site.set_doors(&[], say);
     }
-    config.remove(ADDONS_V3);
-    if faults.take(site.write(config)).is_some() {
-        faults.take(site.restart(false));
-    }
-    faults.settle()
+    Ok(faults)
 }
 
 fn need_panel(config: &Config) -> Result<()> {
@@ -534,6 +568,36 @@ mod tests {
             assert!(disable_on(&mut site, &mut config, &mut |_| {}).is_err());
             assert_eq!(site.taken(), off);
         }
+    }
+
+    // An update goes on without them where nothing was made and nothing needs them, and back otherwise: also
+    // where they were on, and what holds them is no longer to be had.
+    #[test]
+    fn an_update_goes_on_without_addons_v3_only_where_nothing_is_lost() {
+        for (fails, was_on, needed, off) in [
+            (None, false, true, Some(None)),
+            (Some("check"), false, false, Some(Some("it failed".to_owned()))),
+            (Some("check 172"), false, false, Some(Some("it failed".to_owned()))),
+            (Some("check"), false, true, None),
+            (Some("check"), true, false, None),
+            (Some("bridge"), false, false, None),
+        ] {
+            let mut site = Noting { fails, ..Noting::new() };
+            let mut config = panel(if was_on { "MIKAN_ADDONS_V3=on\n" } else { "" });
+            let kept = keep_on_by(&mut site, &mut config, None, needed, &mut |_| {});
+            assert_eq!(kept.ok(), off, "{fails:?}, was on: {was_on}, needed: {needed}");
+        }
+    }
+
+    // An update that goes back takes away whatever was made, and the settings are not its to write.
+    #[test]
+    fn what_was_made_goes_again_and_the_settings_stay() {
+        let mut site = Noting::new();
+        clear(&mut site, true, &mut |_| {}).unwrap().settle().unwrap();
+        assert_eq!(site.taken(), ["no containers", "no proxy", "no units", "no tables", "no bridge", "doors "]);
+        site.fails = Some("no tables");
+        assert!(clear(&mut site, true, &mut |_| {}).unwrap().settle().is_err());
+        assert!(site.steps.contains(&"no bridge".to_owned()) && site.written.is_none());
     }
 
     #[test]

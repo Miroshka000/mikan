@@ -4,7 +4,7 @@
 # commands are built by whoever has cargo and run by root:
 #
 #   sh test-transition.sh prepare STAND [TREE]
-#       makes the keys and builds both commands with them into STAND, a new directory. TREE is the
+#       makes the keys and builds the commands with them into STAND, a new directory. TREE is the
 #       repository as OLD had it; without it, it is taken from the tag of this one
 #   MIKAN_INSTALLER_TEST=1 sh test-transition.sh run STAND [NN-name...]
 #       runs the files of scenarios of test-transition/, all or these. ONLY inside a disposable Linux
@@ -13,6 +13,8 @@ set -eu
 # The newest release of before v3, whose command nearly every server moves with, and what it moves to.
 OLD=0.5.3.1
 NEW=3.0.0-rc.1
+# The release after it, whose update makes no move any more.
+NEXT=3.0.0-rc.2
 here=$(cd "$(dirname "$0")" && pwd)
 
 # sources: the sha256 of all the build could have written into.
@@ -30,12 +32,13 @@ prepare() {
     mkdir -p "$tree/installer"
     tar -C "$tree/installer" -xf "$stand/tree.tar"
   fi
-  # One target for both: they are made of the same crates.
+  # One target for all: they are made of the same crates.
   export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$here/target}"
   sources >"$stand/sources-before"
   python3 "$here/test-transition/publish.py" keys "$stand"
   STAND=$stand sh "$here/test-transition/build.sh" "$tree" "$OLD"
   STAND=$stand sh "$here/test-transition/build.sh" "$here/.." "$NEW"
+  STAND=$stand sh "$here/test-transition/build.sh" "$here/.." "$NEXT"
   sources | diff "$stand/sources-before" - || { echo 'the build has changed the tree' >&2; exit 1; }
 }
 

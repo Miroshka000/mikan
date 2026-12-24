@@ -22,7 +22,7 @@ use crate::release::{is_sha256_hex, is_v3, sha256_hex, valid_version};
 pub use super::form::FORMAT;
 
 /// The directory of this host's copy below DIR.
-const ROOT_DIR: &str = "addons/v3";
+pub(super) const ROOT_DIR: &str = "addons/v3";
 
 /// The plan and the directory of its documents, in ROOT_DIR and in v3/ of the panel's directory.
 const FILE: &str = "plan.json";
@@ -435,6 +435,7 @@ pub(super) mod tests {
         root
     }
 
+    /// The documents of plan.
     pub const BYTES: [&[u8]; 6] = [b"index", b"index.sig", b"timestamp", b"timestamp.sig", b"manifest", b"doc"];
 
     /// The plan of the shared example, as if all its addons had the documents of BYTES.
