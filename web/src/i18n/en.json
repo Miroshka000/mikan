@@ -5546,6 +5546,8 @@
     "waiting": "{n, plural, one {# event waits} other {# events wait}}",
     "lastOk": "last delivery {ago}",
     "lastTry": "attempt {n}: {reason}",
+    "stoppedAddon": "Turned off by the panel update: it led to the addon “{id}”, which is stopped. Another program may take that port, so check the address before you turn it on.",
+    "stoppedAddons": "Turned off by the panel update: it led to the network of the stopped addons. Check the address before you turn it on.",
     "test": "Send test",
     "testOk": "The test event was taken: HTTP {code}, {ms} ms",
     "testFailed": "The test event was not taken: {reason}",
@@ -8544,7 +8546,8 @@
         "update": "Webhook address changed",
         "delete": "Webhook address deleted",
         "rotate": "Webhook secret replaced",
-        "test": "Test event sent to a webhook address"
+        "test": "Test event sent to a webhook address",
+        "disabled": "Webhook address turned off: the addon it led to is stopped"
       },
       "traffic_detail": {
         "update": "Traffic by site changed",

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"maps"
+	"slices"
 	"strconv"
 	"time"
 
@@ -46,6 +48,33 @@ const TargetSupportGrant = "support_grant"
 func Write(ctx context.Context, q *db.Queries, now time.Time, e Entry) error {
 	_, err := insert(ctx, q, now, e)
 	return err
+}
+
+// WriteTargets adds a line for each of targets, which e did one thing to: by the target's id, its
+// details. The target and the details of e itself are not read.
+func WriteTargets(ctx context.Context, q *db.Queries, now time.Time, e Entry, targets map[string]any) error {
+	if len(targets) == 0 {
+		return nil
+	}
+	ids := slices.Sorted(maps.Keys(targets))
+	details := make([]string, len(ids))
+	for i, id := range ids {
+		raw, err := json.Marshal(targets[id])
+		if err != nil {
+			return err
+		}
+		details[i] = string(raw)
+	}
+	return q.InsertAuditOfTargets(ctx, db.InsertAuditOfTargetsParams{
+		Ts:         now.Unix(),
+		AdminID:    sql.NullInt64{Int64: e.AdminID, Valid: e.AdminID != 0},
+		Action:     e.Action,
+		TargetType: nullString(e.TargetType),
+		Ip:         nullString(e.IP),
+		AddonIid:   nullString(action.AddonIID(ctx)),
+		TargetIds:  ids,
+		Details:    details,
+	})
 }
 
 func insert(ctx context.Context, q *db.Queries, now time.Time, e Entry) (int64, error) {

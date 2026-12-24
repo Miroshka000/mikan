@@ -8,6 +8,8 @@ package db
 import (
 	"context"
 	"database/sql"
+
+	"github.com/lib/pq"
 )
 
 const countAdmins = `-- name: CountAdmins :one
@@ -265,6 +267,38 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) (int64
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const insertAuditOfTargets = `-- name: InsertAuditOfTargets :exec
+INSERT INTO audit_log (ts, admin_id, action, target_type, target_id, ip, details, addon_iid)
+SELECT $1, $2, $3, $4, t.id, $5, t.details, $6
+FROM (SELECT unnest($7::TEXT[]) AS id, unnest($8::TEXT[]) AS details) AS t
+`
+
+type InsertAuditOfTargetsParams struct {
+	Ts         int64
+	AdminID    sql.NullInt64
+	Action     string
+	TargetType sql.NullString
+	Ip         sql.NullString
+	AddonIid   sql.NullString
+	TargetIds  []string
+	Details    []string
+}
+
+// A line for each of target_ids, of one action on them all; the nth has details[n].
+func (q *Queries) InsertAuditOfTargets(ctx context.Context, arg InsertAuditOfTargetsParams) error {
+	_, err := q.db.ExecContext(ctx, insertAuditOfTargets,
+		arg.Ts,
+		arg.AdminID,
+		arg.Action,
+		arg.TargetType,
+		arg.Ip,
+		arg.AddonIid,
+		pq.Array(arg.TargetIds),
+		pq.Array(arg.Details),
+	)
+	return err
 }
 
 const listAdminSessions = `-- name: ListAdminSessions :many

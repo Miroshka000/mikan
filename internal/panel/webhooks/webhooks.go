@@ -15,7 +15,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -80,6 +82,8 @@ type Service struct {
 	// clients are the two ways out: [0] for endpoints that may reach public addresses only,
 	// [1] for those that allow local targets.
 	clients [2]*http.Client
+	// resolve gives the addresses a delivery to the name would go to.
+	resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
 func New(d Deps) *Service { return newService(d, tune{}) }
@@ -88,6 +92,9 @@ func newService(d Deps, t tune) *Service {
 	t = t.or()
 	s := &Service{d: d, tune: t, agent: "mikan-webhooks/" + d.Version}
 	s.clients = [2]*http.Client{newClient(false, t.timeout), newClient(true, t.timeout)}
+	s.resolve = func(ctx context.Context, host string) ([]netip.Addr, error) {
+		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	}
 	return s
 }
 
@@ -200,7 +207,8 @@ type Patch struct {
 // Update changes an endpoint and checks it whole as it will be. An endpoint told of more
 // types than before does not get the week's old events of the new ones: they start from now,
 // unless the endpoint is behind, when what it was owed is still sent (SkipWebhookHistory).
-// One that stops asking for a type is not sent the event of it it was retrying.
+// One that stops asking for a type is not sent the event of it it was retrying. One that is on
+// afterwards has no reason to be off any more (DisableTargets).
 func (s *Service) Update(ctx context.Context, id int64, p Patch) (db.WebhookEndpoint, error) {
 	var row db.WebhookEndpoint
 	err := s.d.Store.Tx(ctx, func(q *db.Queries) error {
