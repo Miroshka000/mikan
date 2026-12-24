@@ -22,6 +22,12 @@ swap_fails 'a key nothing is swapped for' src/release.rs \
   '$a const SPARE: \&str = "J4DbLqhnFdx8ncEiF4BQOW1aucukNCCgMhcZ18pCWFw=";' || die 'a key of another name, and it builds'
 swap_fails 'webpki-roots in Cargo.lock: found 0 times' Cargo.lock 's/^name = "webpki-roots"/name = "webpki-root-certs"/' || die 'no roots, and it builds'
 
+say 'a command nobody expected'
+old_server
+fakes_run docker nonsense 2>/dev/null || true
+if (fakes_reset) 2>/dev/null; then die 'the server after it knows nothing of it'; fi
+rm "$tmp/unexpected"
+
 say 'the GitHub of the stand'
 old_server
 publish "$NEW"

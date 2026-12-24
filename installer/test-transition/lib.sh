@@ -79,10 +79,10 @@ wait_for() {
 }
 
 # on_stand COMMAND...: it has the stand's GitHub and no other network; what listens on the server itself is
-# not asked for through it.
+# not asked for through it. What it says takes the place of what the one before has said.
 on_stand() {
   fakes_run /usr/bin/env -u ALL_PROXY -u all_proxy -u https_proxy -u no_proxy \
-    HTTPS_PROXY="http://127.0.0.1:$www_port" NO_PROXY=127.0.0.1,localhost "$@" </dev/null >>"$tmp/output" 2>&1
+    HTTPS_PROXY="http://127.0.0.1:$www_port" NO_PROXY=127.0.0.1,localhost "$@" </dev/null >"$tmp/output" 2>&1
 }
 
 # mikan COMMAND...: the server's own command, whichever is there.
@@ -115,7 +115,6 @@ reference() { printf '%s@sha256:%s' "$image" "$(printf %s "$1" | sha256sum | cut
 # old_server [ID...]: a server that runs OLD, with these addons of protocols 1 and 2, of those in
 # state-v2.json: yookassa, cryptobot, telegram, the admin's shop-bot, and crm, which is a process of theirs.
 old_server() {
-  fakes_strict
   stop_new_panel
   rm -rf /opt/mikan /run/mikan-addons "$tmp/www/github.com" "$tmp/www/ghcr.io" "$tmp/panel" "$tmp/ufw"
   rm -f /etc/systemd/system/mikan-* "$tmp/releases" "$tmp/callers" "$tmp/fail-on" "$tmp/on-command" "$tmp/ports" "$tmp/facts"
@@ -205,8 +204,10 @@ files_of_server() {
 }
 states_of_server() { sha256sum "$root_state" "$panel/state.json" 2>/dev/null || true; }
 
-# keep_server: what same_files and same_server hold the server to from now on.
+# keep_server: what same_files and same_server hold the server to from now on. The card of the panel is
+# empty then: what it shows after the next command is of that one.
 keep_server() {
+  rm -f "$data/update/status.json"
   files_of_server >"$tmp/files-before"
   states_of_server >"$tmp/states-before"
   forget_trace

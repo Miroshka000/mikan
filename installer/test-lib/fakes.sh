@@ -8,7 +8,8 @@
 #
 #   . test-lib/fakes.sh
 #   fakes_install DIR      the stand-ins into DIR/bin, TEST_STATE=DIR
-#   fakes_reset            the server of before the first command: no container, no table, no unit
+#   fakes_reset            the server of before the first command: no container, no table, no unit. It fails
+#                          as fakes_strict does, for what the server before was asked for goes with it
 #   fakes_run COMMAND...   a command whose PATH has the stand-ins and no other tool that changes a
 #                          server; one that hangs is ended after five minutes
 #   fakes_strict           fails when a stand-in was asked for what it does not know
@@ -42,6 +43,7 @@ fakes_install() {
 }
 
 fakes_reset() {
+  fakes_strict || return 1
   rm -rf "${TEST_STATE:?}/docker" "${TEST_STATE:?}/nft" "${TEST_STATE:?}/units" "${TEST_STATE:?}/unexpected"
   mkdir -p "$TEST_STATE/docker/addons" "$TEST_STATE/docker/services" "$TEST_STATE/docker/networks" "$TEST_STATE/docker/volumes" \
     "$TEST_STATE/nft/tables" "$TEST_STATE/units"
