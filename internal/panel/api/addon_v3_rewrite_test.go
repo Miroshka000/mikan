@@ -405,10 +405,10 @@ func (w *answersWorld) pageRewrites() []rewrite {
 func (w *answersWorld) templateRewrites() []rewrite {
 	w.t.Helper()
 	const templates = "/api/v1/user-templates"
-	id := w.create(templates, jsonObject{"name": "Reseller", "name_pattern": "reseller-{n}", "tariff_id": w.tariff, "traffic_limit": 1 << 30, "device_limit": 2, "ip_limit": 3,
-		"speed_limit": 50, "term_days": 30, "starts_on_connect": true, "folder_id": w.folder, "group_id": w.group, "tags": []string{"eu"}, "note": "paid by the office"})
+	id := w.create(templates, jsonObject{"name": "Reseller", "name_pattern": "reseller-{n}", "tariff_id": w.tariff, "traffic_limit": 1 << 30, "device_limit": 2, "device_mode": "bound", "ip_limit": 3,
+		"speed_limit": 50, "reset_strategy": "month_start", "term_days": 30, "starts_on_connect": true, "folder_id": w.folder, "group_id": w.group, "tags": []string{"eu"}, "note": "paid by the office"})
 	return []rewrite{{name: "template of clients", op: "update-user-template", read: templates, write: fmt.Sprintf("%s/%d", templates, id),
-		back: ofItem(id, pick("name", "name_pattern", "tariff_id", "traffic_limit", "device_limit", "ip_limit", "speed_limit", "term_days", "starts_on_connect", "folder_id",
+		back: ofItem(id, pick("name", "name_pattern", "tariff_id", "traffic_limit", "device_limit", "device_mode", "ip_limit", "speed_limit", "reset_strategy", "term_days", "starts_on_connect", "folder_id",
 			"group_id", "tags", "note"))}}
 }
 
