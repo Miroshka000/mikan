@@ -31,6 +31,7 @@ func TestOfficialCeilingIsTheContracts(t *testing.T) {
 		`{Scope: "accounts:link", Objects: SelectorSubject},`,
 		`{Scope: "service:read"},`,
 		`{Scope: "users:read", Objects: SelectorSubject, Fields: []FieldClass{FieldPii}},`,
+		`var OfficialBotPoints = []string{"bot.holder"}`,
 	} {
 		if !strings.Contains(src, line) {
 			t.Errorf("the ceiling has no %s", line)

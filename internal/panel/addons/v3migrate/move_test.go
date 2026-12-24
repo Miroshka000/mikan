@@ -80,16 +80,20 @@ func TestTheOfficialAddonsGoOver(t *testing.T) {
 // The bot gets no more than the admin approved in v2, and waits for him where that is less than it needs.
 func TestTheRightsOfTheBot(t *testing.T) {
 	optional := v3trusttest.Doc{"scope": "users:write", "objects": "all", "optional": true, "why": v3trusttest.Doc{"en": "More"}}
+	pageOfBot := v3trusttest.Doc{"bundle": "sha256:" + strings.Repeat("0", 64), "pages": []v3trusttest.Doc{{"id": "stats", "title": v3trusttest.Doc{"en": "Numbers"}}}}
 	const ceiling = "accounts:act accounts:link accounts:read billing:invoice bot:holder bot:notices catalog:read devices:read service:read users:read"
 	for name, c := range map[string]struct {
-		grant                  string // of v2, "" for none
-		more                   v3trusttest.Doc
+		grant                  string          // of v2, "" for none
+		more, besides          v3trusttest.Doc // a scope and other fields of its manifest
 		stood, outcome, scopes string
 	}{
 		"a scope beyond the ceiling": {grant: `["bot","users:read","users:write","users:all","billing:invoice"]`, more: optional,
 			stood: "installing 3.0.0 migrated", outcome: "moved", scopes: ceiling},
 		"a right of no kind": {grant: `["bot","users:read","users:write","billing:invoice","root"]`,
 			stood: "installing 3.0.0 migrated", outcome: "moved right_unknown root", scopes: ceiling},
+		"a page and a host": {grant: `["bot","users:read","users:write","billing:invoice"]`,
+			besides: v3trusttest.Doc{"contributes": v3trusttest.Doc{"bot": v3trusttest.Doc{"holder": true}, "ui": pageOfBot}, "egress": []v3trusttest.Doc{{"host": "api.example.com"}}},
+			stood:   "pending_consent 3.0.0 no grant", outcome: "pending_consent scope_withheld api.example.com:443, scope_withheld ui.bundle, scope_withheld ui.pages", scopes: "none"},
 		"without users:write": {grant: `["bot","users:read","billing:invoice"]`,
 			stood: "pending_consent 3.0.0 no grant", outcome: "pending_consent scope_withheld accounts:act, scope_withheld accounts:link", scopes: "none"},
 		"rights that do not read": {grant: `{"bot"`,
@@ -104,6 +108,7 @@ func TestTheRightsOfTheBot(t *testing.T) {
 			if c.more != nil {
 				w.perms = append(w.perms, c.more)
 			}
+			w.manifests["telegram"] = c.besides
 			w.carryOut(w.planOf('a', []string{"telegram"}, nil))
 			want(t, "the bot", w.stood("telegram"), "3 getmikan/telegram official catalog "+c.stood)
 			if got := w.outcome("telegram"); !strings.HasPrefix(got, c.outcome) {

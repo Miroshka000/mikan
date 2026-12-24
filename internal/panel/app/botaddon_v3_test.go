@@ -221,20 +221,39 @@ func TestOfficialBotOfV3InstallsItself(t *testing.T) {
 	}
 }
 
-// A bot that does not work without more than its ceiling waits for the admin, once and for all.
+// A bot that does not work without more than its ceiling waits for the admin, once and for all: with a scope
+// beyond it as with a host outside the panel.
 func TestOfficialBotOverItsCeilingWaits(t *testing.T) {
-	b := newKeptBot(t, nil, v3trusttest.Doc{"scope": "users:write", "objects": "all"})
-	b.installs("theirs", "stopped", "admin", `{"bot:holder": {}}`)
-	for range 3 {
-		b.round()
-		b.advance(2 * time.Hour)
-	}
-	if b.bot("telegram") != "pending_consent" || b.one(`SELECT count(*) FROM addon_grants_v3 WHERE iid = 'telegram'`) != "0" ||
-		b.one(`SELECT count(*) FROM audit_log WHERE action = 'addon.auto_installed'`) != "1" {
-		t.Errorf("the bot is %q with %s grants", b.bot("telegram"), b.one(`SELECT count(*) FROM addon_grants_v3 WHERE iid = 'telegram'`))
-	}
-	if b.one(`SELECT permissions ? 'bot:holder' FROM addon_grants_v3 WHERE iid = 'theirs'`) != "true" {
-		t.Error("another addon lost the bot to one that does not run")
+	for name, c := range map[string]struct {
+		edit func(*v3trusttest.Release)
+		asks []v3trusttest.Doc
+	}{
+		"a scope": {asks: []v3trusttest.Doc{{"scope": "users:write", "objects": "all"}}},
+		"a host": {edit: func(r *v3trusttest.Release) {
+			manifest := r.Edit
+			r.Edit = func(kind, id string, doc v3trusttest.Doc) {
+				manifest(kind, id, doc)
+				if kind == "manifest" && strings.HasPrefix(id, v3trusttest.Telegram) {
+					doc["egress"] = []v3trusttest.Doc{{"host": "api.example.com"}}
+				}
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newKeptBot(t, c.edit, c.asks...)
+			b.installs("theirs", "stopped", "admin", `{"bot:holder": {}}`)
+			for range 3 {
+				b.round()
+				b.advance(2 * time.Hour)
+			}
+			if b.bot("telegram") != "pending_consent" || b.one(`SELECT count(*) FROM addon_grants_v3 WHERE iid = 'telegram'`) != "0" ||
+				b.one(`SELECT count(*) FROM audit_log WHERE action = 'addon.auto_installed'`) != "1" {
+				t.Errorf("the bot is %q with %s grants", b.bot("telegram"), b.one(`SELECT count(*) FROM addon_grants_v3 WHERE iid = 'telegram'`))
+			}
+			if b.one(`SELECT permissions ? 'bot:holder' FROM addon_grants_v3 WHERE iid = 'theirs'`) != "true" {
+				t.Error("another addon lost the bot to one that does not run")
+			}
+		})
 	}
 }
 

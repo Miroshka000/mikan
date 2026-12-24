@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
 	"mikan/internal/panel/addons/v3install"
+	"mikan/internal/panel/addons/v3pay/v3paytest"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/storetest"
@@ -217,35 +219,112 @@ func (w *stateWorld) leaks() []string {
 	return out
 }
 
-// credentialsInKV is how many of the names and the values in every KV hold a credential of the panel.
-func (w *stateWorld) credentialsInKV() (n int) {
+// kvLook is what there is in every KV.
+type kvLook struct {
+	rows int
+	// credentials is how many of the names and the values hold a credential of the panel, and clean are the
+	// sums of the rows without one.
+	credentials int
+	clean       []string
+}
+
+func (w *stateWorld) inKV() (seen kvLook) {
 	w.t.Helper()
 	ctx := w.t.Context()
-	rows, err := w.st.DB.QueryContext(ctx, `SELECT key, value FROM addon_kv`)
+	rows, err := w.st.DB.QueryContext(ctx, `SELECT addon_id, key, value, version FROM addon_kv`)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var key string
+		var iid, key string
 		var value []byte
-		if err := rows.Scan(&key, &value); err != nil {
+		var version int64
+		if err := rows.Scan(&iid, &key, &value, &version); err != nil {
 			w.t.Fatal(err)
 		}
 		secrets, err := credscan.LoadSecrets(ctx, w.st.Q, key, value)
 		if err != nil {
 			w.t.Fatal(err)
 		}
+		found := 0
 		for _, v := range []any{key, value} {
 			if credscan.Scan(v, secrets) != nil {
-				n++
+				found++
 			}
+		}
+		seen.rows, seen.credentials = seen.rows+1, seen.credentials+found
+		if found == 0 {
+			seen.clean = append(seen.clean, secure.SHA256Hex(fmt.Sprintf("%q %q %q %d", iid, key, value, version)))
 		}
 	}
 	if err := rows.Err(); err != nil {
 		w.t.Fatal(err)
 	}
-	return n
+	return seen
+}
+
+func (w *stateWorld) credentialsInKV() int { return w.inKV().credentials }
+
+// estate is what the addons of before v3 have that is theirs after the move as well.
+type estate struct {
+	kv kvLook
+	// keys are what the adapters kept as secrets of their providers, by the adapter and the name.
+	keys map[string]map[string]string
+}
+
+func (w *stateWorld) had() estate {
+	w.t.Helper()
+	e := estate{kv: w.inKV(), keys: map[string]map[string]string{}}
+	for _, o := range officials {
+		was, ok := readSettingsV1(w.kept(o.ID))
+		if len(o.Secrets) == 0 || !ok {
+			continue
+		}
+		e.keys[o.ID] = map[string]string{}
+		for _, name := range o.Secrets {
+			if key, _ := was.Values[name].(string); key != "" {
+				e.keys[o.ID][name] = key
+			}
+		}
+	}
+	return e
+}
+
+// wantCarried: each KV has its rows still, as they were but for the credentials of the panel, and an adapter
+// that went over has the keys of its provider, sealed, while any other has them where they were. It tells of
+// neither what they are.
+func (w *stateWorld) wantCarried(was estate) {
+	w.t.Helper()
+	now := w.inKV()
+	lost := 0
+	for _, row := range was.kv.clean {
+		if !slices.Contains(now.clean, row) {
+			lost++
+		}
+	}
+	if lost > 0 || now.rows != was.kv.rows {
+		w.t.Errorf("%d rows without a credential are not in the KVs as they were, there are %d rows of %d", lost, now.rows, was.kv.rows)
+	}
+	for iid, keys := range was.keys {
+		if w.text(`SELECT (count(*) > 0)::TEXT FROM addon_installs WHERE protocol = 3 AND iid = $1`, iid) != "true" {
+			if left, ok := readSettingsV1(w.kept(iid)); !ok || len(left.Values) < len(keys) {
+				w.t.Errorf("%s did not go over, and its settings are gone", iid)
+			}
+			continue
+		}
+		names := slices.Sorted(maps.Keys(keys))
+		sealed, err := w.secrets.Values(w.t.Context(), iid, names, v3paytest.Secrets(w.t, iid))
+		if err != nil {
+			w.t.Errorf("the keys of %s: %v", iid, err)
+			continue
+		}
+		for i, name := range names {
+			if sealed[i] != keys[name] {
+				w.t.Errorf("%s of %s is another", name, iid)
+			}
+		}
+	}
 }
 
 func (w *stateWorld) known(iid string) bool {
@@ -309,8 +388,9 @@ func TestTheWorldsOfBeforeV3(t *testing.T) {
 				(SELECT string_agg(a::TEXT, E'\n' ORDER BY a.update_id) FROM addon_updates a), (SELECT string_agg(e::TEXT, E'\n' ORDER BY e.id) FROM addon_events e),
 				(SELECT string_agg(s::TEXT, E'\n' ORDER BY s.key) FROM settings s WHERE NOT starts_with(s.key, 'addon.')))`
 			before := w.text(theirs)
-			if got := w.credentialsInKV(); got != c.found {
-				t.Errorf("%d credentials in the KVs before the move, want %d", got, c.found)
+			had := w.had()
+			if had.kv.credentials != c.found {
+				t.Errorf("%d credentials in the KVs before the move, want %d", had.kv.credentials, c.found)
 			}
 			if len(w.leaks()) == 0 {
 				t.Error("no credential is found where the addons of before had them")
@@ -363,6 +443,7 @@ func TestTheWorldsOfBeforeV3(t *testing.T) {
 				t.Errorf("what is not the addons' changed from\n%s\nto\n%s", before, after)
 			}
 			w.wantNoLeak(c.unpaid)
+			w.wantCarried(had)
 
 			settled := w.snapshot()
 			w.begin()
@@ -398,6 +479,7 @@ func (w *stateWorld) wantNoLeak(gone []string) {
 // the version comes, the admin installs it over the stopped one, and nothing of the key is left in the open.
 func TestAnAdapterWhoseVersionComesLater(t *testing.T) {
 	w := newStateWorld(t, 98, "shop.sql")
+	had := w.had()
 	p := w.planOf('a', []string{"cryptobot", "platega", "rollypay", "telegram", "tribute", "yookassa"}, nil,
 		PlanStop{IID: "cardlink", Protocol: 1, Version: "1.0.0", Kind: "payment", Image: "ghcr.io/getmikan/adapter-cardlink"})
 	w.host(p)
@@ -413,4 +495,5 @@ func TestAnAdapterWhoseVersionComesLater(t *testing.T) {
 	}
 	want(t, "with its version", w.became()[0], "cardlink replaced getmikan/cardlink installing off")
 	w.wantNoLeak(nil)
+	w.wantCarried(had)
 }

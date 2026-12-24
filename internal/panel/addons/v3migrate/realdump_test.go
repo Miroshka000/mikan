@@ -2,7 +2,6 @@ package v3migrate
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -17,7 +16,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"mikan/internal/panel/billing"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/storetest"
 	"mikan/internal/panel/store/testdb"
@@ -47,8 +45,9 @@ func TestARealDatabaseGoesOver(t *testing.T) {
 			UNION ALL SELECT token FROM legacy_sub_tokens
 			UNION ALL SELECT 'the secret is ' || secret FROM webhook_endpoints
 			UNION ALL SELECT json_build_object('s', value::JSONB #>> '{}')::TEXT FROM settings WHERE key IN ('tg_token', 'tg_backup_password') AND length(value) > 20) c WHERE v IS NOT NULL) l`)
-	if found := w.credentialsInKV(); found != made {
-		t.Errorf("%d of the %d credentials of the panel are found in the KV", found, made)
+	had := w.had()
+	if had.kv.credentials != made {
+		t.Errorf("%d of the %d credentials of the panel are found in the KV", had.kv.credentials, made)
 	}
 	const rest = `SELECT md5(concat_ws('|', (SELECT string_agg(u::TEXT, '|' ORDER BY u.id) FROM users u), (SELECT string_agg(p::TEXT, '|' ORDER BY p.id) FROM payments p),
 		(SELECT string_agg(s::TEXT, '|' ORDER BY s.key) FROM settings s WHERE NOT starts_with(s.key, 'addon.') AND s.key NOT IN ('addons.bot_auto'))))`
@@ -77,6 +76,7 @@ func TestARealDatabaseGoesOver(t *testing.T) {
 	if leaks := w.leaks(); len(leaks) != 0 {
 		t.Errorf("the providers' keys are in the open: %q", leaks)
 	}
+	w.wantCarried(had)
 	if w.text(rest) != before {
 		t.Error("the users, the payments or the settings changed")
 	}
@@ -146,15 +146,9 @@ func codeOf(err error) string {
 // noteKeys has leaks look for what the official adapters kept as secrets.
 func (w *stateWorld) noteKeys() {
 	w.t.Helper()
-	for _, o := range officials {
-		var c billing.AddonConfig
-		if len(o.Secrets) == 0 || json.Unmarshal([]byte(w.kept(o.ID)), &c) != nil {
-			continue
-		}
-		for _, name := range o.Secrets {
-			if key, _ := c.Values[name].(string); key != "" {
-				w.made[o.ID+"_"+name] = key
-			}
+	for iid, keys := range w.had().keys {
+		for name, key := range keys {
+			w.made[iid+"_"+name] = key
 		}
 	}
 }
