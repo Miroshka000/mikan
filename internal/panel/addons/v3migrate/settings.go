@@ -20,9 +20,6 @@ import (
 	"mikan/internal/panel/store/db"
 )
 
-// foundInSettings: addon_found_credentials.source.
-const foundInSettings = "settings"
-
 // AdapterSettings moves what the admin had set for a payment adapter of v1, its keys of the provider
 // in the open among it, into the form and the secrets of the installation that takes its place.
 type AdapterSettings struct {

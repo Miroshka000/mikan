@@ -9,10 +9,10 @@ use std::io::ErrorKind;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
+use crate::apt;
 use crate::scratch::Scratch;
 use crate::system::Os;
 
@@ -29,9 +29,6 @@ const KEY_LIMIT: u64 = 64 << 10;
 
 /// What docs.docker.com installs; the engine, its command and compose v2 are what mikan runs.
 const PACKAGES: [&str; 5] = ["docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"];
-
-/// apt that prints nothing for this long has lost its connection.
-const APT_IDLE: Duration = Duration::from_secs(15 * 60);
 
 /// What the admin does where the installer does not set Docker up.
 pub const BY_HAND: &str = "install Docker Engine with compose v2 (docs.docker.com/engine/install) and run the installer again";
@@ -86,25 +83,19 @@ fn arch() -> Result<&'static str> {
 /// cannot use (a release Docker has no packages for yet) is taken out again.
 pub fn install(repo: &Repo, mut line: impl FnMut(&str)) -> Result<()> {
     let arch = arch()?;
-    apt(&["update"], &mut line)
+    apt::get(&["update"], &mut line)
         .context("apt-get update fails before Docker's repository is added: look at this system's apt sources and network")?;
-    apt(&["install", "-y", "--no-install-recommends", "ca-certificates", "gpg"], &mut line)?;
+    apt::get(&["install", "-y", "--no-install-recommends", "ca-certificates", "gpg"], &mut line)?;
     let key = crate::net::get(&format!("{}/gpg", repo.url()), KEY_LIMIT).context("download the key of Docker's repository")?;
     check_key(&key)?;
     let sources = repo.sources(arch);
     let files = [(Path::new(KEYRING), key.as_slice()), (Path::new(SOURCES), sources.as_bytes())];
-    try_files(&files, || apt(&["update"], &mut line)).with_context(|| {
+    try_files(&files, || apt::get(&["update"], &mut line)).with_context(|| {
         format!("apt cannot use Docker's repository for {} {}, so it was taken out again; {BY_HAND}", repo.distro, repo.suite)
     })?;
     let mut args = vec!["install", "-y"];
     args.extend(PACKAGES);
-    apt(&args, &mut line)
-}
-
-fn apt(args: &[&str], line: &mut dyn FnMut(&str)) -> Result<()> {
-    let mut cmd = Command::new("apt-get");
-    cmd.args(args).env("DEBIAN_FRONTEND", "noninteractive");
-    crate::docker::stream_with(cmd, None, Some(APT_IDLE), line)
+    apt::get(&args, &mut line)
 }
 
 /// Refuses a key file that is not Docker's release key alone, as gpg reads it. gpg gets a

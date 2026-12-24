@@ -3,6 +3,7 @@
 //! (apilock, addon/v3/nft).
 
 use std::collections::BTreeSet;
+use std::fmt;
 use std::io::ErrorKind;
 use std::process::{Command, Output};
 use std::time::Duration;
@@ -23,6 +24,26 @@ pub trait Firewall {
     /// Whether a table that is there, by such a name, has a rule: one that was flushed forbids nothing.
     fn has_rules(&mut self, table: &str) -> Result<bool>;
 }
+
+/// Why nft did not do what it was told. Any other error, such as its time limit, says nothing of what
+/// this server can do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NftFault {
+    Absent,
+    /// nft or the kernel does not take it: the first line it said.
+    Refused(String),
+}
+
+impl fmt::Display for NftFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Absent => f.write_str("nft is not installed"),
+            Self::Refused(why) => write!(f, "nft: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for NftFault {}
 
 /// The nft of this server.
 pub struct Nft;
@@ -59,14 +80,14 @@ fn nft(args: &[&str]) -> Command {
 fn run(cmd: Command, script: Option<&str>, limit: Duration) -> Result<Output> {
     let out = with_stdin(cmd, script, limit).map_err(|e| {
         let absent = e.root_cause().downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == ErrorKind::NotFound);
-        if absent { anyhow::anyhow!("nft is not installed") } else { e }
+        if absent { NftFault::Absent.into() } else { e }
     })?;
     if out.status.success() {
         return Ok(out);
     }
     let said = String::from_utf8_lossy(&out.stderr);
     match said.lines().map(str::trim).find(|line| !line.is_empty()) {
-        Some(why) => bail!("nft: {why}"),
+        Some(why) => Err(NftFault::Refused(why.to_owned()).into()),
         None => bail!("nft failed ({})", out.status),
     }
 }
@@ -110,8 +131,10 @@ mod tests {
         let said = "echo >&2; echo '/dev/stdin:1:7-10: Error: syntax error, unexpected junk' >&2; echo '      ^^^^' >&2; exit 1";
         let e = run(sh(said), Some("junk"), limit).unwrap_err();
         assert_eq!(e.to_string(), "nft: /dev/stdin:1:7-10: Error: syntax error, unexpected junk");
+        assert!(matches!(e.downcast_ref(), Some(NftFault::Refused(_))));
         let e = run(sh("exit 3"), None, limit).unwrap_err();
         assert_eq!(e.to_string(), "nft failed (exit status: 3)");
+        assert!(e.downcast_ref::<NftFault>().is_none(), "an nft that was killed says nothing of the kernel");
     }
 
     // The doctor tells the admin what to install by these words (apilock::describe).
@@ -119,6 +142,7 @@ mod tests {
     fn a_server_without_nft_is_told_so() {
         let e = run(Command::new("mikan-no-such-command"), Some("x"), Duration::from_secs(10)).unwrap_err();
         assert_eq!(e.to_string(), "nft is not installed");
+        assert_eq!(e.downcast_ref(), Some(&NftFault::Absent));
     }
 
     #[test]

@@ -97,6 +97,9 @@ enums:
   stopped_by:
     doc: "Who stopped an installation: the panel's request, mikan addon stop on the server, or five restarts in ten minutes."
     values: [panel, cli, health]
+  v3_off_code:
+    doc: "What a server lacks for addons v3 (§16.5): the command nft, nf_tables in its kernel, the family bridge of nf_tables, seccomp under its Docker, or systemd."
+    values: [no_nft, no_nf_tables, no_bridge_family, no_seccomp, no_systemd]
 
 # Scalar types of a field:
 #   string, bool, count (a small whole number), port, uid
@@ -156,13 +159,19 @@ types:
       sig: {type: string, optional: true, doc: "the signature of a signed document: the base64 alone, as in a document's field; none for a document a hash holds"}
 
   state_v3:
-    doc: "The keys addons v3 add to state.json. Without the v3 gate of the host none of them is written."
+    doc: "The keys addons v3 add to state.json. Without the v3 gate of the host none of them is written but v3_off, which is there only without it."
     fields:
       installs: {type: map<state_install>, optional: true, doc: "the installations of protocol 3 the host keeps, stopped ones too"}
       host_features: {type: list<string>, optional: true, doc: "names of host_features.yaml the host found to hold on this server; addons-v3 comes only with all it requires"}
       bridge: {type: bridge, optional: true, doc: "the bridge of addons v3"}
       want_gen: {type: unix_ms, optional: true, doc: "gen of the last want.json the host has applied"}
       builds: {type: map<local_build>, optional: true, doc: "the images mikan addon build made on this server, by the image's ID, which is the digest of their installations (§2.8). An image that came by docker load or from a registry has no entry; a backup restored on another server has the entries without the images"}
+      v3_off: {type: v3_off, optional: true, doc: "why a release of addons v3 runs none on this server. Absent where they are on, where the admin switched them off, and before that release"}
+
+  v3_off:
+    doc: "Why addons v3 are off on a server whose release has them."
+    fields:
+      code: {type: v3_off_code, doc: "what the server lacks"}
 
   local_build:
     doc: "What an image mikan addon build made was made of (§2.8), for the admin to see before the consent. The lines are the Dockerfile's own, each on one line without control and bidirectional characters: a line too many may be here, one too few may not."

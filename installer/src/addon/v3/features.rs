@@ -10,15 +10,16 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 
+use super::support::Lack;
 use super::{Net, bridge, enabled, nft, state, support};
 use crate::addon::r#gen::{
-    FEATURE_ADDONS_V3, FEATURE_BRIDGE_SUBNET, FEATURE_EGRESS, FEATURE_NFT, FEATURE_STOP, FEATURE_UID, HOST_FEATURES, HostFeature,
+    FEATURE_ADDONS_V3, FEATURE_BRIDGE_SUBNET, FEATURE_EGRESS, FEATURE_NFT, FEATURE_STOP, FEATURE_UID, HOST_FEATURES, HostFeature, V3OffCode,
 };
-use crate::config::Config;
+use crate::config::{Config, Kind};
 use crate::docker::{self, ASK_LIMIT, EGRESS_PROGRAM, EGRESS_SERVICE};
 use crate::host::addon_units::{ENABLED, NET};
 use crate::nft::{Firewall, Nft};
-use crate::system;
+use crate::{release, system};
 
 /// How many times the proxy is looked for, a second apart: it tries its address every five seconds.
 const PROXY_LOOKS: usize = 10;
@@ -62,15 +63,25 @@ impl Seen {
 }
 
 /// Looks at the server at root (DIR) and tells the panel what it can do, where addons v3 are on. What
-/// it cannot is said with the reason. The caller holds the shared lock.
+/// it cannot is said with the reason. Where they are off the panel is told what the server lacks for
+/// them, if anything. The caller holds the shared lock.
 pub fn tell(root: &Path, say: &mut dyn FnMut(&str)) -> Result<()> {
     let config = Config::load(root)?;
     if !enabled(&config) {
-        return Ok(());
+        return state::tell_off(root, why_off(&config, &mut support::check)?);
     }
     let net = Net::from_config(&config)?;
     let seen = look(&net, say);
     write(root, &net, &seen)
+}
+
+/// Why a server has no addons v3 though its release has them; None where the admin has switched them
+/// off, and for a release from before them, whose server is not even asked.
+fn why_off(config: &Config, check: &mut dyn FnMut() -> Result<Option<Lack>>) -> Result<Option<V3OffCode>> {
+    if config.kind() == Kind::Node || !config.get("MIKAN_VERSION").is_some_and(release::is_v3) {
+        return Ok(None);
+    }
+    Ok(check()?.map(|lack| lack.code))
 }
 
 fn write(root: &Path, net: &Net, seen: &Seen) -> Result<()> {
@@ -200,6 +211,18 @@ mod tests {
         assert!(all_active(&["a.timer", "b.path"], "active\nactive\n").is_ok());
         for (states, down) in [("active\nfailed\n", "b.path"), ("activating\nactive\n", "a.timer"), ("", "a.timer, b.path")] {
             assert_eq!(all_active(&["a.timer", "b.path"], states).unwrap_err().to_string(), format!("not active: {down}"));
+        }
+    }
+
+    #[test]
+    fn only_a_panel_of_a_release_with_addons_v3_says_what_it_lacks() {
+        let lacking = |settings: &str| {
+            let config = Config::from_env_text("x", settings).unwrap();
+            why_off(&config, &mut || Ok(Some(Lack { code: V3OffCode::NoNfTables, why: String::new() }))).unwrap()
+        };
+        assert_eq!(lacking("MIKAN_VERSION=3.0.0-rc.1\n"), Some(V3OffCode::NoNfTables));
+        for settings in ["", "MIKAN_VERSION=0.5.4.0\n", "MIKAN_VERSION=dev\n", "MIKAN_VERSION=3.0.0\nMIKAN_MODE=node\n"] {
+            assert_eq!(lacking(settings), None, "{settings:?}");
         }
     }
 

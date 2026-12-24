@@ -64,6 +64,15 @@ func parseState(data []byte) (hostState, []fault, error) {
 	return s, append(faults, unsound...), nil
 }
 
+// parseOff reads why the host runs no addons v3, "" when it does not say.
+func parseOff(data []byte) (V3OffCode, []fault, error) {
+	var file StateV3
+	if err := decode(data, StateMaxBytes, &file); err != nil || file.V3Off == nil {
+		return "", nil, err
+	}
+	return file.V3Off.Code, nil, nil
+}
+
 // readInstall reads the entry of iid by itself (types.state_install of host.yaml).
 func readInstall(iid string, raw json.RawMessage) (StateInstall, error) {
 	var in StateInstall

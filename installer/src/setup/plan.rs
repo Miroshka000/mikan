@@ -3,6 +3,7 @@
 
 use std::net::IpAddr;
 
+use super::addons::Addons;
 use super::random::free_port;
 use crate::config::{Config, Kind};
 use crate::system::{self, Proto};
@@ -250,6 +251,8 @@ pub struct Outcome {
     pub hello: Option<Vec<(system::Level, String)>>,
     /// A node whose port 80 another program holds: how its public certificate can come.
     pub port80: Option<String>,
+    /// Whether the addons run here.
+    pub addons: Addons,
 }
 
 #[cfg(test)]

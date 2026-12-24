@@ -145,6 +145,10 @@ func TestPanelReadsNoAddonHostWhereAddonsV3AreOff(t *testing.T) {
 		t.Fatalf("loaded %t, features %q, %d workers", a.p.AddonHost.Loaded(), a.p.addonReader.HostFeatures(), len(a.p.addonV3Workers))
 	}
 	a.wantHandshake(1, http.StatusUnauthorized, "bootstrap_invalid")
+	a.says(v3host.StateFile, `{"adapters": {}, "v3_off": {"code": "no_seccomp"}}`)
+	if off := a.p.addonReader.Off(); off != v3host.V3OffCodeNoSeccomp || a.p.AddonHost.Loaded() {
+		t.Errorf("off %q, loaded %t", off, a.p.AddonHost.Loaded())
+	}
 }
 
 // The workers of addons v3 follow the host while nobody knocks: the mark of a stop from the server's

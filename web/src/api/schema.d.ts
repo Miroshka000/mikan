@@ -394,7 +394,7 @@ export interface paths {
         };
         /**
          * Аддоны v3 в каталоге, реестре и источниках
-         * @description Список из подписанных индексов и их свежесть. Просроченный индекс виден, но ставить из него нельзя. На панели без аддонов v3 — 409 `addons_v3_off`.
+         * @description Список из подписанных индексов и их свежесть. Просроченный индекс виден, но ставить из него нельзя. На панели без аддонов v3 список пуст, а `off` говорит почему.
          */
         get: operations["list-addon-catalog"];
         put?: never;
@@ -6983,6 +6983,8 @@ export interface components {
              * @description Часы сервера: если они сбиты, хороший каталог выглядит просроченным
              */
             now: string;
+            /** @description Аддоны v3 на этой панели выключены: places и addons пусты */
+            off?: components["schemas"]["AddonsOffView"];
             /** @description Каталог, реестр, затем источники */
             places: components["schemas"]["AddonPlaceView"][];
         };
@@ -8687,6 +8689,10 @@ export interface components {
         AddonWords: {
             en?: string;
             ru?: string;
+        };
+        AddonsOffView: {
+            /** @description Чего серверу не хватает: no_nft — команды nft, no_nf_tables — nf_tables в ядре, no_bridge_family — семейства bridge в nf_tables, no_seccomp — seccomp у Docker, no_systemd — systemd. Новый хост может назвать и другое. Нет — их выключил админ, или эта версия mikan их ещё не включает */
+            code?: string;
         };
         AddonsView: {
             catalog: components["schemas"]["AddonCatalogEntry"][];

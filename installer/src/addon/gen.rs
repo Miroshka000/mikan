@@ -9,6 +9,7 @@
 // The contract is generated whole, while the host takes it up step by step (§19, steps 5
 // and 6); a part it does not use yet is no mistake.
 #![allow(dead_code, reason = "generated from the whole contract, used by the host step by step")]
+#![allow(clippy::enum_variant_names, reason = "the values of an enum are named by the contract")]
 
 use std::collections::BTreeMap;
 
@@ -334,6 +335,22 @@ pub enum StoppedBy {
     Health,
 }
 
+/// What a server lacks for addons v3 (§16.5): the command nft, nf_tables in its kernel, the family
+/// bridge of nf_tables, seccomp under its Docker, or systemd.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum V3OffCode {
+    #[serde(rename = "no_nft")]
+    NoNft,
+    #[serde(rename = "no_nf_tables")]
+    NoNfTables,
+    #[serde(rename = "no_bridge_family")]
+    NoBridgeFamily,
+    #[serde(rename = "no_seccomp")]
+    NoSeccomp,
+    #[serde(rename = "no_systemd")]
+    NoSystemd,
+}
+
 /// An optional field that has its zero value is left out of the file.
 fn is_unset<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
@@ -437,7 +454,8 @@ pub struct WantDoc {
     pub sig: String,
 }
 
-/// The keys addons v3 add to state.json. Without the v3 gate of the host none of them is written.
+/// The keys addons v3 add to state.json. Without the v3 gate of the host none of them is written
+/// but v3_off, which is there only without it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StateV3 {
     /// the installations of protocol 3 the host keeps, stopped ones too
@@ -458,6 +476,17 @@ pub struct StateV3 {
     /// entry; a backup restored on another server has the entries without the images
     #[serde(default, skip_serializing_if = "is_unset")]
     pub builds: BTreeMap<String, LocalBuild>,
+    /// why a release of addons v3 runs none on this server. Absent where they are on, where the
+    /// admin switched them off, and before that release
+    #[serde(default, skip_serializing_if = "is_unset")]
+    pub v3_off: Option<V3Off>,
+}
+
+/// Why addons v3 are off on a server whose release has them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct V3Off {
+    /// what the server lacks
+    pub code: V3OffCode,
 }
 
 /// What an image mikan addon build made was made of (§2.8), for the admin to see before the

@@ -6481,7 +6481,16 @@
     "choose": "Choose",
     "revoked": "revoked",
     "unsafe": "unsafe",
-    "minSafe": "Safe versions start at {version}"
+    "minSafe": "Safe versions start at {version}",
+    "offTitle": "Addons v3 do not run on this server.",
+    "offOther": "The server lacks something they need: {code}.",
+    "off": {
+      "no_nft": "The command nft is not installed: install the package nftables, its service is not needed. Then run mikan addon v3 on on the server.",
+      "no_nf_tables": "The kernel has no nf_tables, without which mikan cannot keep addons apart from the network. This is common on OpenVZ: a server with KVM is needed.",
+      "no_bridge_family": "The kernel has no bridge family in nf_tables, without which mikan cannot keep addons apart from each other. A kernel with the module nf_tables_bridge is needed.",
+      "no_seccomp": "Docker runs containers without seccomp. Check seccomp-profile in /etc/docker/daemon.json, then run mikan addon v3 on on the server.",
+      "no_systemd": "The server has no systemd, whose units watch over addons."
+    }
   },
   "addonLocal": {
     "open": "Addon from a file",
@@ -8420,6 +8429,7 @@
       "balance": "Balance",
       "campaign": "Ad campaigns",
       "cli": "Server console",
+      "credential": "Panel credentials",
       "exit_dns": "Exit DNS",
       "filters": "Filters",
       "folder": "Client folders",
@@ -8613,6 +8623,9 @@
         "updated": "Addon moved to the approved version",
         "install_undone": "Installation of an addon undone: the server did not take the request",
         "version_undone": "Approval of an addon's version undone: the server did not take the request"
+      },
+      "credential": {
+        "found": "Panel credentials found that addons had or could have had"
       }
     },
     "target": {

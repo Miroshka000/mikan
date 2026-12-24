@@ -41,6 +41,7 @@ func (w *wiring) addonHost(installs *v3store.Installs) {
 	p, dir := w.p, filepath.Join(w.o.DataDir, addonHostDir)
 	p.addonReader = v3host.NewReader(dir, p.AddonHost, w.o.Log)
 	if !w.o.AddonsV3 || w.o.DataDir == "" {
+		w.deps.AddonsV3Off = func() string { return string(p.addonReader.Off()) }
 		return
 	}
 	p.AddonHost.OnMiss(p.addonReader.Refresh)

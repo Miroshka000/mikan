@@ -1,23 +1,27 @@
 //! `mikan addon load`: an addon's image from an archive for a server that cannot reach the
 //! registry, taken only when every link of the archive hashes to the digest the signed catalog
-//! pins, and named only under the marketplace's organization.
+//! pins, and named only under the marketplace's organization. The catalog is that of the addons this
+//! mikan installs: a mikan with addons v3 on a panel from before them brings in what the update to v3
+//! will start.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::SystemTime;
 
 use anyhow::{Context, Result, bail};
 
 use super::catalog::{Entry, catalog};
 use super::docker;
+use super::v3::catalog::{self as catalog_v3, Ask, Wanted};
 use super::validate::{IMAGE_PREFIX, valid_digest, valid_id};
 use crate::lock::{self, Wait};
-use crate::{panelfs, release};
+use crate::{DIR, clock, net, panelfs, release};
 
-/// What `mikan addon load` took: digest → the image ID to run it by. root's own.
-const LOADED: &str = "/opt/mikan/addons/loaded.json";
+/// What `mikan addon load` took, below DIR: digest → the image ID to run it by. root's own.
+const LOADED: &str = "addons/loaded.json";
 
 /// The largest JSON taken out of an image archive (an index, a manifest).
 const MEMBER_LIMIT: u64 = 4 << 20;
@@ -133,23 +137,56 @@ pub(super) fn arch() -> &'static str {
     }
 }
 
-/// The catalog's addon an archive holds: the one pinned to the digest its index.json names.
-fn pick(entries: Vec<Entry>, digest: &str, id: Option<&str>) -> Result<Entry> {
-    entries.into_iter().find(|e| e.digest == digest && id.is_none_or(|id| e.id == id)).with_context(|| match id {
+/// A build of the marketplace: the id it is installed under, its version and its image.
+#[derive(Debug)]
+struct Pinned {
+    id: String,
+    version: String,
+    image: String,
+}
+
+impl From<Entry> for Pinned {
+    fn from(entry: Entry) -> Self {
+        Self { id: entry.id, version: entry.version, image: entry.image }
+    }
+}
+
+impl From<&catalog_v3::Build> for Pinned {
+    fn from(build: &catalog_v3::Build) -> Self {
+        Self { id: build.iid.clone(), version: build.version.clone(), image: build.image.clone() }
+    }
+}
+
+/// The builds that have the image with this digest, by the catalog this mikan installs from: that of
+/// addons v3 from release::FIRST_V3 on, also while the panel is still one from before it.
+fn pinned(digest: &str, panel: &str) -> Result<Vec<Pinned>> {
+    if !release::is_v3(crate::version()) {
+        return Ok(catalog(panel)?.into_iter().filter(|e| e.digest == digest).map(Pinned::from).collect());
+    }
+    let ask = Ask { root: Path::new(DIR), fetch: &net::get_opt, now: clock::unix(SystemTime::now()), note: true };
+    let catalog = catalog_v3::load(&ask, Wanted::Digest(digest))?;
+    Ok(catalog.by_digest(digest).map(Pinned::from).into_iter().collect())
+}
+
+/// The addon an archive holds, of the builds pinned to the digest its index.json names.
+fn pick(pinned: Vec<Pinned>, digest: &str, id: Option<&str>) -> Result<Pinned> {
+    pinned.into_iter().find(|p| id.is_none_or(|id| p.id == id)).with_context(|| match id {
         Some(id) => format!("the archive holds {digest}: not the build of {id} the marketplace pins"),
         None => format!("the archive holds {digest}: no addon of the marketplace is pinned to it"),
     })
 }
 
-pub(super) fn loaded(digest: &str) -> Option<String> {
-    let m: BTreeMap<String, String> = serde_json::from_slice(&fs::read(LOADED).ok()?).ok()?;
+/// The ID mikan addon load noted for the image with this digest on the server at root.
+pub(super) fn loaded(root: &Path, digest: &str) -> Option<String> {
+    let m: BTreeMap<String, String> = serde_json::from_slice(&fs::read(root.join(LOADED)).ok()?).ok()?;
     m.get(digest).filter(|id| valid_digest(id)).cloned()
 }
 
-fn remember_loaded(digest: &str, id: &str) -> Result<()> {
-    let mut m: BTreeMap<String, String> = fs::read(LOADED).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+pub(super) fn remember_loaded(root: &Path, digest: &str, id: &str) -> Result<()> {
+    let path = root.join(LOADED);
+    let mut m: BTreeMap<String, String> = fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     m.insert(digest.to_owned(), id.to_owned());
-    panelfs::write_root(Path::new(LOADED), serde_json::to_string_pretty(&m)?.as_bytes())
+    panelfs::write_root(&path, serde_json::to_string_pretty(&m)?.as_bytes())
 }
 
 /// `mikan addon load <tar>`: an addon's image from an archive (`docker save image@digest`;
@@ -163,8 +200,8 @@ pub fn load(tar: &Path, id: Option<&str>, panel: &str, say: &mut dyn FnMut(&str)
     }
     let _lock = lock::acquire(Wait::Block, say)?;
     let image = archive_image(tar)?;
-    let entry = pick(catalog(panel)?, &image.digest, id)?;
-    say(&format!("Loading {} {}", entry.id, entry.version));
+    let addon = pick(pinned(&image.digest, panel)?, &image.digest, id)?;
+    say(&format!("Loading {} {}", addon.id, addon.version));
     docker(&["load", "-i", &tar.to_string_lossy()])?;
     // The containerd image store knows a loaded image by the digest the archive names, the
     // classic one by its config only, and keeps no digest for it.
@@ -174,18 +211,17 @@ pub fn load(tar: &Path, id: Option<&str>, panel: &str, say: &mut dyn FnMut(&str)
         .cloned()
         .context("docker load took the archive, but its image is not there under the digests the archive names")?;
     // A name keeps it from `docker image prune`; on the containerd store image@digest works then.
-    let tag = format!("{}:loaded-{}", entry.image, &image.digest["sha256:".len()..][..12]);
+    let tag = format!("{}:loaded-{}", addon.image, &image.digest["sha256:".len()..][..12]);
     docker(&["tag", &local, &tag])?;
-    remember_loaded(&image.digest, &local)?;
-    say(&format!("{} {} is loaded: installed now, it does not need the registry.", entry.id, entry.version));
+    remember_loaded(Path::new(DIR), &image.digest, &local)?;
+    say(&format!("{} {} is loaded: installed now, it does not need the registry.", addon.id, addon.version));
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::addon::catalog::Resources;
-    use crate::testdir::tmpdir;
+    use crate::testdir::{file, tmpdir};
 
     // `docker load` names what the archive names: nothing outside the marketplace's organization.
     #[test]
@@ -257,25 +293,62 @@ mod tests {
         fs::write(d.join("not.tar"), "x").unwrap();
         assert!(archive_image(&d.join("not.tar")).is_err());
 
-        let e = |id: &str, digest: &str| Entry {
-            id: id.into(),
-            version: "1.0.0".into(),
-            protocol: 2,
-            kind: "bot".into(),
-            mode: "http".into(),
-            permissions: vec![],
-            resources: Resources::default(),
-            image: format!("ghcr.io/getmikan/{id}"),
-            digest: digest.into(),
-            min_panel: String::new(),
-            name: BTreeMap::new(),
-        };
-        let other = format!("sha256:{}", "c".repeat(64));
-        let entries = || vec![e("other", &other), e("telegram", &index)];
-        assert_eq!(pick(entries(), &index, None).unwrap().id, "telegram");
-        assert_eq!(pick(entries(), &index, Some("telegram")).unwrap().id, "telegram");
-        assert!(pick(entries(), &index, Some("other")).is_err(), "the archive is not that addon's pinned build");
-        assert!(pick(entries(), &digest, None).is_err(), "a digest the catalog does not pin");
+        let telegram = || vec![Pinned { id: "telegram".into(), version: "1.0.0".into(), image: "ghcr.io/getmikan/tool-telegram".into() }];
+        assert_eq!(pick(telegram(), &index, None).unwrap().id, "telegram");
+        assert_eq!(pick(telegram(), &index, Some("telegram")).unwrap().id, "telegram");
+        assert!(pick(telegram(), &index, Some("other")).is_err(), "the archive is not that addon's pinned build");
+        let e = pick(Vec::new(), &digest, None).unwrap_err().to_string();
+        assert!(e.contains("no addon of the marketplace is pinned to it"), "{e}");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // `docker load` takes every image an archive has, under the names it gives them.
+    #[test]
+    fn an_archive_has_one_image_of_the_marketplaces() {
+        use serde_json::json;
+        let d = tmpdir("one-image");
+        let one = json!({"digest": format!("sha256:{}", "a".repeat(64))});
+        let foreign = json!({"digest": one["digest"], "annotations": {"io.containerd.image.name": "postgres:18"}});
+        for (name, manifests, docker, want) in [
+            ("two images", json!([one, one]), json!([]), "exactly one image"),
+            ("no image", json!([]), json!([]), "exactly one image"),
+            ("a foreign name", json!([foreign]), json!([]), "outside ghcr.io/getmikan/"),
+            ("a foreign tag", json!([one]), json!([{"RepoTags": ["postgres:18"]}]), "named only under ghcr.io/getmikan/"),
+            ("two images for docker", json!([one]), json!([{}, {}]), "exactly one image"),
+        ] {
+            file(&d, "index.json", &json!({"manifests": manifests}).to_string());
+            file(&d, "manifest.json", &docker.to_string());
+            let tar = d.join("image.tar");
+            assert!(
+                Command::new("tar")
+                    .arg("-cf")
+                    .arg(&tar)
+                    .arg("-C")
+                    .arg(&d)
+                    .args(["index.json", "manifest.json"])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            let e = archive_image(&tar).unwrap_err().to_string();
+            assert!(e.contains(want), "{name}: {e}");
+        }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn what_was_loaded_is_found_by_its_digest() {
+        let d = tmpdir("loaded");
+        let sha256 = |letter: &str| format!("sha256:{}", letter.repeat(64));
+        let (old, new) = (sha256("a"), sha256("b"));
+        assert_eq!(loaded(&d, &old), None);
+        // as mikan has written it since there are archives
+        file(&d, LOADED, &format!("{{\n  \"{old}\": \"{}\"\n}}", sha256("1")));
+        assert_eq!(loaded(&d, &old), Some(sha256("1")));
+        remember_loaded(&d, &new, &sha256("2")).unwrap();
+        assert_eq!((loaded(&d, &old), loaded(&d, &new)), (Some(sha256("1")), Some(sha256("2"))));
+        file(&d, LOADED, &format!("{{\"{old}\": \"--help\"}}"));
+        assert_eq!(loaded(&d, &old), None, "no ID of an image");
         fs::remove_dir_all(&d).unwrap();
     }
 }
