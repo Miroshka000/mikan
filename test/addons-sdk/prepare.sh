@@ -4,11 +4,12 @@
 #
 #   prepare.sh go|ts|py|other DIR
 #
-# go, ts and py have the example of that language, with the SDK of this checkout in it; other has the
-# application behind the relay, the example as its author signs it, and the bots of own-bot.mdx.
+# go, ts and py have the example of that language and the addon of the checks of the contract
+# (contractapp), with the SDK of this checkout in them; other has the application behind the relay, the
+# example as its author signs it, and the bots of own-bot.mdx.
 #
 # DIR is made anew. The packages for ts and py are those sh sdk/addon-build.sh npm|pypi has left in
-# sdk/dist/addon. It takes Go, Docker and jq, for other also openssl, Node 24 with npm and Python 3.13.
+# sdk/dist/addon. It takes Go, Docker and jq, for ts Node 24 with npm, for py Python 3.13, for other these and openssl.
 # The image of the fake Telegram is fakes-telegram, in this machine's Docker.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -64,6 +65,22 @@ holder() {
   esac
 }
 
+# The addon of the checks of the contract, a process of the admin's: a check starts it anew for each scenario.
+contract() {
+  mkdir "$out/contract"
+  cp "$here/contractapp/mikan.addon.json" "$out/contract/"
+  case "$1" in
+    go) (cd "$root" && CGO_ENABLED=0 go build -trimpath -o "$out/contract/app" ./test/addons-sdk/contractapp/go) ;;
+    ts)
+      cp "$here/contractapp/ts/app.ts" "$here/contractapp/ts/package.json" "$out/contract/"
+      npm install --prefix "$out/contract" --ignore-scripts --no-audit --no-fund "$out/holder/addon-sdk.tgz" ;;
+    py)
+      cp "$here/contractapp/py/app.py" "$out/contract/"
+      python3 -m venv "$out/contract/venv"
+      "$out/contract/venv/bin/pip" install --quiet --disable-pip-version-check "$(only "$out"/holder/mikan_addon_sdk-*.whl)" ;;
+  esac
+}
+
 relay() {
   mkdir "$out/relayapp"
   cp "$here/relayapp/Dockerfile" "$here/relayapp/mikan.addon.json" "$out/relayapp/"
@@ -116,7 +133,9 @@ rm -rf "$2"
 mkdir -p "$2"
 out=$(cd "$2" && pwd)
 case "$1" in
-  go | ts | py) holder "$1" ;;
+  go | ts | py)
+    holder "$1"
+    contract "$1" ;;
   other)
     relay
     signed
