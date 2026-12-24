@@ -330,11 +330,14 @@ func TestARestoredDatabaseWaitsForANewPlan(t *testing.T) {
 				w.exec(`DELETE FROM ` + table)
 			}
 			w.start()
-			for range 2 {
+			for i := range 2 {
 				if w.round(false) || !w.r.Pending() {
 					t.Error("the move is over")
 				}
 				w.wantDid("the steps", "wake need_plan")
+				if c.asked && i == 0 {
+					want(t, "why it asks", w.mark().Code, CodeSecretNotDeclared)
+				}
 			}
 			want(t, "the bot", w.stood("telegram"), "none")
 		})
