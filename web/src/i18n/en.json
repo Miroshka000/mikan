@@ -8410,6 +8410,7 @@
       "balance": "Balance",
       "campaign": "Ad campaigns",
       "cli": "Server console",
+      "credential": "Panel credentials",
       "exit_dns": "Exit DNS",
       "filters": "Filters",
       "folder": "Client folders",
@@ -8601,6 +8602,9 @@
         "updated": "Addon moved to the approved version",
         "install_undone": "Installation of an addon undone: the server did not take the request",
         "version_undone": "Approval of an addon's version undone: the server did not take the request"
+      },
+      "credential": {
+        "found": "Panel credentials found that addons had or could have had"
       }
     },
     "target": {

@@ -26,6 +26,15 @@
 // The table and the ceiling are of scopes alone. The hosts, the secrets and the contributions of a
 // manifest had no right in v2, whose official addons ran in the network of the server.
 //
+// # The panel's credentials in the data
+//
+// Bots of v2 asked the admin for a key of the API and kept it in their KV, where the next version of
+// the addon, of another author perhaps, would read it. So Scanner.Scan goes over the KV of each addon of
+// v1 and v2 before any version of v3 may read it and puts a mark in place of every credential of the
+// panel's (credscan.Redact). What it took out is counted in addon_found_credentials by kind, and a live key
+// of the API waits there for the admin to revoke or keep it. Scanner.KeysByAddress adds the keys that were
+// used from the server itself: an addon may have kept its key where no search finds it.
+//
 // # What goes with the package
 //
 // It is all of one use and leaves in the first release no server from before v3 updates to
