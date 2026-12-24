@@ -95,6 +95,20 @@ func TestPublish(t *testing.T) {
 	}
 }
 
+// Asked before pack, publish tells of a version that is out, and makes nothing: no signature is needed yet.
+func TestPublishCheck(t *testing.T) {
+	a, g := newAuthor(t), &github{topics: "null"}
+	a.tool = g.run
+	if out := a.mustRun("publish", "--check", "--dir", a.dir); !strings.Contains(out, "1.0.0 has no release yet") {
+		t.Errorf("a new version: %s", out)
+	}
+	g.taken = true
+	a.refused("has a release already", "publish", "--check", "--dir", a.dir)
+	if g.created != nil || g.edited {
+		t.Error("a check has published")
+	}
+}
+
 func TestPublishRefusals(t *testing.T) {
 	for want, spoil := range map[string]func(a *author, g *github){
 		"has no signature":      func(a *author, _ *github) { _ = os.Remove(filepath.Join(a.dir, manifestFile+".sig")) },

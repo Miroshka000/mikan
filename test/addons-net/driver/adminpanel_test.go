@@ -44,7 +44,20 @@ func newAdminPanel(site panelapi.Site, from *images) (*adminPanel, error) {
 	return &adminPanel{images: from, api: api, stopped: map[string]bool{}}, err
 }
 
-func (p *adminPanel) close() { p.asked.Wait() }
+// close waits for the stops on their way, and tells what went wrong with those nobody has asked about since.
+func (p *adminPanel) close() error {
+	p.asked.Wait()
+	return p.takeProblems()
+}
+
+// takeProblems is what went wrong with the stops so far, told once.
+func (p *adminPanel) takeProblems() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	err := p.problems
+	p.problems = nil
+	return err
+}
 
 func (p *adminPanel) install(addons ...addon) error {
 	p.asked.Wait()

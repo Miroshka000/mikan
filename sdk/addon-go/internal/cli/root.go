@@ -60,7 +60,7 @@ var commands = []command{
 	{"init", "--lang go|ts|py --template holder|page|events [--local] [--image IMAGE] [--dir DIR] <ns>/<name>", "make the project of a new addon: its manifest, code, Dockerfile and release workflow", runInit},
 	{"pack", "[--dir DIR] [--ui DIR] [--platform LIST]", "build the pages and the image, push it and write its digest into mikan.addon.json", runPack},
 	{"sign", "[--dir DIR] [--key-file FILE] [--check]", "sign mikan.addon.json, or check its signature", runSign},
-	{"publish", "[--dir DIR] [--same-image]", "make the release of the signed version on GitHub and list what the registry reviews by hand", runPublish},
+	{"publish", "[--dir DIR] [--check] [--same-image]", "make the release of the signed version on GitHub and list what the registry reviews by hand", runPublish},
 	{"rotate", "[--dir DIR] [--key-file FILE --new-key-file FILE] [--again]", "change the publisher's key: the old one signs the new one", runRotate},
 	{"relay", relay.Args, "put an application with an HTTP server behind the SDK, in the container of the addon", runRelay},
 }

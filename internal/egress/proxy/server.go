@@ -185,9 +185,18 @@ func (s *Server) serve(ctx context.Context, c *client) {
 		}
 		return
 	}
+	life := ctx // the proxy's
 	ctx, cut := context.WithCancelCause(ctx)
 	defer cut(nil)
 	t := &tunnel{addr: c.addr, port: r.port, cut: cut, began: time.Now()}
+	finish := func(code egress.Code) egress.Code {
+		// The end of the proxy may reset the connections before it comes to ctx, and what that breaks
+		// would be written down as the client's fault.
+		if life.Err() != nil {
+			cut(context.Cause(life))
+		}
+		return s.finish(ctx, t, code)
+	}
 	in := &stream{Conn: c.conn, ahead: r.ahead}
 	var host net.Conn
 	code := s.admit(c, r, t)
@@ -195,12 +204,12 @@ func (s *Server) serve(ctx context.Context, c *client) {
 		host, code = s.reach(ctx, t, in)
 	}
 	if code != egress.CodeOK {
-		hangUp(c.conn, refusal(s.finish(ctx, t, code), time.Now()))
+		hangUp(c.conn, refusal(finish(code), time.Now()))
 		return
 	}
 	defer release(host)
 	defer context.AfterFunc(ctx, func() { reset(c.conn); reset(host) })()
-	s.finish(ctx, t, s.carry(ctx, c, in, t, host))
+	finish(s.carry(ctx, c, in, t, host))
 }
 
 // admit judges a request by all that is known before DNS, in the contract's order (Refusals).

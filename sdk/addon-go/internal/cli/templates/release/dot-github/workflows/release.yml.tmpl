@@ -45,6 +45,10 @@ jobs:
           username: ${{ secrets.REGISTRY_USER }}
           password: ${{ secrets.REGISTRY_TOKEN }}
 [[- end]]
+      # Before pack: it gives the tag of the version to the image it makes.
+      - run: mikan-addon publish --check
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: mikan-addon pack
       - id: image
         run: echo "digest=$(jq -r .runtime.digest mikan.addon.json)" >> "$GITHUB_OUTPUT"
