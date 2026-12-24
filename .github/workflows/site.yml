@@ -1,0 +1,46 @@
+name: site
+
+# The documentation site (site/) built on a pull request, by the build pages.yml publishes it
+# with: starlight-links-validator fails it on a link to a page or a heading that is not there.
+# pages.yml runs on main alone, after the merge, so without this a broken link showed only when
+# the site had already stopped publishing. The paths are those of pages.yml, except that each
+# workflow names its own file. Nothing here publishes.
+#
+# Every action is pinned to a commit (the comment is the version it was), as in ci.yml.
+on:
+  pull_request:
+    paths:
+      - site/**
+      - CHANGELOG.md
+      - web/src/api/openapi.json
+      - .github/goals.json
+      - .github/assets/screens/**
+      - .github/workflows/site.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: site/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: site/pnpm-lock.yaml
+      - name: build
+        working-directory: site
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
