@@ -73,7 +73,9 @@ func (a *movedAddon) run() {
 	}
 }
 
-func (a *movedAddon) wantFile() string { return filepath.Join(a.dir, filepath.FromSlash(v3host.WantFile)) }
+func (a *movedAddon) wantFile() string {
+	return filepath.Join(a.dir, filepath.FromSlash(v3host.WantFile))
+}
 
 // fails is the host giving the start up, as v3store.Grants.StartFailed takes it in.
 func (a *movedAddon) fails() {
