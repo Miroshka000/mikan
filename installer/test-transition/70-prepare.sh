@@ -11,11 +11,16 @@ returned() {
   phase returned
   no_way_back
   never ' panel database migrate$'
-  [ -e "$tmp/docker/services/egress" ] && die 'the egress proxy is there'
-  [ ! -e "$panel/v3/plan.json" ] || die 'the panel from before has the plan'
+  [ ! -e "$tmp/docker/services/egress" ] || die 'the egress proxy is there'
+  [ ! -e "$panel/v3" ] || die 'the panel from before has the plan'
+  [ ! -s "$tmp/ufw/rules" ] || [ "$(cat "$tmp/ufw/rules")" = '22/tcp                     ALLOW       Anywhere' ] ||
+    die "ufw has other rules: $(cat "$tmp/ufw/rules")"
 }
 
 waiting_server yookassa telegram
+mkdir -p "$tmp/ufw"
+: >"$tmp/ufw/active"
+echo '22/tcp                     ALLOW       Anywhere' >"$tmp/ufw/rules"
 while read -r pattern; do
   say "it fails: $pattern"
   keep_server
@@ -88,7 +93,8 @@ mikan update || die 'the update failed'
 done_after_stop
 runs_panel "$NEW"
 told ok
-[ "$(ls "$tmp/given")" = "$(printf 'plan\nplan.json')" ] || die "the panel finds more than the plan: $(ls "$tmp/given")"
+# The marks of the stops are this host's: it writes them with the tables.
+[ "$(ls "$tmp/given")" = "$(printf 'plan\nplan.json\nstops.json')" ] || die "the panel finds more than the plan: $(ls "$tmp/given")"
 [ "$(field "$tmp/given/plan.json" id)" = "$(field /opt/mikan/addons/v3/plan.json id)" ] || die 'the panel has another plan'
 field "$tmp/given/plan.json" host_features | grep -q '"addons-v3"' || die 'the panel is not told what this host can do'
 [ "$(cat "$tmp/kept")" = "root's" ] || die 'something was written through a link'

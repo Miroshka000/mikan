@@ -3,12 +3,12 @@
 # way back, whatever the answer was. An update that was killed is ended by the next one, which asks nobody.
 
 # killed_at PATTERN: a server whose update was killed at that command, some of its addons to be stopped. Docker
-# carries the command out all the same, but for the migration: that is of a client which is gone as well.
+# carries the command out all the same, but for the migration and the start of the panel.
 killed_at() {
   waiting_server yookassa shop-bot
   policy true beta
   after_stop "$1" 'kill -9 "$MIKAN_PID"
-case "$1" in *" panel database migrate") exit 1 ;; esac'
+case "$1" in *" panel database migrate" | *" up -d panel") exit 1 ;; esac'
   if mikan update --stop-addons; then die "it is not killed at: $1"; fi
   done_after_stop
   forget_trace
