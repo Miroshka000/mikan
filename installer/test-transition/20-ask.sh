@@ -22,6 +22,14 @@ waits() {
 said() { grep -qF -- "$1" "$tmp/output" || die "mikan did not say: $1"; }
 unsaid() { ! grep -qF -- "$1" "$tmp/output" || die "mikan said: $1"; }
 
+# shown: mikan has said what becomes of each addon and of the bot, and has asked nothing before.
+shown() {
+  for line in '  yookassa 1.4.0 → 3.0.0' '  shop-bot: an image of your own' '  crm: a process of your own' \
+    'The bot: shop-bot has it and stops; the official bot holds it meanwhile.'; do
+    sed '/\[y\/N\]/q' "$tmp/output" | grep -qF -- "$line" || die "mikan did not say in time: $line"
+  done
+}
+
 # refused COMMAND...: it fails, and the panel has the lists on its card.
 refused() {
   keep_server
@@ -31,21 +39,21 @@ refused() {
   never ' panel database backup '
 }
 
-# untouched COMMAND...: whatever it ends with, the server and what its panel was told are what they were.
+# untouched COMMAND...: whatever it ends with, the server is what it was, and its panel is told nothing.
 untouched() {
-  card=$(sha256sum "$data/update/status.json" 2>/dev/null || true)
   keep_server
   "$@" || true
   same_files
   runs_panel "$OLD"
-  [ "$card" = "$(sha256sum "$data/update/status.json" 2>/dev/null || true)" ] || die 'the panel is told something'
+  [ ! -e "$data/update/status.json" ] || die 'the panel is told something'
   never '^docker pull '
 }
 
-# went HOLDER: the server is of v3, as confirmed.
+# went HOLDER: the server is of v3, as confirmed, and the admin has seen what stops.
 went() {
   runs_panel "$NEW"
   told ok
+  shown
   said "Confirmed: 2 addons will stop; the bot: $1 holds it meanwhile."
 }
 
@@ -78,16 +86,17 @@ say 'an operator of a support terminal does not confirm'
 
 say 'a look at what would happen'
 every_file() { find /opt/mikan -type f -exec sha256sum {} + | sort -k 2; }
+keep_server
 every_file >"$tmp/every-before"
 untouched mikan update --check
 every_file | diff "$tmp/every-before" - >&2 || die 'a look writes a file'
-said '  shop-bot: an image of your own'
-said 'The bot: shop-bot has it and stops; the official bot holds it meanwhile.'
+shown
 never ' up '
 
 say 'the admin does not go on'
 waits
 untouched at_terminal 'n n' update
+shown
 said 'Nothing was changed.'
 untouched at_terminal 'y eof' update
 untouched at_terminal interrupt update

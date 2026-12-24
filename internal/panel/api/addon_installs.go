@@ -76,15 +76,17 @@ type addonInstallOutput struct{ Body AddonInstallView }
 
 func (h *handlers) registerAddonInstalls() {
 	op := sessionOps(tagAddonsV3)
-	list := op("list-addon-installs", http.MethodGet, addonInstallsPath, "Установленные аддоны v3", 0)
-	list.Description = "Состояние каждой установки, её права кратко, одобренное обновление и здоровье. Аддонов v1 и v2 здесь нет."
+	list := op("list-addon-installs", http.MethodGet, addonInstallsPath, "Установленные аддоны", 0)
+	list.Description = "Состояние каждой установки, её права кратко, одобренное обновление и здоровье. Аддоны v1 и v2 без версии v3 тоже здесь: `stopped` с причиной `protocol_removed`, а те, что не перешли, — `degraded` с `adoption_failed`."
 	huma.Register(h.api, list, h.listAddonInstalls)
 	get := op("get-addon-install", http.MethodGet, addonInstallPath, "Карточка установки аддона v3", 0)
 	get.Description = "Права работающей версии и, если одобрено обновление, права его версии с разницей между ними: каждая область с текстом окна согласия, уровнем и тем, " +
-		"сколько из запрошенного манифестом дано. Здоровье — по опросам и отчётам аддона, пока он сам не прошёл рукопожатие, его нет. Удалённая установка — 404."
+		"сколько из запрошенного манифестом дано. Здоровье — по опросам и отчётам аддона, пока он сам не прошёл рукопожатие, его нет. У аддона v1 или v2 нет прав, но сказано, сколько данных он хранит. Удалённая установка — 404."
 	huma.Register(h.api, get, h.getAddonInstall)
 	h.registerAddonGrantEdit()
 	h.registerAddonActions()
+	h.registerAddonSuccessor()
+	h.registerAddonMigration()
 }
 
 func (h *handlers) listAddonInstalls(ctx context.Context, _ *struct{}) (*addonInstallsOutput, error) {
@@ -109,10 +111,18 @@ func (h *handlers) listAddonInstalls(ctx context.Context, _ *struct{}) (*addonIn
 		}
 		out.Body.Installs = append(out.Body.Installs, addonBrief(card, terms, healths[card.Install.IID]))
 	}
+	unmoved, err := h.unmovedAddons(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	out.Body.Installs = withUnmoved(out.Body.Installs, unmoved)
 	return out, nil
 }
 
 func (h *handlers) getAddonInstall(ctx context.Context, in *addonInstallInput) (*addonInstallOutput, error) {
+	if view, ok, err := h.unmovedAddon(ctx, in.IID); err != nil || ok {
+		return &addonInstallOutput{Body: view}, err
+	}
 	card, err := h.addonCard(ctx, in.IID)
 	if err != nil {
 		return nil, err

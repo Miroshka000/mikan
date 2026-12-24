@@ -32,7 +32,9 @@
 // database has data of v1 or v2 and there is none, or the one there is does not hold, and has another try at
 // what failed: by the same plan for a cause of this server, by a new one for what the plan is wrong in (here).
 // Until each addon has had its turn nothing else is installed (Runner.Pending). Once nothing is left to do the
-// plan is deleted: over a database restored from before the move it would bring old versions back.
+// plan is deleted: over a database restored from before the move it would bring old versions back. While
+// something failed the plan stays and may be days old, so a version is held to what the panel has read of the
+// catalog since as well (MoverDeps.Newer).
 //
 // The transaction of an addon that goes over writes all of it: the installation of protocol 3
 // (v3install.Service.Adopt), its grant, its settings and secrets, its place in the feed and the version its
@@ -81,6 +83,13 @@
 // out with a Warning rather than hold the others up. A key is let through though it looks like a token of the
 // panel's: only one that is such a token stays behind, and is counted as above. An adapter that was removed
 // in v1 left its setting too: installed from the catalog again, it finds it (v3install.Deps.Seed).
+//
+// # What the admin sees and does
+//
+// Desk is his side of it: the summary of all the runs together, his word on each key found, another try at
+// what failed, and the end of an addon that has no version of v3. An addon that did not go over has no
+// installation, so its card is made of its row here (Desk.Unmoved). The summary names a key by what the list
+// of keys shows of it, and no value.
 //
 // # What goes with the package
 //

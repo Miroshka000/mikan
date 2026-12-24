@@ -53,6 +53,12 @@ type Deps struct {
 	// transaction q that approves it, and tells what takes it back when the approval is undone. nil: such
 	// settings wait where they are.
 	Seed func(ctx context.Context, q *db.Queries, iid string) (Unseed, error)
+	// Identify has the panel learn, outside of any transaction, of which repositories the addons of the
+	// registry of v2 were, before a window tells whose data a version of the registry may get. What it does
+	// not learn the window has as unknown. nil: nothing is learnt.
+	Identify func(ctx context.Context)
+	// Explain tells what became of the rights of v2 (v3migrate.Explain); nil tells nothing.
+	Explain func(rights []string) []v3consent.PreviousRight
 	// Bot turns the bot to an installation whose grant holds it.
 	Bot *holder.Holder
 	Log *slog.Logger
@@ -88,7 +94,7 @@ type Order struct {
 	// ConsentSHA256 is the hash of the window he saw, and Ack his word on code mikan has not looked at.
 	ConsentSHA256 string
 	Ack           bool
-	// Kept is what he decides on the data his addon left when it was removed (kept.go).
+	// Kept is what he decides on the data of an installation of before (kept.go).
 	Kept KeptData
 	// TakeHolder: an addon that asks to hold the bot takes it from the one that holds it. Without it such
 	// an addon is refused with holder_taken.
@@ -122,8 +128,14 @@ func (e *ElsewhereError) Error() string { return "v3install: installed from anot
 // Window is the window of consent of a version, or with choices the preview of them, in lang. It
 // changes nothing.
 func (s *Service) Window(ctx context.Context, r Request, lang spec.Lang) (v3consent.ConsentWindow, error) {
+	if s.d.Identify != nil && r.Version.Kind == v3auth.SourceRegistry {
+		s.d.Identify(ctx)
+	}
 	l, err := s.look(ctx, s.d.Store.Q, r)
 	if err != nil {
+		return v3consent.ConsentWindow{}, err
+	}
+	if err := s.measure(ctx, s.d.Store.Q, l.input.Previous); err != nil {
 		return v3consent.ConsentWindow{}, err
 	}
 	return v3consent.Build(l.input, lang)
@@ -163,6 +175,7 @@ func (s *Service) Install(ctx context.Context, o Order) (Done, error) {
 		return Done{}, err
 	}
 	done := Done{IID: w.iid, Slot: w.slot}
+	s.tookOver(ctx, w)
 	s.botMoved(ctx, w)
 	if w.apply == nil { // it stays stopped until the admin starts it
 		return done, nil
@@ -176,6 +189,8 @@ func (s *Service) Install(ctx context.Context, o Order) (Done, error) {
 // approval is what an order approves, as the panel is now.
 type approval struct {
 	look
+	// from is the installation whose place or data the version takes, nil for none.
+	from   *predecessor
 	record v3auth.GrantRecord
 	danger spec.Danger
 }
@@ -197,10 +212,13 @@ func (s *Service) approve(ctx context.Context, q *db.Queries, o Order) (approval
 	case w.RequiresAck && !o.Ack:
 		return approval{}, ErrNotAcknowledged
 	}
-	if err := s.checkKept(ctx, q, o, l.target); err != nil {
+	a := approval{look: l}
+	if a.from, err = o.Kept.pick(l.previous); err != nil {
 		return approval{}, err
 	}
-	a := approval{look: l}
+	if a.from != nil && !a.from.scanned {
+		return approval{}, v3auth.ErrMigrationPending
+	}
 	if a.record, a.danger, err = v3consent.Apply(w); err != nil {
 		return a, err
 	}

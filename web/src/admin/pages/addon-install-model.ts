@@ -32,12 +32,15 @@ const TONES: Record<AddonBrief["state"], State["tone"]> = {
   outdated: "bad",
 };
 
+/** The degraded states in which nothing of the addon runs: the server holds its container stopped, or it is of v1 or v2 and did not go over to v3. */
+const STANDS_DEGRADED = ["not_isolated", "adoption_failed"] as const;
+
 /** The stops nobody asked for. */
 const FAILED_STOPS = ["start_failed", "host_refused"];
 
 export function stateOf(i: Pick<AddonBrief, "state" | "state_reason"> & Partial<Pick<AddonBrief, "degraded">>): State {
-  // The panel means it to run, but the server holds its container stopped.
-  if (i.state === "degraded" && i.degraded?.includes("not_isolated")) return { tone: "bad", text: t("addonInstall.state.not_isolated") };
+  const stands = i.state === "degraded" ? STANDS_DEGRADED.find((reason) => i.degraded?.includes(reason)) : undefined;
+  if (stands) return { tone: "bad", text: t(`addonInstall.state.${stands}`) };
   return { tone: i.state === "stopped" && FAILED_STOPS.includes(i.state_reason ?? "") ? "bad" : TONES[i.state], text: t(`addonInstall.state.${i.state}`) };
 }
 
@@ -97,14 +100,19 @@ export const approvedText = (i: Pick<AddonBrief, "state">, name: string, version
 
 type Held = Pick<AddonInstall, "state" | "grant" | "next_grant">;
 
+/** Whether the installation is of an addon of v1 or v2, of which only the data are left: it does not run. */
+export const isFormer = ({ protocol }: Pick<AddonBrief, "protocol">): boolean => protocol !== 3;
+
 const isResumable = (g: GrantView | undefined): g is GrantView => g?.state === "suspended" && (g.reason === "admin" || g.reason === "emergency_stop");
 
 /**
  * The actions the panel takes in the state the installation is in. The emergency stop stays there for one
  * that is stopped already: pressed again it asks the server again. A start runs the approved update where
  * its permissions are in force, else the build before it, as the panel does (v3store, grantSlots.toRun).
+ * An addon of v1 or v2 can only be removed.
  */
-export function actionsOf({ state, grant, next_grant: next }: Held): AddonAction[] {
+export function actionsOf({ protocol, state, grant, next_grant: next }: Held & Pick<AddonInstall, "protocol">): AddonAction[] {
+  if (isFormer({ protocol })) return ["remove"];
   const actions: AddonAction[] = [];
   if (isResumable(grant)) actions.push("resume");
   if (isStanding({ state }) && (next?.state === "active" || grant?.state === "active")) actions.push("start");

@@ -11,7 +11,7 @@ import { t } from "../../i18n";
 import { useRecordDrawer } from "../../lib/opening";
 import { NO_REAUTH, ReauthFields, type Reauth } from "../reauth-fields";
 import { haltText } from "./addon-holder-model";
-import { actionsOf, asksPassword } from "./addon-install-model";
+import { actionsOf, asksPassword, isFormer } from "./addon-install-model";
 
 /** The actions that ask first: all but a start, which only lets the addon do what it may already. */
 type Asked = Exclude<AddonAction, "start">;
@@ -103,6 +103,11 @@ function useBotAfter(action: Asked, view: AddonInstall) {
   return { ends, holds, bot };
 }
 
+function askText(action: Asked, view: AddonInstall, holds: boolean | undefined): string {
+  if (action === "stop" && holds) return t("addonInstall.ask.stop.holderText");
+  return t(action === "remove" && isFormer(view) ? "addonInstall.ask.remove.formerText" : `addonInstall.ask.${action}.text`);
+}
+
 function Question({ action, view, name, open, sending, reauth, errors, setReauth, onClose, onConfirm }: QuestionProps) {
   const id = useId();
   const { ends, holds, bot } = useBotAfter(action, view);
@@ -113,7 +118,7 @@ function Question({ action, view, name, open, sending, reauth, errors, setReauth
       // An order on its way is not taken back by shutting the question: its answer has to be seen.
       onOpenChange={(v) => !v && !sending && onClose()}
       title={t(`addonInstall.ask.${action}.title`, { name })}
-      text={t(action === "stop" && holds ? "addonInstall.ask.stop.holderText" : `addonInstall.ask.${action}.text`)}
+      text={askText(action, view, holds)}
       confirm={t(`addonInstall.actions.${action}`)}
       danger={action === "emergency_stop" || action === "remove"}
       loading={sending}

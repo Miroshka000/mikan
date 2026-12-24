@@ -43,7 +43,7 @@ func (o *offer) window(d *decision, lang spec.Lang) (ConsentWindow, error) {
 		Runtime: ConsentRuntime(g.Runtime), Build: o.in.Build,
 		Danger: d.danger.String(), RequiresReauth: d.danger >= spec.DangerCrit, RequiresAck: o.tier != spec.TierOfficial, Ready: d.unset == "",
 		Contacts: o.contactsOf(lang), Contributions: o.contributions(d, lang), Inactive: inactive(d.assessed, lang), Egress: o.egress(g, lang),
-		Secrets: secrets(g, texts, lang), KVLimitMiB: o.in.KVLimitMiB, Unfilled: o.unfilled(lang), ConsentSHA256: d.record.ConsentSHA256, decision: d,
+		Secrets: secrets(g, texts, lang), KVLimitMiB: o.in.KVLimitMiB, Unfilled: o.unfilled(lang), Previous: o.previous(lang), ConsentSHA256: d.record.ConsentSHA256, decision: d,
 	}
 	if o.in.Installed != nil {
 		w.InstalledVersion, w.Suspended = o.in.Installed.Version, o.in.Installed.suspended()

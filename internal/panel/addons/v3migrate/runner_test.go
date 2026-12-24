@@ -305,10 +305,11 @@ func TestAPlanOfNoUse(t *testing.T) {
 }
 
 // A database of before the move is not moved by the plan that was carried out, though one that something failed of
-// is still there: the panel asks for a new one.
+// is still there, and had been asked to be replaced: the panel asks for a new one.
 func TestARestoredDatabaseWaitsForANewPlan(t *testing.T) {
-	for name, failing := range map[string]bool{"all went over": false, "one failed": true} {
+	for name, c := range map[string]struct{ failing, asked bool }{"all went over": {}, "one failed": {failing: true}, "one failed, and a day has passed": {true, true}} {
 		t.Run(name, func(t *testing.T) {
+			failing := c.failing
 			w := newRunnerWorld(t)
 			w.botOfV2("telegram", rightsOfBot...)
 			w.saved("tribute", `{"enabled": true, "values": {"api_key": "tribute-key"}}`)
@@ -320,15 +321,23 @@ func TestARestoredDatabaseWaitsForANewPlan(t *testing.T) {
 			if w.hasPlan() != failing {
 				t.Fatalf("the plan is there: %t", !failing)
 			}
+			if c.asked {
+				w.now = w.now.Add(planAge)
+				w.round(false)
+				want(t, "the mark", string(w.mark().State), string(StateNeedPlan))
+			}
 			for _, table := range []string{"addon_migrations", "addon_migration_runs", "addon_installs"} {
 				w.exec(`DELETE FROM ` + table)
 			}
 			w.start()
-			for range 2 {
+			for i := range 2 {
 				if w.round(false) || !w.r.Pending() {
 					t.Error("the move is over")
 				}
 				w.wantDid("the steps", "wake need_plan")
+				if c.asked && i == 0 {
+					want(t, "why it asks", w.mark().Code, CodeSecretNotDeclared)
+				}
 			}
 			want(t, "the bot", w.stood("telegram"), "none")
 		})

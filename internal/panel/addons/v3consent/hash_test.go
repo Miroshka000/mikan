@@ -56,6 +56,12 @@ func TestConsentHashHoldsStill(t *testing.T) {
 	if got := sumOf(t, in); got != want {
 		t.Errorf("what the window offers besides: %s, want %s", got, want)
 	}
+	in.Previous = []Previous{{IID: "shop", Protocol: 2, Proof: ProofRegistry, Rights: []PreviousRight{{Right: "kv", Was: spec.Text{Ru: "Хранить", En: "Keep"}}}}}
+	want = sumOf(t, in)
+	in.Previous[0].KVBytes, in.Previous[0].GrantKeys = 5, 1
+	if ru, err = Build(in, spec.LangRu); err != nil || ru.ConsentSHA256 != want {
+		t.Errorf("the data grew, in Russian: %s %v, want %s", ru.ConsentSHA256, err, want)
+	}
 }
 
 // Whatever the admin approves changes the hash (Р8).
@@ -77,6 +83,7 @@ func TestConsentHashFollowsWhatIsApproved(t *testing.T) {
 		"another origin":           func(_ *testing.T, in *WindowInput) { in.Version.Kind = v3auth.SourceThirdParty },
 		"another source":           func(_ *testing.T, in *WindowInput) { in.Version.SourceID = 7 },
 		"another commit":           func(_ *testing.T, in *WindowInput) { in.Version.Source = fixtureSource() },
+		"data it may get":          func(_ *testing.T, in *WindowInput) { in.Previous = []Previous{{IID: "shop"}} },
 		"a selector":               choice(`{"scopes": {"users:read": {"objects": "own"}}}`),
 		"a segment":                choice(`{"scopes": {"users:read": {"objects": "segment", "segment": {"tariffs": [1]}}}}`),
 		"another segment":          choice(`{"scopes": {"users:read": {"objects": "segment", "segment": {"tariffs": [2]}}}}`),

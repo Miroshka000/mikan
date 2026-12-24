@@ -35,6 +35,13 @@
 // is shown (Ready is false) and not approved. A scope whose list or prices are not picked is given
 // and does nothing: its grant holds an empty list.
 //
+// # Whose data it gets
+//
+// A new installation may get the data of one that was there before (WindowInput.Previous): the window names
+// each with what proves that they are the author's, or why they do not go over, and beside an addon of v2
+// what it was allowed. The hash has whose they are and by what they go, and not how much there is. What
+// becomes of them is no choice of the window but a word of the approval (v3install.KeptData).
+//
 // # An update
 //
 // What the admin narrowed for the build in force is carried over, or an update would lift it: a

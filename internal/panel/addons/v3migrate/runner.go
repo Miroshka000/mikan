@@ -201,21 +201,27 @@ func (r *Runner) round(ctx context.Context, pressed bool) (over bool, err error)
 	case unread != nil:
 		r.d.Mover.d.Log.Error("addons v3: the plan of the host does not read", "err", unread)
 		return false, r.needPlan(ctx, "", Code(unread))
-	case r.outlived(plan.ID, s):
+	}
+	if code, outlived := r.outlived(plan, s); outlived {
 		if err := r.dropPlan(plan.ID); err != nil {
 			return false, err
 		}
-		return false, r.needPlan(ctx, plan.ID, "")
+		return false, r.needPlan(ctx, plan.ID, code)
 	}
 	return r.follow(ctx, plan, s, pressed)
 }
 
-// outlived: the plan id was carried out and the database s is of a moment before that, as after a restore of
-// the database alone. The versions of the plan are of then too, so it takes another.
-func (r *Runner) outlived(id string, s standing) bool {
-	_, known := s.runs[id]
+// outlived: plan was carried out and the database s is of a moment before that, as after a restore of the
+// database alone. The versions of the plan are of then too, so it takes another. Where the mark asks for
+// another plan in the place of this one, for code, it does not tell whether this one was carried out before or
+// was never of use: a day old it is given up either way.
+func (r *Runner) outlived(plan Plan, s standing) (code string, outlived bool) {
+	_, known := s.runs[plan.ID]
 	mark, err := readStatus(r.d.Dir)
-	return !known && err == nil && mark.State == StateDone && mark.PlanID == id
+	if known || err != nil || mark.PlanID != plan.ID {
+		return "", false
+	}
+	return mark.Code, mark.State == StateDone || r.d.Mover.d.Now().Sub(time.UnixMilli(plan.At)) >= planAge
 }
 
 // dropPlan deletes the plan id: what is there from now on is another.

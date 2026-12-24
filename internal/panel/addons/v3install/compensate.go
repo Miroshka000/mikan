@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 )
 
@@ -33,6 +34,9 @@ func (s *Service) compensate(ctx context.Context, w written, by int64, refused e
 	}
 	if w.bot != nil {
 		s.d.Grants.AfterChange() // the holder before has the bot again
+	}
+	if w.taken != nil {
+		settings.Touch() // those of an adapter of v1 are back
 	}
 	// The host may have got the request late.
 	if err := s.d.Host.Retract(ctx, w.iid); err != nil {
@@ -117,10 +121,14 @@ func lockWritten(ctx context.Context, q *db.Queries, w written) (inst db.AddonIn
 	return inst, &slot, nil
 }
 
-// dropNew takes a new installation away, or returns one taken back to its 30 days with its KV.
+// dropNew takes a new installation away, or returns one taken back to its 30 days with its KV, or stops
+// the addon of v1 or v2 whose place it took again.
 func dropNew(ctx context.Context, q *db.Queries, w written) error {
 	if w.added {
 		return q.DropAddonInstalling(ctx, w.iid)
+	}
+	if w.taken != nil {
+		return putBackTaken(ctx, q, w)
 	}
 	if err := q.DeleteAddonInstallData(ctx, w.iid); err != nil {
 		return err

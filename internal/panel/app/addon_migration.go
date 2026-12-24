@@ -15,15 +15,20 @@ import (
 // installed (addonsMoving).
 func (w *wiring) addonMigration() {
 	p, now, log := w.p, w.o.Now, w.o.Log
-	if p.addonV3Host == nil {
+	if !w.o.AddonsV3 {
 		return
 	}
 	mover := v3migrate.NewMover(v3migrate.MoverDeps{Store: w.st, Installer: w.deps.AddonInstaller, Scanner: v3migrate.NewScanner(w.st, now),
-		Settings: v3migrate.NewAdapterSettings(p.AddonSecrets, now), Log: log, Now: now})
+		Settings: v3migrate.NewAdapterSettings(p.AddonSecrets, now), Newer: p.addonIndex.Newer, Log: log, Now: now})
+	if p.addonV3Host == nil {
+		w.deps.AddonMove = v3migrate.NewDesk(mover, nil)
+		return
+	}
 	p.AddonMove = v3migrate.NewRunner(v3migrate.RunnerDeps{Mover: mover, Dir: filepath.Join(w.o.DataDir, addonHostDir),
 		Catalog: w.o.addonsCatalogV3().Origin, Take: p.addonIndex.Take, Host: p.addonV3Host, Wake: w.deps.Host.WakeAddons,
 		Webhooks: p.Webhooks.DisableTargets, Own: p.ownAddresses, Tell: p.tellAdminOfAddonMove, TellWaiting: p.tellAdminOfAddonsWaiting})
 	p.addonV3Workers = append(p.addonV3Workers, p.AddonMove.Run)
+	w.deps.AddonMove = v3migrate.NewDesk(mover, p.AddonMove)
 }
 
 // addonsMoving: the addons of v1 and v2 are still being moved to v3.

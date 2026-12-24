@@ -23,6 +23,7 @@ var areaTitles = map[string]string{
 	"addon_pages":     "Аддоны v3: страницы в админке",
 	"addon_settings":  "Аддоны v3: настройки",
 	"addon_installs":  "Аддоны v3: установки, их права и состояния",
+	"addon_migration": "Аддоны v3: итог перехода с v1 и v2",
 	"addon_local":     "Аддоны v3: установка своего аддона",
 	"addon_market":    "Аддоны v3: каталог, окно согласия и установка",
 	"payment_methods": "Аддоны v3: способы оплаты",

@@ -32,26 +32,43 @@ import {
   type ConsentDraft,
   type ConsentRefusal,
   type ConsentWindow,
-  type KeptChoice,
 } from "./addon-consent-model";
 import { DangerPill, ScopeList, type Choosing } from "./addon-consent-scopes";
 import { holderLabel } from "./addon-holder-model";
 import { approvedText } from "./addon-install-model";
+import { PreviousChoice, PreviousFacts } from "./addon-previous";
 import { ShieldBanner, Tick } from "./market-parts";
 
 type Installed = Schemas["AddonInstallView"];
 
 /**
  * The window of `target`, shut while it is null. Each opening starts anew, the password included. The
- * page keeps the target it gives: another object is another opening.
+ * page keeps the target it gives: another object is another opening. A version signed by another key of
+ * the publisher does not update the installation it was asked for: at the admin's word it is asked for
+ * as a new one, whose window offers him the data of that installation (spec §2.6).
  */
 export function AddonConsentDrawer({ target, onClose, onApproved }: { target: ConsentTarget | null; onClose: () => void; onApproved?: (view: Installed) => void }) {
   const drawer = useRecordDrawer(target);
-  if (!drawer.record) return null;
-  return <ConsentDrawer key={drawer.key} target={drawer.record} open={drawer.open} onClose={onClose} onClosed={drawer.onClosed} onApproved={onApproved} />;
+  const [anew, setAnew] = useState<ConsentTarget>();
+  const { record } = drawer;
+  if (!record) return null;
+  const isAnew = anew === record;
+  return (
+    <ConsentDrawer
+      key={`${drawer.key}${isAnew ? " anew" : ""}`}
+      target={isAnew ? { ...record, iid: undefined } : record}
+      open={drawer.open}
+      onClose={onClose}
+      onClosed={drawer.onClosed}
+      onApproved={onApproved}
+      onAnew={() => setAnew(record)}
+    />
+  );
 }
 
-function ConsentDrawer({ target, open, onClose, onClosed, onApproved }: { target: ConsentTarget; open: boolean; onClose: () => void; onClosed: () => void; onApproved?: (view: Installed) => void }) {
+type ConsentDrawerProps = { target: ConsentTarget; open: boolean; onClose: () => void; onClosed: () => void; onApproved?: (view: Installed) => void; onAnew: () => void };
+
+function ConsentDrawer({ target, open, onClose, onClosed, onApproved, onAnew }: ConsentDrawerProps) {
   const id = useId();
   const readOnly = useSupportMode() !== undefined;
   const consent = useConsent(target);
@@ -60,6 +77,7 @@ function ConsentDrawer({ target, open, onClose, onClosed, onApproved }: { target
     onClose();
   });
   const { w } = consent;
+  const isOtherKey = !!target.iid && OTHER_KEY.includes(consent.failed?.code ?? "");
   // An approval on its way is not taken back by shutting the window: its answer has to be seen.
   const close = () => {
     if (!approval.sending) onClose();
@@ -90,9 +108,10 @@ function ConsentDrawer({ target, open, onClose, onClosed, onApproved }: { target
         </form>
       ) : consent.failed ? (
         <>
-          <ErrorState text={consent.failed.text ?? t("errors.server")} onRetry={consent.retry} />
+          <ErrorState text={consent.failed.text ?? t("errors.server")} onRetry={isOtherKey ? undefined : consent.retry} />
           <div className="text-center">
             <RefusalHelp refusal={consent.failed} target={target} />
+            {isOtherKey && !readOnly ? <Button onClick={onAnew}>{t("addonConsent.anew")}</Button> : null}
           </div>
         </>
       ) : (
@@ -104,6 +123,9 @@ function ConsentDrawer({ target, open, onClose, onClosed, onApproved }: { target
     </Drawer>
   );
 }
+
+/** The refusals of a version whose key does not follow the one of the installation. */
+const OTHER_KEY = ["publisher_mismatch", "publisher_revoked"];
 
 type Consent = ReturnType<typeof useConsent>;
 
@@ -154,11 +176,10 @@ function useApproval(target: ConsentTarget, consent: Consent, done: (view: Insta
   const refused = (e: unknown) => {
     const why = consentRefusalOf(e);
     setRefusal(why);
-    if (why.left) setAnswers((a) => ({ ...a, left: why.left, kept: undefined }));
     if (why.holder) setAnswers((a) => ({ ...a, holder: why.holder, takeHolder: false }));
     if (why.changed) {
       // What he agreed to is no longer what is asked.
-      setAnswers((a) => ({ ...a, ack: false, takeHolder: false, password: "", totp: "" }));
+      setAnswers((a) => ({ ...a, ack: false, data: undefined, takeHolder: false, password: "", totp: "" }));
       consent.retry();
     }
   };
@@ -203,6 +224,7 @@ function WindowBody({ id, w, consent, approval, target, readOnly }: { id: string
       <ImageOrigin build={w.build} />
       <Changes w={w} />
       <Unfilled unfilled={w.unfilled} />
+      <PreviousFacts w={w} />
       <section key={consent.resets}>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <h3 className="font-semibold">{t("addonConsent.scopes")}</h3>
@@ -269,8 +291,6 @@ export function ContactsField({ choosing }: { choosing: Choosing }) {
   );
 }
 
-const KEPT = ["transfer", "discard"] as const satisfies readonly KeptChoice[];
-
 /** What the panel asks of the admin before it takes his approval. */
 function AnswerFields({ id, w, approval }: { id: string; w: ConsentWindow; approval: Approval }) {
   const { answers, setAnswers, refusal, withPassword, sending } = approval;
@@ -290,20 +310,7 @@ function AnswerFields({ id, w, approval }: { id: string; w: ConsentWindow; appro
           ) : null}
         </>
       ) : null}
-      {answers.left ? (
-        <fieldset className="mt-4 min-w-0 rounded-2xl border border-[var(--hairline)] p-4" role="radiogroup">
-          <legend className="px-1 font-medium">{t("addonConsent.kept.title")}</legend>
-          <p role="alert" className="mb-3">
-            {t("addonConsent.kept.text", { iid: answers.left })}
-          </p>
-          {KEPT.map((kept) => (
-            <label key={kept} className="mb-2 flex items-start gap-2">
-              <input type="radio" name={`${id}-kept`} className="mt-0.5 shrink-0" checked={answers.kept === kept} disabled={sending} onChange={() => set({ kept })} />
-              <span className="min-w-0 flex-1">{t(`addonConsent.kept.${kept}`)}</span>
-            </label>
-          ))}
-        </fieldset>
-      ) : null}
+      <PreviousChoice id={id} w={w} said={answers.data} disabled={sending} onChange={(data) => set({ data })} />
       {answers.holder ? <HolderAnswer holder={answers.holder} taken={!!answers.takeHolder} disabled={sending} onChange={(takeHolder) => set({ takeHolder })} /> : null}
       {withPassword ? (
         <div className="mt-4">

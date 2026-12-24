@@ -1,0 +1,26 @@
+# Операции части API «addon_migration» (итог перехода аддонов v1 и v2 на v3).
+# Правила: спецификация аддонов v3, §16.6, §16.8, §6.3.
+format: 1
+area: addon_migration
+operations:
+  - op: get-addon-migration
+    method: GET
+    path: /api/v1/addon-migration
+    never: platform
+  - op: decide-addon-migration-keys
+    method: POST
+    path: /api/v1/addon-migration/keys
+    never: platform
+    note: отзывает ключи API панели, найденные в данных прежних аддонов; решает только собственная сессия админа
+  - op: delete-addon-leftover
+    method: DELETE
+    path: /api/v1/addon-migration/leftovers/{iid}
+    never: platform
+  - op: dismiss-addon-migration
+    method: POST
+    path: /api/v1/addon-migration/dismiss
+    never: platform
+  - op: retry-addon-migration
+    method: POST
+    path: /api/v1/addon-migration/retry
+    never: platform

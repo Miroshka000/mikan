@@ -32,9 +32,13 @@ func (m *Mover) adopt(ctx context.Context, w move) error {
 	if err := m.d.Scanner.Scan(ctx, w.iid); err != nil {
 		return err
 	}
+	newer := m.d.Newer(ctx, w.item.Index.Root, w.item.Ref)
 	return m.d.Store.Tx(ctx, func(q *db.Queries) error {
 		row, open, err := m.open(ctx, q, w.iid)
 		if err != nil || !open {
+			return err
+		}
+		if err := m.revokedSince(*w.item, newer); err != nil {
 			return err
 		}
 		if !row.Scanned {
@@ -42,6 +46,18 @@ func (m *Mover) adopt(ctx context.Context, w move) error {
 		}
 		return m.bringOver(ctx, q, w)
 	})
+}
+
+// revokedSince refuses the version of item when newer, the catalog the panel has read after that of the plan,
+// speaks against it: a plan is days old when what failed by it is tried again. What newer cannot tell, as a
+// doc it lacks, holds nothing back: the plan has its own word on the version, and the scanner of trust judges
+// what is installed.
+func (m *Mover) revokedSince(item Item, newer *v3trust.Index) error {
+	if newer == nil {
+		return nil
+	}
+	decision, _ := v3trust.InstallVerdict(item.Version.Build(), m.d.Now(), newer)
+	return decision.Refusal()
 }
 
 // open locks the row of iid in q, after the lock of the installations, and tells whether its move is still

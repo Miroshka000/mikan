@@ -1070,6 +1070,11 @@ var operations = map[string]operationRule{
 		bodyBudgets: []string{"amount"},
 		addonOnly:   true,
 	},
+	"decide-addon-migration-keys": {
+		method: "POST",
+		path:   "/api/v1/addon-migration/keys",
+		never:  "platform",
+	},
 	"decide-topup": {
 		method: "POST",
 		path:   "/api/v1/topups/{id}/decide",
@@ -1079,6 +1084,11 @@ var operations = map[string]operationRule{
 		method:    "DELETE",
 		path:      "/api/v1/addon/kv/{key}",
 		addonOnly: true,
+	},
+	"delete-addon-leftover": {
+		method: "DELETE",
+		path:   "/api/v1/addon-migration/leftovers/{iid}",
+		never:  "platform",
 	},
 	"delete-addon-source": {
 		method: "DELETE",
@@ -1275,6 +1285,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/addon-dev-mode",
 		never:  "platform",
 	},
+	"dismiss-addon-migration": {
+		method: "POST",
+		path:   "/api/v1/addon-migration/dismiss",
+		never:  "platform",
+	},
 	"doctor-node": {
 		method: "POST",
 		path:   "/api/v1/nodes/{id}/doctor",
@@ -1369,6 +1384,11 @@ var operations = map[string]operationRule{
 		path:      "/api/v1/addon/kv/{key}",
 		addonOnly: true,
 	},
+	"get-addon-migration": {
+		method: "GET",
+		path:   "/api/v1/addon-migration",
+		never:  "platform",
+	},
 	"get-addon-openapi": {
 		method:    "GET",
 		path:      "/api/v1/addon/openapi.json",
@@ -1397,6 +1417,11 @@ var operations = map[string]operationRule{
 	"get-addon-storage": {
 		method: "GET",
 		path:   "/api/v1/addon-storage",
+		never:  "platform",
+	},
+	"get-addon-successor": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}/successor",
 		never:  "platform",
 	},
 	"get-app-report": {
@@ -2510,6 +2535,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/addon-installs/{iid}/resume",
 		never:  "platform",
 	},
+	"retry-addon-migration": {
+		method: "POST",
+		path:   "/api/v1/addon-migration/retry",
+		never:  "platform",
+	},
 	"revoke-addon-install-chat": {
 		method: "DELETE",
 		path:   "/api/v1/addon-installs/{iid}/chats/{chat}",
@@ -3269,7 +3299,9 @@ var neverOperations = map[string]string{
 	"create-node-profile":                "node_keys",
 	"create-support-grant":               "support",
 	"create-webhook":                     "egress_bypass",
+	"decide-addon-migration-keys":        "platform",
 	"decide-topup":                       "money",
+	"delete-addon-leftover":              "platform",
 	"delete-addon-source":                "platform",
 	"delete-api-key":                     "admin_credentials",
 	"delete-app-report":                  "support",
@@ -3283,6 +3315,7 @@ var neverOperations = map[string]string{
 	"delete-passkey":                     "admin_credentials",
 	"delete-webhook":                     "platform",
 	"disable-addon-dev-mode":             "platform",
+	"dismiss-addon-migration":            "platform",
 	"doctor-node":                        "server",
 	"doctor-server":                      "server",
 	"enable-addon-dev-mode":              "platform",
@@ -3290,9 +3323,11 @@ var neverOperations = map[string]string{
 	"get-addon-consent":                  "platform",
 	"get-addon-install":                  "platform",
 	"get-addon-install-settings":         "platform",
+	"get-addon-migration":                "platform",
 	"get-addon-page":                     "platform",
 	"get-addon-pages":                    "platform",
 	"get-addon-storage":                  "platform",
+	"get-addon-successor":                "platform",
 	"get-app-report-settings":            "server",
 	"get-bot-addon":                      "platform",
 	"get-bot-holder":                     "platform",
@@ -3387,6 +3422,7 @@ var neverOperations = map[string]string{
 	"restart-node":                       "server",
 	"restart-server":                     "server",
 	"resume-addon-install":               "platform",
+	"retry-addon-migration":              "platform",
 	"revoke-addon-install-chat":          "platform",
 	"revoke-session":                     "admin_credentials",
 	"revoke-support-grant":               "support",

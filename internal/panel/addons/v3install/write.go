@@ -1,6 +1,7 @@
 package v3install
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -32,6 +33,8 @@ type written struct {
 	added   bool
 	removed *db.AddonInstall
 	was     v3auth.Install
+	// taken is the installation whose place the version took, nil for none.
+	taken *takenOver
 	// before is the slot the approval took, nil for an empty one, and migration the move of the data
 	// that was planned before an update.
 	before    *db.AddonGrantsV3
@@ -45,15 +48,17 @@ type written struct {
 	unseed Unseed
 }
 
-// isNew: there was no installation before the approval.
-func (w *written) isNew() bool { return w.added || w.removed != nil }
+// isNew: there was no installation of v3 before the approval.
+func (w *written) isNew() bool {
+	return w.added || w.removed != nil || w.taken != nil && !w.taken.ended
+}
 
 // write is the transaction of an approval. Everything is looked at anew in it: the verdict of the
 // documents by the clock of now, the installation, and the window by its hash. confirmed is the level the
 // admin confirmed before it.
 func (s *Service) write(ctx context.Context, q *db.Queries, o Order, confirmed spec.Danger, hostIDs []string, w *written) error {
-	if err := q.LockAddonInstalling(ctx); err != nil {
-		return fmt.Errorf("v3install: the lock of the installations: %w", err)
+	if err := lockInstalls(ctx, q, o.Kept.Transfer); err != nil {
+		return err
 	}
 	a, err := s.approve(ctx, q, o)
 	if err != nil {
@@ -66,12 +71,7 @@ func (s *Service) write(ctx context.Context, q *db.Queries, o Order, confirmed s
 		return err
 	}
 	w.slot, w.manifest = v3auth.SlotCurrent, o.Version.ManifestSHA256
-	if a.target == nil {
-		err = s.writeNew(ctx, q, o, hostIDs, w)
-	} else {
-		err = s.writeUpdate(ctx, q, *a.target, o.Version, w)
-	}
-	if err != nil {
+	if err := s.writeInstall(ctx, q, o, a, hostIDs, w); err != nil {
 		return err
 	}
 	if w.bot, err = s.makeWay(ctx, q, o.By, w, a.record); err != nil {
@@ -95,7 +95,33 @@ func (s *Service) write(ctx context.Context, q *db.Queries, o Order, confirmed s
 			return err
 		}
 	}
-	return s.journal(ctx, q, w, o, a.danger)
+	return s.journal(ctx, q, w, o, a)
+}
+
+// lockInstalls holds the installations until the transaction ends, and the row of the one whose place the
+// version may take, "" for none: whose its data are is judged under the lock.
+func lockInstalls(ctx context.Context, q *db.Queries, from string) error {
+	if err := q.LockAddonInstalling(ctx); err != nil {
+		return fmt.Errorf("v3install: the lock of the installations: %w", err)
+	}
+	if from == "" {
+		return nil
+	}
+	if _, err := q.LockAddonPredecessor(ctx, from); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("v3install: the lock of %q: %w", from, err)
+	}
+	return nil
+}
+
+// writeInstall writes the row the version of o is approved for by a.
+func (s *Service) writeInstall(ctx context.Context, q *db.Queries, o Order, a approval, hostIDs []string, w *written) error {
+	switch {
+	case a.target != nil:
+		return s.writeUpdate(ctx, q, *a.target, o.Version, w)
+	case a.takes() != "":
+		return s.takeOver(ctx, q, o, *a.from, a.record.HoldsBot(), w)
+	}
+	return s.writeNew(ctx, q, o, hostIDs, w)
 }
 
 // ErrVersionSwapped: the panel has another manifest signed as this version. The refusal of an install says
@@ -231,7 +257,7 @@ func (s *Service) checkHolder(ctx context.Context, q *db.Queries, o Order, a app
 	if a.target != nil {
 		target = a.target.Install
 	}
-	held, err := s.d.Bot.HeldBesides(ctx, q, target.IID)
+	held, err := s.d.Bot.HeldBesides(ctx, q, cmp.Or(target.IID, a.takes()))
 	switch {
 	case err != nil:
 		return err
@@ -260,18 +286,22 @@ const auditTarget = "addon"
 
 // journal writes what was installed and by what word of the admin, in the transaction that does it. The
 // line of the grant itself is Approve's.
-func (s *Service) journal(ctx context.Context, q *db.Queries, w *written, o Order, danger spec.Danger) error {
+func (s *Service) journal(ctx context.Context, q *db.Queries, w *written, o Order, a approval) error {
 	v := o.Version
 	details := map[string]any{"ref": v.Ref, "version": v.Version, "tier": v.Tier, "source": v.Kind, "publisher_fp": v.PublisherFP,
-		"manifest_sha256": v.ManifestSHA256, "danger": danger.String(), "ack": o.Ack}
+		"manifest_sha256": v.ManifestSHA256, "danger": a.danger.String(), "ack": o.Ack}
 	if v.SourceID != 0 {
 		details["source_id"] = v.SourceID
 	}
-	if w.removed != nil {
+	if w.removed != nil || w.taken != nil {
 		details["kept_data"] = o.Kept.outcome()
 	}
+	if w.taken != nil {
+		was := w.taken.row
+		details["in_place_of"] = map[string]any{"ref": was.Ref, "version": was.Version, "protocol": was.Protocol, "publisher_fp": was.PublisherFp, "proof": a.from.Proof}
+	}
 	action := "addon.installed"
-	if !w.isNew() {
+	if !w.isNew() && w.taken == nil {
 		action, details["from"] = "addon.version_approved", w.was.Version
 	}
 	return s.audit(ctx, q, o.By, action, w.iid, details)

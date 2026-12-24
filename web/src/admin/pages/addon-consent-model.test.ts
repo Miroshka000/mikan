@@ -117,16 +117,18 @@ describe("a number of a budget", () => {
 });
 
 describe("the approval", () => {
+  const LOCAL: ConsentWindow["previous"][number] = { iid: "acme", ref: "local/acme", protocol: 2, kv_bytes: 0, grant_keys: 0, proof: "admin", decide: true, rights: [] };
   const said: Answers = { ack: true, password: "pw", totp: "" };
 
   it("goes with the hash and the choices of the window that was shown", () => {
     expect(JSON.parse(JSON.stringify(approvalOf(REFERRALS, { denied: [PAYMENTS] }, said)))).toEqual({ consent_sha256: REFERRALS.consent_sha256, choices: { denied: [PAYMENTS] }, ack: true, password: "pw" });
   });
 
-  it("decides on the data left only once the panel has asked", () => {
-    expect(approvalOf(REFERRALS, {}, { ...said, kept: "discard" }).discard_data).toBeUndefined();
-    expect(approvalOf(REFERRALS, {}, { ...said, left: "acme", kept: "discard" })).toMatchObject({ discard_data: true, transfer_data: undefined });
-    expect(approvalOf(REFERRALS, {}, { ...said, left: "acme", kept: "transfer" })).toMatchObject({ discard_data: undefined, transfer_data: "acme" });
+  it("gives the data of before only where the window shows whose they are", () => {
+    const over = (proof: "registry" | "none"): ConsentWindow => ({ ...REFERRALS, previous: [{ iid: "acme", ref: "acme/subs", protocol: 2, kv_bytes: 0, grant_keys: 0, decide: false, rights: [], proof }] });
+    const given: Answers = { ...said, data: { from: "acme" } };
+    expect(approvalOf(over("registry"), {}, given).transfer_data).toBe("acme");
+    expect(approvalOf(over("none"), {}, given)).not.toHaveProperty("transfer_data");
   });
 
   it("takes the bot from its holder only by the admin's word, once the panel has asked", () => {
@@ -151,7 +153,8 @@ describe("the approval", () => {
     ["nobody asks for the word on the code", { requires_ack: false }, { ack: false }, true, true],
     ["the password is asked for", {}, { password: "" }, true, false],
     ["no password is asked for", {}, { password: "" }, false, true],
-    ["the data left wait for a decision", {}, { left: "acme" }, true, false],
+    ["the data of before wait for a decision", { previous: [LOCAL] }, {}, true, false],
+    ["the data of before are to be deleted", { previous: [LOCAL] }, { data: "discard" }, true, true],
     ["the bot waits to be taken", {}, { holder: "helper", takeHolder: false }, true, false],
   ])("where %s", (_, w, a, withPassword, want) => {
     expect(isAnswered({ ...REFERRALS, ...w }, { ...NO_ANSWERS, ...said, ...a }, withPassword)).toBe(want);
@@ -167,11 +170,6 @@ describe("a refusal", () => {
     expect(text).toBeUndefined();
     expect(looseChoices(choices, REFERRALS)).toEqual([]);
     expect(looseChoices({ denied: "no", "scopes.gone:read": "gone" }, REFERRALS)).toEqual(["no", "gone"]);
-  });
-
-  it("asks about the data of a removed addon by its id", () => {
-    expect(refused(422, "validation", [{ location: "body.transfer_data", message: "addon_not_confirmed", value: "acme-1" }])).toMatchObject({ left: "acme-1" });
-    expect(refused(422, "validation", [{ location: "body.transfer_data", message: "choice_invalid" }])).toMatchObject({ text: t("errors.api.choice_invalid") });
   });
 
   it("asks about the bot another addon holds", () => {

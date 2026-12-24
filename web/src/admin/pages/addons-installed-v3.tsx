@@ -7,10 +7,10 @@ import { t } from "../../i18n";
 import { localized } from "../../lib/localized";
 import { useUnreadAlerts } from "../use-nav";
 import { TierPill } from "./addon-consent-facts";
-import { reasonsOf, sourceOf, stateOf, updatesTo } from "./addon-install-model";
+import { isFormer, reasonsOf, sourceOf, stateOf, updatesTo } from "./addon-install-model";
 import { Group, Row } from "./addon-row";
 
-/** The installed addons of protocol v3, a row each that leads to its card. Nothing on a panel without any. */
+/** The installed addons of protocol v3, with those of v1 and v2 that have no version of v3 yet, a row each that leads to its card. Nothing on a panel without any. */
 export function InstalledV3({ installs }: { installs: ReturnType<typeof useAddonInstalls> }) {
   const unread = useUnreadAlerts()?.installs;
   if (installs.isError && !installs.data) {
@@ -25,13 +25,18 @@ export function InstalledV3({ installs }: { installs: ReturnType<typeof useAddon
       </div>
     );
   }
-  if (!installs.data?.length) return null;
-  return (
-    <Group title={t("addonInstall.group")} i={1}>
-      {installs.data.map((install) => (
-        <InstallRow key={install.iid} install={install} alerts={unread?.find((u) => u.iid === install.iid)?.unread ?? 0} />
-      ))}
-    </Group>
+  const groups = [
+    { title: t("addonInstall.group"), list: installs.data?.filter((i) => !isFormer(i)) },
+    { title: t("addonInstall.formerGroup"), list: installs.data?.filter(isFormer) },
+  ];
+  return groups.map(({ title, list }) =>
+    list?.length ? (
+      <Group key={title} title={title} i={1}>
+        {list.map((install) => (
+          <InstallRow key={install.iid} install={install} alerts={unread?.find((u) => u.iid === install.iid)?.unread ?? 0} />
+        ))}
+      </Group>
+    ) : null,
   );
 }
 
@@ -54,7 +59,7 @@ function InstallRow({ install, alerts }: { install: AddonBrief; alerts: number }
           ) : null}
         </>
       }
-      sub={`${install.ref} · v${install.version} · ${sourceOf(install)}`}
+      sub={[install.ref, install.version && `v${install.version}`, sourceOf(install)].filter(Boolean).join(" · ")}
       error={works ? null : reasonsOf(install).join(" ")}
       state={stateOf(install)}
       actions={

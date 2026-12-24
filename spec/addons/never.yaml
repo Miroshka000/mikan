@@ -202,6 +202,16 @@
       - remove-addon-install
   reason: platform
 
+# Аддоны v3: итог перехода с v1 и v2 (§16.8). В нём ключи API панели и настройки прежних аддонов
+- match:
+    ops:
+      - get-addon-migration
+      - decide-addon-migration-keys
+      - delete-addon-leftover
+      - dismiss-addon-migration
+      - retry-addon-migration
+  reason: platform
+
 # Аддоны v3: каталог, окно согласия, установка, обновление и откат (§4.8, §11.5)
 - match:
     ops:
@@ -209,6 +219,12 @@
       - get-addon-consent
       - preview-addon-consent
       - install-addon-version
+  reason: platform
+
+# Аддоны v3: версия v3 у аддона, который остановило обновление панели (§16.7, §16.8)
+- match:
+    ops:
+      - get-addon-successor
   reason: platform
 
 # Аддоны v3: свой аддон админа по загруженному манифесту (§2.5, §4.8)

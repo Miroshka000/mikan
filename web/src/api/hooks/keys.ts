@@ -65,6 +65,8 @@ export const qk = {
   addonChats: (iid: string) => ["addon-installs", iid, "chats"] as const,
   addonAlerts: (iid: string) => ["addon-installs", iid, "alerts"] as const,
   addonAlertsUnread: ["addon-alerts-unread"] as const,
+  addonSuccessor: (iid: string) => ["addon-installs", iid, "successor"] as const,
+  addonMigration: ["addon-migration"] as const,
   addonPages: (iid: string) => ["addon-pages", iid] as const,
   addonMenu: ["addon-menu"] as const,
   telegramBackup: ["telegram-backup"] as const,

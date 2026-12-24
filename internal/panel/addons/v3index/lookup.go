@@ -211,6 +211,29 @@ func (x *Index) AtHand(ctx context.Context) ([]*v3trust.Index, error) {
 	return indexes, nil
 }
 
+// Newer is the catalog as the panel has it, with the doc of ref, when it is a later one than root: what it has
+// revoked since. nil otherwise. The network is asked for a doc that has changed since alone, and one that is
+// not to be had is left out.
+func (x *Index) Newer(ctx context.Context, root *v3trust.Root, ref string) *v3trust.Index {
+	p := x.catalog
+	x.recall(p)
+	c := p.atHand()
+	if c == nil || c.root.Seq <= root.Seq {
+		return nil
+	}
+	x.warnUnread(ctx, p, x.documents(ctx, p, c, []string{ref}))
+	return c.index()
+}
+
+// warnUnread says once that docs of p were not read for err: not each time an old failure is given again, nor
+// when the caller of ctx has left.
+func (x *Index) warnUnread(ctx context.Context, p *place, err error) {
+	var paused *pausedError
+	if err != nil && ctx.Err() == nil && !errors.As(err, &paused) {
+		x.log.Warn("addons: docs of protocol 3 were not read", "url", p.root, "err", err)
+	}
+}
+
 // Read reads the docs of those of refs each place lists, and its index too when that is out of date, for
 // AtHand to give. It calls came as each place is done, so a slow one holds up no other, and returns after
 // the last. The error is of the database.
@@ -236,14 +259,10 @@ func (x *Index) look(ctx context.Context, p *place, refs []string) *v3trust.Inde
 	if err != nil {
 		return v3trust.Unread(p.origin)
 	}
-	err = x.under(ctx, p, c, func(at *chain) error {
+	x.warnUnread(ctx, p, x.under(ctx, p, c, func(at *chain) error {
 		c = at
 		return x.documents(ctx, p, at, refs)
-	})
-	var paused *pausedError
-	if err != nil && ctx.Err() == nil && !errors.As(err, &paused) {
-		x.log.Warn("addons: docs of protocol 3 were not read", "url", p.root, "err", err)
-	}
+	}))
 	return c.index()
 }
 

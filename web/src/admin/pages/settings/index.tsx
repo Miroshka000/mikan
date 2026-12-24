@@ -11,6 +11,7 @@ import { SETTINGS_PARTS, SETTINGS_TABS, type SettingsSearch } from "../../search
 import { ClosedForSupport } from "../../support-closed";
 import { AddonDevModeCard } from "./addon-dev-mode";
 import { AddonsDomainCard } from "./addons-domain";
+import { AddonsMovedCard } from "./addons-moved";
 import { AppCard } from "./app";
 import { AuditCard } from "./audit";
 import { AutoCard, LanguageCard, NodeModeCard, ServiceCard, UpdatesCard } from "./general";
@@ -169,6 +170,7 @@ export function SettingsPage() {
               ) : tab === "system" ? (
                 <>
                   <UpdatesCard />
+                  <AddonsMovedCard />
                   <ServerCheckCard />
                   <GoalsCard />
                   <AutoCard s={s} />
