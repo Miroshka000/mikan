@@ -1,7 +1,8 @@
 -- name: ListAddonPredecessors :many
 -- The installations whose data a version of ref by the publisher publisher_fp may take over
 -- (addons/v3install, §2.6, §16.7): the addons of v1 and v2 that stopped, those of ref under another key,
--- and the pair's own one that was removed since a time. source_key is the key that signs the index of its
+-- and the pair's own one that was removed since a time, as is one of the catalog from before v3, which had
+-- no key. source_key is the key that signs the index of its
 -- source now, rights what the admin approved in v2 (a JSON array), and scanned that its KV is rid of the
 -- panel's credentials (§16.6).
 SELECT i.iid, i.ref, i.publisher_fp, i.protocol, i.version, i.source_kind, COALESCE(i.source_id, 0)::BIGINT AS source_id,
@@ -13,7 +14,8 @@ LEFT JOIN addon_sources s ON s.id = i.source_id
 LEFT JOIN addon_grants g ON g.addon_id = i.iid AND i.protocol <> 3
 LEFT JOIN addon_migrations m ON m.iid = i.iid
 WHERE CASE WHEN i.state = 'removed'
-    THEN i.ref = sqlc.arg(ref)::TEXT AND i.publisher_fp = sqlc.arg(publisher_fp)::TEXT AND i.removed_at > sqlc.arg(since)::BIGINT
+    THEN i.ref = sqlc.arg(ref)::TEXT AND (i.publisher_fp = sqlc.arg(publisher_fp)::TEXT OR (i.source_kind = 'catalog' AND i.protocol <> 3))
+      AND i.removed_at > sqlc.arg(since)::BIGINT
     ELSE i.protocol <> 3 OR i.ref = sqlc.arg(ref)::TEXT END
 ORDER BY i.iid;
 
@@ -59,12 +61,13 @@ LEFT JOIN settings s ON s.key = 'addon.' || a.iid;
 
 -- name: DropAddonV2Rows :exec
 -- An installation of v3 took the place of iid: nothing reads these any more, its source could not be
--- deleted for them, and the settings may hold a key in the open.
+-- deleted for them, and the settings may hold a key in the open. keep_settings: they are still to be moved
+-- into it.
 WITH grants AS (DELETE FROM addon_grants g WHERE g.addon_id = sqlc.arg(iid)::TEXT),
   origins AS (DELETE FROM addon_origins o WHERE o.addon_id = sqlc.arg(iid)::TEXT),
   community AS (DELETE FROM addon_community c WHERE c.addon_id = sqlc.arg(iid)::TEXT),
   cursors AS (DELETE FROM addon_cursors u WHERE u.addon_id = sqlc.arg(iid)::TEXT),
-  saved AS (DELETE FROM settings s WHERE s.key = 'addon.' || sqlc.arg(iid)::TEXT)
+  saved AS (DELETE FROM settings s WHERE s.key = 'addon.' || sqlc.arg(iid)::TEXT AND NOT sqlc.arg(keep_settings)::BOOLEAN)
 UPDATE addon_migrations m SET outcome = 'replaced' WHERE m.iid = sqlc.arg(iid)::TEXT AND m.outcome = 'stopped';
 
 -- name: PutBackAddonV2Rows :exec

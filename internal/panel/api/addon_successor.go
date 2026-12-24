@@ -16,7 +16,7 @@ type AddonSuccessorView struct {
 	SourceID int64  `json:"source_id,omitempty"`
 	Ref      string `json:"ref,omitempty"`
 	Version  string `json:"version,omitempty"`
-	Proof    string `json:"proof,omitempty" enum:"publisher_key,registry,source_key,admin,none" doc:"Чем доказано, что данные того же автора; none — к этой версии они не перейдут"`
+	Proof    string `json:"proof,omitempty" enum:"publisher_key,registry,source_key,catalog,admin,none" doc:"Чем доказано, что данные того же автора; none — к этой версии они не перейдут"`
 	Reason   string `json:"reason,omitempty" enum:"repo_unknown,owner_unknown,repo_other,owner_other,source_unsigned,source_key_other,origin_other,unproven" doc:"Почему данные не перейдут"`
 }
 

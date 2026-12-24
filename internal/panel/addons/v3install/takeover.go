@@ -53,7 +53,9 @@ func (s *Service) takeOver(ctx context.Context, q *db.Queries, o Order, from pre
 		w.was = v3auth.Install{IID: w.iid, Version: row.Version, State: state}
 		dataOf, err = s.endFormer(ctx, q, o, holds, w)
 	} else if w.taken.v2, err = q.GetAddonV2Rows(ctx, w.iid); err == nil {
-		err = q.DropAddonV2Rows(ctx, w.iid)
+		// Those of an official adapter have its keys of the provider, and go over with its data (Seed).
+		keep := o.Version.Kind == v3auth.SourceCatalog && !o.Kept.Discard
+		err = q.DropAddonV2Rows(ctx, db.DropAddonV2RowsParams{Iid: w.iid, KeepSettings: keep})
 	}
 	if err != nil {
 		return fmt.Errorf("v3install: what %q had: %w", w.iid, err)

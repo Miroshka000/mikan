@@ -287,6 +287,17 @@ func keyV2(name string) (key, fp string) {
 // whichever it finds.
 func (w *moveWorld) approveWindow(id, iid string) error {
 	w.t.Helper()
+	return w.approve(id, iid, v3install.KeptData{})
+}
+
+// approveKept is approveWindow with what the admin decides on the data of before.
+func (w *moveWorld) approveKept(id string, kept v3install.KeptData) error {
+	w.t.Helper()
+	return w.approve(id, "", kept)
+}
+
+func (w *moveWorld) approve(id, iid string, kept v3install.KeptData) error {
+	w.t.Helper()
 	ctx := w.t.Context()
 	x := w.catalog.Index(w.t, settingsNow())
 	doc := x.Docs[officialRef(id)]
@@ -300,6 +311,6 @@ func (w *moveWorld) approveWindow(id, iid string) error {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	_, err = w.install.Install(ctx, v3install.Order{Request: r, ConsentSHA256: window.ConsentSHA256, Ack: true, Confirm: func(context.Context, spec.Danger) error { return nil }})
+	_, err = w.install.Install(ctx, v3install.Order{Request: r, ConsentSHA256: window.ConsentSHA256, Ack: true, Kept: kept, Confirm: func(context.Context, spec.Danger) error { return nil }})
 	return err
 }

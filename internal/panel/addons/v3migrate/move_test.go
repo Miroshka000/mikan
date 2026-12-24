@@ -14,6 +14,7 @@ import (
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3install"
 	"mikan/internal/panel/addons/v3pay/v3paytest"
 	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/addons/v3trust"
@@ -317,6 +318,59 @@ func TestALeftoverTheAdminInstalls(t *testing.T) {
 	if key, err := w.secrets.Values(t.Context(), "cardlink", []string{"api_token"}, v3paytest.Secrets(t, "cardlink")); err != nil || key[0] != "cardlink-key" {
 		t.Errorf("its key is another: %v", err)
 	}
+}
+
+// An official adapter without a version of v3 at the move stops. The version that comes later takes its place by the
+// admin's word: under the id the provider calls and the payments name, with all he had set and the key sealed. What the
+// host does not take leaves it as it was, and removed first it has its id again without its settings.
+func TestAVersionOfAnOfficialAdapterThatStopped(t *testing.T) {
+	const saved = `{"enabled": true, "values": {"api_token": "cardlink-key", "shop_id": "shop_1"}}`
+	stopped := func(t *testing.T) *moveWorld {
+		t.Helper()
+		w := newMoveWorld(t)
+		w.saved("cardlink", saved)
+		w.carryOut(w.planOf('a', nil, nil, PlanStop{IID: "cardlink", Protocol: 1, Version: "1.0.0", Kind: "payment", Image: "ghcr.io/getmikan/adapter-cardlink"}))
+		w.exec(`UPDATE addon_migrations SET kv_scanned_at = 1`)
+		want(t, "stopped", w.stood("cardlink"), "1 getmikan/cardlink official catalog stopped 1.0.0 no grant")
+		return w
+	}
+	w := stopped(t)
+	var undecided *v3install.KeptDataError
+	if err := w.approveKept("cardlink", v3install.KeptData{}); !errors.As(err, &undecided) || undecided.IID != "cardlink" {
+		t.Errorf("without the admin's word: %v", err)
+	}
+	before := w.snapshot()
+	w.host.err = errors.New("the disk is full")
+	if err := w.approveKept("cardlink", v3install.KeptData{Transfer: "cardlink"}); err == nil {
+		t.Fatal("installed by a host that does not take it")
+	}
+	w.wantSame(before, "addon_manifests", "audit_log")
+	w.host.err = nil
+	if err := w.approveKept("cardlink", v3install.KeptData{Transfer: "cardlink"}); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "installed", w.stood("cardlink"), "3 getmikan/cardlink official catalog installing 3.0.0 admin")
+	want(t, "its outcome", w.outcome("cardlink"), "replaced")
+	want(t, "its method", w.text(`SELECT concat_ws(' ', enabled, values->>'shop_id') FROM addon_settings_v3 WHERE iid = 'cardlink'`), "t shop_1")
+	want(t, "its key in the open", w.kept("cardlink"), "none")
+	if key, err := w.secrets.Values(t.Context(), "cardlink", []string{"api_token"}, v3paytest.Secrets(t, "cardlink")); err != nil || key[0] != "cardlink-key" {
+		t.Errorf("its key is another: %v", err)
+	}
+
+	w = stopped(t)
+	if err := w.approveKept("cardlink", v3install.KeptData{Discard: true}); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "discarded", w.stood("cardlink")+" "+w.kept("cardlink")+" "+w.written("cardlink"), "3 getmikan/cardlink official catalog installing 3.0.0 admin none 0 0 0 3")
+
+	w = stopped(t)
+	if err := w.st.Tx(t.Context(), func(q *db.Queries) error { return NewDesk(w.mover, nil).Remove(t.Context(), q, "cardlink", 1) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.approveWindow("cardlink", ""); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "removed and installed again", w.stood("cardlink")+" "+w.kept("cardlink"), "3 getmikan/cardlink official catalog installing 3.0.0 admin none")
 }
 
 // Removed after the move, the bot can be installed again under its name once its 30 days are over, though its

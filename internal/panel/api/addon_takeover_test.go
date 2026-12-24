@@ -328,7 +328,7 @@ func TestAddonSuccessor(t *testing.T) {
 		"tools":    {State: "available", Kind: "source", SourceID: v3trusttest.SourceID, Ref: tools, Version: "0.2.0", Proof: "none", Reason: "source_unsigned"},
 		"mine":     {State: "own"},
 		"ghost":    {State: "unknown", Kind: "registry"},
-		"telegram": {State: "available", Kind: "catalog", Ref: bot, Version: "3.0.2", Proof: "none", Reason: "unproven"},
+		"telegram": {State: "available", Kind: "catalog", Ref: bot, Version: "3.0.2", Proof: "catalog"},
 	} {
 		got := w.admin(http.MethodGet, addonInstallsPath+"/"+iid+"/successor", "")
 		expect(t, iid, got, http.StatusOK, "")

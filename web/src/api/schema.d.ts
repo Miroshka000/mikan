@@ -8863,7 +8863,7 @@ export interface components {
              * @description Чем доказано, что данные того же автора; none — к этой версии они не перейдут
              * @enum {string}
              */
-            proof?: "publisher_key" | "registry" | "source_key" | "admin" | "none";
+            proof?: "publisher_key" | "registry" | "source_key" | "catalog" | "admin" | "none";
             /**
              * @description Почему данные не перейдут
              * @enum {string}
@@ -10354,10 +10354,10 @@ export interface components {
              */
             kv_bytes: number;
             /**
-             * @description Чем доказано, что данные того же автора: ключом издателя, номерами репозитория и владельца в реестре, ключом источника; admin — решает только админ; none — передать нельзя
+             * @description Чем доказано, что данные того же автора: ключом издателя, номерами репозитория и владельца в реестре, ключом источника; catalog — оба аддона из каталога mikan; admin — решает только админ; none — передать нельзя
              * @enum {string}
              */
-            proof: "publisher_key" | "registry" | "source_key" | "admin" | "none";
+            proof: "publisher_key" | "registry" | "source_key" | "catalog" | "admin" | "none";
             /**
              * Format: int64
              * @description 1 и 2 — аддон остановлен, его протокол удалён; 3 — тот же аддон, чью версию подписал другой ключ издателя

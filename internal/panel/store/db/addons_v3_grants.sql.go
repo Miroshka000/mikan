@@ -160,7 +160,7 @@ func (q *Queries) GetAddonManifestVersion(ctx context.Context, sha256 string) (s
 
 const lockAddonInstallOfPair = `-- name: LockAddonInstallOfPair :one
 SELECT iid, publisher_fp, state, removed_at FROM addon_installs
-WHERE ref = $1 AND (publisher_fp = $2 OR ($3::BOOLEAN AND protocol = 3))
+WHERE ref = $1 AND (publisher_fp = $2 OR ($3::BOOLEAN AND (protocol = 3 OR state = 'removed')))
 ORDER BY state = 'removed', publisher_fp <> $2, iid
 LIMIT 1 FOR UPDATE
 `
@@ -181,7 +181,8 @@ type LockAddonInstallOfPairRow struct {
 // The installation of the pair, any protocol and state, its row locked until the transaction
 // ends: an installation of the pair takes it back or finds the pair installed. An official addon
 // (official) is getmikan's under any key (§2.4), so its installation of protocol 3 is the pair's
-// whatever key it has: one that is not removed first, then that of the very key.
+// whatever key it has: one that is not removed first, then that of the very key. So is a removed one of
+// before v3, which had no key; while it is only stopped, the admin says what becomes of it (v3install).
 func (q *Queries) LockAddonInstallOfPair(ctx context.Context, arg LockAddonInstallOfPairParams) (LockAddonInstallOfPairRow, error) {
 	row := q.db.QueryRowContext(ctx, lockAddonInstallOfPair, arg.Ref, arg.PublisherFp, arg.Official)
 	var i LockAddonInstallOfPairRow

@@ -6638,6 +6638,7 @@
         "publisher_key": "The publisher's key is the same.",
         "registry": "The repository and its owner are the same.",
         "source_key": "The source's key and the addon's name are the same.",
+        "catalog": "Both addons are of the mikan catalog.",
         "admin": "Nothing can prove that the author is the same: it is for you to decide."
       },
       "reason": {
@@ -6659,7 +6660,8 @@
       "sendsAnywhere": "It is a process on the server: the panel does not limit where it sends the data.",
       "lost": {
         "v2": "It takes the place of the earlier one, whose permissions and settings are erased.",
-        "v3": "It takes the place of the earlier one, whose secrets, contacts and permissions are erased; enter the secrets again."
+        "v3": "It takes the place of the earlier one, whose secrets, contacts and permissions are erased; enter the secrets again.",
+        "catalog": "It takes the place of the earlier one with its settings and keys. It has only the permissions you approve now."
       },
       "apart": "Do not give them: the addon is installed separately, the earlier data stay where they are",
       "discard": "Delete them for good. They cannot be brought back, even if the addon does not start",

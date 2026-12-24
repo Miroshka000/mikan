@@ -45,6 +45,8 @@ const (
 	ProofRegistry Proof = "registry"
 	// ProofSourceKey: the source signs with the key it was pinned to in v2, and lists both by one name.
 	ProofSourceKey Proof = "source_key"
+	// ProofCatalog: both are mikan's own, of one name in its catalog, which told no key of a publisher before v3.
+	ProofCatalog Proof = "catalog"
 	// ProofAdmin: there is the admin's word alone.
 	ProofAdmin Proof = "admin"
 	ProofNone  Proof = "none"
@@ -65,7 +67,7 @@ const (
 	ReasonSourceKeyOther PreviousReason = "source_key_other"
 	// ReasonOriginOther: the installation is from another place than the version.
 	ReasonOriginOther PreviousReason = "origin_other"
-	// ReasonUnproven: nothing shows that mikan built the addon of that name.
+	// ReasonUnproven: both are of the catalog, and the version is by a key the addon is not known to have.
 	ReasonUnproven PreviousReason = "unproven"
 )
 
@@ -78,7 +80,7 @@ type ConsentPrevious struct {
 	Removed   bool           `json:"removed,omitempty" doc:"Аддон удалён, данные ещё хранятся"`
 	KVBytes   int64          `json:"kv_bytes" doc:"Сколько занимает хранилище (KV)"`
 	GrantKeys int64          `json:"grant_keys" doc:"Сколько хранится ключей выдач дней и трафика"`
-	Proof     string         `json:"proof" enum:"publisher_key,registry,source_key,admin,none" doc:"Чем доказано, что данные того же автора: ключом издателя, номерами репозитория и владельца в реестре, ключом источника; admin — решает только админ; none — передать нельзя"`
+	Proof     string         `json:"proof" enum:"publisher_key,registry,source_key,catalog,admin,none" doc:"Чем доказано, что данные того же автора: ключом издателя, номерами репозитория и владельца в реестре, ключом источника; catalog — оба аддона из каталога mikan; admin — решает только админ; none — передать нельзя"`
 	Reason    string         `json:"reason,omitempty" enum:"repo_unknown,owner_unknown,repo_other,owner_other,source_unsigned,source_key_other,origin_other,unproven" doc:"Почему передать нельзя"`
 	Decide    bool           `json:"decide" doc:"Без решения не установить: нужен transfer_data или discard_data"`
 	Rights    []ConsentRight `json:"rights" doc:"Права, которые были у аддона v2. Только справка: права версии v3 — в scopes"`

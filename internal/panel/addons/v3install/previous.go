@@ -67,7 +67,7 @@ func rank(p predecessor, v v3trust.Verified) int {
 }
 
 func (s *Service) predecessor(row db.ListAddonPredecessorsRow, v v3trust.Verified) (predecessor, error) {
-	p := predecessor{own: ofPair(row, v), scanned: row.Scanned, Previous: v3consent.Previous{IID: row.Iid, Ref: row.Ref, Version: row.Version,
+	p := predecessor{own: ofPair(row, v) || ofCatalogV2(row, v), scanned: row.Scanned, Previous: v3consent.Previous{IID: row.Iid, Ref: row.Ref, Version: row.Version,
 		Protocol: int(row.Protocol), Removed: row.Removed}}
 	p.Proof, p.Reason = Prove(row, v)
 	// A signed one gets the data of its removed installation back without a word (§9.4).
@@ -98,6 +98,8 @@ func Prove(row db.ListAddonPredecessorsRow, v v3trust.Verified) (v3consent.Proof
 		return proveRepo(row, v)
 	case kind == v3auth.SourceThirdParty && row.Protocol != protocolV3:
 		return proveSource(row, v)
+	case ofCatalogV2(row, v):
+		return v3consent.ProofCatalog, ""
 	case kind == v3auth.SourceCatalog:
 		return v3consent.ProofNone, v3consent.ReasonUnproven
 	}
@@ -135,6 +137,12 @@ func proveSource(row db.ListAddonPredecessorsRow, v v3trust.Verified) (v3consent
 
 func ofPair(row db.ListAddonPredecessorsRow, v v3trust.Verified) bool {
 	return row.Ref == v.Ref && row.PublisherFp == v.PublisherFP
+}
+
+// ofCatalogV2: row is the addon of protocol 1 or 2 that v is of in mikan's catalog. An official addon has one
+// iid, by which its provider and the payments know it, so v takes its place.
+func ofCatalogV2(row db.ListAddonPredecessorsRow, v v3trust.Verified) bool {
+	return row.Protocol != protocolV3 && row.Ref == v.Ref && v.Kind == v3auth.SourceCatalog && row.SourceKind == string(v3auth.SourceCatalog)
 }
 
 func nameOf(ref string) string {

@@ -7,6 +7,8 @@ const of = (iid: string, rest: Partial<Previous> = {}): Previous => ({ iid, ref:
 const unsigned = of("notes", { ref: "local/notes", proof: "admin", decide: true });
 /** The removed installation of the pair of a signed version: its data go back without a word. */
 const removed = of("subs", { protocol: 3, removed: true, proof: "publisher_key" });
+/** An official adapter of v1 that the admin has removed: the version of the catalog comes back under its id. */
+const official = of("cardlink", { ref: "getmikan/cardlink", protocol: 1, removed: true, proof: "catalog" });
 const stranger = of("subs", { proof: "none", reason: "repo_other" });
 
 describe("what becomes of the data of before", () => {
@@ -17,6 +19,7 @@ describe("what becomes of the data of before", () => {
     ["one of two is the author's", [of("subs"), stranger], [{ from: "subs" }, "apart"], "apart"],
     ["an unsigned addon has the name", [unsigned], [{ from: "notes" }, "discard"], undefined],
     ["the addon comes back", [removed], [{ from: "subs" }, "discard"], { from: "subs" }],
+    ["an official addon comes back", [official], [{ from: "cardlink" }, "discard"], { from: "cardlink" }],
   ])("where %s", (_, previous, choices, chosen) => {
     expect(dataChoices(previous)).toEqual(choices);
     expect(dataChosen(previous, undefined)).toEqual(chosen);

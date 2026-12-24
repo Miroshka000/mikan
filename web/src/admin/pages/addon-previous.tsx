@@ -97,6 +97,12 @@ function sendsText({ runtime, egress }: ConsentWindow): string {
   return egress.length > 0 ? t("addonConsent.previous.sends", { hosts: egress.join(", ") }) : t("addonConsent.previous.sendsNowhere");
 }
 
+/** What of the installation does not go with its data. An official addon gets its settings too, the provider's keys among them. */
+function lostOf({ protocol, proof }: Previous): "v2" | "v3" | "catalog" {
+  if (protocol === PROTOCOL_V3) return "v3";
+  return proof === "catalog" ? "catalog" : "v2";
+}
+
 /** The data beside where the new build can send them: the two together are what the admin decides on. */
 function GiveText({ p, w }: { p: Previous | undefined; w: ConsentWindow }): ReactNode {
   if (!p) return null;
@@ -104,7 +110,7 @@ function GiveText({ p, w }: { p: Previous | undefined; w: ConsentWindow }): Reac
     <>
       {t("addonConsent.previous.give", { iid: p.iid, size: bytes(p.kv_bytes) })}
       <span className="block text-xs text-[var(--ink-500)]">{sendsText(w)}</span>
-      <span className="block text-xs text-[var(--ink-500)]">{t(`addonConsent.previous.lost.${p.protocol === PROTOCOL_V3 ? "v3" : "v2"}`)}</span>
+      <span className="block text-xs text-[var(--ink-500)]">{t(`addonConsent.previous.lost.${lostOf(p)}`)}</span>
     </>
   );
 }

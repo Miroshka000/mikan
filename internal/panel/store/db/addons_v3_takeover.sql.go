@@ -17,14 +17,20 @@ WITH grants AS (DELETE FROM addon_grants g WHERE g.addon_id = $1::TEXT),
   origins AS (DELETE FROM addon_origins o WHERE o.addon_id = $1::TEXT),
   community AS (DELETE FROM addon_community c WHERE c.addon_id = $1::TEXT),
   cursors AS (DELETE FROM addon_cursors u WHERE u.addon_id = $1::TEXT),
-  saved AS (DELETE FROM settings s WHERE s.key = 'addon.' || $1::TEXT)
+  saved AS (DELETE FROM settings s WHERE s.key = 'addon.' || $1::TEXT AND NOT $2::BOOLEAN)
 UPDATE addon_migrations m SET outcome = 'replaced' WHERE m.iid = $1::TEXT AND m.outcome = 'stopped'
 `
 
+type DropAddonV2RowsParams struct {
+	Iid          string
+	KeepSettings bool
+}
+
 // An installation of v3 took the place of iid: nothing reads these any more, its source could not be
-// deleted for them, and the settings may hold a key in the open.
-func (q *Queries) DropAddonV2Rows(ctx context.Context, iid string) error {
-	_, err := q.db.ExecContext(ctx, dropAddonV2Rows, iid)
+// deleted for them, and the settings may hold a key in the open. keep_settings: they are still to be moved
+// into it.
+func (q *Queries) DropAddonV2Rows(ctx context.Context, arg DropAddonV2RowsParams) error {
+	_, err := q.db.ExecContext(ctx, dropAddonV2Rows, arg.Iid, arg.KeepSettings)
 	return err
 }
 
@@ -140,7 +146,8 @@ LEFT JOIN addon_sources s ON s.id = i.source_id
 LEFT JOIN addon_grants g ON g.addon_id = i.iid AND i.protocol <> 3
 LEFT JOIN addon_migrations m ON m.iid = i.iid
 WHERE CASE WHEN i.state = 'removed'
-    THEN i.ref = $1::TEXT AND i.publisher_fp = $2::TEXT AND i.removed_at > $3::BIGINT
+    THEN i.ref = $1::TEXT AND (i.publisher_fp = $2::TEXT OR (i.source_kind = 'catalog' AND i.protocol <> 3))
+      AND i.removed_at > $3::BIGINT
     ELSE i.protocol <> 3 OR i.ref = $1::TEXT END
 ORDER BY i.iid
 `
@@ -169,7 +176,8 @@ type ListAddonPredecessorsRow struct {
 
 // The installations whose data a version of ref by the publisher publisher_fp may take over
 // (addons/v3install, §2.6, §16.7): the addons of v1 and v2 that stopped, those of ref under another key,
-// and the pair's own one that was removed since a time. source_key is the key that signs the index of its
+// and the pair's own one that was removed since a time, as is one of the catalog from before v3, which had
+// no key. source_key is the key that signs the index of its
 // source now, rights what the admin approved in v2 (a JSON array), and scanned that its KV is rid of the
 // panel's credentials (§16.6).
 func (q *Queries) ListAddonPredecessors(ctx context.Context, arg ListAddonPredecessorsParams) ([]ListAddonPredecessorsRow, error) {

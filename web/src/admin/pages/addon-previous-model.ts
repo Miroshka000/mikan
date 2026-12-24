@@ -10,10 +10,10 @@ export type DataChoice = { from: string } | "discard" | "apart";
 export const mayGive = (p: Previous): boolean => p.proof !== "none";
 
 /**
- * The installation of the very name and key of the version. There is one of a pair, so the version takes
- * its place whatever becomes of its data: it cannot stand beside it.
+ * The installation of the very name and key of the version, or mikan's own addon of before v3. There is one
+ * of a pair, so the version takes its place whatever becomes of its data: it cannot stand beside it.
  */
-const ownOf = (previous: readonly Previous[]): Previous | undefined => previous.find((p) => p.decide || p.proof === "publisher_key");
+const ownOf = (previous: readonly Previous[]): Previous | undefined => previous.find((p) => p.decide || p.proof === "publisher_key" || p.proof === "catalog");
 
 /** What the admin may choose, nothing where there are no data to give. */
 export function dataChoices(previous: readonly Previous[]): DataChoice[] {

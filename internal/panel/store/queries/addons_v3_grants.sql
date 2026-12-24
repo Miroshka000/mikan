@@ -139,9 +139,10 @@ WHERE iid = sqlc.arg(iid);
 -- The installation of the pair, any protocol and state, its row locked until the transaction
 -- ends: an installation of the pair takes it back or finds the pair installed. An official addon
 -- (official) is getmikan's under any key (§2.4), so its installation of protocol 3 is the pair's
--- whatever key it has: one that is not removed first, then that of the very key.
+-- whatever key it has: one that is not removed first, then that of the very key. So is a removed one of
+-- before v3, which had no key; while it is only stopped, the admin says what becomes of it (v3install).
 SELECT iid, publisher_fp, state, removed_at FROM addon_installs
-WHERE ref = sqlc.arg(ref) AND (publisher_fp = sqlc.arg(publisher_fp) OR (sqlc.arg(official)::BOOLEAN AND protocol = 3))
+WHERE ref = sqlc.arg(ref) AND (publisher_fp = sqlc.arg(publisher_fp) OR (sqlc.arg(official)::BOOLEAN AND (protocol = 3 OR state = 'removed')))
 ORDER BY state = 'removed', publisher_fp <> sqlc.arg(publisher_fp), iid
 LIMIT 1 FOR UPDATE;
 
