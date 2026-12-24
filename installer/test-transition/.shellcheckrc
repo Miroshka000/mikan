@@ -1,0 +1,2 @@
+# What a scenario reads (here, stand, tmp, data) comes from lib.sh and from ../test-transition.sh.
+disable=SC2154

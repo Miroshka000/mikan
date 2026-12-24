@@ -39,3 +39,12 @@ func OfficialOf(id, source, image string, protocol int) (Official, bool) {
 	}
 	return officials[i], true
 }
+
+// officialAdapter is the payment adapter of v1 that mikan built under id.
+func officialAdapter(id string) (Official, bool) {
+	i := slices.IndexFunc(officials, func(o Official) bool { return o.ID == id && len(o.Secrets) > 0 })
+	if i < 0 {
+		return Official{}, false
+	}
+	return officials[i], true
+}

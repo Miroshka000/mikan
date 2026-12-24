@@ -256,6 +256,13 @@ jobs:
       # Addons v3 on a stand-in Docker, nftables and systemd (installer/test-lib/fakes.sh). Before the
       # updater's, which leaves units of mikan's in the runner's own systemd.
       - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-addons.sh
+      # The move to addons v3, by the command of the last release from before them and by this one, both
+      # built with the keys of the stand and run against its GitHub (installer/test-transition).
+      - name: The move from a release of before addons v3
+        run: |
+          git fetch --no-tags --depth 1 origin refs/tags/v0.5.3.1:refs/tags/v0.5.3.1
+          sh test-transition.sh prepare "$RUNNER_TEMP/transition"
+          sudo env MIKAN_INSTALLER_TEST=1 sh test-transition.sh run "$RUNNER_TEMP/transition"
       # The updater takes its lock in /run, as on a server: the stand runs as root.
       - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-upgrade.sh
       # The one-line install against a stand-in GitHub: the release index and its fallback.

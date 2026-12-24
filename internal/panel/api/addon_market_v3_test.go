@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -13,12 +14,15 @@ import (
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
+	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3consent"
 	"mikan/internal/panel/addons/v3install"
+	"mikan/internal/panel/addons/v3migrate"
+	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/addons/v3trust"
 	"mikan/internal/panel/addons/v3trust/v3trusttest"
 	"mikan/internal/panel/secure"
@@ -381,6 +385,21 @@ func TestApprovalTheHostRefusesIsUndone(t *testing.T) {
 	refuse(tools, "0.3.0")
 	if _, waits := w.grantSlot("tools", "next"); waits {
 		t.Error("an update waits to run past the stop")
+	}
+}
+
+// An adapter that takes the place of one of v1 is not installed without its keys: the admin hears that the
+// panel cannot keep them, or that the version has no place for one.
+func TestApprovalWithoutAPlaceForTheKeysOfV1(t *testing.T) {
+	h := &handlers{}
+	for want, err := range map[string]error{
+		"503 secrets_unavailable": fmt.Errorf("secret %q of %q: %w", "token", "cryptobot", v3secrets.ErrUnavailable),
+		"422 manifest_invalid":    fmt.Errorf("the settings of %q: %w", "cryptobot", &v3migrate.SecretNotDeclaredError{Name: "token"}),
+	} {
+		var refused huma.StatusError
+		if got := h.approvalErr(err); !errors.As(got, &refused) || fmt.Sprintf("%d %s", refused.GetStatus(), refused.Error()) != want {
+			t.Errorf("%v, want %s", got, want)
+		}
 	}
 }
 
