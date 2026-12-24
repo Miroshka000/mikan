@@ -254,6 +254,23 @@ func TestMoveKeepsThePanelsCredentials(t *testing.T) {
 	v3paytest.Install(t, w.st, "rollypay")
 	w.saved("rollypay", `{"enabled": true, "values": {"api_key": "`+apiKey+`", "signing_secret": "`+rollyPaySecret+`"}}`)
 
+	// Moved, put back as the host refuses the installation, and moved again: it is found once.
+	if err := w.st.Tx(t.Context(), func(q *db.Queries) error {
+		moved, err := NewAdapterSettings(w.secrets, settingsNow).Move(t.Context(), q, "rollypay")
+		if err != nil {
+			return err
+		}
+		if err := q.DeleteAddonInstallData(t.Context(), "rollypay"); err != nil {
+			return err
+		}
+		return moved.PutBack(t.Context(), q)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.exec(`DELETE FROM audit_log`)
+	w.exec(`DELETE FROM addon_installs WHERE iid = 'rollypay'`)
+	v3paytest.Install(t, w.st, "rollypay")
+
 	for id, want := range map[string]struct{ secret, names, found string }{
 		"cryptobot": {"token", "none", "settings bot_token   1 "},
 		"rollypay":  {"api_key", "signing_secret", "settings api_key " + apiKey[:10] + " shop 1 pending"},

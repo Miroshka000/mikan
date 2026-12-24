@@ -36,6 +36,7 @@ func (q *Queries) LockAdapterSettingsV1(ctx context.Context, iid string) (string
 }
 
 const putBackAdapterSettingsV1 = `-- name: PutBackAdapterSettingsV1 :exec
+WITH found AS (DELETE FROM addon_found_credentials f WHERE f.iid = $1::TEXT AND f.source = 'settings')
 INSERT INTO settings (key, value) VALUES ('addon.' || $1::TEXT, $2)
 ON CONFLICT (key) DO NOTHING
 `
@@ -45,6 +46,7 @@ type PutBackAdapterSettingsV1Params struct {
 	Value string
 }
 
+// DropAdapterSettingsV1 undone. What was found in the setting goes too: the next move finds it again.
 func (q *Queries) PutBackAdapterSettingsV1(ctx context.Context, arg PutBackAdapterSettingsV1Params) error {
 	_, err := q.db.ExecContext(ctx, putBackAdapterSettingsV1, arg.Iid, arg.Value)
 	return err

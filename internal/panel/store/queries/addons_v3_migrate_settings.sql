@@ -11,5 +11,7 @@ FOR UPDATE OF s;
 DELETE FROM settings WHERE key = 'addon.' || sqlc.arg(iid)::TEXT;
 
 -- name: PutBackAdapterSettingsV1 :exec
+-- DropAdapterSettingsV1 undone. What was found in the setting goes too: the next move finds it again.
+WITH found AS (DELETE FROM addon_found_credentials f WHERE f.iid = sqlc.arg(iid)::TEXT AND f.source = 'settings')
 INSERT INTO settings (key, value) VALUES ('addon.' || sqlc.arg(iid)::TEXT, sqlc.arg(value))
 ON CONFLICT (key) DO NOTHING;
