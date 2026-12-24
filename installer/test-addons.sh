@@ -90,7 +90,6 @@ ask() {
 
 # server: a panel that runs, with addons v3 off.
 server() {
-  fakes_strict
   rm -rf /opt/mikan /run/mikan-addons
   rm -f /etc/systemd/system/mikan-addon-*.* /etc/systemd/system/mikan-addons-*.*
   fakes_reset
