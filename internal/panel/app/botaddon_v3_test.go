@@ -300,6 +300,17 @@ func TestOfficialBotAsItWasLeft(t *testing.T) {
 	if n := b.one(`SELECT count(*) FROM addon_installs WHERE ref = $1`, v3trusttest.Telegram); n != "1" {
 		t.Errorf("%s installations of the bot", n)
 	}
+
+	// One the plan of the move installed is started by addonStartRetry, which gives up after the last wait.
+	b.exec(`INSERT INTO addon_migration_runs (id, release, basis, ack, holder, started_at, adopted_at, finished_at)
+		VALUES (repeat('a', 32), '3.0.0', 'update', 'none', 'official', 1, 1, 1)`)
+	b.exec(`INSERT INTO addon_migrations (iid, run_id, outcome, protocol, at) VALUES ('telegram', repeat('a', 32), 'moved', 2, 1)`)
+	b.exec(`UPDATE addon_installs SET state = 'stopped', state_reason = 'start_failed', updated_at = $1 WHERE iid = 'telegram'`, b.clock().Unix())
+	b.advance(2 * time.Hour)
+	b.round()
+	if b.bot("telegram") != "stopped" {
+		t.Errorf("a bot that came by the move is %q after two hours", b.bot("telegram"))
+	}
 }
 
 // The official bot takes nothing from another addon but the scopes of the bot, and those of one the admin stopped
