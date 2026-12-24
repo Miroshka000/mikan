@@ -13,7 +13,7 @@
 pub mod chain;
 mod docs;
 pub mod fault;
-mod form;
+pub mod form;
 pub mod key;
 pub mod link;
 pub mod pins;

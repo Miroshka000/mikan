@@ -272,6 +272,12 @@ impl Dir {
         written.with_context(|| format!("write {}", shown()))
     }
 
+    /// Waits until the names in this directory are on the disk as they are now: a write waits for its file
+    /// alone.
+    pub fn sync(&self) -> Result<()> {
+        rustix::fs::fsync(&self.fd).map_err(|e| errno(e, || format!("sync {}", self.path.display())))
+    }
+
     /// Removes what the panel left at name: a file, a link itself (never its target), or
     /// a directory planted in place of a file.
     pub fn discard(&self, name: &str) -> Result<()> {
