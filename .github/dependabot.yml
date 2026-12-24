@@ -41,6 +41,18 @@ updates:
     groups:
       images:
         patterns: ["*"]
+  # The images of the relay and of the examples of addons. dependabot does not take the
+  # templates of mikan-addon init (.tmpl) for Dockerfiles and workflows: the digests and the
+  # actions of sdk/addon-go/internal/cli/templates move by hand, after these.
+  - package-ecosystem: docker
+    directories: ["/sdk/addon-go/cmd/addon-relay", "/sdk/addon-*/examples/*"]
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      addon-images:
+        patterns: ["*"]
   - package-ecosystem: npm
     directory: /web
     target-branch: dev
@@ -71,6 +83,26 @@ updates:
       sdk-typescript:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+  - package-ecosystem: npm
+    directory: /sdk/addon-typescript
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      sdk-addon-typescript:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+  - package-ecosystem: npm
+    directory: /sdk/addon-ui
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      sdk-addon-ui:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
   - package-ecosystem: pip
     directory: /sdk/python
     target-branch: dev
@@ -79,5 +111,15 @@ updates:
     open-pull-requests-limit: 5
     groups:
       sdk-python:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+  - package-ecosystem: pip
+    directory: /sdk/addon-python
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      sdk-addon-python:
         patterns: ["*"]
         update-types: ["minor", "patch"]

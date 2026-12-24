@@ -1,0 +1,157 @@
+name: addon-sdk-build
+
+# The tests and the build of the packages for the authors of addons (sdk/addon-*), for its two
+# callers. ci.yml runs it on every pull request, under a version nobody publishes, and
+# addon-sdk.yml under the version of a tag: a release takes no step a pull request has not taken
+# before it. Go keeps a version of its module from the moment of the tag, so what fails here
+# has to fail before the tag.
+#
+# Nothing here has a secret or may write. No job takes a cache either: one another run wrote
+# could put its files into what a release publishes. Every action is pinned to a commit, as in
+# ci.yml, so that a moved tag cannot change what runs.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version the packages get
+        type: string
+        default: 1.0.0-rc.0
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: sh sdk/addon-build.sh check go
+
+  # What Linux cannot show of mikan-addon: the key stores of the other systems, their paths and
+  # their tar, which unpacks the pages of an addon.
+  computers:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go test ./internal/keystore ./internal/cli ./uibundle
+        working-directory: sdk/addon-go
+
+  # The oldest Node and Python the packages take, and the ones of the images of a new addon.
+  node-python:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { node: "22", python: "3.11" }
+          - { node: "24", python: "3.13" }
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # For the projects mikan-addon init makes.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: sdk/addon-typescript/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: sh sdk/addon-build.sh check node python templates
+
+  # Only what the lock files pin runs here: these are the files a release publishes.
+  packages:
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: sdk/addon-typescript/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: sh sdk/addon-build.sh npm "$VERSION"
+      - run: sh sdk/addon-build.sh pypi "$VERSION"
+      - run: sh sdk/addon-build.sh cli "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: addon-npm
+          path: sdk/dist/addon/npm/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: addon-pypi
+          path: sdk/dist/addon/pypi/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: addon-cli
+          path: sdk/dist/addon/cli/
+          if-no-files-found: error
+
+  # The packages as an author installs them, with the newest of what they ask for. That is pinned
+  # by nobody, so it runs away from the files a release publishes.
+  try:
+    needs: packages
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: addon-npm
+          path: sdk/dist/addon/npm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: addon-pypi
+          path: sdk/dist/addon/pypi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: addon-cli
+          path: sdk/dist/addon/cli
+      - run: sh sdk/addon-build.sh try "$VERSION"

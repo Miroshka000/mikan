@@ -47,7 +47,7 @@ type Options struct {
 	API      string // where the relay listens for the calls of the application
 	Manifest string // the file; the archive of the pages is beside it
 	Command  []string
-	Version  string // of the image, "" for that of the module
+	Version  string // of the program or its image, "" for that of the module
 
 	Panel, Bootstrap string
 	Log              *slog.Logger
