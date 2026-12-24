@@ -84,7 +84,9 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	code := m.Run()
-	tearDown()
+	if !tearDown() && code == 0 {
+		code = 1
+	}
 	os.Exit(code)
 }
 

@@ -51,6 +51,38 @@ func TestRestartMidUpdate(t *testing.T) {
 	}
 }
 
+// A screen that is not sent within the time after a stop is of an update that is not confirmed: the next
+// start draws it.
+func TestStopWithoutTheScreen(t *testing.T) {
+	w := newWorld(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	w.panel.Answer("get-service", func(addonpanel.Call) addonpanel.Reply {
+		once.Do(func() {
+			close(entered)
+			<-release
+		})
+		return addonpanel.Reply{Body: map[string]any{"brand": "Mikan VPN"}}
+	})
+	w.say(anna, "/start")
+	first := w.start(nil, func(h *holder) { h.grace = 50 * time.Millisecond })
+	select {
+	case <-entered:
+	case <-time.After(patience):
+		t.Fatal("the update is not handled")
+	}
+	first.stop()
+	time.Sleep(200 * time.Millisecond) // its time is over, and the panel has not answered
+	close(release)
+	first.ended()
+	if got := w.sent(anna); got != nil {
+		t.Fatalf("after its time she has got %q", got)
+	}
+	second := w.start(nil)
+	w.awaitSent(anna, 1)
+	second.end()
+}
+
 func TestUpdatesGoOnAfterFailures(t *testing.T) {
 	doubled := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
 	for name, c := range map[string]struct {

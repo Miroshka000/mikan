@@ -56,15 +56,16 @@ type holder struct {
 
 	work   work
 	grants bell // rings at a change of the grant
-	// rest waits for d, less when wake or ctx end it; the tests shorten it.
-	rest func(ctx context.Context, d time.Duration, wake <-chan struct{})
+	// rest waits for d, less when wake or ctx end it; the tests shorten it, and finishTime.
+	rest  func(ctx context.Context, d time.Duration, wake <-chan struct{})
+	grace time.Duration
 }
 
 // newHolder sets app up. Without the bot, which the admin gave to another addon or to none yet, the addon
 // works on with nothing to do: one that exits would be stopped by the host as a build that does not start,
 // and the panel gives the bot back to an addon that runs. The host starts it anew with the token then.
 func newHolder(app *addon.App) *holder {
-	h := &holder{app: app, ready: make(chan struct{}), rest: rest}
+	h := &holder{app: app, ready: make(chan struct{}), rest: rest, grace: finishTime}
 	if base, token := app.BotAPI(); token != "" { // BotAPI has written what is missing
 		h.client = tgapi.NewClient(base, token, toPanel())
 		app.Go("updates", h.updates)
@@ -94,7 +95,7 @@ func toPanel() http.RoundTripper {
 // updates is the loop of getUpdates with the outbox beside it. After a stop it returns once the screens
 // under way are sent.
 func (h *holder) updates(c *addon.Ctx) error {
-	life, end := outlive(c, finishTime)
+	life, end := outlive(c, h.grace)
 	defer end()
 	h.api = telegrambot.NewAPI(c.API)
 	limits := tgapi.DefaultLimits
