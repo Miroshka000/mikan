@@ -13,6 +13,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -96,7 +97,7 @@ func (a *app) event(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusInternalServerError, map[string]any{"code": "stand_failure", "retry": true})
 		return
 	}
-	log.Printf("%s has its days", tag)
+	log.Println(strconv.Quote(tag), "has its days")
 	answer(w, http.StatusOK, struct{}{})
 }
 

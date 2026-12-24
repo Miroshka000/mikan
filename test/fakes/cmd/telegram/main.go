@@ -66,7 +66,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 		served <- srv.Serve(ln)
 	}()
 	printed := make(chan struct{})
-	watching, watched := context.WithCancel(context.Background()) // past ctx: the last calls are printed too
+	watching, watched := context.WithCancel(context.WithoutCancel(ctx)) // past ctx: the last calls are printed too
 	defer watched()
 	go func() {
 		defer close(printed)
@@ -75,7 +75,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	select {
 	case err = <-served:
 	case <-ctx.Done():
-		err = shutdown(srv)
+		err = shutdown(ctx, srv)
 	}
 	watched()
 	<-printed
@@ -84,8 +84,8 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 
 // shutdown lets the calls that are being answered end. A connection a client opened ahead and sent
 // nothing on counts as one of them, and is closed.
-func shutdown(srv *http.Server) error {
-	ctx, cancel := context.WithTimeout(context.Background(), stopWait)
+func shutdown(ctx context.Context, srv *http.Server) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopWait)
 	defer cancel()
 	if err := srv.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
 		return err
