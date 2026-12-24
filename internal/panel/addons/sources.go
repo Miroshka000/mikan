@@ -39,6 +39,8 @@ const (
 	// OfficialBotID is the id the panel hands the bot slot to by itself (app/botaddon.go): no
 	// source can offer an addon under it.
 	OfficialBotID = "telegram"
+	// OfficialBotRef is its ref in v3, where the panel installs it by itself too (app/botaddon_v3.go).
+	OfficialBotRef = "getmikan/" + OfficialBotID
 )
 
 // Codes of what a source did wrong; the API and the stored error column carry them as they

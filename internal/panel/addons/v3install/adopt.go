@@ -41,43 +41,52 @@ type Adoption struct {
 // The refusals are those of an approval. A pair that is installed, or was within the last 30 days, is a
 // *v3store.InstalledError.
 func (s *Service) Adopt(ctx context.Context, q *db.Queries, a Adoption) (waits bool, err error) {
+	approved, err := s.adopt(ctx, q, a)
+	return err == nil && approved == nil, err
+}
+
+// adopt is Adopt with the approval it came to, nil for an installation that waits for the admin.
+func (s *Service) adopt(ctx context.Context, q *db.Queries, a Adoption) (*v3auth.Approved, error) {
 	l, err := s.look(ctx, q, Request{Version: a.Version, Indexes: a.Indexes, By: a.By})
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	if err := checkUninstalled(ctx, q, a); err != nil {
-		return false, err
+		return nil, err
 	}
 	l.input.HostFeatures = a.HostFeatures
 	l.input.Previous = nil // nobody is asked whose data it may have besides its own
 	record, waits, err := adopted(l.input, a)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	if record.HoldsBot() {
 		held, err := v3store.BotHolderBesides(ctx, q, a.IID)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		waits = waits || held != "" // the one holder of now loses the bot by the admin's word alone (Р37)
 	}
 	now := s.d.Now()
 	if err := storeManifest(ctx, q, a.Version, now.Unix()); err != nil {
-		return false, err
+		return nil, err
 	}
 	if err := addInstall(ctx, q, a.IID, a.Version, now.Unix()); err != nil {
-		return false, err
+		return nil, err
 	}
 	if a.DataOf != "" {
 		if err := v3store.NewRuntimes(q).DataOf(ctx, q, a.IID, a.DataOf); err != nil {
-			return false, err
+			return nil, err
 		}
 	}
 	if waits {
-		return true, s.leaveWaiting(ctx, q, a)
+		return nil, s.leaveWaiting(ctx, q, a)
 	}
-	_, err = s.d.Grants.Approve(ctx, q, v3auth.Approval{IID: a.IID, Slot: v3auth.SlotCurrent, Grant: record, ChainFPs: l.chain, Kind: a.Kind, By: a.By, Details: a.Details})
-	return false, err
+	approved, err := s.d.Grants.Approve(ctx, q, v3auth.Approval{IID: a.IID, Slot: v3auth.SlotCurrent, Grant: record, ChainFPs: l.chain, Kind: a.Kind, By: a.By, Details: a.Details})
+	if err != nil {
+		return nil, err
+	}
+	return &approved, nil
 }
 
 // checkUninstalled refuses the pair of a that has an installation already, whatever its state.

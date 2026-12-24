@@ -23,6 +23,17 @@ WHERE i.iid = sqlc.arg(iid) AND i.protocol = 3 AND i.state NOT IN ('stopped', 'c
 LIMIT 1
 FOR SHARE OF i, g;
 
+-- name: GetOfficialAddon :one
+-- The installation of the addon ref of the catalog, whatever its iid: one that is not removed first. approval
+-- and holds_bot are of its grant in force, '' and false without one. An addon of v2 is none, unless it was
+-- removed (LockAddonInstallOfPair).
+SELECT i.iid, i.state, i.state_reason, i.updated_at, COALESCE(g.approval, '')::TEXT AS approval,
+  COALESCE(g.permissions ? 'bot:holder', false)::BOOLEAN AS holds_bot
+FROM addon_installs i
+LEFT JOIN addon_grants_v3 g ON g.iid = i.iid AND g.slot = 'current'
+WHERE i.ref = sqlc.arg(ref) AND i.source_kind = 'catalog' AND (i.protocol = 3 OR i.state = 'removed')
+ORDER BY i.state = 'removed', i.iid LIMIT 1;
+
 -- name: CountHeldUpdates :one
 SELECT count(*) FROM addon_updates WHERE holder_iid = sqlc.arg(iid)::TEXT;
 

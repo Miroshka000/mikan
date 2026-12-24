@@ -599,7 +599,8 @@ func TestPhases(t *testing.T) {
 			}
 		}
 	}
-	for scope, open := range map[string]bool{"users:read": true, "bot:holder": true, "bot:send": false, "storage:series": false, "accounts:identity": false, "hooks:before.trial": false} {
+	for scope, open := range map[string]bool{"users:read": true, "bot:holder": true, "bot:send": false, "storage:series": false, "accounts:identity": false, "hooks:before.trial": false,
+		"notify:credentials": false, "events.x:read": false} {
 		if scopeOpen(Scopes[scope]) != open {
 			t.Errorf("%s open: %t", scope, !open)
 		}
