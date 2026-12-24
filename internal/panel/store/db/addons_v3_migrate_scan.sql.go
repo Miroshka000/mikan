@@ -198,10 +198,12 @@ func (q *Queries) GetAddonKVScan(ctx context.Context, iid string) (GetAddonKVSca
 
 const hadThirdPartyAddon = `-- name: HadThirdPartyAddon :one
 SELECT EXISTS (
-  SELECT 1 FROM addon_migrations m JOIN addon_installs i ON i.iid = m.iid WHERE i.tier <> 'official')
+  SELECT 1 FROM addon_migrations m LEFT JOIN addon_installs i ON i.iid = m.iid
+  WHERE i.tier <> 'official' OR (i.iid IS NULL AND m.outcome = 'failed' AND m.to_version = ''))
 `
 
-// Whether an addon of v1 or v2 was anybody's but mikan's.
+// Whether an addon of v1 or v2 was anybody's but mikan's. One that could not be stopped yet has no
+// installation to tell by: a plan names a version after the move for mikan's own alone.
 func (q *Queries) HadThirdPartyAddon(ctx context.Context) (bool, error) {
 	row := q.db.QueryRowContext(ctx, hadThirdPartyAddon)
 	var exists bool

@@ -39,3 +39,23 @@ func migrateEach(ctx context.Context, conn *sql.DB) error {
 	}
 	return installRoutines(ctx, conn)
 }
+
+// Rewind empties the schema of conn and brings it to the migration version, as a panel of that release
+// left it: for the tests of an update from there. The caller fills it and has Migrate do the rest.
+func Rewind(ctx context.Context, conn *sql.DB, version int64) error {
+	var schema string
+	if err := conn.QueryRowContext(ctx, "SELECT current_schema()").Scan(&schema); err != nil {
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, "DROP SCHEMA "+quote(schema)+" CASCADE; CREATE SCHEMA "+quote(schema)); err != nil {
+		return err
+	}
+	p, err := postgresProvider(ctx, conn, postgresFS)
+	if err != nil {
+		return err
+	}
+	if _, err := p.UpTo(ctx, version); err != nil {
+		return fmt.Errorf("PostgreSQL migrations up to %d: %w", version, err)
+	}
+	return nil
+}
