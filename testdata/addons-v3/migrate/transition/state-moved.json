@@ -1,0 +1,70 @@
+{
+  "adapters": {
+    "crm": {
+      "version": "",
+      "image": "",
+      "digest": "",
+      "protocol": 2,
+      "source": "external",
+      "kind": "generic",
+      "status": "stopped",
+      "reason": "protocol_removed"
+    },
+    "cryptobot": {
+      "version": "1.2.1",
+      "image": "ghcr.io/getmikan/adapter-cryptobot",
+      "digest": "sha256:69eb6baa6fbb4637fec79476fc493e86708dab59dc31163bc191e73309c7f459",
+      "protocol": 1,
+      "source": "",
+      "kind": "payment",
+      "status": "stopped",
+      "reason": "protocol_removed"
+    },
+    "shop-bot": {
+      "version": "",
+      "image": "ghcr.io/acme/shop-bot",
+      "digest": "sha256:23fe7cca3e94114955ade0a62125e9a7639c7ebc56eb26d0113901aa01332384",
+      "protocol": 2,
+      "source": "custom",
+      "kind": "bot",
+      "status": "stopped",
+      "reason": "protocol_removed"
+    }
+  },
+  "host_version": "3.0.0-rc.1",
+  "installs": {
+    "yookassa": {
+      "runtime": "container",
+      "uid": 60902,
+      "addr": "172.30.0.2",
+      "epoch": 1,
+      "digest": "sha256:5bdaaa49fca5cd56f24460f53baa266954483966479a8940a3ac19b10e29904b",
+      "manifest_sha256": "403c0f1f7bbedba89c569babcf43f6265adef44eb0a6c2e8921e532c7b6363e8",
+      "bootstrap_sha256": "333c04dd151a2a6831c039cb9a651df29198be8a04e16ce861d4b6a34a11c954",
+      "status": "running",
+      "last": {
+        "gen": 1799924404123,
+        "rev": 1,
+        "digest": "sha256:5bdaaa49fca5cd56f24460f53baa266954483966479a8940a3ac19b10e29904b",
+        "manifest_sha256": "403c0f1f7bbedba89c569babcf43f6265adef44eb0a6c2e8921e532c7b6363e8",
+        "state": "done"
+      }
+    }
+  },
+  "host_features": [
+    "addons-v3",
+    "bridge-subnet",
+    "nft",
+    "stop",
+    "uid",
+    "egress"
+  ],
+  "bridge": {
+    "subnet": "172.30.0.0/24",
+    "gateway": "172.30.0.1",
+    "stub": "172.30.0.254",
+    "listen_port": 41990,
+    "egress_port": 41991
+  },
+  "want_gen": 1799924404123
+}
