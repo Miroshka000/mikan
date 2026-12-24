@@ -22,19 +22,14 @@ const MAX_BYTES: u64 = 1 << 20;
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Before {
-    format: u32,
+    pub format: u32,
     /// The settings, as .env lines.
     pub settings: String,
     pub compose: String,
     pub schema: u64,
-    /// The version the update goes to.
+    /// The version the update goes to, and its image.
     pub release: String,
-}
-
-impl Before {
-    pub fn new(settings: &str, compose: &str, schema: u64, release: &str) -> Self {
-        Self { format: form::FORMAT, settings: settings.to_owned(), compose: compose.to_owned(), schema, release: release.to_owned() }
-    }
+    pub image: String,
 }
 
 /// Notes that the server is about to change, and what it is before that. The plan has been written.
@@ -83,6 +78,17 @@ mod tests {
     use super::*;
     use crate::testdir::tmpdir;
 
+    fn before() -> Before {
+        Before {
+            format: form::FORMAT,
+            settings: "MIKAN_VERSION=0.5.3.1\nMIKAN_POSTGRES_PASSWORD=pw\n".into(),
+            compose: "services:\n".into(),
+            schema: 98,
+            release: "3.0.0".into(),
+            image: "mikan@sha256:0".into(),
+        }
+    }
+
     fn phase(root: &Path) -> Option<Phase> {
         plan::read(root).unwrap().unwrap().phase
     }
@@ -90,7 +96,7 @@ mod tests {
     #[test]
     fn a_server_is_kept_from_the_first_change_until_there_is_no_way_back() {
         let root = tmpdir("before");
-        let before = Before::new("MIKAN_VERSION=0.5.3.1\nMIKAN_POSTGRES_PASSWORD=pw\n", "services:\n", 98, "3.0.0");
+        let before = before();
         assert!(begin(&root, &before).is_err(), "nothing was confirmed");
         assert!(cut_short(&root).unwrap().is_none());
         plan::write(&root, &plan(), &BYTES).unwrap();
@@ -113,7 +119,7 @@ mod tests {
     fn a_copy_that_nobody_can_go_back_to_is_told_or_is_none() {
         let root = tmpdir("odd");
         plan::write(&root, &plan(), &BYTES).unwrap();
-        begin(&root, &Before::new("MIKAN_POSTGRES_PASSWORD=pw\n", "", 98, "3.0.0")).unwrap();
+        begin(&root, &before()).unwrap();
         plan::set_phase(&root, Phase::Ready).unwrap();
         assert!(cut_short(&root).unwrap().is_none(), "nothing has changed since");
         plan::set_phase(&root, Phase::Changing).unwrap();
@@ -122,7 +128,9 @@ mod tests {
             crate::panelfs::write_root(&own, text.as_bytes()).unwrap();
             cut_short(&root).err().unwrap().to_string()
         };
-        for text in ["{", r#"{"format":2,"settings":"pw","compose":"","schema":98,"release":"3.0.0"}"#, r#"{"format":1,"settings":7}"#] {
+        for text in
+            ["{", r#"{"format":2,"settings":"pw","compose":"","schema":98,"release":"3.0.0","image":""}"#, r#"{"format":1,"settings":7}"#]
+        {
             assert_eq!(refused(text), "addons/v3/before.json is malformed", "{text}");
         }
         fs::set_permissions(&own, PermissionsExt::from_mode(0o644)).unwrap();

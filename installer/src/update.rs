@@ -554,9 +554,7 @@ fn apply(install: &mut Install, target: &Target, plan: Plan, at: &mut Attempt, s
     let old_env = install.config.to_env_text()?;
     let mut snapshot = Snapshot { env: old_env, compose: old_compose, saved: plan.gate };
     if let Some(schema) = target.moves_from {
-        processes::end_older(say);
-        let before = Before::new(&snapshot.env, &snapshot.compose, schema, &target.version);
-        before::begin(root, &before).context("what the server goes back to could not be kept; nothing was changed")?;
+        begin_move(root, &snapshot, schema, target, say)?;
     }
     if !install.node {
         match stop_and_archive(root, plan.kind) {
@@ -600,6 +598,21 @@ fn apply(install: &mut Install, target: &Target, plan: Plan, at: &mut Attempt, s
         say(&format!("Remove {} by hand: {e:#}", root.join(crate::config::LEGACY).display()));
     }
     Ok(Outcome::Running)
+}
+
+/// The last that comes before the first change of an update to v3: no command of the mikan from before is left
+/// to undo it, and what the server goes back to is on the disk, for the next update should this one be killed.
+fn begin_move(root: &Path, now: &Snapshot, schema: u64, target: &Target, say: &mut dyn FnMut(&str)) -> Result<()> {
+    processes::end_older(say);
+    let before = Before {
+        format: plan::FORMAT,
+        settings: now.env.clone(),
+        compose: now.compose.clone(),
+        schema,
+        release: target.version.clone(),
+        image: target.image.clone(),
+    };
+    before::begin(root, &before).context("what the server goes back to could not be kept; nothing was changed")
 }
 
 /// Stops the panel and archives its data. The archive to go back to holds every payment and bot

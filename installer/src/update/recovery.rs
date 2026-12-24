@@ -2,6 +2,7 @@
 //! putting things right as it says, back to the configuration from before when it is safe. An update to
 //! v3 that was cut short is put right by the next one (bring_back).
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ use super::start;
 use crate::addon::v3::{enable, enabled};
 use crate::config::{ADDON_MASTER_KEY, Config};
 use crate::ops::Install;
+use crate::release::is_v3;
 use crate::transition::{before, facts};
 use crate::{DIR, docker, setup, signals};
 
@@ -272,23 +274,34 @@ pub(super) fn bring_back(install: &mut Install, say: &mut dyn FnMut(&str)) -> Re
         return before::forget(root);
     }
     let _back = signals::steadfast();
-    install.config = previous_env(root, &install.config, &before.settings)?;
+    let compose = fs::read_to_string(root.join("compose.yaml")).context("read the current compose file")?;
+    if is_v3(install.config.get("MIKAN_VERSION").unwrap_or_default()) || compose.contains(&before.image) {
+        install.config = put_back(root, &install.config, &before.settings, &before.compose)?;
+    } else if docker::panel_healthy() {
+        // It never stopped, or the admin has gone back to it with its own command and may have changed its
+        // settings since.
+        take_away(install, say);
+        return before::returned(root);
+    }
     let current = install.version();
     say(&format!("The update to mikan {} was cut short: putting mikan {current} back first", before.release));
-    put_previous(&install.config, &before.compose)?;
-    docker::put_compose(root, &before.compose)?;
     let what = match start(install, root) {
         Ok(()) => format!("the update was cut short; mikan {current} runs again{}", waits(true)),
         Err(e) => format!("the update was cut short, and mikan {current} did not start again ({e:#}): run mikan update"),
     };
     // Where this update ends at a question, the card of the panel would say "running" for good.
     report(install, Phase::Failed, &before.release, &current, &what);
+    take_away(install, say);
+    before::forget(root)
+}
+
+/// Takes away what the update that was cut short has made for addons v3, unless they were on before it.
+fn take_away(install: &Install, say: &mut dyn FnMut(&str)) {
     if !enabled(&install.config)
         && let Err(left) = enable::take_away(&install.config, say)
     {
         say(&format!("What was made for addons v3 is not all taken away: {left:#}"));
     }
-    before::forget(root)
 }
 
 /// The settings from before the update, to be written once. A PostgreSQL password made
@@ -305,6 +318,15 @@ fn previous_env(root: &Path, now: &Config, old_env: &str) -> Result<Config> {
     Ok(env)
 }
 
+/// Puts the files from before back, and returns the settings. They are those of the new version until all the
+/// rest is back: by that bring_back tells how far this has come.
+fn put_back(root: &Path, now: &Config, old_env: &str, old_compose: &str) -> Result<Config> {
+    let previous = previous_env(root, now, old_env)?;
+    docker::put_compose(root, old_compose)?;
+    put_previous(&previous, old_compose)?;
+    Ok(previous)
+}
+
 /// Writes the settings from before back in the form the compose.yaml from before reads:
 /// .env for one of a mikan before config.json (its ${...} come from it), the files always.
 fn put_previous(config: &Config, old_compose: &str) -> Result<()> {
@@ -314,12 +336,11 @@ fn put_previous(config: &Config, old_compose: &str) -> Result<()> {
 
 /// Puts the configuration from before the update back, starts it and waits for it.
 fn restore_previous(root: &Path, now: &Config, old_env: &str, old_compose: &str, was_postgres: bool) -> Result<()> {
-    put_previous(&previous_env(root, now, old_env)?, old_compose)?;
     if !was_postgres {
         // The compose file from before has no database service to stop it by later.
         let _ = docker::compose_run(&["stop", "postgres"]);
     }
-    docker::put_compose(root, old_compose)?;
+    put_back(root, now, old_env, old_compose)?;
     docker::compose_run(&["up", "-d"])?;
     setup::wait_ready(None, Duration::from_secs(90))
 }
@@ -331,9 +352,7 @@ fn roll_back(install: &mut Install, before: &Before, why: &str) -> Ended {
     let root = Path::new(DIR);
     let (current, saved) = (before.current, before.saved.display());
     let back = (|| -> Result<()> {
-        install.config = previous_env(root, &install.config, before.env)?;
-        put_previous(&install.config, before.compose)?;
-        docker::put_compose(root, before.compose)?;
+        install.config = put_back(root, &install.config, before.env, before.compose)?;
         start(install, root)
     })();
     match back {
@@ -370,7 +389,6 @@ struct Before<'a> {
 mod tests {
     use super::*;
     use crate::testdir::tmpdir;
-    use std::fs;
 
     fn footing(node: bool, was_postgres: bool, daily: bool, schema: Option<(u64, u64)>) -> Footing {
         Footing { node, was_postgres, daily, schema, crosses: false }
