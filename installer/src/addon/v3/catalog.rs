@@ -7,7 +7,7 @@
 //! wrong with it, the end of its term too, is an error and never an empty catalog: the addons a catalog does
 //! not have are stopped by the move.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "the lists of the move to v3 and mikan addon load take it up (§19, step 11)"))]
+#![cfg_attr(not(test), expect(dead_code, reason = "the lists of the move to v3 take it up (§19, step 11)"))]
 
 mod reading;
 #[cfg(test)]

@@ -11,11 +11,13 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::path::Path;
 
 use anyhow::{Result, bail};
 
 use super::engine::{Engine, taken};
 use super::sound::one_line;
+use crate::addon::archive::loaded;
 use crate::addon::r#gen::{
     CONTAINER_VOLUMES_MAX, CREDENTIALS_DIR, IMAGE_DISK_FACTOR, IMAGE_DISK_SPARE_MIB, IMAGE_MAX_MIB, LOCAL_IMAGE_PREFIX,
 };
@@ -36,15 +38,17 @@ pub(super) const DISK_FLOOR_MIB: u64 = IMAGE_DISK_SPARE_MIB as u64 / 2;
 const SHM: &str = "/dev/shm";
 
 /// The name docker takes for an image, that of the bytes the admin approved and no other: image@digest
-/// for one of a registry, and the ID for one built on this server, which no registry has.
+/// for one of a registry, and the ID for one built on this server, which no registry has. An image
+/// loaded from an archive goes by its ID as well where Docker has no digest of it (on_server).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunRef {
     Registry { image: String, digest: String },
     Local { id: String },
+    Loaded { id: String },
 }
 
-/// What a container is run by. Every name of an image is made here, for the compose file, docker pull
-/// and docker image inspect alike.
+/// What the build of a manifest is run by. Every name of an image is made here, for the compose file,
+/// docker pull and docker image inspect alike.
 pub fn run_ref(image: &str, digest: &str) -> Result<RunRef> {
     if !valid_reference(image) {
         bail!("{image:?} is no name of an image");
@@ -58,12 +62,28 @@ pub fn run_ref(image: &str, digest: &str) -> Result<RunRef> {
     Ok(RunRef::Registry { image: image.to_owned(), digest: digest.to_owned() })
 }
 
+/// What an image is run by on the server at root, which may have it from an archive (mikan addon load):
+/// Docker's older image store knows a loaded image by its ID alone. Whoever sizes, pulls or runs an image
+/// asks this first. One that is not here at all is left as it is, for its registry to give.
+pub fn on_server(engine: &dyn Engine, root: &Path, image: &RunRef) -> Result<RunRef, ImageFault> {
+    if let RunRef::Registry { digest, .. } = image
+        && let Some(id) = loaded(root, digest)
+        && !engine.image_present(image).map_err(of_docker)?
+    {
+        let by_id = RunRef::Loaded { id };
+        if engine.image_present(&by_id).map_err(of_docker)? {
+            return Ok(by_id);
+        }
+    }
+    Ok(image.clone())
+}
+
 impl RunRef {
     /// Another image of the same repository: the one an index has for a platform.
     pub(super) fn sibling(&self, digest: &str) -> Result<Self> {
         match self {
             Self::Registry { image, .. } => run_ref(image, digest),
-            Self::Local { id } => bail!("{id} is an image of this server, and no registry has it"),
+            Self::Local { id } | Self::Loaded { id } => bail!("{id} is an image of this server, and no registry is asked for it"),
         }
     }
 }
@@ -72,7 +92,7 @@ impl fmt::Display for RunRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Registry { image, digest } => write!(f, "{image}@{digest}"),
-            Self::Local { id } => f.write_str(id),
+            Self::Local { id } | Self::Loaded { id } => f.write_str(id),
         }
     }
 }
@@ -207,14 +227,21 @@ pub fn volumes(engine: &dyn Engine, image: &RunRef) -> Result<Vec<VolumePath>, I
 /// Why a pull is not to go on, asked before it and every second of it; None as long as it may.
 pub type Cut<'c> = &'c mut dyn FnMut() -> Option<ImageFault>;
 
-/// Has the image here, pulled if it was not, and gives its VOLUME paths. One built on this server is
-/// here or nowhere.
+/// Has the image here, pulled if it was not, and gives its VOLUME paths. One that goes by its ID is here
+/// or nowhere.
 pub fn ready(engine: &dyn Engine, image: &RunRef, cut: Cut, say: &mut dyn FnMut(&str)) -> Result<Vec<VolumePath>, ImageFault> {
     if !engine.image_present(image).map_err(of_docker)? {
-        if let RunRef::Local { id } = image {
-            return Err(ImageFault::Unavailable(format!(
-                "the image {id} was built with mikan addon build and is not on this server: it was removed, or the server is another one. Build it again and install what comes out"
-            )));
+        match image {
+            RunRef::Registry { .. } => {}
+            RunRef::Local { id } => {
+                return Err(ImageFault::Unavailable(format!(
+                    "the image {id} was built with mikan addon build and is not on this server: it was removed, or the server is another one. Build it again and install what comes out"
+                )));
+            }
+            // It was here a moment ago (on_server), and the next time its registry is asked.
+            RunRef::Loaded { id } => {
+                return Err(ImageFault::Server(format!("the image {id}, loaded with mikan addon load, has just been removed")));
+            }
         }
         let pulled = fetch(engine, image, cut, say);
         if matches!(pulled, Err(ImageFault::Unavailable(_))) {
@@ -290,6 +317,7 @@ fn pull(engine: &dyn Engine, image: &RunRef, budget: &Budget, cut: Cut) -> Resul
 mod tests {
     use super::super::engine::fake::FakeEngine;
     use super::*;
+    use crate::testdir::{file, tmpdir};
 
     const GIB: u64 = 1 << 30;
 
@@ -345,6 +373,34 @@ mod tests {
         assert!(fault.to_string().contains("is not on this server"), "{fault}");
         assert_eq!(engine.calls(), [format!("image_present {id}")]);
         assert_eq!(ready(&engine.pulled(), &image, &mut || None, &mut quiet).unwrap(), [VolumePath("/data".into())]);
+    }
+
+    // Docker's older image store keeps no digest of what docker load brought.
+    #[test]
+    fn a_loaded_image_goes_by_its_id_where_docker_has_no_digest_of_it() {
+        let root = tmpdir("loaded");
+        let id = format!("sha256:{}", "c".repeat(64));
+        let loaded = RunRef::Loaded { id: id.clone() };
+        assert_eq!(loaded.to_string(), id);
+        assert!(loaded.sibling(&id).is_err());
+        let by = |engine: &FakeEngine| on_server(engine, &root, &bot()).unwrap();
+        let has_id = || FakeEngine::with_registry(&loaded, MIB, &["/data"]);
+        let quick = has_id().pulled();
+        assert_eq!((by(&quick), quick.calls()), (bot(), vec![]), "nothing was loaded, so Docker is not asked");
+        file(&root, "addons/loaded.json", &format!("{{\"sha256:{}\": \"{id}\"}}", "a".repeat(64)));
+        assert_eq!(by(&has_id().pulled()), loaded);
+        assert_eq!(volumes(&has_id().pulled(), &loaded).unwrap(), [VolumePath("/data".into())]);
+        assert_eq!(by(&engine(MIB, &[]).pulled()), bot(), "Docker knows its digest");
+        assert_eq!(by(&engine(MIB, &[])), bot(), "it was removed, and its registry has it");
+        let own = run_ref("mikan-local/crm", &format!("sha256:{}", "a".repeat(64))).unwrap();
+        assert_eq!(on_server(&has_id().pulled(), &root, &own).unwrap(), own);
+        let docker = has_id().failing("image_present", "Cannot connect to the Docker daemon");
+        assert_eq!(on_server(&docker, &root, &bot()).unwrap_err().code(), None);
+        // removed since: no registry is asked for an ID, and the build is not to blame
+        let gone = has_id();
+        assert_eq!(ready(&gone, &loaded, &mut || None, &mut quiet).unwrap_err().code(), None);
+        assert_eq!(gone.calls(), [format!("image_present {id}")]);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     // Everything is known before the first byte comes, and what the image declares before a container.

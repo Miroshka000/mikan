@@ -31,6 +31,8 @@ struct There {
     failures: BTreeMap<String, (usize, String)>,
     /// The images that are not here, with the size their registry says; None: it has none such.
     absent: BTreeMap<String, Option<u64>>,
+    /// The images that came in an archive, by the digest of the build: Docker knows them by their ID alone.
+    loaded: BTreeMap<String, String>,
     /// What another command of the server does while a container is made, by the epoch of it: "crm 2".
     during_up: BTreeMap<String, Box<dyn FnOnce() + Send>>,
     /// What goes on every second of the pull of an image, until it says that the pull is done.
@@ -59,6 +61,12 @@ impl Dock {
     /// The image of a letter is not here, and its registry says it has so many bytes, or none.
     pub fn lose(&self, letter: &str, bytes: Option<u64>) {
         self.there().absent.insert(image(letter), bytes);
+    }
+
+    /// The image of a letter came in an archive, and Docker has no digest of it.
+    pub fn load(&self, letter: &str, id: &str) {
+        self.lose(letter, None);
+        self.there().loaded.insert(format!("sha256:{}", letter.repeat(64)), id.to_owned());
     }
 
     /// Has another command come while a container is made, such as "crm 2".
@@ -114,8 +122,9 @@ impl Dock {
         assert_eq!(service["user"], format!("{0}:{0}", entry["uid"]));
         assert_eq!(service["networks"]["mikan-addons-v3"]["ipv4_address"], entry["addr"]);
         let digest = entry["digest"].as_str().unwrap();
-        // One built on this server goes by its ID alone.
-        assert!(service["image"].as_str().unwrap().split('@').next_back() == Some(digest), "{service}");
+        // One built on this server goes by its ID alone, which is its digest; a loaded one has another ID.
+        let loaded = self.there().loaded.get(digest).cloned();
+        assert_eq!(service["image"].as_str().unwrap().split('@').next_back(), Some(loaded.as_deref().unwrap_or(digest)), "{service}");
         let tokens = [("bootstrap", "bootstrap_sha256"), ("bot_token", "bot_token_sha256")];
         for (name, key) in tokens {
             let file = fs::read(self.root.join("run/mikan-addons").join(iid).join(name)).ok();

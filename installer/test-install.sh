@@ -153,6 +153,29 @@ if sh "$tmp/install.sh" >"$tmp/output" 2>&1; then echo 'a bad signature must fai
 grep -q 'nothing is installed' "$tmp/output"
 [ ! -e /usr/local/bin/mikan ] && [ ! -e "$tmp/ran" ]
 
+# A release key signs other texts too, each after a line that says what it is. One of them that
+# holds a whole index or manifest further down is still neither.
+other_text() {
+  { printf 'mikan addon spec 3.0\n' && cat "$1"; } >"$tmp/text"
+  mv "$tmp/text" "$1"
+  sign "$1"
+}
+latest 0.5.0.0
+index "{\"releases\":[$(entry 0.5.0.1 stable)]}"
+other_text "$releases/download/updates/index.json"
+run 0.5.0.0
+grep -q 'the release index is unavailable' "$tmp/output"
+index "{\"releases\":[$(entry 0.5.0.1 stable)]}"
+other_text "$releases/download/v0.5.0.1/manifest.json"
+run 0.5.0.0
+grep -q 'the manifest of mikan 0.5.0.1 is unavailable' "$tmp/output"
+release 0.5.0.1
+rm -rf "$releases/download/updates"
+# Blanks before the object are JSON's.
+{ printf ' \r\n\t' && cat "$releases/download/v0.5.0.0/manifest.json"; } >"$releases/latest/download/manifest.json"
+sign "$releases/latest/download/manifest.json"
+run 0.5.0.0
+
 # A panel's join command names its own release: that release's installer runs, beta or not,
 # without the index, and `mikan install` gets the other arguments in their order, without
 # --release.
@@ -169,6 +192,8 @@ pinned_run 'mikan 0.5.0.2-rc.1 install --join' --release 0.5.0.2-rc.1 --join
 pinned_run 'mikan 0.5.0.1 install --join --yes' --join --release=0.5.0.1 --yes
 pinned_run 'mikan 0.5.0.1 install --join KEY' --join KEY --release 0.5.0.1
 pinned_run 'mikan 0.5.0.1 install --yes -- --release 0.4.5' --release 0.5.0.1 --yes -- --release 0.4.5
+# The answers to what an update to addons v3 asks go through to the installer as they are.
+pinned_run 'mikan 0.5.0.1 install --stop-addons --bot none' --release 0.5.0.1 --stop-addons --bot none
 # The panel alone, as the docs give it and as mikan move installs one.
 pinned_run 'mikan 0.5.0.1 install --panel-only --yes --mode manual' --release 0.5.0.1 --panel-only --yes --mode manual
 # Piped to bash as the one-line command is, with no terminal (CI has none): the installer reads
@@ -195,6 +220,19 @@ install_fails() {
   grep -qF "$want" "$tmp/output" || { cat "$tmp/output" >&2; exit 1; }
   [ ! -e /usr/local/bin/mikan ] && [ ! -e "$tmp/ran" ]
 }
+latest 0.5.0.0
+other_text "$releases/latest/download/manifest.json"
+install_fails 'nothing is installed' --join KEY
+# The installer is a file of a release of this project, whatever the signed manifest says.
+good=$(cat "$releases/download/v0.5.0.0/manifest.json")
+for path in 'v0.5.0.0/../../x' 'v../../../../x/y/releases/download/v0.5.0.0' 'v..' 'v' 'v0.5.0.0/x' 'v0.5.0.0%2f..' '0.5.0.0'; do
+  printf '%s\n' "$good" | sed "s|/download/v0.5.0.0/|/download/$path/|" >"$releases/latest/download/manifest.json"
+  grep -qF "/download/$path/mikan-" "$releases/latest/download/manifest.json"
+  sign "$releases/latest/download/manifest.json"
+  install_fails "outside this project's releases" --join KEY
+  if grep -q '/mikan-' "$tmp/urls"; then echo "the installer was downloaded from $path" >&2; exit 1; fi
+done
+latest 0.4.5
 # What is not one release is refused before anything is downloaded.
 args_refused() {
   install_fails "$@"
