@@ -45,7 +45,7 @@ function clean(value: unknown): unknown {
   if (value === null || typeof value === "number" || typeof value === "boolean" || value === undefined) return value;
   if (typeof value === "string") return redact(value);
   if (value instanceof Error) return redact(describe(value));
-  const text = value instanceof Uint8Array ? new TextDecoder().decode(value) : inspect(value, { depth: 8, maxArrayLength: null, maxStringLength: null });
+  const text = value instanceof Uint8Array ? new TextDecoder().decode(value) : inspect(value, { depth: Infinity, maxArrayLength: null, maxStringLength: null });
   const cleaned = redact(text);
   return cleaned === text ? value : cleaned;
 }

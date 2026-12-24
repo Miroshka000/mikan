@@ -55,7 +55,7 @@ export class Secrets {
     // Request takes no address without a host, and the panel takes nothing else for such a secret.
     const inSecret = typeof input === "string" && /^(\?|$)/.test(input);
     const request = new Request(inSecret ? NOWHERE : input, init);
-    const body = await readUpTo(request.body, BODY_MAX);
+    const body = await readUpTo(request.body, BODY_MAX, AbortSignal.any([request.signal, this.#work.scope.signal]));
     if (body === undefined) throw new Error("the body of the request is over a mebibyte, the most the panel sends");
     const left = this.#work.scope.deadline - now() - WAY_BACK_MS;
     const asked = {
@@ -64,7 +64,7 @@ export class Secrets {
       headers: Object.fromEntries([...request.headers].map(([name, value]) => [canonical(name), value])),
       ...(body.byteLength > 0 ? inJson(body) : {}),
       secrets,
-      timeout_ms: left === Infinity ? undefined : Math.max(Math.floor(Math.min(left, FETCH_MAX_MS)), 1),
+      timeout_ms: Math.max(Math.floor(Math.min(left, FETCH_MAX_MS)), 1),
     };
     return answerOf((await this.#client.json(this.#work, { op: operation("fetch-addon-net"), body: asked, signal: request.signal })) as unknown as Fetched);
   }

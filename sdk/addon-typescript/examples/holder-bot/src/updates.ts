@@ -58,6 +58,8 @@ async function take(telegram: Telegram, update: Update, ctx: Ctx<Settings>): Pro
     if (update.callback_query) await pressed(turn, update.callback_query);
     else await said(turn, ctx.subject, update.message?.text ?? "");
   } catch (err) {
+    // The addon stops: the update is not handled, and comes again at its next start.
+    if (ctx.signal.aborted) throw err;
     ctx.log.warn("an update failed", { reason: err });
     const code = err instanceof ApiError || err instanceof TelegramError ? err.code : "";
     await telegram

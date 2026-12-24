@@ -40,6 +40,7 @@ export class Limiter {
 
   /** Resolves once the request may go. */
   async wait(signal: AbortSignal, limits: Limits, protocol: boolean, mutates: boolean): Promise<void> {
+    signal.throwIfAborted(); // or a call that goes nowhere would take the room of another
     const waiter: Waiter = { mutates, go: new Pulse(), ready: false };
     const queue = protocol ? this.#protocol : this.#ordinary;
     this.#limits = limits;

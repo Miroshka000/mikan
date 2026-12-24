@@ -78,9 +78,9 @@ export function isSafePath(target: string): boolean {
 }
 
 /** Makes the answer to the item of the response of the application. */
-export async function resultOf(response: Response): Promise<unknown> {
+export async function resultOf(response: Response, signal: AbortSignal): Promise<unknown> {
   const { status } = response;
-  const body = await readUpTo(response.body, ANSWER_BODY_MAX);
+  const body = await readUpTo(response.body, ANSWER_BODY_MAX, signal);
   if (body === undefined) throw new Failure("result_too_large", { cause: new Error("the answer of the page's handler is over the limit of the panel") });
   if (status < 200 || status > 299) throw failureOf(status, body);
   if (body.byteLength === 0) return {};

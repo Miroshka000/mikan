@@ -131,6 +131,10 @@ func (r *Runner) takeEvent(ctx context.Context, f *feed, it *Item) verdict {
 	r.status.Clear(statusWaiting)
 	var refused *api.Error
 	overBudget := errors.As(err, &refused) && refused.Code == string(addonauth.CodeBudgetExhausted)
+	waitsForBudget := overBudget && refused.Status == http.StatusTooManyRequests && refused.RetryAfter > 0
+	if !waitsForBudget {
+		r.status.Clear(statusBudget)
+	}
 	switch {
 	case !comesAgain(err):
 		r.log.Error("the event is refused for good and passed over", "kind", it.Kind, "item", it.ID, "reason", reason)
@@ -138,7 +142,7 @@ func (r *Runner) takeEvent(ctx context.Context, f *feed, it *Item) verdict {
 			r.status.Report(statusSkipped, skippedMessage)
 		}
 		return verdict{done: true}
-	case overBudget && refused.Status == http.StatusTooManyRequests && refused.RetryAfter > 0:
+	case waitsForBudget:
 		r.log.Warn("the event waits for a spent budget", "kind", it.Kind, "item", it.ID, "reason", reason)
 		r.status.Report(statusBudget, budgetMessage)
 		f.wait()

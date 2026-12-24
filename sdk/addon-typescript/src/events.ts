@@ -108,12 +108,14 @@ export class EventsLane {
     }
     status.clear(WAITING);
     const isOverBudget = error instanceof ApiError && error.code === BUDGET;
+    const waitsForBudget = isOverBudget && error.status === 429 && error.retryAfterMs > 0;
+    if (!waitsForBudget) status.clear(BUDGET);
     if (!comesAgain(error)) {
       log.error("the event is refused for good and passed over", { ...about, reason: error });
       if (isOverBudget) status.report(SKIPPED, MESSAGES[SKIPPED]); // the admin alone changes it
       return "done";
     }
-    if (isOverBudget && error.status === 429 && error.retryAfterMs > 0) {
+    if (waitsForBudget) {
       log.warn("the event waits for a spent budget", { ...about, reason: error });
       status.report(BUDGET, MESSAGES[BUDGET]);
       this.#waits ??= now();

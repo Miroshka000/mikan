@@ -35,6 +35,8 @@ export async function choose(turn: Turn, user: number, id: string): Promise<void
 export async function pay(turn: Turn, user: number, id: string, method: string): Promise<void> {
   const offer = await readOffer(turn, user, id);
   if (offer === undefined) return show(turn, OFFER_GONE);
+  // The way to pay may have gone since the button was drawn: the others are shown.
+  if (!offer.prices.some((price) => price.method === method)) return show(turn, offer.prices.length > 0 ? methodsScreen(offer) : OFFER_GONE);
   const body = { kind: offer.kind, offer: offer.id, method, ...(offer.user !== undefined && { user: offer.user }) };
   await show(turn, invoiceScreen(await turn.ctx.api.accounts.createAccountInvoice(turn.account, body)));
 }
