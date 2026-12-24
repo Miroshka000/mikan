@@ -136,6 +136,7 @@ func TestHostEnums(t *testing.T) {
 		"status":      {"starting", "running", "stopped", "crashloop", "failed"},
 		"outcome":     {"done", "failed", "refused"},
 		"stopped_by":  {"panel", "cli", "health"},
+		"v3_off_code": {"no_nft", "no_nf_tables", "no_bridge_family", "no_seccomp", "no_systemd"},
 	} {
 		if e, _ := c.Host.Enums.Get(name); !slices.Equal(e.Values, want) {
 			t.Errorf("host.yaml enums.%s %v, want %v", name, e.Values, want)
@@ -268,6 +269,14 @@ func TestHostExamplesFollowTheContract(t *testing.T) {
 		}
 		checker := hostChecker{file: c.Host, seen: seen, open: name == "state"}
 		checker.object(t, name+".json", file.Type, v)
+	}
+	// The states of servers without addons v3, one for each reason: no state has it beside the other keys.
+	off, err := decodeJSON(readFile(t, hostExamples+"state-off.json"))
+	if err != nil {
+		t.Fatalf("state-off.json: %v", err)
+	}
+	for _, state := range off.([]any) {
+		hostChecker{file: c.Host, seen: seen, open: true}.object(t, "state-off.json", c.Host.Files.Items["state"].Type, state)
 	}
 	for _, name := range c.Host.Types.Keys {
 		for _, field := range c.Host.Types.Items[name].Fields.Keys {

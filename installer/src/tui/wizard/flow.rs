@@ -360,6 +360,7 @@ mod tests {
             acme: None,
             hello: None,
             port80: None,
+            addons: setup::Addons::NotYet,
         };
         w.page = Page::Install;
         w.outcome = Some(outcome(true));

@@ -5,6 +5,7 @@
 mod acme;
 mod addon;
 mod apilock;
+mod apt;
 mod backup;
 mod clock;
 mod config;

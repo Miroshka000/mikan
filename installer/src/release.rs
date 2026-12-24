@@ -524,8 +524,6 @@ fn semver(v: &str) -> Option<Version<'_>> {
     parts.next().is_none().then_some((n, pre))
 }
 
-/// Whether version a is later than b, as internal/release.Newer: a pre-release comes
-/// before its release, and "dev" or anything unparsable is older than every release.
 /// The last release whose panel moves a database from SQLite to PostgreSQL.
 pub const LAST_SQLITE_MOVE: &str = "0.5.0.4";
 
@@ -536,6 +534,18 @@ pub fn moves_sqlite(version: &str) -> bool {
     semver(version).is_none() || newer("0.5.1.0-0", version)
 }
 
+/// The lowest version whose panel and host run the addons of protocol 3 alone, a pre-release of it too: an
+/// update that crosses it moves those of protocols 1 and 2 (internal/release.FirstV3 says why it is a
+/// version and no switch of the build).
+pub const FIRST_V3: &str = "3.0.0-0";
+
+/// Whether version is a release from FIRST_V3 on. A version that is not a release is not.
+pub fn is_v3(version: &str) -> bool {
+    valid_version(version) && !newer(FIRST_V3, version)
+}
+
+/// Whether version a is later than b, as internal/release.Newer: a pre-release comes
+/// before its release, and "dev" or anything unparsable is older than every release.
 pub fn newer(a: &str, b: &str) -> bool {
     match (semver(a), semver(b)) {
         (None, _) => false,

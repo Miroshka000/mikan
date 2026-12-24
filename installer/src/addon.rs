@@ -198,17 +198,18 @@ fn save_state(s: &mut State) -> Result<()> {
 /// The one place that writes the state, of every protocol: root's copy below root first, then the
 /// panel's, which holds the tokens it calls adapters with. The keys of addons v3 are written
 /// only where their switch is on: a server it was turned off on, or one that restored the
-/// state of another, tells the panel of no addon and no feature it does not have. Root alone keeps
+/// state of another, tells the panel of no addon and no feature it does not have, at most of why it
+/// has none. Root alone keeps
 /// who had the credentials of the admin's own processes and which images were made here, for when the
 /// switch is on again.
 fn save_in(root: &Path, s: &mut State) -> Result<()> {
-    if s.v3 != v3::state::FileKeys::default() && !v3::enabled(&Config::load(root)?) {
+    if s.v3 != s.v3.while_off() && !v3::enabled(&Config::load(root)?) {
         if let Err(e) = v3::alloc::keep_while_off(root, &s.v3) {
             crate::warn(&format!(
                 "mikan: once addons v3 are on again, the external addons need mikan addon credentials, and those of mikan addon build a new build: {e:#}"
             ));
         }
-        s.v3 = v3::state::FileKeys::default();
+        s.v3 = s.v3.while_off();
     }
     s.host_version = crate::version().to_owned();
     let data = serde_json::to_string_pretty(s)?;
@@ -515,7 +516,7 @@ pub fn drop_network() {
 /// Writes this command's version into the state the panel reads when it is not there yet:
 /// the panel offers addons of protocol 2 only to a host that says it runs them, and a host
 /// that never installed one would otherwise never say so. Where addons v3 are on it writes what
-/// this host was seen to do of them as well, and where they are off nothing of theirs stays.
+/// this host was seen to do of them as well, and where they are off nothing of theirs stays but why.
 pub fn touch(say: &mut dyn FnMut(&str)) {
     let run = |say: &mut dyn FnMut(&str)| -> Result<()> {
         let _lock = lock::acquire(Wait::Block, &mut |_| {})?;
@@ -530,7 +531,7 @@ pub fn touch(say: &mut dyn FnMut(&str)) {
 
 fn tell_version(root: &Path) -> Result<()> {
     let mut state = load_from(&root.join(ROOT_STATE))?;
-    let off = state.v3 != v3::state::FileKeys::default() && !v3::enabled(&Config::load(root)?);
+    let off = state.v3 != state.v3.while_off() && !v3::enabled(&Config::load(root)?);
     if !off && state.host_version == crate::version() && Dir::open(root, PANEL_DIR, false)?.is_some_and(|d| d.exists("state.json")) {
         return Ok(());
     }

@@ -1556,6 +1556,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "off": {
+            "$ref": "#/components/schemas/AddonsOffView",
+            "description": "Аддоны v3 на этой панели выключены: places и addons пусты"
+          },
           "places": {
             "description": "Каталог, реестр, затем источники",
             "items": {
@@ -5790,6 +5794,16 @@
             "type": "string"
           },
           "ru": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AddonsOffView": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "Чего серверу не хватает: no_nft — команды nft, no_nf_tables — nf_tables в ядре, no_bridge_family — семейства bridge в nf_tables, no_seccomp — seccomp у Docker, no_systemd — systemd. Новый хост может назвать и другое. Нет — их выключил админ, или эта версия mikan их ещё не включает",
             "type": "string"
           }
         },
@@ -29832,7 +29846,7 @@
     },
     "/api/v1/addon-catalog": {
       "get": {
-        "description": "Список из подписанных индексов и их свежесть. Просроченный индекс виден, но ставить из него нельзя. На панели без аддонов v3 — 409 `addons_v3_off`.",
+        "description": "Список из подписанных индексов и их свежесть. Просроченный индекс виден, но ставить из него нельзя. На панели без аддонов v3 список пуст, а `off` говорит почему.",
         "operationId": "list-addon-catalog",
         "parameters": [
           {

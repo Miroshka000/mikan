@@ -104,6 +104,9 @@ type Deps struct {
 	// without it: the UI is told so (addons_v3), and the addons' domain is refused
 	// (addons_v3_off).
 	AddonsV3 bool
+	// AddonsV3Off tells what the server lacks for them where they are off, "" when the host names
+	// nothing; nil without a host.
+	AddonsV3Off func() string
 
 	Users     *domain.Users
 	Inbounds  *domain.Inbounds

@@ -189,6 +189,34 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    // An install that stopped after addons v3 were switched on goes on with the same bridge, ports and
+    // key: a second key would read none of the secrets of the first.
+    #[test]
+    fn a_continued_install_keeps_what_addons_v3_were_given() {
+        let root = tmpdir("resume-addons");
+        write_files_in(&root, &plan(), "ghcr.io/miroshka000/mikan@sha256:aa", "3.0.0", None, None).unwrap();
+        let mut env = Config::load(&root).unwrap();
+        let chosen = [
+            ("MIKAN_ADDONS_V3", "on"),
+            ("MIKAN_ADDONS_SUBNET", "10.9.0.0/24"),
+            ("MIKAN_ADDONS_PORT", "41990"),
+            ("MIKAN_EGRESS_PORT", "41991"),
+        ];
+        for (key, value) in chosen {
+            env.set(key, value).unwrap();
+        }
+        addon_master_key_env(&mut env).unwrap();
+        docker::ensure_compose(&root, &env).unwrap();
+        let resumed = Plan::from(&Options::default()).resumed(&env);
+        write_files_in(&root, &resumed, "ghcr.io/miroshka000/mikan@sha256:aa", "3.0.0", None, None).unwrap();
+        let again = Config::load(&root).unwrap();
+        for key in chosen.map(|(key, _)| key).into_iter().chain([ADDON_MASTER_KEY]) {
+            assert!(again.get(key).is_some() && again.get(key) == env.get(key), "{key}");
+        }
+        assert_eq!(fs::read_to_string(root.join("compose.yaml")).unwrap(), docker::compose_text(&env).unwrap());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn a_node_install_continues_in_node_mode() {
         let root = tmpdir("resume-node");

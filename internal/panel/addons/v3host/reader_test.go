@@ -405,6 +405,36 @@ func TestReaderWithoutAReport(t *testing.T) {
 	}
 }
 
+// Where addons v3 are off the host says what the server lacks for them, one of a newer host too, and
+// asking for it is no report: the table stays as it was.
+func TestReaderTellsWhyAddonsV3AreOff(t *testing.T) {
+	var states []json.RawMessage
+	if err := json.Unmarshal(example(t, "state-off.json"), &states); err != nil || len(states) == 0 {
+		t.Fatalf("%d states, %v", len(states), err)
+	}
+	h := newHostFiles(t)
+	if off := h.reader.Off(); off != "" {
+		t.Errorf("off %q without the file", off)
+	}
+	for _, state := range append(states, json.RawMessage(`{"v3_off": {"code": "no_moon", "phase": 3}}`)) {
+		var want v3host.StateV3
+		if err := json.Unmarshal(state, &want); err != nil {
+			t.Fatal(err)
+		}
+		h.write(v3host.StateFile, state)
+		if off := h.reader.Off(); off == "" || off != want.V3Off.Code {
+			t.Errorf("off %q, want %q", off, want.V3Off.Code)
+		}
+	}
+	h.write(v3host.StateFile, example(t, "state.json"))
+	if off := h.reader.Off(); off != "" || h.table.Loaded() {
+		t.Errorf("off %q where they are on, loaded %t", off, h.table.Loaded())
+	}
+	if h.log.Len() != 0 {
+		t.Errorf("the log says %s", h.log)
+	}
+}
+
 // A host that turned addons v3 off writes no key of theirs: nothing of theirs runs there, so the
 // panel lets none of them in from then on.
 func TestReaderForgetsWhatTheHostNoLongerRuns(t *testing.T) {

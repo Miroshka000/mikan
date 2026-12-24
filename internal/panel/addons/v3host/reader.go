@@ -35,6 +35,7 @@ type Reader struct {
 	state  hostFile[hostState]
 	stops  hostFile[map[string]Stop]
 	health hostFile[*HealthReport]
+	off    hostFile[V3OffCode] // the state again, for a panel whose addons v3 are off
 
 	// said is what the files said at the last look, whole: nothing changes it once it is there.
 	said    atomic.Pointer[hostSaid]
@@ -56,6 +57,7 @@ func NewReader(dir string, table *v3store.HostTable, log *slog.Logger) *Reader {
 		state:  hostFile[hostState]{path: at(StateFile), limit: StateMaxBytes, parse: parseState},
 		stops:  hostFile[map[string]Stop]{path: at(StopsFile), limit: StopsMaxBytes, parse: parseStops},
 		health: hostFile[*HealthReport]{path: at(HealthFile), limit: HealthMaxBytes, parse: parseHealth},
+		off:    hostFile[V3OffCode]{path: at(StateFile), limit: StateMaxBytes, parse: parseOff},
 	}
 	r.said.Store(&hostSaid{})
 	return r
@@ -124,6 +126,15 @@ func (r *Reader) fillTable() {
 // HostFeatures are the names of host_features.yaml the host found to hold on this server; none
 // until it has reported.
 func (r *Reader) HostFeatures() []string { return slices.Clone(r.said.Load().state.features) }
+
+// Off is what the server lacks for addons v3 by the file as it is now, "" when the host names nothing.
+// It is for a panel without them, which never looks at the rest (Refresh): so nothing is let in by it.
+func (r *Reader) Off() V3OffCode {
+	r.files.Lock()
+	defer r.files.Unlock()
+	r.off.read(r.log)
+	return r.off.value
+}
 
 // Bridge is the addons' bridge on this server; false until the host has told of it, and when it is
 // not the bridge the panel was started for.
