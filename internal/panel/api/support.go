@@ -69,7 +69,8 @@ var (
 		"preview-local-addon", "install-local-addon", "list-addon-builds",
 		"mark-addon-install-alerts-seen", "set-addon-install-alerts-out",
 		"check-addon-install-chat", "grant-addon-install-chat", "revoke-addon-install-chat",
-		"get-addon-activity", "set-addon-egress-limit", "take-bot-holder"}
+		"get-addon-activity", "set-addon-egress-limit", "take-bot-holder",
+		"decide-addon-migration-keys", "delete-addon-leftover", "dismiss-addon-migration", "retry-addon-migration"}
 	supportSessionOps = []string{
 		"restart-server", "restart-node",
 		"update-node", "update-node-cascade", "register-node-warp", "order-nodes", "delete-node",
@@ -83,7 +84,7 @@ var (
 		"get-bot-addon", "get-payment-settings",
 		"list-addon-grant-requests",
 		"get-addon-install-settings", "list-payment-methods",
-		"list-addon-installs", "get-addon-install", "get-addon-successor",
+		"list-addon-installs", "get-addon-install", "get-addon-successor", "get-addon-migration",
 		"list-addon-catalog", "get-addon-consent",
 		"count-addon-alerts", "list-addon-install-alerts",
 		"list-addon-install-chats", "get-bot-holder",

@@ -636,7 +636,7 @@ description: "Каждая операция /api/v1 панели для аддо
 
 ## Операции панели
 
-Всего операций: 400. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 210. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
+Всего операций: 405. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 215. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
 
 Колонки таблиц:
 
@@ -717,6 +717,16 @@ description: "Каждая операция /api/v1 панели для аддо
 | `preview-addon-consent` | `POST /api/v1/marketplace/{ns}/{name}/consent` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `install-addon-version` | `POST /api/v1/marketplace/{ns}/{name}/install` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `get-addon-successor` | `GET /api/v1/addon-installs/{iid}/successor` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+
+## Аддоны v3: итог перехода с v1 и v2
+
+| Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
+|---|---|---|---|---|---|---|
+| `get-addon-migration` | `GET /api/v1/addon-migration` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `decide-addon-migration-keys` | `POST /api/v1/addon-migration/keys` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `delete-addon-leftover` | `DELETE /api/v1/addon-migration/leftovers/{iid}` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `dismiss-addon-migration` | `POST /api/v1/addon-migration/dismiss` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `retry-addon-migration` | `POST /api/v1/addon-migration/retry` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 
 ## Аддоны v3: страницы в админке
 

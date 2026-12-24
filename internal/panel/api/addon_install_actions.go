@@ -63,7 +63,7 @@ func (h *handlers) registerAddonActions() {
 	huma.Register(h.api, post("start-addon-install", "start", "Запустить остановленный аддон",
 		"Запускает с теми правами, что есть, а если одобрено обновление — его версию. Не принял сервер — 409 `host_outdated` или 500 `host_failed`, и аддон остаётся остановленным."), h.startAddonInstall)
 	huma.Register(h.api, post("remove-addon-install", "remove", "Удалить аддон",
-		"Права, секреты, настройки и журнал ключей идемпотентности стираются сразу. Хранилище (KV) ждёт 30 дней: его вернёт повторная установка того же аддона с тем же ключом издателя."), h.removeAddonInstall)
+		"Права, секреты, настройки и журнал ключей идемпотентности стираются сразу. Хранилище (KV) ждёт 30 дней: его вернёт повторная установка того же аддона с тем же ключом издателя. Аддон v1 или v2 удаляется так же, вместе с настройками и ключами провайдера; пока панель не проверила его данные, — 409 `migration_pending` с `Retry-After`."), h.removeAddonInstall)
 }
 
 func (h *handlers) suspendAddonInstall(ctx context.Context, in *addonSuspendInput) (*addonActionOutput, error) {
@@ -91,6 +91,11 @@ func (h *handlers) stopAddonInstall(ctx context.Context, in *addonInstallInput) 
 func (h *handlers) removeAddonInstall(ctx context.Context, in *addonInstallInput) (*addonActionOutput, error) {
 	if err := requireOwner(ctx, "iid"); err != nil {
 		return nil, err
+	}
+	if unmoved, err := h.isUnmoved(ctx, in.IID); err != nil {
+		return nil, err
+	} else if unmoved {
+		return h.removeUnmoved(ctx, in.IID)
 	}
 	return h.endAddon(ctx, in.IID, inbox.StopRemove, true, h.d.AddonGrants.Remove)
 }

@@ -62,7 +62,9 @@ create-user	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 create-user-template	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 create-users-batch	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 create-webhook	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
+decide-addon-migration-keys	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 decide-topup	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
+delete-addon-leftover	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 delete-addon-source	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 delete-api-key	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 delete-app-report	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
@@ -97,6 +99,7 @@ delete-user-template	read_only_key	ok	support_read_only	support_read_only	ok	ok	
 delete-webhook	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 device-bans	ok	ok	ok	ok	ok	ok	ok	ok
 disable-addon-dev-mode	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+dismiss-addon-migration	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 doctor-node	read_only_key	ok	ok	ok	ok	ok	ok	ok
 doctor-server	read_only_key	ok	ok	ok	ok	ok	ok	ok
 enable-addon-dev-mode	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
@@ -106,6 +109,7 @@ get-addon-activity	session_only	session_only	support_denied	support_denied	suppo
 get-addon-consent	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-addon-install	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-addon-install-settings	session_only	session_only	ok	ok	ok	ok	ok	ok
+get-addon-migration	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-addon-page	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-addon-pages	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-addon-storage	session_only	session_only	ok	ok	ok	ok	ok	ok
@@ -290,6 +294,7 @@ reset-user-traffic	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok
 restart-node	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 restart-server	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 resume-addon-install	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+retry-addon-migration	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 revoke-addon-install-chat	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 revoke-session	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 revoke-support-grant	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied

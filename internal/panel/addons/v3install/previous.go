@@ -10,7 +10,6 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
 
 	"mikan/internal/panel/addons"
-	"mikan/internal/panel/addons/addonkv"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3consent"
@@ -153,7 +152,7 @@ func (s *Service) measure(ctx context.Context, q *db.Queries, previous []v3conse
 	for i, p := range previous {
 		iids[i] = p.IID
 	}
-	sizes, err := q.ListAddonKeptSizes(ctx, db.ListAddonKeptSizesParams{Iids: iids, RowBytes: addonkv.RowBytes})
+	sizes, err := q.ListAddonKeptSizes(ctx, iids)
 	if err != nil {
 		return fmt.Errorf("v3install: how much is kept of %d installations: %w", len(iids), err)
 	}

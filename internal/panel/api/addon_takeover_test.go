@@ -151,13 +151,16 @@ func TestAVersionTakesThePlaceOfAStoppedAddon(t *testing.T) {
 		t.Fatalf("previous %+v", win.Previous)
 	}
 	p := win.Previous[0]
-	if p.IID != "notes" || p.Proof != "registry" || p.Decide || p.Protocol != 2 || p.Version != "2.0.2" || p.KVBytes != 84 || p.GrantKeys != 1 ||
+	if p.IID != "notes" || p.Proof != "registry" || p.Decide || p.Protocol != 2 || p.Version != "2.0.2" || p.KVBytes != 4 || p.GrantKeys != 1 ||
 		len(p.Rights) != 2 || p.Rights[0].Right != "bot" || p.Rights[0].Was == "" || !slices.Contains(p.Rights[0].Scopes, "bot:holder") {
 		t.Errorf("previous %+v", p)
 	}
 	hash := win.ConsentSHA256
 	unscanned := w.approveHash(notes, notesNew, hash, transfer)
 	expect(t, "the panel's keys are still in the data", unscanned, http.StatusConflict, "migration_pending")
+	if unscanned.retryAfter == "" {
+		t.Error("the admin is not told when to try again")
+	}
 	w.exec(`UPDATE addon_migrations SET kv_scanned_at = 1`)
 	was := w.ofV2("notes")
 
@@ -304,7 +307,7 @@ func TestANewKeyOfTheHolderOfTheBot(t *testing.T) {
 	if w.slot() != "notes" || w.holding() != "notes" || w.count(`SELECT count(*) FROM addon_updates`) != 0 {
 		t.Errorf("the bot is of %q, the scope of %q", w.slot(), w.holding())
 	}
-	take("delta", `, "transfer_data": "notes"`)
+	take("delta", `, "transfer_data": "notes"`, asksUsers)
 	if w.slot() != "" || w.holding() != "" {
 		t.Errorf("without the scope the bot is of %q, the scope of %q", w.slot(), w.holding())
 	}

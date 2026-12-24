@@ -18,10 +18,10 @@ WHERE CASE WHEN i.state = 'removed'
 ORDER BY i.iid;
 
 -- name: ListAddonKeptSizes :many
--- How much each of iids keeps: what its KV takes, counted as the quota does (AddonKVSizeExcept), and how
--- many keys of the days and the traffic it gave.
+-- How much each of iids keeps: the bytes of the keys and the values of its KV, and how many keys of the
+-- days and the traffic it gave.
 SELECT t.iid::TEXT AS iid,
-  (SELECT COALESCE(sum(octet_length(k.value) + octet_length(k.key) + sqlc.arg(row_bytes)::BIGINT), 0) FROM addon_kv k WHERE k.addon_id = t.iid)::BIGINT AS kv_bytes,
+  (SELECT COALESCE(sum(octet_length(k.value) + octet_length(k.key)), 0) FROM addon_kv k WHERE k.addon_id = t.iid)::BIGINT AS kv_bytes,
   (SELECT count(*) FROM addon_grant_keys g WHERE g.addon_id = t.iid)::BIGINT AS grant_keys
 FROM unnest(sqlc.arg(iids)::TEXT[]) AS t(iid);
 

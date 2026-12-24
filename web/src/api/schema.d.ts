@@ -437,8 +437,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Установленные аддоны v3
-         * @description Состояние каждой установки, её права кратко, одобренное обновление и здоровье. Аддонов v1 и v2 здесь нет.
+         * Установленные аддоны
+         * @description Состояние каждой установки, её права кратко, одобренное обновление и здоровье. Аддоны v1 и v2 без версии v3 тоже здесь: `stopped` с причиной `protocol_removed`, а те, что не перешли, — `degraded` с `adoption_failed`.
          */
         get: operations["list-addon-installs"];
         put?: never;
@@ -502,7 +502,7 @@ export interface paths {
         };
         /**
          * Карточка установки аддона v3
-         * @description Права работающей версии и, если одобрено обновление, права его версии с разницей между ними: каждая область с текстом окна согласия, уровнем и тем, сколько из запрошенного манифестом дано. Здоровье — по опросам и отчётам аддона, пока он сам не прошёл рукопожатие, его нет. Удалённая установка — 404.
+         * @description Права работающей версии и, если одобрено обновление, права его версии с разницей между ними: каждая область с текстом окна согласия, уровнем и тем, сколько из запрошенного манифестом дано. Здоровье — по опросам и отчётам аддона, пока он сам не прошёл рукопожатие, его нет. У аддона v1 или v2 нет прав, но сказано, сколько данных он хранит. Удалённая установка — 404.
          */
         get: operations["get-addon-install"];
         put?: never;
@@ -817,7 +817,7 @@ export interface paths {
         put?: never;
         /**
          * Удалить аддон
-         * @description Права, секреты, настройки и журнал ключей идемпотентности стираются сразу. Хранилище (KV) ждёт 30 дней: его вернёт повторная установка того же аддона с тем же ключом издателя.
+         * @description Права, секреты, настройки и журнал ключей идемпотентности стираются сразу. Хранилище (KV) ждёт 30 дней: его вернёт повторная установка того же аддона с тем же ключом издателя. Аддон v1 или v2 удаляется так же, вместе с настройками и ключами провайдера; пока панель не проверила его данные, — 409 `migration_pending` с `Retry-After`.
          */
         post: operations["remove-addon-install"];
         delete?: never;
@@ -964,6 +964,106 @@ export interface paths {
         get: operations["list-addon-menu"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-migration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Итог перехода аддонов на v3
+         * @description Что стало с аддонами v1 и v2: кто перешёл, остановлен или не перешёл и почему, какие учётные данные панели нашлись в их данных, какие вебхуки выключены. Значений, имён ключей хранилища и путей вебхуков здесь нет.
+         */
+        get: operations["get-addon-migration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-migration/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Закрыть итог перехода
+         * @description Найденный ключ API без решения — 409 `addon_keys_undecided`, переход не закончен — 409 `migration_pending` с `Retry-After`. Появится новое — итог откроется снова.
+         */
+        post: operations["dismiss-addon-migration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-migration/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отозвать или оставить найденные ключи API
+         * @description Решение принимается сразу по всем местам, где нашёлся ключ. Чужой id — 404, и ни один ключ не меняется. Ключ и в `revoke`, и в `keep` — 422.
+         */
+        post: operations["decide-addon-migration-keys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-migration/leftovers/{iid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Удалить настройки адаптера, которого давно нет
+         * @description Только для исхода `leftover`: у любого другого аддона — 404. Вместе с настройками уходят ключи провайдера.
+         */
+        delete: operations["delete-addon-leftover"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-migration/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Повторить перенос того, что не перешло
+         * @description Панель пробует снова в фоне. Если дело в самом плане, она просит у сервера новый, с нынешними версиями каталога. Аддон, который не числится неудавшимся, — 404, сервер без аддонов v3 — 409 `host_outdated`.
+         */
+        post: operations["retry-addon-migration"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7338,6 +7438,40 @@ export interface components {
             class: "pii" | "credential";
             given: boolean;
         };
+        AddonFoundKey: {
+            /**
+             * @description pending — ждёт решения, до него итог не закрыть; нет — решение не обязательно
+             * @enum {string}
+             */
+            decision?: "pending" | "revoked" | "kept";
+            /** @description false — ключа уже нет, решать нечего; name и prefix тогда бывают пустыми */
+            live: boolean;
+            name: string;
+            prefix: string;
+            scope: string;
+        };
+        AddonFoundSecret: {
+            /**
+             * Format: int64
+             * @description Сколько раз встретилось
+             */
+            count: number;
+            /** Format: date-time */
+            found_at: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Аддон, в данных которого нашлось; нет у найденного по адресу */
+            iid?: string;
+            /** @description Ключ API, если это он */
+            key?: components["schemas"]["AddonFoundKey"];
+            /** @description Что это: api_key — ключ API, остальное — другие учётные данные панели */
+            kind: string;
+            /**
+             * @description kv — в хранилище аддона; settings — в настройках адаптера; address — ключом ходили с этого сервера или из сети аддонов: может быть, и ваш скрипт
+             * @enum {string}
+             */
+            source: "kv" | "settings" | "address";
+        };
         AddonGrantAnswerInputBody: {
             /**
              * @description granted — дать право, как его просит манифест; denied — отказать, аддон может попросить снова через 7 дней после просьбы; never — не спрашивать больше
@@ -7606,15 +7740,23 @@ export interface components {
              * @enum {string}
              */
             danger?: "low" | "sens" | "crit";
-            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны */
-            degraded: ("session_stale" | "lane_silent" | "migrate_failed" | "reported" | "check_failed" | "restarts" | "out_of_memory" | "not_isolated")[];
+            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны. adoption_failed — аддон v1 или v2 не перешёл на v3, почему — в move_failure */
+            degraded: ("session_stale" | "lane_silent" | "migrate_failed" | "reported" | "check_failed" | "restarts" | "out_of_memory" | "not_isolated" | "adoption_failed")[];
             /** @description Аддон — держатель бота: пока он не работает, бот молчит */
             holder: boolean;
             iid: string;
+            /** @description Почему аддон v1 или v2 не перешёл на v3. Данные целы, панель пробует снова сама */
+            move_failure?: components["schemas"]["AddonMoveFailure"];
             /** @description Название из манифеста, слова автора; пусто — эта версия панели манифест уже не принимает */
             name: components["schemas"]["AddonWords"];
             /** @description Аддон принимает оплату: пока он не работает, его способ оплаты недоступен */
             payment: boolean;
+            /**
+             * Format: int64
+             * @description 1 и 2 — аддон прежнего протокола: он не работает, его можно только удалить или поставить поверх версию v3
+             * @enum {integer}
+             */
+            protocol: 1 | 2 | 3;
             /** @description Отпечаток ключа издателя; нет — свой аддон без подписи */
             publisher_fp?: string;
             /** @description Издатель и имя: <ns>/<имя> */
@@ -7631,7 +7773,7 @@ export interface components {
              * @enum {string}
              */
             state: "pending_consent" | "installing" | "running" | "degraded" | "suspended" | "stopped" | "crashloop" | "revoked" | "outdated";
-            /** @description Почему установка не работает. suspended: admin, emergency_stop, dev_mode; revoked: revoked, key_revoked; stopped: admin или причина сервера */
+            /** @description Почему установка не работает. suspended: admin, emergency_stop, dev_mode; revoked: revoked, key_revoked; stopped: admin, protocol_removed (аддон v1 или v2) или причина сервера */
             state_reason?: string;
             /** @enum {string} */
             tier: "official" | "verified" | "community" | "local";
@@ -7650,8 +7792,8 @@ export interface components {
              * @enum {string}
              */
             danger?: "low" | "sens" | "crit";
-            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны */
-            degraded: ("session_stale" | "lane_silent" | "migrate_failed" | "reported" | "check_failed" | "restarts" | "out_of_memory" | "not_isolated")[];
+            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны. adoption_failed — аддон v1 или v2 не перешёл на v3, почему — в move_failure */
+            degraded: ("session_stale" | "lane_silent" | "migrate_failed" | "reported" | "check_failed" | "restarts" | "out_of_memory" | "not_isolated" | "adoption_failed")[];
             /** @description Описание из манифеста, слова автора */
             description: components["schemas"]["AddonWords"];
             /** @description Чем права обновления отличаются от нынешних */
@@ -7664,6 +7806,13 @@ export interface components {
             holder: boolean;
             homepage?: string;
             iid: string;
+            /**
+             * Format: int64
+             * @description Сколько байт хранит аддон v1 или v2; у аддонов v3 нет
+             */
+            kept_bytes?: number;
+            /** @description Почему аддон v1 или v2 не перешёл на v3. Данные целы, панель пробует снова сама */
+            move_failure?: components["schemas"]["AddonMoveFailure"];
             /** @description Название из манифеста, слова автора; пусто — эта версия панели манифест уже не принимает */
             name: components["schemas"]["AddonWords"];
             /** @description Права одобренного обновления: заменят grant, когда новая версия заработает */
@@ -7672,6 +7821,12 @@ export interface components {
             outcome?: components["schemas"]["AddonOutcomeView"];
             /** @description Аддон принимает оплату: пока он не работает, его способ оплаты недоступен */
             payment: boolean;
+            /**
+             * Format: int64
+             * @description 1 и 2 — аддон прежнего протокола: он не работает, его можно только удалить или поставить поверх версию v3
+             * @enum {integer}
+             */
+            protocol: 1 | 2 | 3;
             /** @description Отпечаток ключа издателя; нет — свой аддон без подписи */
             publisher_fp?: string;
             /** @description Издатель и имя: <ns>/<имя> */
@@ -7688,7 +7843,7 @@ export interface components {
              * @enum {string}
              */
             state: "pending_consent" | "installing" | "running" | "degraded" | "suspended" | "stopped" | "crashloop" | "revoked" | "outdated";
-            /** @description Почему установка не работает. suspended: admin, emergency_stop, dev_mode; revoked: revoked, key_revoked; stopped: admin или причина сервера */
+            /** @description Почему установка не работает. suspended: admin, emergency_stop, dev_mode; revoked: revoked, key_revoked; stopped: admin, protocol_removed (аддон v1 или v2) или причина сервера */
             state_reason?: string;
             /** @enum {string} */
             tier: "official" | "verified" | "community" | "local";
@@ -7918,6 +8073,43 @@ export interface components {
             /** @description Название страницы из манифеста */
             title: components["schemas"]["AddonWords"];
         };
+        AddonMigrationKeysInputBody: {
+            /** @description id находок, чьи ключи остаются */
+            keep?: number[];
+            /** @description id находок из found, а не ключей: эти ключи удаляются */
+            revoke?: number[];
+        };
+        AddonMigrationRetryInputBody: {
+            /** @description Какой аддон; пусто — все, что не перешли */
+            iid?: string;
+        };
+        AddonMigrationSummary: {
+            addons: components["schemas"]["AddonMoved"][];
+            /** @description Почему не подошёл прежний план; host_outdated — сервер не умеет аддоны v3, нужен mikan update */
+            code?: string;
+            /** @description Админ закрыл итог, и нового с тех пор нет */
+            dismissed: boolean;
+            /** Format: date-time */
+            finished_at?: string;
+            /** @description Учётные данные панели, которые были у аддонов. Из данных аддонов они уже убраны */
+            found: components["schemas"]["AddonFoundSecret"][];
+            /** @description Версия панели до обновления, если сервер её назвал */
+            from_release?: string;
+            /** @description Что не показано оператору поддержки: пустой список тогда не значит, что ничего нет */
+            hidden: ("found" | "webhooks")[];
+            /** @description В резервных копиях до перехода ключи платёжных провайдеров лежат открытым текстом */
+            old_backups: boolean;
+            release?: string;
+            /**
+             * @description none — переносить было нечего; waiting_host — панель ждёт план перехода от сервера; running — переносит; done — закончила, неудавшееся пробует снова сама
+             * @enum {string}
+             */
+            state: "none" | "waiting_host" | "running" | "done";
+            /** @description Что значит code */
+            text?: components["schemas"]["AddonWords"];
+            /** @description Вебхуки на адреса остановленных аддонов, какими их оставил переход. Нынешнее состояние — в /webhooks */
+            webhooks: components["schemas"]["AddonMovedWebhook"][];
+        };
         AddonMigrationView: {
             /** @description Код последнего сбоя: свой у аддона или addon_timeout */
             code?: string;
@@ -7927,6 +8119,57 @@ export interface components {
             failures: number;
             from: string;
             to: string;
+        };
+        AddonMoveFailure: {
+            code: string;
+            text: components["schemas"]["AddonWords"];
+        };
+        AddonMoveWarning: {
+            /**
+             * @description grant_missing — панель не знает прав аддона; grant_unreadable — они не читаются; right_unknown — такого права в v2 не было; scope_withheld — обязательная область ждёт согласия; settings_unreadable — настройки не читаются и остались как были; setting_not_moved и secret_not_moved — поле нужно заполнить заново
+             * @enum {string}
+             */
+            code: "grant_missing" | "grant_unreadable" | "right_unknown" | "scope_withheld" | "settings_unreadable" | "setting_not_moved" | "secret_not_moved";
+            /** @description Право, область, настройка или секрет. Значений здесь нет */
+            field?: string;
+            /** @description Код проверки, которую значение не прошло; credential — это учётные данные панели; in_form — такое выбирает только админ, в форме */
+            reason?: string;
+        };
+        AddonMoved: {
+            /** @description Почему не перешёл */
+            code?: string;
+            from_version?: string;
+            iid: string;
+            /** @description На сервере аддона не было, данные нашлись только в панели */
+            orphan: boolean;
+            /**
+             * @description pending — ещё не перенесён; moved — перешёл; pending_consent — перешёл и ждёт согласия на права; stopped — остановлен, данные целы; failed — не перешёл, данные целы; leftover — остались настройки адаптера, которого давно нет; replaced — поверх поставлена версия v3; removed — админ удалил
+             * @enum {string}
+             */
+            outcome: "pending" | "moved" | "pending_consent" | "stopped" | "failed" | "leftover" | "replaced" | "removed";
+            /**
+             * Format: int64
+             * @enum {integer}
+             */
+            protocol: 1 | 2;
+            /** @description Издатель и имя; нет — у аддона нет установки */
+            ref?: string;
+            /** @description Что значит code */
+            text?: components["schemas"]["AddonWords"];
+            /** @description Версия v3, на которую аддон перешёл или должен был перейти */
+            to_version?: string;
+            warnings: components["schemas"]["AddonMoveWarning"][];
+        };
+        AddonMovedWebhook: {
+            /** @description Без пути: в нём бывает токен */
+            host: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Чей это был адрес, если известно */
+            iid?: string;
+            name: string;
+            /** @description true — имя не ответило, и вебхук остался включён: проверьте, куда он ведёт */
+            unresolved: boolean;
         };
         AddonOfferPair: {
             reads: components["schemas"]["AddonWords"];
@@ -19296,6 +19539,153 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AddonMenuPage"][];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-addon-migration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonMigrationSummary"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "dismiss-addon-migration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "decide-addon-migration-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonMigrationKeysInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-addon-leftover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "retry-addon-migration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonMigrationRetryInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

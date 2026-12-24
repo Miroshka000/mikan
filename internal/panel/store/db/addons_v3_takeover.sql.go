@@ -94,15 +94,10 @@ func (q *Queries) IdentifyAddonsV2(ctx context.Context, arg IdentifyAddonsV2Para
 
 const listAddonKeptSizes = `-- name: ListAddonKeptSizes :many
 SELECT t.iid::TEXT AS iid,
-  (SELECT COALESCE(sum(octet_length(k.value) + octet_length(k.key) + $1::BIGINT), 0) FROM addon_kv k WHERE k.addon_id = t.iid)::BIGINT AS kv_bytes,
+  (SELECT COALESCE(sum(octet_length(k.value) + octet_length(k.key)), 0) FROM addon_kv k WHERE k.addon_id = t.iid)::BIGINT AS kv_bytes,
   (SELECT count(*) FROM addon_grant_keys g WHERE g.addon_id = t.iid)::BIGINT AS grant_keys
-FROM unnest($2::TEXT[]) AS t(iid)
+FROM unnest($1::TEXT[]) AS t(iid)
 `
-
-type ListAddonKeptSizesParams struct {
-	RowBytes int64
-	Iids     []string
-}
 
 type ListAddonKeptSizesRow struct {
 	Iid       string
@@ -110,10 +105,10 @@ type ListAddonKeptSizesRow struct {
 	GrantKeys int64
 }
 
-// How much each of iids keeps: what its KV takes, counted as the quota does (AddonKVSizeExcept), and how
-// many keys of the days and the traffic it gave.
-func (q *Queries) ListAddonKeptSizes(ctx context.Context, arg ListAddonKeptSizesParams) ([]ListAddonKeptSizesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAddonKeptSizes, arg.RowBytes, pq.Array(arg.Iids))
+// How much each of iids keeps: the bytes of the keys and the values of its KV, and how many keys of the
+// days and the traffic it gave.
+func (q *Queries) ListAddonKeptSizes(ctx context.Context, iids []string) ([]ListAddonKeptSizesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAddonKeptSizes, pq.Array(iids))
 	if err != nil {
 		return nil, err
 	}
