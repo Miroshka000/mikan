@@ -52,15 +52,16 @@ func (e *InstalledError) Error() string { return "v3store: the pair is installed
 // addon, and would go without its data under another name.
 var ErrIIDTaken = errors.New("v3store: the iid is taken")
 
-// PickIID gives an iid to an installation of the pair in its transaction q (§2.2): the
-// pair's removed row in its 30 days takes its iid back; otherwise the first free candidate of
-// v3auth.IIDCandidates, for an official addon after the catalog's iid of it: another installation may
-// have that one, as an addon of v2 the admin put there himself does once it stopped. An official
-// addon is getmikan's under any key: when a release of mikan replaces the key (§2.4), the row
-// removed under the one before goes over to the new one, which the caller has verified by the build
-// (v3trust.Link): it holds the only iid the addon has. A candidate is taken by any installation, a
-// removed one in its 30 days too, and by an id of v1 or v2 (TakenAddonIIDs), all read in one query. Two installations that pick the same name at once both write it, and the transaction
-// of the second fails on it and runs again (store.Tx). clock is read under the lock of the pair's row (RemovedKeep).
+// PickIID gives an iid to an installation of the pair in its transaction q (§2.2): the pair's removed row
+// in its 30 days takes its iid back; otherwise the first free candidate of v3auth.IIDCandidates, for an
+// official addon after the catalog's iid of it: another installation may have that one, as an addon of v2
+// the admin put there himself does once it stopped. An official addon is getmikan's under any key: when a
+// release of mikan replaces the key (§2.4), the row removed under the one before goes over to the new one,
+// which the caller has verified by the build (v3trust.Link): it holds the only iid the addon has. A
+// candidate is taken by any installation, a removed one in its 30 days too, and by an id of v1 or v2
+// (TakenAddonIIDs), all read in one query. Two installations that pick the same name at once both write
+// it, and the transaction of the second fails on it and runs again (store.Tx). clock is read under the
+// lock of the pair's row (RemovedKeep).
 func PickIID(ctx context.Context, q *db.Queries, req IIDRequest, clock func() time.Time) (IIDPick, error) {
 	back, err := pairRow(ctx, q, req, clock)
 	if err != nil || back.IID != "" {
