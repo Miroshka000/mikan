@@ -351,6 +351,8 @@ func (h *handlers) patchAddon(ctx context.Context, in *patchAddonInput) (*addons
 		return nil, fieldErr("body.settings."+se.Key, "addon_setting_invalid")
 	case errors.As(err, &ae) && ae.Status < 500:
 		return nil, fieldErrValue("body.settings", "addon_settings_refused", ae.Code)
+	case errors.Is(err, billing.ErrAddonMoved): // as freeOfV3 says it
+		return nil, huma.Error409Conflict("addon_id_taken")
 	case errors.Is(err, addons.ErrNotInstalled):
 		return nil, huma.Error404NotFound("addon_not_installed")
 	case errors.Is(err, addons.ErrUnavailable):
