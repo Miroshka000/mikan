@@ -14,6 +14,7 @@ import (
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
 	"mikan/internal/panel/addons/v3install"
+	"mikan/internal/panel/addons/v3migrate"
 	"mikan/internal/panel/api"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/store/db"
@@ -127,7 +128,20 @@ func (w *wiring) addonInstaller() {
 		return
 	}
 	w.deps.AddonInstaller = v3install.New(v3install.Deps{Store: w.st, Grants: p.AddonGrants, Host: w.deps.AddonInstalls.Host,
-		HostFeatures: p.addonReader.HostFeatures, Build: p.addonReader.Build, HostIDs: p.oldAddonIDs, Settings: w.savedSettings, Resolve: w.deps.Resolve, Bot: p.BotHolder, Log: w.o.Log, Now: w.o.Now})
+		HostFeatures: p.addonReader.HostFeatures, Build: p.addonReader.Build, HostIDs: p.oldAddonIDs, Settings: w.savedSettings, Seed: w.adapterSettings, Resolve: w.deps.Resolve, Bot: p.BotHolder, Log: w.o.Log, Now: w.o.Now})
+}
+
+// adapterSettings moves what the admin had set for the payment adapter of v1 into the installation iid
+// that takes its place.
+func (w *wiring) adapterSettings(ctx context.Context, q *db.Queries, iid string) (v3install.Unseed, error) {
+	moved, err := v3migrate.NewAdapterSettings(w.p.AddonSecrets, w.o.Now).Move(ctx, q, iid)
+	if err != nil {
+		return nil, err
+	}
+	if len(moved.Warnings) > 0 {
+		w.o.Log.Warn("not all the settings of a payment adapter went over to its version of v3", "addon", iid, "warnings", moved.Warnings)
+	}
+	return moved.PutBack, nil
 }
 
 // savedSettings are the values the admin saved in the form of the installation iid, nil for none.
