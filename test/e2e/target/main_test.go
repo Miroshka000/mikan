@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"testing"
 
@@ -99,4 +100,20 @@ func TestTheJournalOfConnections(t *testing.T) {
 
 func TestWithoutTheFlagNothingIsWritten(t *testing.T) {
 	arrivals.add(report.Arrival{Event: report.EventOpen}) // as main leaves it
+}
+
+// The stands have clients that open a page and know nothing of the ops above.
+func TestARequestOfHTTPGetsAPage(t *testing.T) {
+	client, far := net.Pipe()
+	defer client.Close()
+	go serve(far)
+	go func() { _, _ = io.WriteString(client, "GET / HTTP/1.1\r\nHost: allowed.test\r\nAccept: */*\r\n\r\n") }()
+	answer, err := http.ReadResponse(bufio.NewReader(client), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer answer.Body.Close()
+	if body, err := io.ReadAll(answer.Body); err != nil || answer.StatusCode != http.StatusOK || len(body) != 0 {
+		t.Errorf("%d %q (%v)", answer.StatusCode, body, err)
+	}
 }

@@ -19,7 +19,7 @@ v3 — единственный протокол аддонов mikan с рел
 
 **Право — это область, объекты, поля и бюджеты.** Область говорит, какие операции доступны, например `accounts:read` или `billing:invoice`. Объекты — к каким подписчикам: к собеседнику бота, к выбору админа или ко всем. У каждого поля есть класс: `public` доступен по области, `pii` (имя, `tg_id`, метки устройств) — только если право просит `fields: [pii]`, ссылки подписок (`credential`) — только официальным и проверенным, заметки админа и секреты не уходят ни одному аддону. Бюджеты ограничивают число действий в сутки, например начисление дней или сообщения по своей инициативе. Полный список — в [справочнике областей](/mikan/addons-v3/reference/scopes/).
 
-**Ключа `mk_` нет.** Аддону не нужен ключ API админа, и работать с ним он не будет: слушатель аддонов отвечает на `mk_` 403 `admin_credential_refused`, а настройки аддона такие значения не сохраняют. Свои токены аддон получает сам: при старте контейнера хост кладёт файл `/run/mikan/bootstrap`, SDK меняет его на короткий токен доступа и обновляет этот токен сам.
+**Ключа `mk_` нет.** Аддону не нужен ключ API админа, и работать с ним он не будет: слушатель аддонов отвечает на `mk_` 403 `admin_credential_refused`, а настройки аддона такие значения не сохраняют. Поэтому клиенты админа [`@getmikan/sdk` и `mikan-sdk`](/mikan/api/sdk/) в аддоне не работают: берите [SDK для аддонов](/mikan/addons-v3/sdk/). Свои токены аддон получает сам: при старте контейнера хост кладёт файл `/run/mikan/bootstrap`, SDK меняет его на короткий токен доступа и обновляет этот токен сам.
 
 **Наружу только через прокси.** Контейнер аддона стоит в сети без маршрута наружу и без DNS. Выход в интернет есть только через egress-прокси панели и только на хосты, которые объявлены в манифесте и одобрены админом. API Telegram для аддонов закрыт. Как настроить HTTP-клиент на своём языке, написано на странице [прокси](/mikan/addons-v3/proxy/).
 
@@ -57,7 +57,7 @@ v3 — единственный протокол аддонов mikan с рел
 | Страница настроек | свой HTTP-сервер аддона, панель проксировала запросы | статический бандл по хэшу из манифеста (`contributes.ui.pages`), связь с аддоном через мост |
 | Подпись | ключ автора не обязателен | вне каталога подпись автора обязательна |
 | Манифест | `kind` и `mode` | `contributes` |
-| SDK | нет | Go, TypeScript и Python; CLI `mikan-addon` |
+| SDK | нет | [Go, TypeScript и Python](/mikan/addons-v3/sdk/); [CLI `mikan-addon`](/mikan/addons-v3/cli/) |
 
 Таблицы соответствия по методам, правам и маршрутам — на странице [переход с v2](/mikan/addons-v3/migrate-v2/).
 
@@ -80,19 +80,22 @@ v3 — единственный протокол аддонов mikan с рел
 - держатель бота с уведомлениями `bot:notices` и публикацией в чаты, которые админ выдал аддону (`bot:chats`);
 - страницы админки;
 - касса: счета через `billing:invoice`;
-- SDK на Go, TypeScript и Python в минимальном объёме, CLI `mikan-addon` с командами `init`, `pack`, `sign`, `publish` и `relay`.
+- [SDK](/mikan/addons-v3/sdk/) на Go, TypeScript и Python в минимальном объёме, [CLI `mikan-addon`](/mikan/addons-v3/cli/) с командами `key`, `init`, `pack`, `sign`, `publish` и `rotate`, [relay](/mikan/addons-v3/relay/) для приложений без SDK.
 
 Позже выйдут маршрутизатор бота для аддонов без держателя, рассылка панелью с кнопками и сегментами, Mini App аддонов, публичные маршруты на домене аддонов, задачи по расписанию, свои события и команды CLI `lint`, `consent` и `diff`.
 
 ## Карта раздела
 
 - [Переход с v2](/mikan/addons-v3/migrate-v2/) — что менять в аддоне v2: права, методы, события, ссылки, данные.
+- [SDK](/mikan/addons-v3/sdk/) — аддон на Go, TypeScript или Python: первый пример, обработчики, вызовы панели, страницы.
+- [CLI mikan-addon](/mikan/addons-v3/cli/) — проект из шаблона, сборка, подпись, релиз, смена ключа.
 - [Манифест](/mikan/addons-v3/manifest/) — `mikan.addon.json`: поля, права, `contributes`, настройки и секреты.
-- [Подпись манифеста](/mikan/addons-v3/publish/) — ключ издателя, подпись и файл `.sig` командами OpenSSL, пока нет CLI.
+- [Подпись и публикация](/mikan/addons-v3/publish/) — ключ издателя, что подписывается, релиз и реестр, свой источник, подпись через OpenSSL.
 - [Рантайм](/mikan/addons-v3/runtime/) — контейнер, токены, очередь `inbox`, жизненный цикл.
+- [Relay](/mikan/addons-v3/relay/) — готовое HTTP-приложение на любом языке без SDK.
 - [Бот](/mikan/addons-v3/bot/) — держатель бота, плейсхолдеры, уведомления, выданные чаты.
 - [Прокси](/mikan/addons-v3/proxy/) — выход в интернет из Go, Node и Python.
 - [Свой бот](/mikan/addons-v3/own-bot/) — бот админа на любом фреймворке без SDK.
 - [Примеры](/mikan/addons-v3/examples/) — держатель бота на Go, TypeScript и Python.
-- Справочник: [области](/mikan/addons-v3/reference/scopes/), [операции](/mikan/addons-v3/reference/operations/), [события](/mikan/addons-v3/reference/events/), [ошибки](/mikan/addons-v3/reference/errors/), [бюджеты](/mikan/addons-v3/reference/budgets/), [методы Bot API](/mikan/addons-v3/reference/bot-methods/), [выход в сеть и секреты](/mikan/addons-v3/reference/egress/).
+- Справочник: [области](/mikan/addons-v3/reference/scopes/), [операции](/mikan/addons-v3/reference/operations/), [события](/mikan/addons-v3/reference/events/), [ошибки](/mikan/addons-v3/reference/errors/), [бюджеты](/mikan/addons-v3/reference/budgets/), [методы Bot API](/mikan/addons-v3/reference/bot-methods/), [очередь](/mikan/addons-v3/reference/inbox/), [мост страниц](/mikan/addons-v3/reference/bridge/), [выход в сеть и секреты](/mikan/addons-v3/reference/egress/).
 - [История изменений](/mikan/addons-v3/changelog/) — что поменялось в этой документации.

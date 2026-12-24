@@ -181,9 +181,12 @@ export default defineConfig({
 					items: [
 						{ slug: 'addons-v3' },
 						{ slug: 'addons-v3/migrate-v2' },
+						{ slug: 'addons-v3/sdk' },
+						{ slug: 'addons-v3/cli' },
 						{ slug: 'addons-v3/manifest' },
 						{ slug: 'addons-v3/publish' },
 						{ slug: 'addons-v3/runtime' },
+						{ slug: 'addons-v3/relay' },
 						{ slug: 'addons-v3/bot' },
 						{ slug: 'addons-v3/proxy' },
 						{ slug: 'addons-v3/own-bot' },

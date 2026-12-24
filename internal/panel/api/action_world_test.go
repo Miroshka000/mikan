@@ -138,7 +138,7 @@ func (w *actionWorld) api(t *testing.T, st *store.Store, sessions *auth.Sessions
 	set, users, outbox := settings.New(st.Q), domain.NewUsers(st, pool, noChanges{}, w.now), (&newLinkBot{}).outbox(t)
 	subBase := func(context.Context) string { return "https://203.0.113.10:21355/s" }
 	shop := billing.New(billing.Deps{Store: st, Settings: set, Users: users, Log: log, Now: w.now, MaxLinks: model.MaxLinks})
-	handler, _, err := newAPI(Deps{
+	deps := Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
 		AddonGate: &AddonGate{}, Billing: shop,
 		AddonAlerts: v3alerts.New(v3alerts.Options{Store: st, Tell: func(context.Context, v3alerts.Notice) {}, Log: log, Now: w.now}),
@@ -147,23 +147,31 @@ func (w *actionWorld) api(t *testing.T, st *store.Store, sessions *auth.Sessions
 		Telegram: botpanel.New(botpanel.Deps{Backend: &botpanel.Local{Store: st, Settings: set, SubBase: subBase, MiniApp: func() bool { return false }, Now: w.now},
 			Outbox: func() *tgapi.Outbox { return outbox }, Log: log, Now: w.now}),
 		IPLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), UserLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), TOTP: auth.NewTOTPGuard(),
-		Users: users, Pool: pool, Changes: noChanges{},
-		Inbounds: domain.NewInbounds(st, nil, w.now), Devices: domain.NewDevices(st, pool, noChanges{}, w.now),
-		Packages: domain.NewPackages(st, w.now), Campaigns: domain.NewCampaigns(st, w.now), Balancer: domain.NewBalancer(st, w.now, log),
-		Routing: &domain.Routing{Store: st, Now: w.now, Resolve: routingResolve},
+		Users: users, Pool: pool, Changes: noChanges{}, Devices: domain.NewDevices(st, pool, noChanges{}, w.now),
+		Packages: domain.NewPackages(st, w.now), Campaigns: domain.NewCampaigns(st, w.now),
 		SubBase: subBase,
 		Online:  func() map[string]nodeapi.Online { return nil },
-		Nodes:   answeringNodes{},
-		ResetSlots: func(_ context.Context, _ int64, _ []string) []nodesync.ConnReset {
-			return []nodesync.ConnReset{{Node: store.LocalNode, Closed: 1}}
-		},
-		Geo:   ipgeo.New(&http.Client{Transport: everyBaseSaysGermany{}}, w.now),
-		Reach: reach.New(globalpingURL(t), nil, w.now),
-	}, w.gate)
+	}
+	withAnsweringNodes(t, &deps)
+	handler, _, err := newAPI(deps, w.gate)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return handler
+}
+
+// withAnsweringNodes gives the panel of d its nodes and what it asks of them outside: each is well and
+// answers at once.
+func withAnsweringNodes(t *testing.T, d *Deps) {
+	t.Helper()
+	d.Inbounds, d.Balancer = domain.NewInbounds(d.Store, nil, d.Now), domain.NewBalancer(d.Store, d.Now, d.Log)
+	d.Routing = &domain.Routing{Store: d.Store, Now: d.Now, Resolve: routingResolve}
+	d.Nodes = answeringNodes{}
+	d.ResetSlots = func(context.Context, int64, []string) []nodesync.ConnReset {
+		return []nodesync.ConnReset{{Node: store.LocalNode, Closed: 1}}
+	}
+	d.Geo = ipgeo.New(&http.Client{Transport: everyBaseSaysGermany{}}, d.Now)
+	d.Reach = reach.New(globalpingURL(t), nil, d.Now)
 }
 
 // gate lets an addon's call (actionCall.Addon) in as the middleware does once it has decided it:
@@ -449,7 +457,7 @@ func (f *actionFixtures) value(name string) any {
 		f.must(err)
 		return f.id("user")
 	case "device":
-		return f.device("phone-0123456789")
+		return f.device(f.name("phone-0123456789"))
 	case "shared_device":
 		return f.device("")
 	case "ban":

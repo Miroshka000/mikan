@@ -1,0 +1,31 @@
+{
+  "manifest": 3,
+  "ref": "local/relay-app",
+  "version": "1.0.0",
+  "name": {"ru": "Приложение без SDK", "en": "An application without the SDK"},
+  "description": {"ru": "Дарит дни новым подпискам", "en": "Gives days to new subscriptions"},
+  "engines": {"addon-api": ">=3.0 <4"},
+  "runtime": {
+    "type": "container",
+    "image": "ghcr.io/example/relay-app",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "mem_mb": 64,
+    "cpus": 0.25
+  },
+  "permissions": [
+    {"scope": "events.users:read", "objects": "all",
+     "why": {"ru": "Узнавать о новых подписках", "en": "Learn of new subscriptions"}},
+    {"scope": "users:grant", "objects": "event", "limits": {"days_per_day": 100},
+     "why": {"ru": "Дарить им дни", "en": "Give them days"}}
+  ],
+  "settings": {
+    "type": "object",
+    "properties": {
+      "days": {"type": "integer", "minimum": 1, "maximum": 30, "default": 3,
+               "title": {"ru": "Дней новой подписке", "en": "Days for a new subscription"}}
+    }
+  },
+  "contributes": {
+    "events": {"subscribe": ["user.created"]}
+  }
+}

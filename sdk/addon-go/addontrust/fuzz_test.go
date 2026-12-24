@@ -4,7 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -63,4 +68,37 @@ func TestReferenceReadRefusesTextAfterTheValue(t *testing.T) {
 	if want := map[string]any{"a": json.Number("1.0")}; err != nil || !reflect.DeepEqual(v, want) {
 		t.Errorf("%#v (%v), want %#v", v, err, want)
 	}
+}
+
+// The host reads the same documents in Rust and has only the vectors to run: what the fuzz test
+// found is a case of strict-json.json too.
+func TestFuzzFindingsAreVectors(t *testing.T) {
+	files, err := filepath.Glob("testdata/fuzz/FuzzDecodeStrict/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := readStrictVectors(t).Cases
+	for _, file := range files {
+		doc := readFinding(t, file)
+		if !slices.ContainsFunc(cases, func(c strictCase) bool { return bytes.Equal(c.bytes(t), doc) }) {
+			t.Errorf("%s: strict-json.json has no case with %q", file, doc)
+		}
+	}
+}
+
+// readFinding is the input go test -fuzz wrote to file: a line with its version, then the one
+// argument as Go writes it, []byte("...").
+func readFinding(t *testing.T, file string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, arg, _ := strings.Cut(string(raw), "\n")
+	arg = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(arg), "[]byte("), ")")
+	doc, err := strconv.Unquote(arg)
+	if err != nil {
+		t.Fatalf("%s: %v", file, err)
+	}
+	return []byte(doc)
 }

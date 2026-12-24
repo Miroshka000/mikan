@@ -12,7 +12,7 @@ type exitError struct{ code int }
 func (e *exitError) Error() string { return "the command has failed" }
 
 func runRelay(ctx context.Context, a *App, args []string) error {
-	if code := relay.Main(ctx, args, "", a.Stderr); code != exitOK {
+	if code := relay.Main(ctx, args, a.Version, a.Stderr); code != exitOK {
 		return &exitError{code}
 	}
 	return nil

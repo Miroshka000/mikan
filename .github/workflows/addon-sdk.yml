@@ -1,0 +1,166 @@
+name: addon-sdk
+
+# A tag sdk/addon-go/v<version> releases the packages for the authors of addons (sdk/addon-*),
+# all under its version, which has nothing to do with the panel's:
+#   - the Go module github.com/Miroshka000/mikan/sdk/addon-go, which is out with the tag itself:
+#     proxy.golang.org and sum.golang.org never forget it, and a bad version is only retracted
+#     by the next one;
+#   - mikan-addon for Linux, macOS and Windows in a GitHub release, with SHA256SUMS and the
+#     attestation of the run that built it;
+#   - @getmikan/addon-sdk and @getmikan/addon-ui on npm, mikan-addon-sdk on PyPI.
+# A release comes from main, a pre-release (-rc.N) from main or dev. The image of the relay is
+# built by the marketplace, from the same tag.
+#
+# The ruleset "release tags" must cover refs/tags/sdk/addon-go/v* as it covers refs/tags/v*:
+# creation, update and deletion, bypassed by admins alone. GitHub runs the workflow of the tagged
+# commit, so the guard below is no boundary: without the ruleset anyone with write could publish
+# to npm and PyPI by a tag on a commit of their own. There is no token and no key here: the
+# registries trust this file of this repository (sdk/README.md says how that is set up).
+#
+# The release is never the repository's latest: install.sh and the panels read releases/latest.
+# Every action is pinned to a commit, as in release.yml. A failed job is run again on its own.
+on:
+  push:
+    tags: ["sdk/addon-go/v*"]
+
+permissions: {}
+
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        run: |
+          version=$(sh sdk/addon-build.sh version "$GITHUB_REF_NAME")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: the tagged commit is on main (a pre-release on main or dev)
+        run: |
+          branches="main"
+          case "$GITHUB_REF_NAME" in *-rc.*) branches="main dev" ;; esac
+          for b in $branches; do
+            git fetch --no-tags origin "$b"
+            if git merge-base --is-ancestor "$GITHUB_SHA" "origin/$b"; then
+              exit 0
+            fi
+          done
+          echo "::error::$GITHUB_REF_NAME is on a commit that is not on $branches: a release is made from main, a pre-release from main or dev"
+          exit 1
+
+  build:
+    needs: guard
+    permissions:
+      contents: read
+    uses: ./.github/workflows/addon-sdk-build.yml
+    with:
+      version: ${{ needs.guard.outputs.version }}
+
+  # First, as it can be taken back: a version on npm and PyPI cannot.
+  release:
+    needs: [guard, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write # the attestation
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: addon-cli
+          path: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/mikan-addon-*
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          pre=""
+          case "$VERSION" in *-*) pre="--prerelease" ;; esac
+          cat >"$RUNNER_TEMP/notes.md" <<EOF
+          The packages for the authors of mikan addons. Not a release of the panel: there is nothing here for a server.
+
+              go get github.com/Miroshka000/mikan/sdk/addon-go@v$VERSION
+              npm install @getmikan/addon-sdk@$VERSION
+              npm install @getmikan/addon-ui@$VERSION
+              pip install mikan-addon-sdk==${VERSION/-rc./rc}
+
+          The files are the command line tool, mikan-addon, which Go builds from source too:
+
+              go install github.com/Miroshka000/mikan/sdk/addon-go/cmd/mikan-addon@v$VERSION
+
+          To check a file:
+
+              sha256sum --check --ignore-missing SHA256SUMS
+              gh attestation verify <file> --repo $GH_REPO
+          EOF
+          gh release create "$GITHUB_REF_NAME" $pre --latest=false --verify-tag --title "addon SDK $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" dist/*
+
+  # npm takes the packages by trusted publishing only (this repository and this file, set up in
+  # the settings of each package with direct publishing allowed): no token is kept anywhere. A job
+  # each, so that one that failed is run again without the other, whose version npm would refuse.
+  npm:
+    needs: [guard, release]
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [addon-sdk, addon-ui]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: addon-npm
+          path: dist
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later, whatever Node bundles.
+      - name: npm
+        run: npm install -g npm@11.21.1
+      # A pre-release goes to beta: npm install without a version keeps taking the release. The
+      # file goes with ./ : npm reads dist/<name>.tgz as a GitHub repository (owner/repo).
+      - name: publish
+        env:
+          PACKAGE: ${{ matrix.package }}
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          tag=latest
+          case "$VERSION" in
+            *-*) tag=beta ;;
+          esac
+          npm publish "./dist/getmikan-$PACKAGE-$VERSION.tgz" --provenance --access public --tag "$tag"
+
+  # PyPI trusts this workflow (trusted publishing, set up on PyPI for the project, this
+  # repository, addon-sdk.yml and the environment pypi): no token is kept anywhere.
+  pypi:
+    needs: release
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/project/mikan-addon-sdk/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: addon-pypi
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          # The wheel and the sdist go one after the other: a second run sends the one that is missing.
+          skip-existing: true

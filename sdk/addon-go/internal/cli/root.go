@@ -37,9 +37,12 @@ type App struct {
 	Version string
 }
 
-// OS is the App of the process.
-func OS() *App {
-	return &App{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Keys: keystore.System(), Now: time.Now, Tool: runTool, Version: session.ModuleVersion()}
+// OS is the App of the process. version is that of a released binary, "" for the one Go knows.
+func OS(version string) *App {
+	if version == "" {
+		version = session.ModuleVersion()
+	}
+	return &App{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Keys: keystore.System(), Now: time.Now, Tool: runTool, Version: version}
 }
 
 // say prints a line of a command's result.
@@ -63,6 +66,7 @@ var commands = []command{
 	{"publish", "[--dir DIR] [--check] [--same-image]", "make the release of the signed version on GitHub and list what the registry reviews by hand", runPublish},
 	{"rotate", "[--dir DIR] [--key-file FILE --new-key-file FILE] [--again]", "change the publisher's key: the old one signs the new one", runRotate},
 	{"relay", relay.Args, "put an application with an HTTP server behind the SDK, in the container of the addon", runRelay},
+	{"version", "", "print the version of this mikan-addon, which the SDKs released with it have too", runVersion},
 }
 
 // usageError is a command line the command does not take.

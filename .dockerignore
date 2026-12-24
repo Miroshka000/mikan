@@ -19,6 +19,7 @@ release
 # that a Windows host cannot read, and the image has no use for any of it
 sdk/.build
 sdk/dist
+sdk/addon-*/dist
 
 # signing material never enters a build context, wherever it lies
 **/*.pem

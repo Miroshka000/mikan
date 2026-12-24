@@ -45,7 +45,10 @@ test("a call that is over takes no room of another", async () => {
   await limiter.wait(AbortSignal.timeout(100), limits, false, false);
 });
 
-test("a body that has stalled ends with the signal", async () => {
+test("a body that has stalled ends with the signal", async (t) => {
+  // The timer of AbortSignal.timeout keeps no process awake, and nothing else here does.
+  const awake = setInterval(() => undefined, 1000);
+  t.after(() => clearInterval(awake));
   const stalled = new ReadableStream<Uint8Array>({ start: (to) => to.enqueue(new Uint8Array(3)), cancel: () => new Promise(() => undefined) });
   await assert.rejects(readUpTo(stalled, 10, AbortSignal.timeout(20)), { name: "TimeoutError" });
   assert.equal((await readUpTo(new Response("abc").body, 3))?.byteLength, 3);

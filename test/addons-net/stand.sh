@@ -1,6 +1,9 @@
 # shellcheck shell=sh
 # The server of the addons' network stand (§16.12), as functions run.sh calls on it, as root:
 #
+#   stand_docker [MIRROR]
+#                   Docker without its userland proxy and without a DNS of its own, once before the
+#                   rest; MIRROR is where it takes the images of Docker Hub from
 #   stand_up        an internet behind this server, with a DNS of its own, and a look at what this
 #                   server can show at all
 #   stand_install   a mikan in /opt/mikan with addons v3 on, by the commands of the installer
@@ -86,6 +89,16 @@ stand_has_family() {
 
 # nobridge.sh may stand before the nft of this server.
 stand_real_nft() { if [ -x /usr/sbin/nft ]; then echo /usr/sbin/nft; else command -v nft; fi; }
+
+# stand_docker sets this server's Docker as some admins have it, and as dind's is: without the userland
+# proxy a published port is a rule of the firewall alone. Some of CI's machines name a DNS of their own
+# there. Every container gets it instead of the server's, and it knows nothing of the stand's zone.
+stand_docker() {
+  mkdir -p /etc/docker
+  settings=$(cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
+  printf '%s' "$settings" | jq "del(.dns) + {\"userland-proxy\": false} ${1:+| .\"registry-mirrors\" = [\"$1\"]}" >/etc/docker/daemon.json
+  systemctl restart docker
+}
 
 stand_up() {
   mkdir -p "$STAND_RUN"
