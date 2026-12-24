@@ -35,17 +35,18 @@ type stateWorld struct {
 	made map[string]string
 }
 
-// kept is where the panel itself keeps a credential in the open, by the end of its name in a state: any
-// other is nowhere at all once the addons went over.
-var kept = map[string]string{"bot_token": "settings", "sub_path": "settings", "pay_token": "settings", "sub_token": "users", "secret": "webhook_endpoints", "publisher": "addon_sources addon_community"}
+// keepers are the tables the panel itself keeps a credential in, in the open, by the end of its name in a
+// state. Any other is nowhere at all once the addons went over.
+var keepers = map[string][]string{"bot_token": {"settings"}, "sub_path": {"settings"}, "pay_token": {"settings"}, "sub_token": {"users"},
+	"_secret": {"webhook_endpoints"}, "publisher": {"addon_sources", "addon_community"}}
 
-func keptIn(name string) string {
-	for end, tables := range kept {
+func keepersOf(name string) []string {
+	for end, tables := range keepers {
 		if strings.HasSuffix(name, end) {
 			return tables
 		}
 	}
-	return ""
+	return nil
 }
 
 // makeUp is a credential for the name a state gives it, in the shape the panel or the provider makes one.
@@ -203,7 +204,7 @@ func (w *stateWorld) leaks() []string {
 	var out []string
 	for place, text := range w.places() {
 		for name, value := range w.made {
-			if slices.Contains(strings.Fields(keptIn(name)), place) {
+			if slices.Contains(keepersOf(name), place) {
 				continue
 			}
 			// PostgreSQL writes bytes as hex.

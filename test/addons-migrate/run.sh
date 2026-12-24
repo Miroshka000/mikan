@@ -8,8 +8,8 @@
 # it stays here: PostgreSQL and the test have no network and no disk but a folder that goes with them, and
 # only numbers, outcomes and codes are printed.
 #
-# It takes Docker, Go ($GO, go by default) and the image of PostgreSQL ($POSTGRES_IMAGE), whose pg_restore
-# is the one the test calls. Nothing else is pulled.
+# It takes Docker, Go ($GO, go by default) and the image of PostgreSQL ($POSTGRES_IMAGE), which is to be there
+# already: nothing is pulled. The test calls its pg_restore.
 set -eu
 export MSYS_NO_PATHCONV=1
 # Docker of Windows takes the paths of Windows.
@@ -17,7 +17,7 @@ here() { pwd -W 2>/dev/null || pwd; }
 root=$(cd "$(dirname "$0")/../.." && here)
 : "${GO:=go}" "${POSTGRES_IMAGE:=postgres:18-alpine}"
 archive=${1:-}
-[ $# -le 1 ] || { sed -n '2,14s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[ $# -le 1 ] || { sed -n '2,12s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 
 work=$(mktemp -d) name=mikan-move-$$
 work=$(cd "$work" && here)

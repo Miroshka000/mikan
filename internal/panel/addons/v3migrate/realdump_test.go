@@ -3,6 +3,8 @@ package v3migrate
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
@@ -12,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/store"
@@ -53,7 +57,10 @@ func TestARealDatabaseGoesOver(t *testing.T) {
 	p := w.planOfTraces()
 	w.host(p)
 	began := time.Now()
-	over := w.round(false)
+	over, err := w.r.round(t.Context(), false)
+	if err != nil {
+		t.Fatalf("the move: %s", Code(err)) // the error may name an addon
+	}
 	t.Logf("the plan has %d to go over, %d to install and %d to stop; carried out in %s", len(p.Adopt), len(p.Install), len(p.Stop), time.Since(began).Round(time.Millisecond))
 	t.Logf("outcomes: %s", w.text(`SELECT COALESCE(string_agg(line, '; '), 'none') FROM (SELECT concat_ws(' ', count(*), 'of protocol', protocol, outcome, code) AS line
 		FROM addon_migrations GROUP BY protocol, outcome, code ORDER BY protocol, outcome, code) l`))
@@ -111,7 +118,7 @@ func restoredWorld(t *testing.T, dump string) *stateWorld {
 	}
 	res, err := store.Migrate(ctx, u.String(), dir)
 	if err != nil {
-		t.Fatalf("the update of the schema: %v", err)
+		t.Fatalf("the update of the schema: %s", codeOf(err))
 	}
 	st, err := store.OpenMigrated(ctx, u.String(), nil)
 	if err != nil {
@@ -125,6 +132,15 @@ func restoredWorld(t *testing.T, dump string) *stateWorld {
 		(SELECT count(*) FROM addon_grants) || ' grants', (SELECT count(*) FROM settings WHERE starts_with(key, 'addon.')) || ' settings of adapters',
 		(SELECT count(*) FROM addon_kv) || ' keys of KV', (SELECT count(*) FROM webhook_endpoints) || ' webhooks', (SELECT count(*) FROM api_keys) || ' keys of the API')`))
 	return w
+}
+
+// codeOf is what PostgreSQL calls the error, whose words may quote a row.
+func codeOf(err error) string {
+	var refused *pgconn.PgError
+	if errors.As(err, &refused) {
+		return fmt.Sprintf("%s of %s %s", refused.Code, refused.TableName, refused.ConstraintName)
+	}
+	return fmt.Sprintf("%T", err)
 }
 
 // noteKeys has leaks look for what the official adapters kept as secrets.
@@ -171,7 +187,7 @@ func (w *stateWorld) count(statement string) int {
 	w.t.Helper()
 	res, err := w.st.DB.ExecContext(w.t.Context(), statement)
 	if err != nil {
-		w.t.Fatal(err)
+		w.t.Fatal(codeOf(err))
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
