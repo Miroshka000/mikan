@@ -248,7 +248,8 @@ for (const [kind, launch] of Object.entries(BROWSERS)) describe(kind, { timeout:
     await desk.page.keyboard.press("Escape");
     // Its address goes after it does: a link pressed in between would take the place of that step of the
     // history, and the frame, which goes two back, would have nowhere to go.
-    await until("no drawer", async () => !(await desk.hasDialog()) && !(await desk.place()).search.size);
+    const [drawer] = new URLSearchParams(search).keys();
+    await until("no drawer", async () => !(await desk.hasDialog()) && !(await desk.place()).search.has(drawer));
     await desk.openFromMenu("navigator");
     return spot;
   }
