@@ -1,0 +1,90 @@
+name: fuzz
+
+# Every night each fuzz target of the repository runs for 20 minutes: the readers of what
+# strangers write, from an addon's manifest to a ClientHello. scripts/fuzz/list.sh finds the
+# targets and fails when one that must be there is not; scripts/fuzz/run.sh runs one, here and on
+# a developer's machine.
+#
+# A finding fails its job, and the artifact found-<target> holds its input, by its path from the
+# root of the repository: unpacked there, go test fails on it. The file stays in testdata/fuzz,
+# committed with the fix. The host reads strict JSON and signed documents too, in Rust, and runs
+# the vectors both share: a finding of FuzzDecodeStrict goes into
+# testdata/addons-v3/strict-json.json as well (a test of addontrust holds it there), one of
+# FuzzVerifyRoot or FuzzVerifyDocument becomes a case of chains.json next to it.
+#
+# GitHub runs a schedule, and a run by hand, only of a workflow the default branch has. A push to
+# a stand/ branch runs it from any other, as before the tag of a release candidate.
+on:
+  schedule:
+    - cron: "23 1 * * *"
+  workflow_dispatch:
+  push:
+    branches: ["stand/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+# No job takes the Go cache or leaves one: ci.yml's has the same key, and would get what one
+# target built in the place of the whole panel.
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      targets: ${{ steps.list.outputs.targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # An artifact's name takes no slash, so a target has a second name without one.
+      - name: targets
+        id: list
+        run: |
+          sh scripts/fuzz/list.sh > "$RUNNER_TEMP/targets"
+          cat "$RUNNER_TEMP/targets"
+          echo "targets=$(jq -Rnc '[inputs | {path: ., name: gsub("/"; "-")}]' "$RUNNER_TEMP/targets")" >> "$GITHUB_OUTPUT"
+
+  fuzz:
+    needs: list
+    name: ${{ matrix.target.path }}
+    runs-on: ubuntu-24.04
+    # The build and the seeds come on top of the 20 minutes.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      # The rest of the runners is left to pull requests.
+      max-parallel: 10
+      matrix:
+        target: ${{ fromJSON(needs.list.outputs.targets) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: fuzz
+        env:
+          TARGET: ${{ matrix.target.path }}
+        run: sh scripts/fuzz/run.sh "$TARGET" 20m
+      # Only what this run wrote: the inputs of earlier findings are in the repository.
+      - name: the input that failed
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/found"
+          git ls-files -z --others -- '*/testdata/fuzz/*' | xargs -0 -r cp --parents -t "$RUNNER_TEMP/found"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: found-${{ matrix.target.name }}
+          path: ${{ runner.temp }}/found
+          if-no-files-found: ignore

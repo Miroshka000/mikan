@@ -9,7 +9,7 @@ build-backend = "hatchling.build"
 name = "mikan-sdk"
 # The panel's release: sdk/build.sh sets it in the copy it builds from.
 version = "0.0.0"
-description = "Typed Python client for the mikan panel API"
+description = "Typed Python client for the mikan panel API, by an admin's API key. Addons take mikan-addon-sdk"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "GPL-3.0-only"

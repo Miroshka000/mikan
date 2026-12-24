@@ -28,6 +28,8 @@ var methods = map[string]func(*Server, Call) (any, *Refusal){
 	"setChatMenuButton":      setChatMenuButton,
 	"getChatMenuButton":      getChatMenuButton,
 	"getChat":                getChat,
+	"getChatMember":          getChatMember,
+	"getChatMemberCount":     getChatMemberCount,
 	"getFile":                getFile,
 	"createInvoiceLink":      createInvoiceLink,
 	"answerPreCheckoutQuery": answerPreCheckoutQuery,
@@ -96,6 +98,9 @@ func (s *Server) draft(call Call) (map[string]any, *Refusal) {
 	if refused != nil {
 		return nil, refused
 	}
+	if refused := s.tooFast(id); refused != nil {
+		return nil, refused
+	}
 	m := map[string]any{"from": s.cfg.Bot.bot(), "chat": s.chats[id].fields, "date": s.cfg.Now().Unix()}
 	if thread := call.Int("message_thread_id"); thread != 0 {
 		m["message_thread_id"] = thread
@@ -140,6 +145,7 @@ func (s *Server) reply(call Call, chatID int64, m map[string]any) *Refusal {
 func (s *Server) post(m map[string]any) map[string]any {
 	id := s.nextMessage()
 	m["message_id"] = id
+	s.spend(chatOf(m))
 	s.messages[messageKey{chatOf(m), id}] = &message{fields: m, own: true, at: s.cfg.Now()}
 	return m
 }
@@ -374,12 +380,4 @@ func getChatMenuButton(s *Server, _ Call) (any, *Refusal) {
 		return map[string]any{"type": "commands"}, nil
 	}
 	return s.menu, nil
-}
-
-func getChat(s *Server, call Call) (any, *Refusal) {
-	c := s.chats[call.Int("chat_id")]
-	if c == nil {
-		return nil, badRequest("chat not found")
-	}
-	return c.fields, nil
 }

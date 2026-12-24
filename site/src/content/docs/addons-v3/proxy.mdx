@@ -65,6 +65,19 @@ description: Как аддон v3 ходит в интернет. Только �
 
 Ссылки в сообщениях бота проверяются отдельно: Telegram скачивает медиа и превью сам, поэтому для них есть свой список хостов (см. [бот](/mikan/addons-v3/bot/)).
 
+## По языкам
+
+| Чем делаете запрос | Идёт через прокси сам | Что сделать |
+|---|---|---|
+| Go: `c.Net` из SDK, `http.DefaultClient` | да | ничего |
+| Go: свой `http.Transport` | нет | `Proxy: http.ProxyFromEnvironment` |
+| Node: глобальный `fetch` с SDK | да, после `addon.run()` | ничего |
+| Node 22.21+ и 24.5+: `fetch`, `http`, `https` без SDK | да, по `NODE_USE_ENV_PROXY` | ничего |
+| Node: axios | нет | `proxy: false` и прокси Node |
+| Python: `ctx.net` из SDK, `httpx`, `requests` | да | не выключать `trust_env` |
+| Python: `aiohttp` | нет | `trust_env=True` |
+| приложение за [relay](/mikan/addons-v3/relay/) | зависит от клиента | relay ведёт только запросы к панели; остальное — как в строках выше |
+
 ## Go
 
 `http.DefaultTransport` и `http.DefaultClient` уже берут прокси из окружения. Если вы создаёте свой `http.Transport`, задайте `Proxy` явно:
@@ -79,13 +92,13 @@ client := &http.Client{Transport: transport, Timeout: 30 * time.Second}
 
 Без поля `Proxy` транспорт идёт напрямую, и запрос падает с ошибкой имени. Go читает переменные один раз, при первом запросе.
 
-В Go SDK клиент для внешних запросов уже готов: `ctx.Net` ходит через прокси.
+В [Go SDK](/mikan/addons-v3/sdk/) клиент для внешних запросов уже готов: `c.Net` ходит через прокси. `http.DefaultClient` тоже.
 
 Библиотеки, которые сами открывают TCP-соединение через `net.Dial`, прокси не используют: например, `net/smtp`. Для них нужна библиотека, которая умеет `CONNECT` через HTTP-прокси, или свой диалер, который сначала шлёт `CONNECT` прокси.
 
 ## Node
 
-**С SDK.** `@getmikan/addon-sdk` при запуске ставит `EnvHttpProxyAgent` из undici глобальным диспетчером. После этого глобальный `fetch` во всём процессе идёт через прокси, настраивать ничего не нужно.
+**С SDK.** `@getmikan/addon-sdk` при запуске ставит `EnvHttpProxyAgent` из undici глобальным диспетчером. После этого глобальный `fetch` во всём процессе идёт через прокси, настраивать ничего не нужно. Диспетчер ставится в `addon.run()`, поэтому до него запросов не делайте. Модулей `http` и `https`, а с ними и axios, это не касается: для них см. ниже.
 
 **Без SDK, без лишних зависимостей.** Свежие версии Node сами понимают `NODE_USE_ENV_PROXY=1`, который задаёт панель: глобальный `fetch` и модули `http` и `https` берут `HTTPS_PROXY` и `NO_PROXY` из окружения. Это Node 24.5 и новее, в ветке 22 — с 22.21. Проверьте версию в своём образе: на старой Node переменная ничего не делает.
 
@@ -110,7 +123,7 @@ const client = axios.create({ proxy: false, timeout: 30_000 });
 
 ## Python
 
-Python SDK (`mikan-addon-sdk`) создаёт свои клиенты с `trust_env=True`, его клиент для внешних запросов уже ходит через прокси. Для своих клиентов:
+В Python SDK (`mikan-addon-sdk`) клиент для внешних запросов — `ctx.net`, это `httpx2.AsyncClient`, он уже ходит через прокси. Для своих клиентов:
 
 | Библиотека | Прокси из окружения | Что сделать |
 |---|---|---|
@@ -189,7 +202,7 @@ POST /api/v1/addon/net/fetch
 
 У каждого заголовка — список значений. Тело в UTF-8 приходит в `body`, любое другое — в `body_base64`. Ответ, сжатый gzip или deflate, панель распаковывает сама. `net/fetch` работает и без секретов, на те же хосты.
 
-В Go SDK запрос с секретом — `ctx.Secrets.Fetch(req, "partner_token")`.
+В SDK это один вызов: `c.Secrets.Fetch(req, "partner_token")` в Go, `ctx.secrets.fetch(url, { secrets: ["partner_token"] })` в TypeScript, `ctx.secrets.fetch` в Python.
 
 Секрет по ссылке даёт аддону любые запросы к API хоста от имени админа, и согласие так и пишет. Изменение `inject`, `format` или `hosts` в новой версии требует согласия заново.
 
