@@ -557,7 +557,7 @@ func hostAt(text []char, i int) bool {
 		return ipv4(text, i)
 	}
 	named := i > 0 && text[i-1].zone == text[i].zone && inHost(text[i-1].r) || text[i].follows()
-	return named && topLevel(text[i+1:])
+	return named && (text[i].leads() || topLevel(text[i+1:]))
 }
 
 // inHost: Telegram lets into a host the letters, the digits and three marks of ASCII, and any
@@ -567,9 +567,13 @@ func inHost(r rune) bool {
 }
 
 // topLevel: the text begins like the last part of a host, with two letters. So does the
-// punycode of one, "xn--…". The second may be a sign over the first, as in ".भारत".
+// punycode of one, "xn--…". The second may be a sign over the first, as in ".भारत", and either of
+// them invisible: among those are letters and signs too, U+3164 and U+FE0F.
 func topLevel(text []char) bool {
-	return len(text) > 1 && unicode.IsLetter(text[0].r) && (unicode.IsLetter(text[1].r) || unicode.IsMark(text[1].r))
+	if len(text) == 0 || !unicode.IsLetter(text[0].r) {
+		return false
+	}
+	return text[0].follows() || text[0].leads() || len(text) > 1 && (unicode.IsLetter(text[1].r) || unicode.IsMark(text[1].r))
 }
 
 // ipv4: four numbers of up to three digits with dots between them begin at i. To Telegram what is
