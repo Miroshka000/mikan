@@ -11,5 +11,5 @@ runs_command "$NEW"
 told ok
 grep -qx "schema $new_schema" "$tmp/docker/database" || die 'the database is not that of v3'
 grep -q 'live users, payment77' "$tmp/docker/database" || die 'the data are gone'
-in_order '^docker .* panel database backup ' '^docker .* stop panel$'
+[ "$(first '^docker .* panel database backup ')" -lt "$(first '^docker .* stop panel$')" ] || die 'the panel stops before there is a backup'
 in_order '^docker .* stop panel$' '^docker .* panel database migrate$'

@@ -1,5 +1,7 @@
 * text=auto
 *.sh text eol=lf
+# Run as they are by the tests of the installer, in a container that has the checkout.
+installer/**/*.py text eol=lf
 *.go text eol=lf
 Dockerfile text eol=lf
 # Golden files of the bot's wire: compared byte for byte, so LF on every checkout.

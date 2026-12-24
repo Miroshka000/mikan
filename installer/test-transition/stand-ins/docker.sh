@@ -101,7 +101,8 @@ case "$*" in
   'compose --project-directory /opt/mikan up -d --remove-orphans')
     addons_v3 compose --project-directory /opt/mikan up -d
     start_panel ;;
-  'compose --project-directory /opt/mikan up -d' | 'compose --project-directory /opt/mikan up -d panel')
+  'compose --project-directory /opt/mikan up -d' | 'compose --project-directory /opt/mikan up -d panel' | \
+    'compose --project-directory /opt/mikan restart')
     addons_v3 "$@"
     start_panel ;;
   'compose --project-directory /opt/mikan stop '*)
@@ -110,10 +111,6 @@ case "$*" in
     for service in "$@"; do
       [ ! -e "$state/services/$service" ] || echo exited >"$state/services/$service"
     done ;;
-  'compose --project-directory /opt/mikan restart' | 'compose --project-directory /opt/mikan restart '*)
-    trace "docker $*"
-    for service in "$state"/services/*; do echo running >"$service"; done
-    start_panel ;;
   'compose --project-directory /opt/mikan run --rm --no-deps -T --name mikan-database-'*' panel database migrate')
     trace "docker $*"
     migrate ;;

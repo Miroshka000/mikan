@@ -42,12 +42,8 @@ for asks in press_update nightly_update; do
   keep_server
   echo '^docker .* panel database migrate$' >"$tmp/fail-on"
   if "$asks"; then die "$asks: the update must fail"; fi
-  told failed 'could not migrate the database'
+  same_server 'could not migrate the database'
   if field "$data/update/status.json" error | grep -q 'the upgraded installer could not finish'; then die "$asks: the parent has written over it"; fi
-  same_files
-  runs_panel "$OLD"
-  runs_command "$NEW"
-  nothing_of_v3
   rm "$tmp/fail-on"
   mikan update || die "$asks: the update failed once more"
   runs_panel "$NEW"
