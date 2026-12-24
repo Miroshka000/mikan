@@ -5,12 +5,12 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::addon::PANEL_DIR;
 use crate::addon::archive::remember_loaded;
 use crate::addon::r#gen::{LocalBuild, Outcome, Status};
 use crate::addon::v3::compose;
 use crate::addon::v3::runner::stand::{Stand, stop};
 use crate::addon::v3::stops::{Marks, Request};
+use crate::addon::{PANEL_DIR, ROOT_STATE};
 use crate::testdir::file;
 
 /// The outcome of iid: how it went, the code, and the rev and the letter of the build.
@@ -71,6 +71,24 @@ fn a_build_is_started_and_shakes_hands() {
     stand.want(&[("crm", &with(&a, "rev", json!(9)))]);
     stand.applied();
     assert_eq!((stand.is("crm"), stand.docker.calls()), ("running 1 a".into(), vec![]), "a grant narrowed or raised");
+}
+
+// The record of an addon that stopped with the move to v3 holds its id for nobody: it goes once another addon
+// has the id, or the admin has removed it.
+#[test]
+fn the_record_of_a_stopped_addon_makes_way() {
+    let stand = Stand::new("stopped-before");
+    let moved: Value = serde_json::from_str(include_str!("../../../../../testdata/addons-v3/migrate/transition/state-moved.json")).unwrap();
+    let state = json!({"adapters": moved["adapters"]}).to_string();
+    for path in [ROOT_STATE.to_owned(), format!("{PANEL_DIR}/state.json")] {
+        file(&stand.root, &path, &state);
+    }
+    let a = stand.wanted("a", 1);
+    stand.answers(&a);
+    stand.want_with(&[("shop-bot", &a)], &["crm"]);
+    stand.applied();
+    assert_eq!(stand.is("shop-bot"), "running 1 a");
+    assert_eq!(stand.state()["adapters"].as_object().unwrap().keys().collect::<Vec<_>>(), ["cryptobot"]);
 }
 
 #[test]

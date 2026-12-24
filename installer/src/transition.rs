@@ -17,6 +17,9 @@
 //!   survey    what the move would do with each addon and with the bot
 //!   text      the survey as the admin reads it
 //!   confirm   who confirms that addons stop, and what they are asked
+//!   legacy    what there is of protocols 1 and 2 on the server: the entries, the containers, their network
+//!   adopt     the host's part once the panel has made its mark: the old addons go, those of v3 start
+//!   outcome   what the admin is told of it
 //!   requests  the queue of the panel from before v3, whose requests are refused as well
 //!   processes the commands of the mikan from before that still run when the panel stops
 //!   before    what the server goes back to where a try is cut short
@@ -24,11 +27,14 @@
 //!   form      the rules both files are held to
 #![cfg_attr(not(test), expect(dead_code, reason = "the update calls the parts of the move one by one (§19, step 11)"))]
 
+pub mod adopt;
 pub mod before;
 pub mod confirm;
 pub mod facts;
 mod form;
+mod legacy;
 pub mod official;
+pub mod outcome;
 pub mod plan;
 pub mod prepare;
 pub mod processes;

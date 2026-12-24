@@ -239,6 +239,41 @@ func (q *Queries) GetAddonIncomingPicture(ctx context.Context, arg GetAddonIncom
 	return i, err
 }
 
+const getOfficialAddon = `-- name: GetOfficialAddon :one
+SELECT i.iid, i.state, i.state_reason, i.updated_at, COALESCE(g.approval, '')::TEXT AS approval,
+  COALESCE(g.permissions ? 'bot:holder', false)::BOOLEAN AS holds_bot
+FROM addon_installs i
+LEFT JOIN addon_grants_v3 g ON g.iid = i.iid AND g.slot = 'current'
+WHERE i.ref = $1 AND i.source_kind = 'catalog' AND (i.protocol = 3 OR i.state = 'removed')
+ORDER BY i.state = 'removed', i.iid LIMIT 1
+`
+
+type GetOfficialAddonRow struct {
+	Iid         string
+	State       string
+	StateReason string
+	UpdatedAt   int64
+	Approval    string
+	HoldsBot    bool
+}
+
+// The installation of the addon ref of the catalog, whatever its iid: one that is not removed first. approval
+// and holds_bot are of its grant in force, ” and false without one. An addon of v2 is none, unless it was
+// removed (LockAddonInstallOfPair).
+func (q *Queries) GetOfficialAddon(ctx context.Context, ref string) (GetOfficialAddonRow, error) {
+	row := q.db.QueryRowContext(ctx, getOfficialAddon, ref)
+	var i GetOfficialAddonRow
+	err := row.Scan(
+		&i.Iid,
+		&i.State,
+		&i.StateReason,
+		&i.UpdatedAt,
+		&i.Approval,
+		&i.HoldsBot,
+	)
+	return i, err
+}
+
 const handOutUpdates = `-- name: HandOutUpdates :exec
 WITH handed AS (
   UPDATE addon_updates SET delivered_at = $2::BIGINT

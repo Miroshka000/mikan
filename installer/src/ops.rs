@@ -8,7 +8,7 @@ use std::net::IpAddr;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::Stdio;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, anyhow, bail};
 use rustix::event::{PollFd, PollFlags, poll};
@@ -18,8 +18,8 @@ use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
 use crate::config::{Config, Kind};
 use crate::setup;
 use crate::terminal::{self, permit, permit::Permit};
-use crate::transition::stage;
-use crate::{DIR, acme, docker, hello, host, lock, panelfs, release, system};
+use crate::transition::{stage, survey, text};
+use crate::{DIR, acme, docker, doctor, hello, host, lock, panelfs, release, system};
 
 mod uninstall;
 
@@ -274,8 +274,25 @@ pub fn inbound(args: &[String]) -> Result<()> {
 pub fn status() -> Result<()> {
     let install = Install::load()?;
     status_to(&install, &mut crate::out)?;
-    release_line(&install, &mut crate::out);
+    let deadline = Instant::now() + RELEASE_DEADLINE;
+    // Beside the releases: the marketplace is asked for them, and shares their time.
+    let lists = stage::waits(&install.config).then(|| {
+        doctor::background(|| Install::load().and_then(|install| survey::here(&install, false)).map(|survey| text::full(&survey)))
+    });
+    release_line(&install, deadline, &mut crate::out);
+    if let Some(lists) = lists {
+        crate::out(&lists_line(doctor::answer(&lists, deadline)));
+    }
     Ok(())
+}
+
+/// What becomes of the addons in the move, as `mikan status` has it: None when it was not read in time.
+fn lists_line(lists: Option<Result<String>>) -> String {
+    match lists {
+        Some(Ok(lists)) => lists,
+        Some(Err(why)) => format!("{why:#}"),
+        None => "What becomes of the addons was not read in time: mikan update --check".into(),
+    }
 }
 
 /// How long `mikan status` waits for GitHub, all its questions together, as doctor does: on
@@ -284,9 +301,8 @@ pub fn status() -> Result<()> {
 const RELEASE_DEADLINE: Duration = Duration::from_secs(12);
 
 /// The line of `mikan status` about the releases: is there a newer one to update to.
-fn release_line(install: &Install, say: &mut dyn FnMut(&str)) {
+fn release_line(install: &Install, deadline: Instant, say: &mut dyn FnMut(&str)) {
     let version = install.version();
-    let deadline = std::time::Instant::now() + RELEASE_DEADLINE;
     let fetch = |url: &str, limit: u64| crate::net::get_until(url, limit, deadline);
     let found = release::keys().and_then(|keys| release::find_with(Some(&version), crate::update::channel(install), &keys, &fetch));
     match found {
@@ -313,6 +329,9 @@ fn release_line(install: &Install, say: &mut dyn FnMut(&str)) {
 pub fn status_to(install: &Install, say: &mut dyn FnMut(&str)) -> Result<()> {
     let version = install.version();
     say(&format!("mikan {version}, {}", install.kind().name()));
+    if let Some(waiting) = stage::waiting(&install.config) {
+        say(&format!("Note: {waiting}: mikan update"));
+    }
     let mut wrong = false;
     let services = docker::services()?;
     for s in &services {
@@ -894,6 +913,13 @@ mod tests {
             assert_eq!(waiting.join().unwrap(), "3.0.0");
         });
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_status_says_what_became_of_the_lists() {
+        assert_eq!(lists_line(Some(Ok("These addons stop.".into()))), "These addons stop.");
+        assert_eq!(lists_line(Some(Err(anyhow!("no catalog").context("not known")))), "not known: no catalog");
+        assert!(lists_line(None).ends_with("mikan update --check"));
     }
 
     // A panel alone has no node to follow the logs of: it says where they are and how a node

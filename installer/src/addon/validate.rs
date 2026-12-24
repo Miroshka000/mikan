@@ -4,7 +4,7 @@
 
 use std::net::Ipv4Addr;
 
-use super::{CUSTOM, EXTERNAL, Installed, PROTOCOL, PROTOCOL_2};
+use super::{CUSTOM, EXTERNAL, Installed, PROTOCOL, PROTOCOL_2, PROTOCOL_REMOVED, RUNNING, STOPPED};
 use crate::release;
 
 const KINDS_2: [&str; 3] = ["bot", "ui", "generic"];
@@ -159,12 +159,46 @@ fn plain_token(t: &str) -> bool {
     (16..=128).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
+pub(super) fn version_ok(version: &str) -> bool {
+    version.len() <= 32 && version.bytes().all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b))
+}
+
+pub(super) fn known_source(source: &str) -> bool {
+    ["", CUSTOM, EXTERNAL].contains(&source)
+}
+
+/// Whether kind is one of protocols 1 and 2, or none.
+pub(super) fn known_kind(kind: &str) -> bool {
+    ["", "payment"].contains(&kind) || KINDS_2.contains(&kind)
+}
+
+/// Whether the state may have this entry: of an addon that runs, or of one the move to v3 has stopped.
+pub(super) fn sound(id: &str, a: &Installed) -> bool {
+    let entry_ok = match a.status.as_str() {
+        RUNNING => running_ok(a),
+        STOPPED => stopped_ok(a),
+        _ => false,
+    };
+    valid_id(id) && version_ok(&a.version) && known_source(&a.source) && entry_ok
+}
+
+/// Nothing runs by the entry of a stopped addon, so it has nothing to be reached by. The record it was made of
+/// may have lacked anything.
+fn stopped_ok(a: &Installed) -> bool {
+    let or_none = |value: &str, is_sound: fn(&str) -> bool| value.is_empty() || is_sound(value);
+    a.reason == PROTOCOL_REMOVED
+        && [&a.listen, &a.token, &a.panel_token].iter().all(|field| field.is_empty())
+        && matches!(a.protocol, PROTOCOL | PROTOCOL_2)
+        && known_kind(&a.kind)
+        && or_none(&a.image, valid_reference)
+        && or_none(&a.digest, valid_digest)
+}
+
 /// Everything that goes into the compose file is checked here: an id, an image by digest (on
 /// ghcr.io for the catalog's, docker's plain grammar for the admin's), a loopback listen
 /// address, plain tokens and known words, so no value can carry YAML. A payment adapter
 /// (protocol 1) carries nothing of protocol 2 and comes from the catalog only.
-pub(super) fn sound(id: &str, a: &Installed) -> bool {
-    let version_ok = a.version.len() <= 32 && a.version.bytes().all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b));
+fn running_ok(a: &Installed) -> bool {
     let protocol_ok = match a.protocol {
         PROTOCOL => plain_payment(&a.kind, &a.mode, &a.permissions, a.mem_mb) && a.panel_token.is_empty() && a.source.is_empty(),
         PROTOCOL_2 => shape_2_ok(&a.kind, &a.mode, &a.permissions, a.mem_mb) && plain_token(&a.panel_token),
@@ -176,7 +210,7 @@ pub(super) fn sound(id: &str, a: &Installed) -> bool {
         EXTERNAL => a.image.is_empty() && a.digest.is_empty(),
         _ => false,
     };
-    valid_id(id) && source_ok && loopback(&a.listen) && plain_token(&a.token) && version_ok && protocol_ok && a.status == "running"
+    source_ok && loopback(&a.listen) && plain_token(&a.token) && protocol_ok && a.reason.is_empty()
 }
 
 #[cfg(test)]
@@ -231,6 +265,32 @@ mod tests {
         ] {
             assert!(!valid_reference(bad), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_stopped_addon_has_nothing_to_be_reached_by() {
+        let entries: crate::addon::State =
+            serde_json::from_str(include_str!("../../../testdata/addons-v3/migrate/transition/state-moved.json")).unwrap();
+        assert!(!entries.adapters.is_empty() && entries.adapters.iter().all(|(id, entry)| sound(id, entry)));
+        let stopped = &entries.adapters["shop-bot"];
+        let of = |change: fn(&mut Installed)| {
+            let mut entry = stopped.clone();
+            change(&mut entry);
+            entry
+        };
+        for (what, entry) in [
+            ("a token", of(|a| a.token = "a".repeat(48))),
+            ("a token of the panel's", of(|a| a.panel_token = "a".repeat(48))),
+            ("an address", of(|a| a.listen = "127.0.0.1:41931".into())),
+            ("no reason", of(|a| a.reason.clear())),
+            ("another reason", of(|a| a.reason = "admin".into())),
+            ("protocol 3", of(|a| a.protocol = 3)),
+            ("an image that is none", of(|a| a.image = "x\"\n    privileged: true".into())),
+            ("it runs", of(|a| a.status = "running".into())),
+        ] {
+            assert!(!sound("shop-bot", &entry), "{what}");
+        }
+        assert!(!sound("Shop bot", stopped));
     }
 
     #[test]

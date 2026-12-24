@@ -44,6 +44,8 @@ type written struct {
 	waiting *db.AddonInstall
 	// bot is who the bot was taken from, nil for an approval that does not hold it.
 	bot *holder.Eviction
+	// lost is who lost the scopes of the bot to an AutoInstall, which does not take the bot itself, nil for nobody.
+	lost *v3store.LostHolder
 	// unseed is of a new installation, nil when nothing seeds them.
 	unseed Unseed
 }

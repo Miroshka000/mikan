@@ -79,15 +79,25 @@ func (r *addonStartRetry) round(ctx context.Context) {
 	}
 }
 
-// startMovedAddon starts iid as the admin would, unless he or the addon has moved on by now.
+// startMovedAddon starts iid again, unless the admin or the addon has moved on by now.
 func (p *Panel) startMovedAddon(ctx context.Context, iid string) error {
+	return p.startByItself(ctx, iid, func(ctx context.Context, q *db.Queries) (bool, error) { return movedNotStarted(ctx, q, iid) })
+}
+
+// movedNotStarted: iid went over to v3 and has not come up (ListMovedAddonsNotStarted).
+func movedNotStarted(ctx context.Context, q *db.Queries, iid string) (bool, error) {
+	waits, err := q.ListMovedAddonsNotStarted(ctx)
+	return slices.ContainsFunc(waits, func(a db.ListMovedAddonsNotStartedRow) bool { return a.Iid == iid }), err
+}
+
+// startByItself starts the stopped iid as the admin would, when waits still says so in the transaction.
+func (p *Panel) startByItself(ctx context.Context, iid string, waits func(ctx context.Context, q *db.Queries) (bool, error)) error {
 	var was v3auth.Install
 	var apply *v3auth.HostApply
 	var tookBot bool
 	err := p.addonStartTx(ctx, func(ctx context.Context, q *db.Queries) error {
 		apply = nil // of a try the database did not take
-		waits, err := q.ListMovedAddonsNotStarted(ctx)
-		if err != nil || !slices.ContainsFunc(waits, func(a db.ListMovedAddonsNotStartedRow) bool { return a.Iid == iid }) {
+		if due, err := waits(ctx, q); err != nil || !due {
 			return err
 		}
 		card, err := p.AddonGrants.Card(ctx, q, iid)

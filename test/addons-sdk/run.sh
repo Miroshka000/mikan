@@ -1,12 +1,12 @@
 #!/usr/bin/env sh
-# The stand of the SDKs (spec §19, step 8): the examples of the three languages, an application behind
+# The stand of the SDKs (spec §19, step 8): the examples of the three languages, the contract of §13.6,
 # the relay, a signed addon and the bots of own-bot.mdx, on the server of the network stand
 # (test/addons-net/stand.sh) with the real host, panel and egress proxy, and a fake Telegram.
 #
 #   prepare.sh LANG DIR
 #   run.sh --lang LANG --dir DIR --programs PROGRAMS --image IMAGE [--postgres IMAGE] [-- ARGS]
 #                  as root through sudo, on a server nobody needs, with systemd: CI's virtual machine.
-#                  The bots of own-bot.mdx run as the user who has called sudo
+#                  What is a process of the admin's runs as the user who has called sudo
 #
 # LANG is go, ts, py or other, the same for both. PROGRAMS is what test/addons-net/run.sh --build
 # makes, with the installer's binary, mikan, beside it. IMAGE is the image of mikan. --postgres IMAGE is
@@ -69,7 +69,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$lang" in
-  go | ts | py) tests='^TestHolder|^TestJournals' ;;
+  go | ts | py) tests='^Test(Contract|Holder|Journals)' ;;
   other) tests='^Test(Relay|Signed|OwnBot|Journals)' ;;
   *) usage ;;
 esac
@@ -87,4 +87,4 @@ sdk_telegram
 # Whom the example has to believe about the site of the settings.
 if [ -d "$dir/holder" ]; then install -m 644 "$STAND_RUN/$(hostname).crt" "$dir/holder/stand-ca.pem"; fi
 stand_env SDKSTAND_LANG="$lang" SDKSTAND_DIR="$dir" SDKSTAND_TELEGRAM="http://$SDK_TELEGRAM_ADDR" SDKSTAND_OWNER="$SUDO_UID" \
-  "$dir/driver" -test.v -test.timeout 25m -test.run "$tests" "$@"
+  "$dir/driver" -test.v -test.timeout 35m -test.run "$tests" "$@"

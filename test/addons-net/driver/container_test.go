@@ -46,6 +46,7 @@ func TestContainerIsConfined(t *testing.T) {
 		{"CapBnd", ours.CapBounding, free.CapBounding, none},
 		{"NoNewPrivs", ours.NoNewPrivs, free.NoNewPrivs, 1},
 		{"pids.max", ours.Cgroup.PidsMax, free.Cgroup.PidsMax, "64"},
+		{"cpu.max", ours.Cgroup.CPUMax, free.Cgroup.CPUMax, "50000 100000"}, // half a core, of its manifest
 		{"memory.max", ours.Cgroup.MemoryMax, free.Cgroup.MemoryMax, memory},
 		{"memory.swap.max", ours.Cgroup.MemorySwapMax, free.Cgroup.MemorySwapMax, "0"},
 		{"core", ours.Limits["core"].Hard, free.Limits["core"].Hard, "0"},

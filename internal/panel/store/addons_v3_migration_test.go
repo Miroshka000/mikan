@@ -149,18 +149,7 @@ func openAtVersion(ctx context.Context, t *testing.T, version int64) *Store {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	var schema string
-	if err := s.DB.QueryRowContext(ctx, "SELECT current_schema()").Scan(&schema); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.DB.ExecContext(ctx, "DROP SCHEMA "+quote(schema)+" CASCADE; CREATE SCHEMA "+quote(schema)); err != nil {
-		t.Fatal(err)
-	}
-	p, err := postgresProvider(ctx, s.DB, postgresFS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.UpTo(ctx, version); err != nil {
+	if err := Rewind(ctx, s.DB, version); err != nil {
 		t.Fatal(err)
 	}
 	return s
