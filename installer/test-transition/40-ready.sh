@@ -59,9 +59,9 @@ mikan update || die 'the update failed'
 [ ! -e "$tmp/too-early" ] || die "$(cat "$tmp/too-early")"
 runs_panel "$NEW"
 [ "$(first "^docker manifest inspect $bot@sha256:")" -lt "$(first '^docker pull --quiet ')" ] || die 'an image is pulled before the sizes of all are known'
-for image in "$yookassa" "$bot"; do
-  in_order "^docker pull --quiet $image@sha256:" "^docker run .*--network none .* $image@sha256:.* --mikan-self-check\$"
-  in_order " $image@sha256:.* --mikan-self-check\$" ' panel database backup '
+for of in "$yookassa" "$bot"; do
+  in_order "^docker pull --quiet $of@sha256:" "^docker run .*--network none .* $of@sha256:.* --mikan-self-check\$"
+  in_order " $of@sha256:.* --mikan-self-check\$" ' panel database backup '
 done
 [ "$(plan release) $(plan from_release) $(plan basis) $(plan ack)" = "$NEW $OLD update none" ] || die 'the plan is of another update'
 [ "$(plan old_bridge subnet)" = 172.18.0.0/16 ] || die 'the plan does not have the network of protocol 2'
