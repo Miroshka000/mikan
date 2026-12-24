@@ -8,6 +8,8 @@
 #   docker/database      its line "schema <n>" is the version of the schema
 #   docker/legacy/<id>   a container of an addon of protocol 1 or 2 that runs
 #   ports                what the panel says of the ports it answers on
+#   facts                what the database says of the addons (src/transition/facts.sql); without it, that
+#                        there is nothing in it
 . "$TEST_STATE/common"
 state="$TEST_STATE/docker"
 tr '\0' ' ' <"/proc/$MIKAN_PID/cmdline" >>"$TEST_STATE/callers" 2>/dev/null || true
@@ -117,6 +119,13 @@ case "$*" in
   'compose --project-directory /opt/mikan exec -T panel mikan admin ports')
     trace "docker $*"
     if [ -e "$TEST_STATE/ports" ]; then cat "$TEST_STATE/ports"; else echo '{"panel":0,"sub":0}'; fi ;;
+  'compose --project-directory /opt/mikan exec -T postgres sh -c '*psql*)
+    trace 'docker compose --project-directory /opt/mikan exec -T postgres psql'
+    cat >/dev/null
+    [ "$(cat "$state/services/postgres" 2>/dev/null)" = running ] || fail 'service "postgres" is not running'
+    if [ -e "$TEST_STATE/facts" ]; then cat "$TEST_STATE/facts"; else
+      printf '{"schema":%s,"settings":{},"versions":{},"repos":{},"sourced":[]}\n' "$(schema)"
+    fi ;;
   'compose --project-directory /opt/mikan logs --tail 30')
     trace "docker $*"
     echo 'panel: the last line of its log' ;;

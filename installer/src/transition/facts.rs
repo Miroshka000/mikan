@@ -7,6 +7,7 @@
 //! what of it is shown to a form of its own (survey).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Display;
 use std::process::Command;
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ use serde::de::DeserializeOwned;
 
 use crate::addon::valid_id;
 use crate::docker;
-use crate::text::plain;
+use crate::text::{head, plain};
 
 /// The question, which changes nothing: its session is read-only and gives up after five seconds.
 const QUESTION: &str = include_str!("facts.sql");
@@ -31,6 +32,9 @@ const LIMIT: Duration = Duration::from_secs(10);
 
 /// The largest answer; facts.sql cuts a longer one just past it.
 const ANSWER_MAX: usize = 64 << 10;
+
+/// The longest reason that is told, in bytes.
+const REASON_MAX: usize = 300;
 
 /// The keys of the settings facts.sql gives: tgate.KeyEnabled, and SlotKey and AutoBotKey of bot/holder.
 const BOT_ON: &str = "tg_enabled";
@@ -63,8 +67,13 @@ fn ask(psql: Command, limit: Duration) -> Result<Facts> {
     // The error of docker.rs would tell the whole of PSQL.
     let out = docker::with_stdin(psql, Some(QUESTION), limit).map_err(|_| anyhow!("it did not answer in {} s", limit.as_secs()));
     // What psql says may quote the database.
-    let out = out.and_then(docker::check).map_err(|e| anyhow!("ask PostgreSQL about the addons: {}", plain(&e.to_string())))?;
+    let out = out.and_then(docker::check).map_err(|e| anyhow!("ask PostgreSQL about the addons: {}", said(&e)))?;
     parse(&out.stdout).context("the answer of PostgreSQL about the addons")
+}
+
+/// An error that may quote the database, as root's terminal can take it.
+fn said(e: &dyn Display) -> String {
+    head(&plain(&e.to_string()), REASON_MAX).to_owned()
 }
 
 fn parse(answer: &[u8]) -> Result<Facts> {
@@ -80,7 +89,7 @@ fn parse(answer: &[u8]) -> Result<Facts> {
         bail!("it is over the limit of {ANSWER_MAX} bytes");
     }
     // The error of serde names a place and a type, and may quote a value.
-    let answer: Answer = serde_json::from_slice(answer).map_err(|e| anyhow!("it is not in its form: {}", plain(&e.to_string())))?;
+    let answer: Answer = serde_json::from_slice(answer).map_err(|e| anyhow!("it is not in its form: {}", said(&e)))?;
     let holder = setting::<String>(&answer.settings, BOT_HOLDER)?.filter(|id| !id.is_empty());
     if holder.as_ref().is_some_and(|id| !valid_id(id)) {
         bail!("the setting {BOT_HOLDER} is no id of an addon");

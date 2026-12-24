@@ -86,7 +86,7 @@ pub enum Bot {
     Stops {
         iid: String,
         /// The version of the official bot that may have it meanwhile; None when there is none.
-        official: Option<Build>,
+        official: Option<Box<Build>>,
         /// The admin has not removed the official bot.
         auto: bool,
     },
@@ -106,7 +106,7 @@ impl Survey {
     pub fn bot_to_install(&self, holder: Holder) -> Option<&Build> {
         match &self.bot {
             Bot::Stops { official: Some(build), .. } if holder == Holder::Official => {
-                Some(build).filter(|build| self.moves.iter().all(|moving| moving.to.r#ref != build.r#ref))
+                Some(build.as_ref()).filter(|build| self.moves.iter().all(|moving| moving.to.r#ref != build.r#ref))
             }
             _ => None,
         }
@@ -171,7 +171,7 @@ fn take_by(
     let bot = match holder {
         None => Bot::Apart,
         Some(iid) if moves.iter().any(|moving| moving.iid == iid) => Bot::Moves(iid),
-        Some(iid) => Bot::Stops { iid, official: newest(OFFICIAL_BOT), auto: facts.bot_auto },
+        Some(iid) => Bot::Stops { iid, official: newest(OFFICIAL_BOT).map(Box::new), auto: facts.bot_auto },
     };
     Ok(Survey { moves, stops, bot, catalog, schema: facts.schema })
 }
@@ -244,6 +244,8 @@ pub(super) mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::addon::ROOT_STATE;
+    use crate::testdir::{file, tmpdir};
 
     const STATE: &str = include_str!("../../../testdata/addons-v3/migrate/transition/state-v2.json");
 
@@ -299,6 +301,7 @@ pub(super) mod tests {
         let moves: Vec<_> = survey.moves.iter().map(|m| (m.iid.as_str(), m.from.version.as_str(), m.to.version.as_str())).collect();
         assert_eq!(moves, [("cryptobot", "1.2.1", "3.0.0"), ("yookassa", "1.4.0", "3.0.0"), ("telegram", "2.6.0", "3.0.0")]);
         assert_eq!(stops(&survey), [("shop-bot", "", &Origin::OwnImage), ("crm", "", &Origin::OwnProcess)]);
+        assert_eq!(survey.stops[1].entry.listen, "127.0.0.1:8099");
         assert!(matches!(&survey.bot, Bot::Moves(iid) if iid == "telegram"));
         assert_eq!((survey.offer(), survey.schema), (Holder::Keep, 98));
     }
@@ -338,6 +341,17 @@ pub(super) mod tests {
         ];
         assert_eq!(stops(&survey), want);
         assert_eq!(asked.into_inner(), ["github.com/acme/a", "github.com/acme/b"]);
+    }
+
+    // Nobody could tell what would stop, so nothing is asked any more.
+    #[test]
+    fn a_state_nobody_can_read_is_an_error() {
+        let root = tmpdir("survey");
+        file(&root, ROOT_STATE, "{");
+        let fetch = |_: &str, _: u64| -> Result<Option<Vec<u8>>> { panic!("the marketplace is asked") };
+        let e = take(&Ask { root: &root, fetch: &fetch, now: 0, note: false }, false).unwrap_err().to_string();
+        assert!(e.contains("is malformed"), "{e}");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     // An id that became official later, a record nobody can read, an official addon that is not on v3 yet.

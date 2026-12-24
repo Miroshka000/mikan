@@ -144,7 +144,7 @@ mod tests {
                 stopping("subs-bot", "2.0.2", registry("github.com/acme/subs-bot", InRegistry::No)),
                 stopping("my-bot", "", Origin::OwnProcess),
             ],
-            bot: Bot::Stops { iid: "subs-bot".into(), official: Some(build("getmikan/telegram", "3.0.0")), auto: true },
+            bot: Bot::Stops { iid: "subs-bot".into(), official: Some(Box::new(build("getmikan/telegram", "3.0.0"))), auto: true },
             catalog: None,
             schema: 98,
         }

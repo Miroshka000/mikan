@@ -104,7 +104,7 @@ old_server() {
   fakes_strict
   stop_new_panel
   rm -rf /opt/mikan /run/mikan-addons "$tmp/www/github.com" "$tmp/www/ghcr.io" "$tmp/panel" "$tmp/ufw"
-  rm -f /etc/systemd/system/mikan-* "$tmp/releases" "$tmp/callers" "$tmp/fail-on" "$tmp/on-command" "$tmp/ports"
+  rm -f /etc/systemd/system/mikan-* "$tmp/releases" "$tmp/callers" "$tmp/fail-on" "$tmp/on-command" "$tmp/ports" "$tmp/facts"
   fakes_reset
   : >"$tmp/output"
   # A host with no file is there and answers 404, as GitHub does.
