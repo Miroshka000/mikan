@@ -22,6 +22,7 @@ type Bot struct {
 	round   int
 	setting bool
 	retryAt time.Time
+	recent  setup           // the last read for what is told without an account
 	faulty  map[string]bool // the admin's words the panel refused, as the card tells
 	telling sync.Mutex      // held over a change of faulty and what the card is told of it, before mu
 

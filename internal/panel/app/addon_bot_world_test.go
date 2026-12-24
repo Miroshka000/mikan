@@ -35,6 +35,7 @@ import (
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
 	"mikan/internal/panel/tlscert"
+	"mikan/internal/tgapi"
 	"mikan/test/fakes/telegram"
 )
 
@@ -73,6 +74,10 @@ type botWorld struct {
 	data    string                      // the panel's data directory
 	options func(*Options)              // what a test starts the panel with besides, nil for nothing
 	stop    func()                      // ends what run started, and waits for it
+	// botLimits pace what the bot sends to the panel: unpaced unless a test says otherwise.
+	botLimits tgapi.Limits
+	// limited: Telegram holds the bot to its own limits.
+	limited bool
 }
 
 // botAddonProcess is an installation in its container: an address of its own on the bridge, and there
@@ -103,7 +108,7 @@ func newBotWorld(t *testing.T, lang, holderIID string, with ...func(*botWorld)) 
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	w := &botWorld{ctx: ctx, world: readWorld(t), lang: lang}
+	w := &botWorld{ctx: ctx, world: readWorld(t), lang: lang, botLimits: unpaced}
 	w.harness = &harness{t: t, now: w.world.Now}
 	v3net.Set(netip.MustParsePrefix(botWorldBridge.Subnet))
 	t.Cleanup(func() { v3net.Set(netip.Prefix{}) })
@@ -113,7 +118,7 @@ func newBotWorld(t *testing.T, lang, holderIID string, with ...func(*botWorld)) 
 		f(w)
 	}
 	w.hostSays()
-	w.tg = telegram.New(telegram.Config{Token: realBotToken, Now: func() time.Time { return w.clock() }})
+	w.tg = telegram.New(telegram.Config{Token: realBotToken, Now: func() time.Time { return w.clock() }, Limited: w.limited})
 	api := httptest.NewServer(w.tg)
 	t.Cleanup(api.Close)
 	certs := w.trustedCert(w.data)
@@ -360,18 +365,27 @@ func (a *botAddonProcess) post(path, authorization string, body any) (int, []byt
 // request is post with any method and headers; a nil body is none.
 func (a *botAddonProcess) request(method, path string, headers map[string]string, body any) (int, []byte) {
 	a.t.Helper()
+	status, answer, err := a.try(method, path, headers, body)
+	if err != nil {
+		a.t.Fatalf("%s: %v", a.iid, err)
+	}
+	return status, answer
+}
+
+// try is request for a goroutine of the test's, which may not end the test.
+func (a *botAddonProcess) try(method, path string, headers map[string]string, body any) (int, []byte, error) {
 	var raw []byte
 	if body != nil {
 		var err error
 		if raw, err = json.Marshal(body); err != nil {
-			a.t.Fatal(err)
+			return 0, nil, err
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*botPatience)
 	defer cancel()
 	r, err := http.NewRequestWithContext(ctx, method, a.url+path, bytes.NewReader(raw))
 	if err != nil {
-		a.t.Fatal(err)
+		return 0, nil, err
 	}
 	if body != nil {
 		r.Header.Set("Content-Type", "application/json")
@@ -384,14 +398,11 @@ func (a *botAddonProcess) request(method, path string, headers map[string]string
 	}
 	resp, err := a.http.Do(r)
 	if err != nil {
-		a.t.Fatalf("%s: %v", a.iid, err)
+		return 0, nil, err
 	}
 	defer resp.Body.Close()
 	answer, err := io.ReadAll(resp.Body)
-	if err != nil {
-		a.t.Fatalf("%s: %v", a.iid, err)
-	}
-	return resp.StatusCode, answer
+	return resp.StatusCode, answer, err
 }
 
 // botAnswer is an answer of the Bot API as a framework reads it.

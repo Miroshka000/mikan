@@ -60,7 +60,7 @@ const botConns = 49
 
 // runningBot is the official bot of 3.x in the container of its installation: the screens of
 // internal/telegrambot on the SDK, wired as cmd/mikan-telegram/run.go does, which no test can import. Its
-// clock is the panel's, and its outbox waits for nothing.
+// clock is the panel's, and its outbox keeps to botLimits of the world.
 type runningBot struct {
 	w     *botWorld
 	app   *addon.App
@@ -106,7 +106,7 @@ func (w *botWorld) startBot(f *front) *runningBot {
 
 func (h *runningBot) updates(c *addon.Ctx, client *tgapi.Client, setUp chan<- error) error {
 	api := telegrambot.NewAPI(c.API)
-	h.out = tgapi.NewOutbox(client, unpaced, time.Now, nil, func(err error) { c.Log.Warn("a message is not sent", "err", err) })
+	h.out = tgapi.NewOutbox(client, h.w.botLimits, time.Now, nil, func(err error) { c.Log.Warn("a message is not sent", "err", err) })
 	h.bot = telegrambot.New(telegrambot.Deps{API: api, Client: client, Outbox: h.out, Status: c, Go: h.aside, Log: c.Log, Now: h.w.clock})
 	sent := make(chan struct{})
 	go func() {
