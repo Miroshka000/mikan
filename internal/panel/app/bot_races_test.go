@@ -155,14 +155,14 @@ func TestBotSuspendedWhileItDraws(t *testing.T) {
 }
 
 // runClock has the panel's clock go on with the real one until stop: its limits of a second are by it.
-func (p *play) runClock() (stop func()) {
-	ctx, cancel := context.WithCancel(p.ctx)
+func (w *botWorld) runClock() (stop func()) {
+	ctx, cancel := context.WithCancel(w.ctx)
 	stopped := make(chan struct{})
-	began, from := time.Now(), p.clock()
+	began, from := time.Now(), w.clock()
 	go func() {
 		defer close(stopped)
 		for ctx.Err() == nil {
-			p.setNow(from.Add(time.Since(began)))
+			w.setNow(from.Add(time.Since(began)))
 			time.Sleep(5 * time.Millisecond)
 		}
 	}()

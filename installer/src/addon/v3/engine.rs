@@ -11,6 +11,7 @@ pub mod fake;
 mod inspect;
 mod manifest;
 
+use std::path::Path;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -91,6 +92,11 @@ pub trait Engine: Sync {
     /// Those of each of its disks, always in one order: a pull may fill the one that has more free.
     fn disks_free(&self) -> Result<Vec<u64>> {
         Ok(vec![self.disk_free()?])
+    }
+
+    /// Whether a pull writes to the disk path is on, which then needs the room for both.
+    fn pulls_onto(&self, _path: &Path) -> Result<bool> {
+        Ok(true)
     }
 
     /// Pulls the image for as long as go_on, which is asked every second, says so. What a pull that

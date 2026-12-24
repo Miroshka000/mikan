@@ -70,6 +70,9 @@ jobs:
         run: |
           go vet ./cmd/mikan-telegram ./internal/telegrambot ./internal/bottext ./internal/tgapi
           go test -race ./cmd/mikan-telegram ./internal/telegrambot ./internal/bottext ./internal/tgapi
+      # The load of the bot runs by itself (addons-load.yml) and must not rot until then.
+      - name: the test of the load compiles
+        run: go vet -tags load ./internal/panel/app
       # The names begin with TestBot: bot_screens_test.go and what comes beside it.
       - name: the bot against the panel itself
         env:

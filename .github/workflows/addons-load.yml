@@ -1,0 +1,67 @@
+name: addons-load
+
+# The load of a service with 5000 subscribers (the criterion of the add-ons' release): the admin and
+# the bot's holder write to everybody, a thousand reminders go out, everybody is moved to a folder,
+# 200 invoices are open and 50 people go through the bot's menu and buy, all at once. The panel, the
+# bot and a payment adapter are the real ones in one process, over PostgreSQL; Telegram is the fake
+# with Telegram's own limits, which make most of the time this takes. bot_load_test.go has what must
+# hold: nobody is refused for a limit, everybody gets everything once, the bot answers in time.
+#
+# GitHub runs a schedule, and a run by hand, only of a workflow the default branch has. A push to
+# a stand/ branch runs it from any other, as before the tag of a release candidate.
+on:
+  schedule:
+    - cron: "47 2 * * 1"
+  workflow_dispatch:
+    inputs:
+      subscribers:
+        description: How many subscribers the service has
+        type: number
+        default: 5000
+  push:
+    branches: ["stand/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: addons-load-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  load:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # The PostgreSQL of the panel in the tests, the one of ci.yml.
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+        env:
+          POSTGRES_USER: mikan_test
+          POSTGRES_PASSWORD: mikan_test
+          POSTGRES_DB: mikan_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U mikan_test -d mikan_test"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      MIKAN_TEST_DATABASE_URL: postgres://mikan_test:mikan_test@localhost:5432/mikan_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The cache is ci.yml's to fill, by the same key.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # web/embed.go embeds web/dist, which only the web build makes.
+      - run: mkdir -p web/dist && touch web/dist/index.html
+      # Without -race: it slows the process down several times, and the test measures it. -v tells the
+      # numbers, which are of use when nothing fails too.
+      - name: load
+        env:
+          SUBSCRIBERS: ${{ inputs.subscribers || 5000 }}
+        run: >-
+          go test -v -count=1 -tags load -timeout 50m -run '^TestBotLoad'
+          ./internal/panel/app -args -load.subscribers="$SUBSCRIBERS"

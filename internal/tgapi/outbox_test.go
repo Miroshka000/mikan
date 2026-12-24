@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -172,6 +173,32 @@ func TestOutboxPacesAChat(t *testing.T) {
 }
 
 // Fast taps: the menu shows the last screen; the stale ones are not sent at all.
+// The reminders of a morning come one after another for minutes: a broadcast, or an addon's own message,
+// which gets a 429 after a while in the queue, has its turn among them.
+func TestOutboxNoticesLeaveABroadcastItsTurn(t *testing.T) {
+	lim := Limits{Total: 1000, Bulk: 1000, PerChat: 1000, Burst: 1000, Workers: 1, MaxTries: 1}
+	o := NewOutbox(nil, lim, time.Now, nil, nil)
+	for i := range int64(10) {
+		o.Notice(i+1, nil, nil)
+	}
+	for i := range int64(3) {
+		o.Bulk(100+i, nil, nil)
+	}
+	var went []priority
+	for range 13 {
+		j, _ := o.next()
+		if j == nil {
+			t.Fatalf("nothing goes after %v", went)
+		}
+		went = append(went, j.prio)
+		o.finish(j, nil)
+	}
+	n, b := prioNotice, prioBulk
+	if want := []priority{n, n, b, n, n, b, n, n, b, n, n, n, n}; !slices.Equal(went, want) {
+		t.Errorf("they go as %v, want %v", went, want)
+	}
+}
+
 func TestOutboxMergesScreens(t *testing.T) {
 	s, c := newSink(t)
 	o := NewOutbox(c, fast, time.Now, nil, nil)

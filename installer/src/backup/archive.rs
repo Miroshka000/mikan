@@ -34,14 +34,19 @@ fn keep(kind: &str) -> Option<usize> {
 /// Room left for a dump and an archive beyond the estimate, which is generous anyway.
 const MARGIN: u64 = 256 << 20;
 
-/// A full disk half way through a dump or an archive is found out before it starts: the
-/// data as they are plus the database's volume (a dump is smaller than its tables and
-/// indexes) must fit with a margin.
-fn ensure_room(root: &Path, postgres: bool) -> Result<()> {
-    let Some(free) = system::disk_free_bytes(root) else { return Ok(()) };
+/// The free disk so many archives of this server need, one made after the other and all of them kept:
+/// for each the data as they are plus the database's volume (a dump is smaller than its tables and
+/// indexes), and a margin.
+pub fn room_for(root: &Path, postgres: bool, archives: u64) -> u64 {
     // An engine that does not answer leaves the database out: its dump would fail anyway.
     let db = if postgres { docker::volume_mountpoint(docker::PG_VOLUME).ok().flatten().map_or(0, |p| system::tree_bytes(&p)) } else { 0 };
-    let need = system::tree_bytes(&root.join("data")) + db + MARGIN;
+    (system::tree_bytes(&root.join("data")) + db) * archives + MARGIN
+}
+
+/// A full disk half way through a dump or an archive is found out before it starts.
+fn ensure_room(root: &Path, postgres: bool) -> Result<()> {
+    let Some(free) = system::disk_free_bytes(root) else { return Ok(()) };
+    let need = room_for(root, postgres, 1);
     if free < need {
         bail!(
             "not enough free disk for a backup: {} MB free in {}, about {} MB needed; free some space (old archives are in {}) and try again",
@@ -351,6 +356,15 @@ mod tests {
         let before = fs::read_dir(&dir).unwrap().count();
         assert!(pack(&root, &dir, "mikan", &["no-such-file".into()], Squeeze::Normal).is_err());
         assert_eq!(fs::read_dir(&dir).unwrap().count(), before, "a broken archive stayed");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn every_archive_that_is_kept_needs_its_own_room() {
+        let root = tmpdir("room");
+        file(&root, "data/panel/mikan.db", "0123456789");
+        file(&root, "backups/mikan-20260101-000000.tar.gz", "what is there has its room already");
+        assert_eq!([1, 2].map(|archives| room_for(&root, false, archives) - MARGIN), [10, 20]);
         fs::remove_dir_all(&root).unwrap();
     }
 

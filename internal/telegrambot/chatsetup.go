@@ -36,6 +36,7 @@ func (b *Bot) Forget() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.round++
+	b.recent = setup{}
 }
 
 // SetUp sets what every chat shows: the command menu and the Mini App's button beside the input

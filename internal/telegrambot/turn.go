@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/api"
 
@@ -33,6 +34,45 @@ type asker struct {
 	chat int64
 }
 
+// setupFresh is how long what is told without an account goes by a setup read before. No interaction comes
+// with it, so its reads count in the rate of the addon (§4.6), and a thousand reminders would leave
+// nothing of that for the rest.
+const setupFresh = time.Second
+
+// setup is what every turn begins with.
+type setup struct {
+	cfg     BotConfig
+	service Service
+	at      time.Time // when it was read
+}
+
+func (b *Bot) readSetup(ctx context.Context) (s setup, err error) {
+	s.at = b.d.Now()
+	if s.cfg, err = b.config(ctx); err != nil {
+		return setup{}, err
+	}
+	s.service, err = b.d.API.Service(ctx)
+	return s, err
+}
+
+// recentSetup is the setup read within setupFresh, or as it is now.
+func (b *Bot) recentSetup(ctx context.Context) (setup, error) {
+	b.mu.Lock()
+	recent := b.recent
+	b.mu.Unlock()
+	if !recent.at.IsZero() && b.d.Now().Sub(recent.at) < setupFresh {
+		return recent, nil
+	}
+	s, err := b.readSetup(ctx)
+	if err != nil {
+		return setup{}, err
+	}
+	b.mu.Lock()
+	b.recent = s
+	b.mu.Unlock()
+	return s, nil
+}
+
 // open begins a turn: the bot's setup and the service. from is a turn of the same update to take
 // them from, nil to ask the panel.
 func (b *Bot) open(ctx context.Context, who asker, from *Turn) (*Turn, error) {
@@ -40,13 +80,15 @@ func (b *Bot) open(ctx context.Context, who asker, from *Turn) (*Turn, error) {
 	if from != nil {
 		t.Cfg, t.Service = from.Cfg, from.Service
 	} else {
-		var err error
-		if t.Cfg, err = b.config(ctx); err != nil {
+		read := b.readSetup
+		if who.acc == "" {
+			read = b.recentSetup
+		}
+		s, err := read(ctx)
+		if err != nil {
 			return nil, err
 		}
-		if t.Service, err = b.d.API.Service(ctx); err != nil {
-			return nil, err
-		}
+		t.Cfg, t.Service = s.cfg, s.service
 	}
 	t.W = bottext.Words(t.Cfg.Lang)
 	return t, nil
