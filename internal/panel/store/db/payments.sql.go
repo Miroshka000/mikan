@@ -679,7 +679,7 @@ func (q *Queries) ListPendingPayments(ctx context.Context, createdAt int64) ([]P
 }
 
 const listTariffsOnSale = `-- name: ListTariffsOnSale :many
-SELECT id, name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, archived, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, device_mode, device_price_stars, device_price_rub, device_extra_max, chosen_servers, ip_limit, fup, boost FROM tariffs WHERE archived = 0 AND on_sale = 1 ORDER BY sort, id
+SELECT id, name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, archived, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, device_mode, device_price_stars, device_price_rub, device_extra_max, chosen_servers, ip_limit, fup, boost, device_price_by_days FROM tariffs WHERE archived = 0 AND on_sale = 1 ORDER BY sort, id
 `
 
 func (q *Queries) ListTariffsOnSale(ctx context.Context) ([]Tariff, error) {
@@ -716,6 +716,7 @@ func (q *Queries) ListTariffsOnSale(ctx context.Context) ([]Tariff, error) {
 			&i.IpLimit,
 			&i.Fup,
 			&i.Boost,
+			&i.DevicePriceByDays,
 		); err != nil {
 			return nil, err
 		}
@@ -929,14 +930,15 @@ func (q *Queries) SetPaymentStatus(ctx context.Context, arg SetPaymentStatusPara
 }
 
 const setTariffExtraDevices = `-- name: SetTariffExtraDevices :exec
-UPDATE tariffs SET device_price_stars = $1, device_price_rub = $2, device_extra_max = $3 WHERE id = $4
+UPDATE tariffs SET device_price_stars = $1, device_price_rub = $2, device_extra_max = $3, device_price_by_days = $4 WHERE id = $5
 `
 
 type SetTariffExtraDevicesParams struct {
-	DevicePriceStars sql.NullInt64
-	DevicePriceRub   sql.NullInt64
-	DeviceExtraMax   int64
-	ID               int64
+	DevicePriceStars  sql.NullInt64
+	DevicePriceRub    sql.NullInt64
+	DeviceExtraMax    int64
+	DevicePriceByDays bool
+	ID                int64
 }
 
 func (q *Queries) SetTariffExtraDevices(ctx context.Context, arg SetTariffExtraDevicesParams) error {
@@ -944,6 +946,7 @@ func (q *Queries) SetTariffExtraDevices(ctx context.Context, arg SetTariffExtraD
 		arg.DevicePriceStars,
 		arg.DevicePriceRub,
 		arg.DeviceExtraMax,
+		arg.DevicePriceByDays,
 		arg.ID,
 	)
 	return err

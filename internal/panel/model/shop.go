@@ -253,19 +253,69 @@ type DeviceRequest struct {
 	Provider string
 }
 
-// RenewalExtras is what a renewal of u onto t costs on top of the term's prices, in Stars and
-// in rubles, when bought devices stay with renewals: their price each, per term. An invoice
-// adds them to the prices before it converts them for the way to pay, so a screen that adds
-// them the same way shows what is charged.
-func RenewalExtras(cfg Config, u User, t Tariff) (stars, rub int64) {
+// A tariff that prices its devices by the day (Tariff.DevicePriceByDays) has the price of a
+// device for DevicePriceDays days: a device bought costs the days left of the term, at least
+// DeviceMinDays of them, so that one bought on the last day of a term is not a payment of a few
+// kopecks, and a renewal that keeps the bought devices costs them for the days of its term.
+// Otherwise one price buys a place until the term ends, and a renewal that keeps it costs that
+// price once, whatever its term.
+const (
+	DevicePriceDays = 30
+	DeviceMinDays   = 7
+)
+
+// deviceDaysMax bounds the days a price is reckoned for, far beyond any term, so that a term
+// set to end in centuries cannot overflow the price.
+const deviceDaysMax = 100 * 365
+
+// DevicePrices are the prices of one device of tariff t for days (0: a term without an end), in
+// Stars and in kopecks. By the day, a price is for DevicePriceDays days and goes up to the next
+// unit it is written in: a whole ruble for a price in whole rubles, else a kopeck, and a star; a
+// term without an end has the price as it is. Otherwise the prices are the tariff's whatever the
+// days. A price the tariff does not have stays unset.
+func DevicePrices(t Tariff, days int64) (stars, rub sql.NullInt64) {
+	stars, rub = t.DevicePriceStars, t.DevicePriceRub
+	if !t.DevicePriceByDays || days <= 0 {
+		return stars, rub
+	}
+	days = min(days, deviceDaysMax)
+	if stars.Valid {
+		stars.Int64 = byDays(stars.Int64, days, 1)
+	}
+	if rub.Valid {
+		unit := int64(1)
+		if rub.Int64%100 == 0 {
+			unit = 100
+		}
+		rub.Int64 = byDays(rub.Int64, days, unit)
+	}
+	return stars, rub
+}
+
+// byDays is price, for DevicePriceDays days, for days, rounded up to a multiple of unit.
+func byDays(price, days, unit int64) int64 {
+	if price <= 0 {
+		return price
+	}
+	per := DevicePriceDays * unit
+	return (price*days + per - 1) / per * unit
+}
+
+// RenewalExtras is what a renewal of u onto t for a term of days (0: without an end) costs on
+// top of the term's prices, in Stars and in rubles, when bought devices stay with renewals: the
+// price of each for the term (DevicePrices). An invoice adds them to the prices before it
+// converts them for the way to pay, so a screen that adds them the same way shows what is
+// charged.
+func RenewalExtras(cfg Config, u User, t Tariff, days int64) (stars, rub int64) {
 	if !cfg.ExtraDevicesKeep || u.ExtraDevices <= 0 || !u.TariffID.Valid || u.TariffID.Int64 != t.ID {
 		return 0, 0
 	}
-	if t.DevicePriceStars.Valid {
-		stars = t.DevicePriceStars.Int64 * u.ExtraDevices
+	priceStars, priceRub := DevicePrices(t, days)
+	if priceStars.Valid {
+		stars = priceStars.Int64 * u.ExtraDevices
 	}
-	if t.DevicePriceRub.Valid {
-		rub = t.DevicePriceRub.Int64 * u.ExtraDevices
+	if priceRub.Valid {
+		rub = priceRub.Int64 * u.ExtraDevices
 	}
 	return stars, rub
 }

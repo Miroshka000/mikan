@@ -119,8 +119,10 @@ func (c sale) tariffs(ctx context.Context, cfg model.Config, renew, fresh bool) 
 	if renew {
 		for _, u := range c.users {
 			for _, o := range onSale {
-				moreStars, moreRub := model.RenewalExtras(cfg, model.User(u), model.Tariff(o.Tariff))
-				for _, v := range c.terms(o, tills, moreStars, moreRub) {
+				extras := func(days int64) (int64, int64) {
+					return model.RenewalExtras(cfg, model.User(u), model.Tariff(o.Tariff), days)
+				}
+				for _, v := range c.terms(o, tills, extras) {
 					v.Kind, v.User = billing.KindRenew, u.ID
 					v.ChangesTariff = u.TariffID.Valid && u.TariffID.Int64 != o.Tariff.ID
 					out = append(out, v)
@@ -130,19 +132,23 @@ func (c sale) tariffs(ctx context.Context, cfg model.Config, renew, fresh bool) 
 	}
 	if fresh && !c.narrowed && cfg.AllowNew && c.links < model.MaxLinks {
 		for _, o := range onSale {
-			out = append(out, c.terms(o, tills, 0, 0)...)
+			out = append(out, c.terms(o, tills, nil)...)
 		}
 	}
 	return out, nil
 }
 
-// terms are the terms of o as offers of a new subscription. A price goes up by what the bought
-// devices cost that a renewal keeps, before it is turned into the currency of a way to pay, as in
-// the invoice.
-func (c sale) terms(o billing.Offer, tills []till, moreStars, moreRub int64) []Offer {
+// terms are the terms of o as offers of a new subscription. With extras they are a renewal's: a
+// price goes up by what the bought devices that a renewal keeps cost for the term (extras of its
+// days), before it is turned into the currency of a way to pay, as in the invoice.
+func (c sale) terms(o billing.Offer, tills []till, extras func(days int64) (stars, rub int64)) []Offer {
 	contents := model.DescribeContents(o.Model(), c.lang)
 	out := make([]Offer, 0, len(o.Terms))
 	for _, t := range o.Terms {
+		var moreStars, moreRub int64
+		if extras != nil {
+			moreStars, moreRub = extras(t.Days)
+		}
 		prices := pricesOf(tills, plus(t.Stars, moreStars), plus(t.Rub, moreRub))
 		v := offerOf(TariffText(o.Tariff, t.Days, c.lang))
 		v.ID, v.Kind = billing.OfferID(billing.KindNew, o.Tariff.ID, t.Days, 0), billing.KindNew

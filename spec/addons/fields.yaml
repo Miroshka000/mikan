@@ -958,6 +958,7 @@ model.Tariff:
   IpLimit: public
   Fup: public
   Boost: public
+  DevicePriceByDays: public
 
 openapi.TariffView:
   id: public
@@ -997,6 +998,7 @@ openapi.ExtraDevices:
   max: public
   price_rub: public
   price_stars: public
+  by_days: public
 
 openapi.PoolSetting:
   pool_id: public

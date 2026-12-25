@@ -71,10 +71,12 @@ export type TariffForm = {
   rub: string;
   // The terms after the first: days, or months with a billing day, and their prices.
   more: ExtraTerm[];
-  // One more device bought in the bot: its price and how many a subscription may buy.
+  // One more device bought in the bot: its price, whether that is for 30 days and goes by the
+  // days of the term, and how many a subscription may buy.
   devMax: string;
   devStars: string;
   devRub: string;
+  devByDays: boolean;
   // The tariff's own part of the lifecycle: the carry-over over the panel's rule, and a term
   // that starts at the first connection.
   carry: Tariff["carry_over"];
@@ -122,7 +124,7 @@ function contentsFields(tr: Tariff | null): Pick<TariffForm, "servers" | "groups
 }
 
 /** How tariff tr is sold as the form holds it: on sale or not, its prices, the devices bought over its limit and the terms after the first. */
-function saleFields(tr: Tariff | null): Pick<TariffForm, "onSale" | "stars" | "rub" | "devMax" | "devStars" | "devRub" | "more"> {
+function saleFields(tr: Tariff | null): Pick<TariffForm, "onSale" | "stars" | "rub" | "devMax" | "devStars" | "devRub" | "devByDays" | "more"> {
   const devicePrice = priceInputs(tr?.extra_devices);
   return {
     onSale: tr?.on_sale ?? false,
@@ -130,6 +132,7 @@ function saleFields(tr: Tariff | null): Pick<TariffForm, "onSale" | "stars" | "r
     devMax: String(tr?.extra_devices.max ?? 0),
     devStars: devicePrice.stars,
     devRub: devicePrice.rub,
+    devByDays: tr?.extra_devices.by_days ?? false,
     more: (tr?.terms ?? []).slice(1).map((x) => ({
       key: nextKey++,
       days: tr?.billing_day != null ? (x.days ? String(termMonths(x.days)) : "0") : String(x.days),
@@ -308,16 +311,16 @@ function termsOf(f: TariffForm, firstDays: number): { terms: Schemas["TermBody"]
   return { terms, errors };
 }
 
-/** More devices bought in the bot: how many and their prices, or the errors of their fields; none with no device limit. */
+/** More devices bought in the bot: how many, their prices and whether those go by the day, or the errors of their fields; none with no device limit. */
 function extraDevicesOf(f: TariffForm): { body: Body["extra_devices"]; errors: Errors } {
   const max = Number(f.devMax || "0");
   const errors: Errors = {};
   if (!Number.isInteger(max) || max < 0 || max > 50) errors["extra_devices.max"] = t("tariffs.extraDevices.errMax");
   Object.assign(errors, priceErrors(f.devStars, f.devRub, "extra_devices."));
   if (max > 0 && !f.devStars.trim() && !f.devRub.trim()) errors["extra_devices.price_rub"] = t("errors.api.extra_devices_price");
-  if (f.devicesUnlimited) return { body: { max: 0, price_stars: null, price_rub: null }, errors };
+  if (f.devicesUnlimited) return { body: { max: 0, price_stars: null, price_rub: null, by_days: f.devByDays }, errors };
   const p = pricesOf(f.devStars, f.devRub);
-  return { body: { max, price_stars: p.price_stars ?? null, price_rub: p.price_rub ?? null }, errors };
+  return { body: { max, price_stars: p.price_stars ?? null, price_rub: p.price_rub ?? null, by_days: f.devByDays }, errors };
 }
 
 function ipLimitFields(f: TariffForm): Pick<Body, "ip_limit" | "clear_ip_limit"> {

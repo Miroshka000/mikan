@@ -95,30 +95,31 @@ type BoundDevice struct {
 
 // Tariff is a tariff.
 type Tariff struct {
-	ID               int64          `json:"ID"`
-	Name             string         `json:"Name"`
-	TrafficLimit     sql.NullInt64  `json:"TrafficLimit"`
-	DurationDays     int64          `json:"DurationDays"`
-	DeviceLimit      sql.NullInt64  `json:"DeviceLimit"`
-	ResetStrategy    string         `json:"ResetStrategy"`
-	PriceLabel       string         `json:"PriceLabel"`
-	Sort             int64          `json:"Sort"`
-	Archived         int64          `json:"Archived"`
-	CreatedAt        int64          `json:"CreatedAt"`
-	BillingDay       sql.NullInt64  `json:"BillingDay"`
-	PriceStars       sql.NullInt64  `json:"PriceStars"`
-	PriceRub         sql.NullInt64  `json:"PriceRub"`
-	OnSale           int64          `json:"OnSale"`
-	SpeedLimit       sql.NullInt64  `json:"SpeedLimit"`
-	Description      string         `json:"Description"`
-	DeviceMode       string         `json:"DeviceMode"`
-	DevicePriceStars sql.NullInt64  `json:"DevicePriceStars"`
-	DevicePriceRub   sql.NullInt64  `json:"DevicePriceRub"`
-	DeviceExtraMax   int64          `json:"DeviceExtraMax"`
-	ChosenServers    int64          `json:"ChosenServers"`
-	IpLimit          sql.NullInt64  `json:"-"`
-	Fup              sql.NullString `json:"-"`
-	Boost            sql.NullString `json:"-"`
+	ID                int64          `json:"ID"`
+	Name              string         `json:"Name"`
+	TrafficLimit      sql.NullInt64  `json:"TrafficLimit"`
+	DurationDays      int64          `json:"DurationDays"`
+	DeviceLimit       sql.NullInt64  `json:"DeviceLimit"`
+	ResetStrategy     string         `json:"ResetStrategy"`
+	PriceLabel        string         `json:"PriceLabel"`
+	Sort              int64          `json:"Sort"`
+	Archived          int64          `json:"Archived"`
+	CreatedAt         int64          `json:"CreatedAt"`
+	BillingDay        sql.NullInt64  `json:"BillingDay"`
+	PriceStars        sql.NullInt64  `json:"PriceStars"`
+	PriceRub          sql.NullInt64  `json:"PriceRub"`
+	OnSale            int64          `json:"OnSale"`
+	SpeedLimit        sql.NullInt64  `json:"SpeedLimit"`
+	Description       string         `json:"Description"`
+	DeviceMode        string         `json:"DeviceMode"`
+	DevicePriceStars  sql.NullInt64  `json:"DevicePriceStars"`
+	DevicePriceRub    sql.NullInt64  `json:"DevicePriceRub"`
+	DeviceExtraMax    int64          `json:"DeviceExtraMax"`
+	ChosenServers     int64          `json:"ChosenServers"`
+	IpLimit           sql.NullInt64  `json:"-"`
+	Fup               sql.NullString `json:"-"`
+	Boost             sql.NullString `json:"-"`
+	DevicePriceByDays bool           `json:"-"`
 }
 
 // Payment is a payment.

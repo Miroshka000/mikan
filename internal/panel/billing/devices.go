@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/secure"
@@ -14,7 +15,8 @@ import (
 // Extra devices: the owner of a subscription buys one more place in the bot or the Mini
 // App without renewing. The tariff puts the price on a place and caps how many may be
 // bought. Config.ExtraDevicesKeep says how long they last: until the term ends (off), or
-// on with every renewal, which is then priced with them (on).
+// on with every renewal, which is then priced with them (on). A tariff that prices its
+// devices by the day (model.DevicePrices) has a place cost the days left of the term.
 
 // KindDevice is a payment for one more device.
 const KindDevice = model.KindDevice
@@ -60,7 +62,7 @@ func (s *Service) DeviceOfferFor(ctx context.Context, userID int64) (o DeviceOff
 		return o, av, false, err
 	}
 	o = DeviceOffer{Extra: u.ExtraDevices, Max: t.DeviceExtraMax, Keep: s.Config(ctx).ExtraDevicesKeep, Expiry: u.ExpiresAt}
-	o.Stars, o.Rub = av.prices(t.DevicePriceStars, t.DevicePriceRub)
+	o.Stars, o.Rub = av.prices(devicePrices(t, u, s.d.Now()))
 	switch {
 	case o.Stars == 0 && o.Rub == 0, t.DeviceExtraMax <= 0:
 		return o, av, false, nil
@@ -104,7 +106,9 @@ func (s *Service) DeviceInvoice(ctx context.Context, req DeviceRequest) (db.Paym
 	if err != nil {
 		return db.Payment{}, err
 	}
-	amount, currency, ok := av.price(req.Provider, t.DevicePriceStars, t.DevicePriceRub)
+	now := s.d.Now()
+	stars, rub := devicePrices(t, u, now)
+	amount, currency, ok := av.price(req.Provider, stars, rub)
 	if !ok {
 		return db.Payment{}, ErrProviderOff
 	}
@@ -115,7 +119,6 @@ func (s *Service) DeviceInvoice(ctx context.Context, req DeviceRequest) (db.Paym
 	defer unlock()
 	lang, _ := s.d.Settings.Lang(ctx)
 	title := model.DescribeDevice(lang)
-	now := s.d.Now()
 	userID := sql.NullInt64{Int64: req.UserID, Valid: true}
 	tariffID := sql.NullInt64{Int64: t.ID, Valid: true}
 	pay, open, err := s.newPayment(ctx, req.TgID, now,
@@ -132,6 +135,24 @@ func (s *Service) DeviceInvoice(ctx context.Context, req DeviceRequest) (db.Paym
 		return pay, err
 	}
 	return s.openPayment(ctx, pay, title, model.DescribeDeviceOffer(o.Model(), lang))
+}
+
+// devicePrices are the prices of one more device of subscription u on its tariff t at now: by
+// the day, for the days left of its term (deviceDays); otherwise the tariff's.
+func devicePrices(t db.Tariff, u db.User, now time.Time) (stars, rub sql.NullInt64) {
+	return model.DevicePrices(model.Tariff(t), deviceDays(u.ExpiresAt, now))
+}
+
+// deviceDays are the days of a term ending at expires that a device bought at now pays for:
+// those left, a day begun counted whole, model.DeviceMinDays at least; 0 for a term without an
+// end, which a device is bought for at its price.
+func deviceDays(expires sql.NullInt64, now time.Time) int64 {
+	if !expires.Valid {
+		return 0
+	}
+	const day = int64(24 * time.Hour / time.Second)
+	left := expires.Int64 - now.Unix()
+	return max((left+day-1)/day, model.DeviceMinDays)
 }
 
 // deviceOnSale: the device of a payment can still be bought (Telegram's pre-checkout).

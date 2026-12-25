@@ -130,3 +130,73 @@ func TestExtraDeviceNotOffered(t *testing.T) {
 		t.Fatalf("unlimited: %v %v", ok, err)
 	}
 }
+
+// A tariff that prices its devices by the day: a device costs the days left of its term, a day
+// begun counted whole and 7 days at least, rounded up to a whole star and, for a price in whole
+// rubles, a whole ruble; the invoice charges what the offer says. A renewal that keeps the
+// devices costs them for the days of its term, with no least days, and the offers of a renewal
+// say what its invoice charges. A term without an end buys a device at its price.
+func TestExtraDeviceByDays(t *testing.T) {
+	e, u := deviceEnv(t)
+	ctx := context.Background()
+	price := func(n int64) sql.NullInt64 { return sql.NullInt64{Int64: n, Valid: true} }
+	// The balance takes rubles, so that the offers have both prices.
+	must(t, settings.Set(ctx, e.s.d.Settings, KeyConfig, Config{Enabled: true, Stars: true, AllowNew: true, ExtraDevicesKeep: true,
+		Balance: BalanceConfig{Enabled: true, Currency: "RUB", Details: "card 1234"}}))
+	must(t, e.st.Q.SetTariffExtraDevices(ctx, db.SetTariffExtraDevicesParams{DevicePriceStars: price(40), DevicePriceRub: price(4900),
+		DeviceExtraMax: 2, DevicePriceByDays: true, ID: e.sale.ID}))
+	if left := u.ExpiresAt.Int64 - e.now.Unix(); left != 30*24*3600 {
+		t.Fatalf("the subscription's term: %d s left", left)
+	}
+	offer := func(stars, rub int64) {
+		t.Helper()
+		o, _, ok, err := e.s.DeviceOfferFor(ctx, u.ID)
+		if err != nil || !ok || o.Stars != stars || o.Rub != rub {
+			t.Fatalf("at %s: %d ★ %d kop. (%v, %v), want %d ★ %d kop.", e.now, o.Stars, o.Rub, ok, err, stars, rub)
+		}
+	}
+	offer(40, 4900) // the whole term of 30 days: the price
+	e.now = e.now.Add(13*24*time.Hour + time.Hour)
+	offer(23, 2800) // 16 days and 23 hours left: 17 days, 22.67 ★ and 27.77 ₽ rounded up
+	e.now = time.Unix(u.ExpiresAt.Int64, 0).Add(-2 * time.Hour)
+	offer(10, 1200) // two hours left: 7 days, 9.33 ★ and 11.43 ₽ rounded up
+	if p := e.buyDevice(u.ID, "ch-bd"); p.Amount != 10 || p.Status != "applied" {
+		t.Fatalf("the invoice charges what the offer says: %+v", p)
+	}
+
+	must(t, domain.SetTariffTerms(ctx, e.st.Q, e.sale.ID, []domain.Term{
+		{Days: 30, PriceStars: price(150), PriceRub: price(19900)},
+		{Days: 3, PriceStars: price(20)},
+		{Days: 90, PriceStars: price(400), PriceRub: price(49900)},
+	}))
+	for _, c := range []struct{ days, stars int64 }{{30, 150 + 40}, {3, 20 + 4}, {90, 400 + 120}} {
+		p, err := e.s.Invoice(ctx, InvoiceRequest{TgID: 555, UserID: u.ID, TariffID: e.sale.ID, TermDays: days(c.days), Provider: Stars})
+		if err != nil || p.Amount != c.stars {
+			t.Fatalf("a renewal for %d days with the device: %d ★ (%v), want %d", c.days, p.Amount, err, c.stars)
+		}
+	}
+	offers, _, err := e.s.OffersFor(ctx, u.ID)
+	must(t, err)
+	if len(offers) != 1 || len(offers[0].Terms) != 3 {
+		t.Fatalf("offers of the renewal: %+v", offers)
+	}
+	// The 3-day term is not sold for rubles: the device's rubles do not put it on sale.
+	want := []OfferTerm{{Days: 30, Stars: 190, Rub: 19900 + 4900}, {Days: 3, Stars: 24}, {Days: 90, Stars: 520, Rub: 49900 + 14700}}
+	for i, term := range offers[0].Terms {
+		if term != want[i] {
+			t.Fatalf("offers of the renewal: %+v, want %+v", offers[0].Terms, want)
+		}
+	}
+	if o := offers[0]; o.Stars != 190 || o.Rub != 24800 {
+		t.Fatalf("the offer's own prices are its first term's: %+v", o)
+	}
+	fresh, _, err := e.s.OffersFor(ctx, 0)
+	must(t, err)
+	if fresh[0].Terms[2].Stars != 400 || fresh[0].Terms[2].Rub != 49900 {
+		t.Fatalf("a new subscription pays the terms alone: %+v", fresh[0].Terms)
+	}
+
+	_, err = e.st.DB.ExecContext(ctx, "UPDATE users SET expires_at = NULL WHERE id = $1", u.ID)
+	must(t, err)
+	offer(40, 4900)
+}

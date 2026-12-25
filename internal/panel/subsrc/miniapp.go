@@ -250,7 +250,8 @@ func (h *Handler) shopOffers(ctx context.Context, w http.ResponseWriter, tgID, u
 	if web != nil {
 		offers, av, err = h.shop.WebOffers(ctx, *web)
 	} else {
-		offers, av, err = h.shop.Offers(ctx)
+		// With a subscription the tariffs renew it: priced as its invoice will be.
+		offers, av, err = h.shop.OffersFor(ctx, userID)
 	}
 	if err != nil {
 		fail(http.StatusInternalServerError, "internal")

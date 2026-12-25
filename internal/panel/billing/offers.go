@@ -2,8 +2,11 @@ package billing
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/model"
 	"mikan/internal/panel/store/db"
 )
 
@@ -50,6 +53,47 @@ func (s *Service) Offers(ctx context.Context) ([]Offer, Available, error) {
 	av := s.Available(ctx)
 	out, err := s.offers(ctx, av)
 	return out, av, err
+}
+
+// OffersFor are the Offers as subscription userID renews with them, priced as Invoice charges a
+// renewal (renewing); userID 0, or a subscription gone: as they are.
+func (s *Service) OffersFor(ctx context.Context, userID int64) ([]Offer, Available, error) {
+	out, av, err := s.Offers(ctx)
+	if err != nil || userID == 0 {
+		return out, av, err
+	}
+	u, err := s.d.Store.Q.GetUser(ctx, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, av, nil
+	}
+	if err != nil {
+		return nil, av, err
+	}
+	renewing(s.Config(ctx), u, out)
+	return out, av, nil
+}
+
+// renewing puts on every term of offers what a renewal of u for it costs on top: the devices
+// bought that stay with renewals, priced for the term (model.RenewalExtras), as Invoice adds them.
+// A price that is 0 is not for sale and stays 0. A u of no tariff (a new subscription) adds nothing.
+func renewing(cfg Config, u db.User, offers []Offer) {
+	for i := range offers {
+		o := &offers[i]
+		for j := range o.Terms {
+			t := &o.Terms[j]
+			stars, rub := model.RenewalExtras(cfg.Model(), model.User(u), model.Tariff(o.Tariff), t.Days)
+			t.Stars, t.Rub = onTop(t.Stars, stars), onTop(t.Rub, rub)
+		}
+		o.Stars, o.Rub = o.Terms[0].Stars, o.Terms[0].Rub
+	}
+}
+
+// onTop is price with more on top; a price that is 0 is not for sale and stays 0.
+func onTop(price, more int64) int64 {
+	if price == 0 {
+		return 0
+	}
+	return price + more
 }
 
 func (s *Service) offers(ctx context.Context, av Available) ([]Offer, error) {
