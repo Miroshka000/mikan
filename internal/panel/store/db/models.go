@@ -972,27 +972,28 @@ type PackageTariff struct {
 }
 
 type Payment struct {
-	ID         int64
-	Provider   string
-	Payload    string
-	ExternalID sql.NullString
-	TgID       int64
-	Kind       string
-	UserID     sql.NullInt64
-	TariffID   sql.NullInt64
-	PackageID  sql.NullInt64
-	TariffName string
-	Amount     int64
-	Currency   string
-	Status     string
-	Error      string
-	PayUrl     string
-	CreatedAt  int64
-	PaidAt     sql.NullInt64
-	AppliedAt  sql.NullInt64
-	RefundedAt sql.NullInt64
-	TermDays   sql.NullInt64
-	Revert     string
+	ID          int64
+	Provider    string
+	Payload     string
+	ExternalID  sql.NullString
+	TgID        int64
+	Kind        string
+	UserID      sql.NullInt64
+	TariffID    sql.NullInt64
+	PackageID   sql.NullInt64
+	TariffName  string
+	Amount      int64
+	Currency    string
+	Status      string
+	Error       string
+	PayUrl      string
+	CreatedAt   int64
+	PaidAt      sql.NullInt64
+	AppliedAt   sql.NullInt64
+	RefundedAt  sql.NullInt64
+	TermDays    sql.NullInt64
+	Revert      string
+	KeptDevices sql.NullInt64
 }
 
 type PaymentAccessTraffic struct {

@@ -549,6 +549,7 @@
       "user_gone": "The subscription was deleted after the invoice",
       "package_gone": "The package's group was deleted after the invoice",
       "device_term_extended": "The subscription's term was extended after the invoice priced the device by the day. The device was not given: refund the payment",
+      "renewal_devices_added": "Devices were bought after the invoice priced this renewal, and the renewal would keep them unpaid. The subscription was not renewed: refund the payment",
       "trial_refund_failed": "The trial was paid for but can no longer be given, and the refund did not go through. Refund it by hand",
       "trial_refund_manual": "The trial was paid for, but the buyer has had it already and this payment method cannot refund. The buyer was told in the bot. Refund it in the provider's dashboard and press “Refunded by hand”",
       "yookassa_bad_response": "YooKassa sent an answer the panel does not understand",

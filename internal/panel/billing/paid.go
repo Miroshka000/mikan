@@ -51,8 +51,9 @@ func (s *Service) PreCheckout(ctx context.Context, tgID int64, payload, currency
 		return ErrNotForSale
 	}
 	// The invoice keeps the term and the price it was made for, as with every other
-	// provider: a term edited or taken off since then is still the one paid for.
-	return nil
+	// provider: a term edited or taken off since then is still the one paid for. Not the
+	// devices a renewal keeps: one that would keep more than it priced is out of date.
+	return s.renewalOnSale(ctx, p)
 }
 
 // StarsPaid records a successful_payment from the bot's own update stream and applies it.

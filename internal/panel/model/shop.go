@@ -303,19 +303,30 @@ func byDays(price, days, unit int64) int64 {
 
 // RenewalExtras is what a renewal of u onto t for a term of days (0: without an end) costs on
 // top of the term's prices, in Stars and in rubles, when bought devices stay with renewals: the
-// price of each for the term (DevicePrices). An invoice adds them to the prices before it
-// converts them for the way to pay, so a screen that adds them the same way shows what is
-// charged.
+// price of each it keeps (KeptDevices) for the term (DevicePrices). An invoice adds them to the
+// prices before it converts them for the way to pay, so a screen that adds them the same way
+// shows what is charged.
 func RenewalExtras(cfg Config, u User, t Tariff, days int64) (stars, rub int64) {
-	if !cfg.ExtraDevicesKeep || u.ExtraDevices <= 0 || !u.TariffID.Valid || u.TariffID.Int64 != t.ID {
+	kept := KeptDevices(cfg, u, t.ID)
+	if kept == 0 {
 		return 0, 0
 	}
 	priceStars, priceRub := DevicePrices(t, days)
 	if priceStars.Valid {
-		stars = priceStars.Int64 * u.ExtraDevices
+		stars = priceStars.Int64 * kept
 	}
 	if priceRub.Valid {
-		rub = priceRub.Int64 * u.ExtraDevices
+		rub = priceRub.Int64 * kept
 	}
 	return stars, rub
+}
+
+// KeptDevices are the devices bought on top that a renewal of u onto tariff tariffID keeps, and
+// prices (RenewalExtras): all of them when they stay with renewals and u is on that tariff; none
+// otherwise, as they go with the term they were bought for.
+func KeptDevices(cfg Config, u User, tariffID int64) int64 {
+	if !cfg.ExtraDevicesKeep || u.ExtraDevices <= 0 || !u.TariffID.Valid || u.TariffID.Int64 != tariffID {
+		return 0
+	}
+	return u.ExtraDevices
 }

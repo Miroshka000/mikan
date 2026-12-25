@@ -124,27 +124,28 @@ type Tariff struct {
 
 // Payment is a payment.
 type Payment struct {
-	ID         int64          `json:"ID"`
-	Provider   string         `json:"Provider"`
-	Payload    string         `json:"Payload"`
-	ExternalID sql.NullString `json:"ExternalID"`
-	TgID       int64          `json:"TgID"`
-	Kind       string         `json:"Kind"`
-	UserID     sql.NullInt64  `json:"UserID"`
-	TariffID   sql.NullInt64  `json:"TariffID"`
-	PackageID  sql.NullInt64  `json:"PackageID"`
-	TariffName string         `json:"TariffName"`
-	Amount     int64          `json:"Amount"`
-	Currency   string         `json:"Currency"`
-	Status     string         `json:"Status"`
-	Error      string         `json:"Error"`
-	PayUrl     string         `json:"PayUrl"`
-	CreatedAt  int64          `json:"CreatedAt"`
-	PaidAt     sql.NullInt64  `json:"PaidAt"`
-	AppliedAt  sql.NullInt64  `json:"AppliedAt"`
-	RefundedAt sql.NullInt64  `json:"RefundedAt"`
-	TermDays   sql.NullInt64  `json:"TermDays"`
-	Revert     string         `json:"Revert"`
+	ID          int64          `json:"ID"`
+	Provider    string         `json:"Provider"`
+	Payload     string         `json:"Payload"`
+	ExternalID  sql.NullString `json:"ExternalID"`
+	TgID        int64          `json:"TgID"`
+	Kind        string         `json:"Kind"`
+	UserID      sql.NullInt64  `json:"UserID"`
+	TariffID    sql.NullInt64  `json:"TariffID"`
+	PackageID   sql.NullInt64  `json:"PackageID"`
+	TariffName  string         `json:"TariffName"`
+	Amount      int64          `json:"Amount"`
+	Currency    string         `json:"Currency"`
+	Status      string         `json:"Status"`
+	Error       string         `json:"Error"`
+	PayUrl      string         `json:"PayUrl"`
+	CreatedAt   int64          `json:"CreatedAt"`
+	PaidAt      sql.NullInt64  `json:"PaidAt"`
+	AppliedAt   sql.NullInt64  `json:"AppliedAt"`
+	RefundedAt  sql.NullInt64  `json:"RefundedAt"`
+	TermDays    sql.NullInt64  `json:"TermDays"`
+	Revert      string         `json:"Revert"`
+	KeptDevices sql.NullInt64  `json:"-"`
 }
 
 // Topup is a request to top up an account's balance by hand.

@@ -16,9 +16,12 @@ import (
 // App without renewing. The tariff puts the price on a place and caps how many may be
 // bought. Config.ExtraDevicesKeep says how long they last: until the term ends (off), or
 // on with every renewal, which is then priced with them (on). A tariff that prices its
-// devices by the day (model.DevicePrices) has a place cost the days left of the term, and the
-// invoice keeps those days (Payment.TermDays): one that would give the place for longer when it
-// is paid, the term extended since, is refused (deviceOutgrown), for good.
+// devices by the day (model.DevicePrices) has a place cost the days left of the term.
+//
+// An invoice holds for what it priced: one for a device keeps its days (Payment.TermDays), and
+// one for a renewal the devices it keeps (Payment.KeptDevices). Paid when it would give more, the
+// term extended since (deviceOutgrown) or devices bought since (renewalOutgrown), it is refused
+// for good.
 
 // KindDevice is a payment for one more device.
 const KindDevice = model.KindDevice
@@ -31,7 +34,17 @@ var (
 	// priced its device by the day, so the payment would give the device for longer than it
 	// pays for. It is not applied: the admin sees why and gives the money back.
 	errDeviceTermExtended = errors.New(deviceTermExtended)
+
+	// errRenewalDevicesAdded: a renewal would keep more bought devices than its invoice priced,
+	// as devices were bought after it, so the payment would keep them unpaid. It is not applied:
+	// the admin sees why and gives the money back.
+	errRenewalDevicesAdded = errors.New(renewalDevicesAdded)
 )
+
+// renewalDevicesAdded is the error a renewal refused so keeps (errRenewalDevicesAdded). It is
+// refused for good, as an outgrown device is (deviceTermExtended): the admin was told to refund
+// it, and the reconcile pass leaves it alone.
+const renewalDevicesAdded = "renewal_devices_added"
 
 // deviceTermExtended is the error a device payment refused so keeps (errDeviceTermExtended).
 // It is refused for good: the days left fall as time goes, and the payment, tried again, would
@@ -187,6 +200,33 @@ func deviceOutgrown(pay db.Payment, u db.User, now time.Time) bool {
 		return false
 	}
 	return !u.ExpiresAt.Valid || deviceDays(u.ExpiresAt, now) > pay.TermDays.Int64+1
+}
+
+// renewalOutgrown says whether renewal pay would now keep more devices bought on top of its tariff
+// than its invoice priced (Payment.KeptDevices) on subscription u: devices bought since, or made
+// to stay with renewals since (cfg). Fewer are kept for what was paid, and nothing is had for
+// less. An invoice made before it kept the count is never outgrown.
+func renewalOutgrown(pay db.Payment, u db.User, cfg model.Config) bool {
+	return pay.KeptDevices.Valid && model.KeptDevices(cfg, model.User(u), pay.TariffID.Int64) > pay.KeptDevices.Int64
+}
+
+// renewalOnSale: renewal p keeps no more bought devices than its invoice priced (Telegram's
+// pre-checkout). A subscription deleted since is made anew, without them.
+func (s *Service) renewalOnSale(ctx context.Context, p db.Payment) error {
+	if p.Kind != KindRenew || !p.UserID.Valid || !p.KeptDevices.Valid {
+		return nil
+	}
+	u, err := s.d.Store.Q.GetUser(ctx, p.UserID.Int64)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if renewalOutgrown(p, u, s.Config(ctx).Model()) {
+		return errRenewalDevicesAdded
+	}
+	return nil
 }
 
 // deviceOnSale: the device of a payment can still be bought, for the days it was priced for

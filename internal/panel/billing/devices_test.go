@@ -114,6 +114,71 @@ func TestExtraDeviceKeptWithRenewals(t *testing.T) {
 	}
 }
 
+// A renewal's invoice keeps how many bought devices it priced. One opened before a device was
+// bought and paid after it would keep that device unpaid: Telegram is not let take it, and one
+// paid anyway is refused for good, for the admin's refund, even once the device is given back.
+// A fresh invoice prices the device. One made before invoices kept the count applies as before.
+func TestRenewalInvoiceOutgrownByADevice(t *testing.T) {
+	e, u := deviceEnv(t)
+	ctx := context.Background()
+	must(t, settings.Set(ctx, e.s.d.Settings, KeyConfig, Config{Enabled: true, Stars: true, AllowNew: true, ExtraDevicesKeep: true}))
+	stale := e.invoice(555, u.ID, Stars)
+	if stale.Amount != 150 || stale.KeptDevices != (sql.NullInt64{Int64: 0, Valid: true}) {
+		t.Fatalf("a renewal without devices: %d ★ keeping %v", stale.Amount, stale.KeptDevices)
+	}
+	device := e.buyDevice(u.ID, "ch-d1")
+	before, _ := e.st.Q.GetUser(ctx, u.ID)
+	if err := e.s.PreCheckout(ctx, 555, stale.Payload, "XTR", stale.Amount); !errors.Is(err, errRenewalDevicesAdded) {
+		t.Fatalf("Telegram is let take a renewal that keeps a device it did not price: %v", err)
+	}
+	if err := e.s.StarsPaid(ctx, 555, stale.Payload, "ch-stale", "XTR", stale.Amount); !errors.Is(err, ErrRecorded) {
+		t.Fatalf("a renewal paid that keeps a device it did not price: %v", err)
+	}
+	if p := e.payment(stale.ID); p.Status != PaymentPaid || p.Error != "renewal_devices_added" {
+		t.Fatalf("it waits for the admin: %s %q", p.Status, p.Error)
+	}
+	if got, _ := e.st.Q.GetUser(ctx, u.ID); got.ExpiresAt != before.ExpiresAt || got.ExtraDevices != 1 {
+		t.Fatalf("it renewed: ends %v, was %v; %d devices", got.ExpiresAt, before.ExpiresAt, got.ExtraDevices)
+	}
+
+	fresh := e.invoice(555, u.ID, Stars)
+	if fresh.Amount != 190 || fresh.KeptDevices != (sql.NullInt64{Int64: 1, Valid: true}) {
+		t.Fatalf("a fresh renewal costs 150 + 40: %d ★ keeping %v", fresh.Amount, fresh.KeptDevices)
+	}
+	must(t, e.s.PreCheckout(ctx, 555, fresh.Payload, "XTR", fresh.Amount))
+	must(t, e.s.StarsPaid(ctx, 555, fresh.Payload, "ch-fresh", "XTR", fresh.Amount))
+	if got, _ := e.st.Q.GetUser(ctx, u.ID); got.ExpiresAt == before.ExpiresAt || got.ExtraDevices != 1 {
+		t.Fatalf("the fresh renewal keeps the device: ends %v, %d devices", got.ExpiresAt, got.ExtraDevices)
+	}
+
+	// The device given back, the stale renewal would keep no more than it priced: it stays refused,
+	// through the reconcile pass and a report of it repeated.
+	if _, err := e.s.Refund(ctx, device.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.s.Reconcile(ctx)
+	if err := e.s.StarsPaid(ctx, 555, stale.Payload, "ch-stale", "XTR", stale.Amount); !errors.Is(err, ErrRecorded) {
+		t.Fatalf("the stale renewal reported again: %v", err)
+	}
+	if p := e.payment(stale.ID); p.Status != PaymentPaid || p.Error != "renewal_devices_added" {
+		t.Fatalf("the device given back, it no longer waits for the admin: %s %q", p.Status, p.Error)
+	}
+
+	// An invoice from before the count was kept is not checked: it keeps a device bought after it.
+	old := e.invoice(555, u.ID, Stars)
+	_, err := e.st.DB.ExecContext(ctx, "UPDATE payments SET kept_devices = NULL WHERE id = $1", old.ID)
+	must(t, err)
+	e.buyDevice(u.ID, "ch-d2")
+	must(t, e.s.PreCheckout(ctx, 555, old.Payload, "XTR", old.Amount))
+	must(t, e.s.StarsPaid(ctx, 555, old.Payload, "ch-old", "XTR", old.Amount))
+	if p := e.payment(old.ID); p.Status != "applied" {
+		t.Fatalf("an invoice from before: %s %q", p.Status, p.Error)
+	}
+	if got, _ := e.st.Q.GetUser(ctx, u.ID); got.ExtraDevices != 1 {
+		t.Fatalf("it keeps the device bought after it: %d", got.ExtraDevices)
+	}
+}
+
 // A subscription without a device limit has nothing to buy; nor one whose tariff sells no
 // devices.
 func TestExtraDeviceNotOffered(t *testing.T) {

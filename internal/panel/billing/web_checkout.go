@@ -119,7 +119,7 @@ func (s *Service) WebInvoice(ctx context.Context, order WebOrder) (db.Payment, e
 	}
 	var p db.Payment
 	cfg := s.Config(ctx)
-	t, term, amount, currency, orderErr := s.tariffOrder(ctx, userID.Int64, order.TariffID, order.TermDays, order.Provider, s.webAvailable(ctx, cfg))
+	t, term, amount, currency, kept, orderErr := s.tariffOrder(ctx, userID.Int64, order.TariffID, order.TermDays, order.Provider, s.webAvailable(ctx, cfg))
 	if kind == KindNew && !cfg.AllowNew {
 		orderErr = ErrNewOff
 	}
@@ -183,7 +183,7 @@ func (s *Service) WebInvoice(ctx context.Context, order WebOrder) (db.Payment, e
 			}
 			p, err = q.CreatePayment(ctx, db.CreatePaymentParams{Provider: order.Provider, Payload: payload, Kind: kind, UserID: userID,
 				TariffID: sql.NullInt64{Int64: t.ID, Valid: true}, TariffName: t.Name, Amount: amount, Currency: currency,
-				CreatedAt: now.Unix(), TermDays: sql.NullInt64{Int64: term.Days, Valid: true}})
+				CreatedAt: now.Unix(), TermDays: sql.NullInt64{Int64: term.Days, Valid: true}, KeptDevices: kept})
 			if err != nil {
 				return err
 			}

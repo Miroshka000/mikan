@@ -35,6 +35,7 @@ var panelOnlyRPCFields = map[string]bool{
 	"model.Tariff.Fup":               true,
 	"model.Tariff.Boost":             true,
 	"model.Tariff.DevicePriceByDays": true,
+	"model.Payment.KeptDevices":      true,
 }
 
 // Everything the screens get over the Panel API crosses as JSON whole: no field of the

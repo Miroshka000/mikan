@@ -60,8 +60,8 @@ type Quoted struct {
 	// purchase that none of those up to it is.
 	After int64
 	// tariffID and termDays are as the payment keeps them: a device has the tariff alone, a package
-	// neither.
-	tariffID, termDays sql.NullInt64
+	// neither. keptDevices are the bought devices a renewal keeps (tariffOrder).
+	tariffID, termDays, keptDevices sql.NullInt64
 }
 
 // Quote is what o costs the account tgID from its balance now, read through q. It is the price of an
@@ -99,7 +99,7 @@ func (s *Service) quoteOrder(ctx context.Context, tgID int64, o Order, lang stri
 }
 
 func (s *Service) quoteTariff(ctx context.Context, tgID int64, o Order, lang string) (Quoted, error) {
-	t, term, amount, currency, err := s.tariffOrder(ctx, o.UserID, o.TariffID, &o.TermDays, Balance, s.Available(ctx))
+	t, term, amount, currency, kept, err := s.tariffOrder(ctx, o.UserID, o.TariffID, &o.TermDays, Balance, s.Available(ctx))
 	if err != nil {
 		return Quoted{}, err
 	}
@@ -107,7 +107,7 @@ func (s *Service) quoteTariff(ctx context.Context, tgID int64, o Order, lang str
 		return Quoted{}, err
 	}
 	return Quoted{Title: t.Name, Summary: model.Describe(model.Tariff(t), term.Days, lang), Amount: amount, Currency: currency,
-		tariffID: idOf(t.ID), termDays: sql.NullInt64{Int64: term.Days, Valid: true}}, nil
+		tariffID: idOf(t.ID), termDays: sql.NullInt64{Int64: term.Days, Valid: true}, keptDevices: kept}, nil
 }
 
 func (s *Service) quotePackage(ctx context.Context, tgID int64, o Order, lang string) (Quoted, error) {
@@ -254,7 +254,8 @@ func createBalancePayment(ctx context.Context, q *db.Queries, tgID int64, o Orde
 			PackageID: idOf(o.PackageID), TariffName: cost.Title, Amount: cost.Amount, Currency: cost.Currency, CreatedAt: now})
 	}
 	return q.CreatePayment(ctx, db.CreatePaymentParams{Provider: Balance, Payload: payload, TgID: tgID, Kind: o.Kind, UserID: userID,
-		TariffID: cost.tariffID, TariffName: cost.Title, Amount: cost.Amount, Currency: cost.Currency, CreatedAt: now, TermDays: cost.termDays})
+		TariffID: cost.tariffID, TariffName: cost.Title, Amount: cost.Amount, Currency: cost.Currency, CreatedAt: now, TermDays: cost.termDays,
+		KeptDevices: cost.keptDevices})
 }
 
 // idOf is an id as a column that may have none keeps it: 0 is none.

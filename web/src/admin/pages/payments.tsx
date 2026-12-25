@@ -242,7 +242,7 @@ function useProviders(used: readonly Provider[]) {
 }
 
 /** Errors of paid payments the panel no longer tries to apply: they wait for the admin's refund. */
-const BY_HAND_ERRORS: ReadonlySet<string> = new Set(["trial_refund_manual", "device_term_extended"]);
+const BY_HAND_ERRORS: ReadonlySet<string> = new Set(["trial_refund_manual", "device_term_extended", "renewal_devices_added"]);
 
 function PaymentRow({ p, provider, onRefund, onByHand }: { p: Payment; provider: string; onRefund: () => void; onByHand: () => void }) {
   const buyer = p.tg_username ? `@${p.tg_username}` : `tg ${p.tg_id}`;
