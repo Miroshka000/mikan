@@ -19,9 +19,10 @@ import (
 
 // What the panel sees wrong with a node's routing (RoutingWarning.Code).
 const (
-	warnNodeOffline  = "node_offline"
-	warnNodeOutdated = "node_outdated"
-	warnGeoPending   = "geo_pending"
+	warnNodeOffline   = "node_offline"
+	warnNodeOutdated  = "node_outdated"
+	warnGeoPending    = "geo_pending"
+	warnXHTTPOutdated = "xhttp_outdated"
 )
 
 // The domain answers a node that is not there with ErrNotFound (404) on its own, and refuses
@@ -67,8 +68,40 @@ func (h *handlers) nodeRoutingView(ctx context.Context, id int64, ps []domain.No
 			return nil, err
 		}
 		v.Warnings = append(v.Warnings, pending...)
+		xhttp, err := h.xhttpOutdated(ctx, hv.Health)
+		if err != nil {
+			return nil, err
+		}
+		if xhttp {
+			v.Warnings = append(v.Warnings, RoutingWarning{Code: warnXHTTPOutdated})
+		}
 	}
 	return &nodeRoutingOutput{Body: v}, nil
+}
+
+// xhttpOutdated says whether a node older than the external proxies over XHTTP
+// (nodeapi.ExtXHTTPSince) left one out by its health report: it takes XHTTP for a value it
+// does not know, and the report says no more than that.
+func (h *handlers) xhttpOutdated(ctx context.Context, health nodeapi.Health) (bool, error) {
+	if !nodeapi.VersionLacks(health.Version, nodeapi.ExtXHTTPSince) {
+		return false, nil
+	}
+	var invalid []int64
+	for _, s := range health.Routing.Skipped {
+		if prefix, id, ok := nodeapi.RouteName(s.Name); ok && prefix == nodeapi.PrefixExt && s.Reason == nodeapi.SkipInvalid {
+			invalid = append(invalid, id)
+		}
+	}
+	if len(invalid) == 0 {
+		return false, nil
+	}
+	outbounds, err := h.d.Routing.ListOutbounds(ctx)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(outbounds, func(o domain.EgressOutbound) bool {
+		return o.Config.Network == "xhttp" && slices.Contains(invalid, o.ID)
+	}), nil
 }
 
 // geoPending are the geo bases a node's rules need that it does not hold as the panel does
@@ -158,6 +191,10 @@ func (h *handlers) probeExt(ctx context.Context, node, id int64, target string) 
 		return nil, err
 	}
 	ext := domain.ExtFor(o)
+	// An older node takes XHTTP for a value it does not know: the proxy is right, the node is not.
+	if hv, ok := h.d.Nodes.Health(node); ok && ext.Network == "xhttp" && nodeapi.VersionLacks(hv.Health.Version, nodeapi.ExtXHTTPSince) {
+		return nil, huma.Error409Conflict("node_too_old")
+	}
 	p, err := h.d.Nodes.ProbeExt(ctx, node, ext)
 	if err != nil {
 		return nil, h.probeError(err, node, target)

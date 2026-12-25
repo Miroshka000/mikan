@@ -241,25 +241,26 @@ describe("a group's form and body", () => {
   });
 });
 
+const vless: OutboundForm = {
+  ...outboundForm(),
+  name: "NL",
+  type: "vless",
+  server: "203.0.113.5",
+  port: "443",
+  secret: " 1b0e6a6e-9c1b-4f43-9d38-7c51b7a4d6e2 ",
+  security: "reality",
+  sni: "www.example.com",
+  publicKey: "key",
+  shortID: "ab",
+  flow: "xtls-rprx-vision",
+  fingerprint: "chrome",
+};
+
 describe("an external proxy's form and body", () => {
-  const vless: OutboundForm = {
-    ...outboundForm(),
-    name: "NL",
-    type: "vless",
-    server: "203.0.113.5",
-    port: "443",
-    secret: " 1b0e6a6e-9c1b-4f43-9d38-7c51b7a4d6e2 ",
-    security: "reality",
-    sni: "www.example.com",
-    publicKey: "key",
-    shortID: "ab",
-    flow: "xtls-rprx-vision",
-    fingerprint: "chrome",
-  };
   it("sends the settings of the type alone", () => {
     expect(extConfig(vless)).toEqual({ flow: "xtls-rprx-vision", tls: true, sni: "www.example.com", fingerprint: "chrome", reality_public_key: "key", reality_short_id: "ab" });
     expect(extConfig({ ...vless, security: "tls", alpn: "h2, http/1.1" })).toEqual({ flow: "xtls-rprx-vision", tls: true, sni: "www.example.com", fingerprint: "chrome", alpn: ["h2", "http/1.1"] });
-    expect(extConfig({ ...vless, security: "none", flow: "", transport: "ws", path: "/ws", host: "cdn.example.com", serviceName: "x" })).toEqual({ network: "ws", path: "/ws", host: "cdn.example.com" });
+    expect(extConfig({ ...vless, security: "none", flow: "", transport: "ws", path: "/ws", host: "cdn.example.com", mode: "stream-up", serviceName: "x" })).toEqual({ network: "ws", path: "/ws", host: "cdn.example.com" });
     expect(extConfig({ ...vless, type: "http", security: "tls", udp: true })).toEqual({ tls: true, sni: "www.example.com" });
     expect(extConfig({ ...vless, type: "shadowsocks", cipher: "aes-256-gcm", udp: true })).toEqual({ cipher: "aes-256-gcm", udp: true });
   });
@@ -313,6 +314,7 @@ describe("an external proxy's form and body", () => {
       transport: "",
       path: "",
       host: "",
+      mode: "",
       serviceName: "",
       udp: false,
       enabled: true,
@@ -333,6 +335,7 @@ describe("an external proxy's form and body", () => {
       network: "ws",
       path: "/ws",
       host: "cdn.example.com",
+      mode: "packet-up",
       service_name: "svc",
       udp: true,
     };
@@ -357,13 +360,14 @@ describe("an external proxy's form and body", () => {
       transport: "ws",
       path: "/ws",
       host: "cdn.example.com",
+      mode: "packet-up",
       serviceName: "svc",
       udp: true,
       enabled: false,
       note: "spare",
     });
   });
-  it("takes REALITY by its key, TLS only when on, and ws or grpc alone for a transport", () => {
+  it("takes REALITY by its key, TLS only when on, and ws, grpc or xhttp alone for a transport", () => {
     const form = (config: ExtSettings) => outboundForm(outbound({ type: "vless", config }));
     expect(form({ tls: false, reality_public_key: "key" }).security).toBe("reality");
     expect(form({ tls: true, reality_public_key: "" }).security).toBe("tls");
@@ -378,6 +382,28 @@ describe("an external proxy's form and body", () => {
     expect([f.port, f.ipVersion, f.cipher, f.udp]).toEqual(["", "", "", false]);
     const bare = outboundForm(outbound({ config: undefined }));
     expect([bare.cipher, bare.security, bare.transport, bare.alpn, bare.udp]).toEqual([SS_CIPHERS[0], "none", "", "", false]);
+  });
+});
+
+describe("an external proxy over XHTTP", () => {
+  it("sends the path, Host and mode, and the mode only when one is picked", () => {
+    expect(extConfig({ ...vless, flow: "", transport: "xhttp", path: "/xh", host: "cdn.example.com", mode: "stream-up", serviceName: "x" })).toEqual({
+      tls: true,
+      sni: "www.example.com",
+      fingerprint: "chrome",
+      reality_public_key: "key",
+      reality_short_id: "ab",
+      network: "xhttp",
+      path: "/xh",
+      host: "cdn.example.com",
+      mode: "stream-up",
+    });
+    expect(extConfig({ ...vless, flow: "", security: "tls", alpn: "h3", transport: "xhttp", path: "", mode: "" })).toEqual({ tls: true, sni: "www.example.com", fingerprint: "chrome", alpn: ["h3"], network: "xhttp" });
+  });
+  it("reads a saved mode, and one the form does not know as the core's choice", () => {
+    const form = (config: ExtSettings) => outboundForm(outbound({ type: "vless", config }));
+    expect(form({ network: "xhttp", mode: "stream-one" })).toMatchObject({ transport: "xhttp", mode: "stream-one" });
+    expect(form({ network: "xhttp", mode: "auto" }).mode).toBe("");
   });
 });
 

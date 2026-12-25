@@ -14,11 +14,10 @@ import { useToast } from "../../../components/toast";
 import { Button, EmptyState, Pill, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { nodeLabel } from "../../../lib/node-label";
-import { probeReason } from "../node-cascade-exit";
-import { ipVersionOf, outboundBody, outboundForm, type Outbound } from "./model";
+import { ipVersionOf, outboundBody, outboundForm, type ExtType, type Outbound } from "./model";
 import { OutboundDrawer } from "./outbound-drawer";
 import { RemoveConfirm } from "./parts";
-import { extAddress } from "./text";
+import { extAddress, extProbeReason } from "./text";
 
 type Node = Schemas["NodeInfo"];
 type Probe = Schemas["ProbeView"];
@@ -91,14 +90,21 @@ function OutboundRow({ outbound: o, nodes, onEdit, onRemove }: { outbound: Outbo
           <Trash2 size={16} aria-hidden />
         </button>
       </div>
-      <ProbeFromNode outbound={o} nodes={nodes} />
+      {/* A result is of the settings it was checked with: a save, which moves the time of the last change, drops it. */}
+      <ProbeFromNode key={o.updated_at} outbound={o} nodes={nodes} />
     </div>
   );
 }
 
-/** What a probe through the proxy saw: the address sites see, the data centre and how long it took, or why nothing got out. */
-function ProbeResult({ p }: { p: Probe }) {
-  if (!p.ok) return <Pill tone="bad">{`${t("cascade.down")}: ${probeReason(p.error)}`}</Pill>;
+/** What a probe through the proxy saw: the address sites see, the data centre and how long it took, or why nothing got out and what to look at. */
+function ProbeResult({ p, type }: { p: Probe; type: ExtType }) {
+  if (!p.ok)
+    return (
+      <span className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-600)]">
+        <Pill tone="bad">{t("cascade.down")}</Pill>
+        {extProbeReason(type, p.error)}
+      </span>
+    );
   const extra = [p.colo ? t("cascade.colo", { colo: p.colo }) : "", p.latency_ms ? t("serverRouting.outbounds.latency", { ms: p.latency_ms }) : ""].filter(Boolean).join(" · ");
   return (
     <span className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-500)]">
@@ -132,7 +138,7 @@ function ProbeFromNode({ outbound, nodes }: { outbound: Outbound; nodes: readonl
         {probe.isPending ? null : <Radar size={16} aria-hidden />} {t("serverRouting.outbounds.probe")}
       </Button>
       <span role="status" className="min-w-0">
-        {probe.data && probe.variables === node ? <ProbeResult p={probe.data} /> : null}
+        {probe.data && probe.variables === node ? <ProbeResult p={probe.data} type={outbound.type} /> : null}
         {probe.error ? <Pill tone="bad">{errorText(probe.error)}</Pill> : null}
       </span>
     </div>

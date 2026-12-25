@@ -3194,6 +3194,7 @@ class ExtSettings:
     fingerprint: str | None = None
     flow: str | None = None
     host: str | None = None
+    mode: str | None = None
     network: str | None = None
     path: str | None = None
     reality_public_key: str | None = None
@@ -3213,6 +3214,7 @@ class ExtSettings:
             fingerprint=found.get("fingerprint"),
             flow=found.get("flow"),
             host=found.get("host"),
+            mode=found.get("mode"),
             network=found.get("network"),
             path=found.get("path"),
             reality_public_key=found.get("reality_public_key"),
@@ -3233,6 +3235,7 @@ class ExtSettings:
                 "fingerprint": self.fingerprint,
                 "flow": self.flow,
                 "host": self.host,
+                "mode": self.mode,
                 "network": self.network,
                 "path": self.path,
                 "reality_public_key": self.reality_public_key,
@@ -8932,7 +8935,7 @@ class RoutingStatus:
 
 @dataclass(slots=True, kw_only=True)
 class RoutingWarning:
-    # Known values: node_outdated, node_offline, geo_pending.
+    # Known values: node_outdated, node_offline, geo_pending, xhttp_outdated.
     code: str
     # Known values: geosite, geoip.
     kind: str | None = None

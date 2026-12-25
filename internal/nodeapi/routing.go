@@ -162,13 +162,14 @@ type ExtSettings struct {
 	Flow             string   `json:"flow,omitempty" maxLength:"32" doc:"vless: xtls-rprx-vision (с TLS или REALITY и tcp) или пусто"`
 	TLS              bool     `json:"tls,omitempty" doc:"http, vless: TLS до прокси (с reality_public_key — REALITY)"`
 	SNI              string   `json:"sni,omitempty" maxLength:"253" doc:"http, vless: имя сервера в TLS"`
-	ALPN             []string `json:"alpn,omitempty" maxItems:"4" doc:"vless: ALPN, например h2, http/1.1"`
+	ALPN             []string `json:"alpn,omitempty" maxItems:"4" doc:"vless: ALPN, например h2, http/1.1; у xhttp только h3 — HTTP/3 (с TLS, не с REALITY), только http/1.1 — HTTP/1.1"`
 	Fingerprint      string   `json:"fingerprint,omitempty" maxLength:"16" doc:"vless: отпечаток TLS-клиента: chrome, firefox, safari, ios, android, edge, 360, qq, random, randomized или пусто"`
 	RealityPublicKey string   `json:"reality_public_key,omitempty" maxLength:"64" doc:"vless: публичный ключ REALITY (base64url, 32 байта)"`
 	RealityShortID   string   `json:"reality_short_id,omitempty" maxLength:"16" doc:"vless: short id REALITY, hex"`
-	Network          string   `json:"network,omitempty" maxLength:"8" doc:"vless: транспорт tcp, ws или grpc; пусто — tcp"`
-	Path             string   `json:"path,omitempty" maxLength:"256" doc:"vless ws: путь"`
-	Host             string   `json:"host,omitempty" maxLength:"253" doc:"vless ws: заголовок Host"`
+	Network          string   `json:"network,omitempty" maxLength:"8" doc:"vless: транспорт tcp, ws, grpc или xhttp; пусто — tcp"`
+	Path             string   `json:"path,omitempty" maxLength:"256" doc:"vless ws, xhttp: путь"`
+	Host             string   `json:"host,omitempty" maxLength:"253" doc:"vless ws, xhttp: заголовок Host"`
+	Mode             string   `json:"mode,omitempty" maxLength:"16" doc:"vless xhttp: режим stream-one, stream-up или packet-up; пусто — как решит ядро: stream-one с REALITY, иначе packet-up. С alpn только http/1.1 работает один packet-up"`
 	ServiceName      string   `json:"service_name,omitempty" maxLength:"128" doc:"vless grpc: имя сервиса"`
 	UDP              bool     `json:"udp,omitempty" doc:"Пускать через прокси UDP (socks5, shadowsocks, vless)"`
 }
@@ -193,6 +194,13 @@ var extCiphers = map[string]int{
 }
 
 var extFingerprints = []string{"chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized"}
+
+// The transports of a VLESS proxy besides tcp (""), and the modes of XHTTP besides the core's
+// choice ("").
+var (
+	extNetworks = []string{"ws", "grpc", "xhttp"}
+	xhttpModes  = []string{"stream-one", "stream-up", "packet-up"}
+)
 
 var (
 	uuidRe        = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -236,6 +244,8 @@ func NormalizeExt(e ExtOutbound) ExtOutbound {
 			keep.Path, keep.Host = s.Path, strings.ToLower(s.Host)
 		case "grpc":
 			keep.ServiceName = s.ServiceName
+		case "xhttp":
+			keep.Path, keep.Host, keep.Mode = s.Path, strings.ToLower(s.Host), s.Mode
 		}
 	}
 	e.ExtSettings = keep
@@ -292,7 +302,7 @@ func checkVLESS(e ExtOutbound, s ExtSettings) string {
 	if s.Flow != "" && (s.Flow != "xtls-rprx-vision" || s.Network != "" || !s.TLS) {
 		return "config.flow"
 	}
-	if s.Network != "" && s.Network != "ws" && s.Network != "grpc" {
+	if s.Network != "" && !slices.Contains(extNetworks, s.Network) {
 		return "config.network"
 	}
 	if s.Fingerprint != "" && !slices.Contains(extFingerprints, s.Fingerprint) {
@@ -323,6 +333,26 @@ func checkVLESS(e ExtOutbound, s ExtSettings) string {
 	}
 	if s.Network == "grpc" && !serviceNameRe.MatchString(s.ServiceName) {
 		return "config.service_name"
+	}
+	if s.Network == "xhttp" {
+		return checkXHTTP(s)
+	}
+	return ""
+}
+
+// checkXHTTP holds an XHTTP proxy to what the core runs: a mode of its own ("" lets it choose,
+// stream-one with REALITY, else packet-up), HTTP/1.1 (alpn only http/1.1) with packet-up alone,
+// as a stream takes HTTP/2 or HTTP/3, and HTTP/3 (alpn only h3) over TLS, not REALITY.
+func checkXHTTP(s ExtSettings) string {
+	if s.Mode != "" && !slices.Contains(xhttpModes, s.Mode) {
+		return "config.mode"
+	}
+	reality := s.RealityPublicKey != ""
+	switch {
+	case slices.Equal(s.ALPN, []string{"http/1.1"}) && s.Mode != "packet-up" && (s.Mode != "" || reality):
+		return "config.mode"
+	case slices.Equal(s.ALPN, []string{"h3"}) && reality:
+		return "config.alpn"
 	}
 	return ""
 }

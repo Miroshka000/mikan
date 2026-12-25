@@ -354,7 +354,12 @@ export const VLESS_FLOW = "xtls-rprx-vision";
 
 /** TLS to the proxy: none, TLS, or REALITY (vless alone). */
 export type Security = "none" | "tls" | "reality";
-export type Transport = "" | "ws" | "grpc";
+/** vless: TCP (""), WebSocket, gRPC or XHTTP. */
+export const TRANSPORTS = ["", "ws", "grpc", "xhttp"] as const;
+export type Transport = (typeof TRANSPORTS)[number];
+/** The modes of XHTTP; "" leaves the choice to the core: stream-one with REALITY, else packet-up. */
+export const XHTTP_MODES = ["stream-one", "stream-up", "packet-up"] as const;
+export type XHTTPMode = "" | (typeof XHTTP_MODES)[number];
 
 export type OutboundForm = {
   name: string;
@@ -377,6 +382,7 @@ export type OutboundForm = {
   transport: Transport;
   path: string;
   host: string;
+  mode: XHTTPMode;
   serviceName: string;
   udp: boolean;
   enabled: boolean;
@@ -387,7 +393,7 @@ export type OutboundForm = {
 export const ipVersionOf = (v = ""): IPVersion => ((IP_VERSIONS as readonly string[]).includes(v) ? (v as IPVersion) : "");
 
 /** A saved proxy's TLS and transport as the form keeps them, vlessConfig the other way round. */
-function vlessForm(c: ExtSettings): Pick<OutboundForm, "security" | "sni" | "alpn" | "fingerprint" | "publicKey" | "shortID" | "flow" | "transport" | "path" | "host" | "serviceName"> {
+function vlessForm(c: ExtSettings): Pick<OutboundForm, "security" | "sni" | "alpn" | "fingerprint" | "publicKey" | "shortID" | "flow" | "transport" | "path" | "host" | "mode" | "serviceName"> {
   return {
     security: c.reality_public_key ? "reality" : c.tls ? "tls" : "none",
     sni: c.sni ?? "",
@@ -396,9 +402,10 @@ function vlessForm(c: ExtSettings): Pick<OutboundForm, "security" | "sni" | "alp
     publicKey: c.reality_public_key ?? "",
     shortID: c.reality_short_id ?? "",
     flow: c.flow ?? "",
-    transport: c.network === "ws" || c.network === "grpc" ? c.network : "",
+    transport: c.network && (TRANSPORTS as readonly string[]).includes(c.network) ? (c.network as Transport) : "",
     path: c.path ?? "",
     host: c.host ?? "",
+    mode: c.mode && (XHTTP_MODES as readonly string[]).includes(c.mode) ? (c.mode as XHTTPMode) : "",
     serviceName: c.service_name ?? "",
   };
 }
@@ -445,6 +452,7 @@ const text = (s: string): string | undefined => s.trim() || undefined;
 function vlessConfig(f: OutboundForm): ExtSettings {
   const tls = f.security !== "none";
   const reality = f.security === "reality";
+  const http = f.transport === "ws" || f.transport === "xhttp";
   return {
     flow: f.flow || undefined,
     tls: tls || undefined,
@@ -454,8 +462,9 @@ function vlessConfig(f: OutboundForm): ExtSettings {
     reality_public_key: reality ? text(f.publicKey) : undefined,
     reality_short_id: reality ? text(f.shortID) : undefined,
     network: f.transport || undefined,
-    path: f.transport === "ws" ? text(f.path) : undefined,
-    host: f.transport === "ws" ? text(f.host) : undefined,
+    path: http ? text(f.path) : undefined,
+    host: http ? text(f.host) : undefined,
+    mode: f.transport === "xhttp" ? f.mode || undefined : undefined,
     service_name: f.transport === "grpc" ? text(f.serviceName) : undefined,
     udp: f.udp || undefined,
   };

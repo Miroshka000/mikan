@@ -114,6 +114,9 @@ type probeTarget struct {
 	endpoint    string
 	dialTimeout time.Duration // the tunnel check, 6 s when zero
 	httpTimeout time.Duration // the trace request, 10 s when zero
+	// cause names what a failed step points at before the codes of every probe do, but for
+	// a timeout; "" leaves the error to them. An external proxy's check has one (extCause).
+	cause func(err error) string
 }
 
 // probe asks Cloudflare's trace page through an outbound of the running config (WARP,
@@ -129,7 +132,12 @@ func probe(ctx context.Context, proxy, endpoint string) nodeapi.WarpStatus {
 
 // probeThrough is probe through outbound p.
 func probeThrough(ctx context.Context, p C.Proxy, endpoint string) nodeapi.WarpStatus {
-	return runProbe(ctx, probeTarget{
+	return runProbe(ctx, traceThrough(p, endpoint))
+}
+
+// traceThrough is the probe of Cloudflare's trace page through outbound p.
+func traceThrough(p C.Proxy, endpoint string) probeTarget {
+	return probeTarget{
 		dial: func(ctx context.Context, addr string) (net.Conn, error) {
 			host, portStr, err := net.SplitHostPort(addr)
 			if err != nil {
@@ -145,7 +153,7 @@ func probeThrough(ctx context.Context, p C.Proxy, endpoint string) nodeapi.WarpS
 		tls:       &tls.Config{MinVersion: tls.VersionTLS12},
 		reachAddr: "1.1.1.1:443",
 		endpoint:  endpoint,
-	})
+	}
 }
 
 // runProbe is probe in two steps, so a failure says what is broken: a TCP connection
@@ -163,7 +171,7 @@ func runProbe(ctx context.Context, t probeTarget) nodeapi.WarpStatus {
 	conn, err := t.dial(dctx, t.reachAddr)
 	cancel()
 	if err != nil {
-		st.Error, st.Detail = classifyProbeError(err, false, t.endpoint)
+		st.Error, st.Detail = t.classify(err, false)
 		return st
 	}
 	_ = conn.Close()
@@ -181,7 +189,7 @@ func runProbe(ctx context.Context, t probeTarget) nodeapi.WarpStatus {
 	start := time.Now()
 	resp, err := hc.Do(req)
 	if err != nil {
-		st.Error, st.Detail = classifyProbeError(err, true, t.endpoint)
+		st.Error, st.Detail = t.classify(err, true)
 		return st
 	}
 	defer resp.Body.Close()
@@ -207,6 +215,18 @@ func runProbe(ctx context.Context, t probeTarget) nodeapi.WarpStatus {
 	// 0 says the check failed: a request quicker than a millisecond counts as one.
 	st.LatencyMs = max(took.Milliseconds(), 1)
 	return st
+}
+
+// classify is classifyProbeError with the target's own cause put first, but for a timeout:
+// a step that ran out of time says nothing of the fields.
+func (t probeTarget) classify(err error, https bool) (code, detail string) {
+	code, detail = classifyProbeError(err, https, t.endpoint)
+	if t.cause != nil && code != "timeout" && code != "https_timeout" {
+		if c := t.cause(err); c != "" {
+			code = c
+		}
+	}
+	return code, detail
 }
 
 // classifyProbeError turns a failed probe step into a stable code and a short detail

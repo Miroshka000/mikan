@@ -21,6 +21,9 @@ const (
 	// TransitRulesSince: the node's routing rules take the traffic other nodes relay through
 	// it (RoutingRule.Transit).
 	TransitRulesSince = "0.5.3.2-rc.2"
+	// ExtXHTTPSince: an external proxy of the server's routing over VLESS XHTTP
+	// (ExtSettings.Network "xhttp"); an older node refuses it as a value it does not know.
+	ExtXHTTPSince = "0.5.4.0-rc.3"
 )
 
 // VersionHas says whether a node that reported version v has what came with release first:

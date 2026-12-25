@@ -23,14 +23,7 @@ import (
 // deaf.test gets no answer, and no other name is there.
 func nameServer(t *testing.T) string {
 	t.Helper()
-	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ln, err := net.Listen("tcp", conn.LocalAddr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	conn, ln := udpAndTCP(t)
 	t.Cleanup(func() {
 		conn.Close()
 		ln.Close()
@@ -69,6 +62,29 @@ func nameServer(t *testing.T) string {
 		}
 	}()
 	return conn.LocalAddr().String()
+}
+
+// udpAndTCP listens on one port of 127.0.0.1 over both. The port the kernel gives is free for UDP
+// only: a TCP socket of a test that runs beside this one can hold the same number, a client's own
+// port among them, and then another port is taken.
+func udpAndTCP(t *testing.T) (net.PacketConn, net.Listener) {
+	t.Helper()
+	for range 50 {
+		conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ln, err := net.Listen("tcp", conn.LocalAddr().String())
+		if err == nil {
+			return conn, ln
+		}
+		conn.Close()
+		if !errors.Is(err, syscall.EADDRINUSE) {
+			t.Fatal(err)
+		}
+	}
+	t.Fatal("no port of 127.0.0.1 is free over both UDP and TCP")
+	return nil, nil
 }
 
 func nameAnswer(message []byte) []byte {

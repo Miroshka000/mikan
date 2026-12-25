@@ -42,11 +42,13 @@ func routingState(t *testing.T) nodeapi.DesiredState {
 		{Name: "EXT-5", Type: nodeapi.ExtVLESS, Server: "w.example.com", Port: 443, Secret: extUUID,
 			ExtSettings: nodeapi.ExtSettings{Network: "ws", TLS: true, Path: "/ws", Host: "cdn.example.com"}},
 		{Name: "EXT-6", Type: nodeapi.ExtVLESS, Server: "g.example.com", Port: 443, Secret: extUUID, ExtSettings: nodeapi.ExtSettings{Network: "grpc", TLS: true, ServiceName: "svc"}},
+		{Name: "EXT-7", Type: nodeapi.ExtVLESS, Server: "x.example.com", Port: 443, Secret: extUUID, ExtSettings: nodeapi.ExtSettings{
+			RealityPublicKey: realityPub, SNI: "www.example.com", Network: "xhttp", Path: "/xh", Host: "www.example.com", Mode: "stream-up", UDP: true}},
 	}
 	st.ProxyGroups = []nodeapi.ProxyGroup{
 		{Name: "GRP-1", Strategy: nodeapi.GroupFallback, Members: []string{"EXT-1", "NODE-3", "WARP", "DIRECT", "EXT-9"}},
 		{Name: "GRP-2", Strategy: nodeapi.GroupURLTest, Members: []string{"EXT-2", "EXT-3"}, ToleranceMs: 100, IntervalSec: 60},
-		{Name: "GRP-3", Strategy: nodeapi.GroupLoadBalance, LBStrategy: nodeapi.BalanceRoundRobin, Members: []string{"EXT-4", "EXT-5", "EXT-6"}},
+		{Name: "GRP-3", Strategy: nodeapi.GroupLoadBalance, LBStrategy: nodeapi.BalanceRoundRobin, Members: []string{"EXT-4", "EXT-5", "EXT-6", "EXT-7"}},
 	}
 	st.RoutingRules = []nodeapi.RoutingRule{
 		{ID: 1, Domains: []string{"exact.example"}, DomainSuffixes: []string{"suffix.example"}, Target: "EXT-1"},
@@ -106,7 +108,7 @@ func TestRoutingConfigParses(t *testing.T) {
 	if len(parsed.Rules) != len(cfg.Rules) {
 		t.Fatalf("parsed %d rules of %d", len(parsed.Rules), len(cfg.Rules))
 	}
-	for _, name := range []string{"EXT-1", "EXT-2", "EXT-3", "EXT-4", "EXT-5", "EXT-6", "GRP-1", "GRP-2", "GRP-3", guardedPrefix, guardedWay(nodeapi.IPVersion4)} {
+	for _, name := range []string{"EXT-1", "EXT-2", "EXT-3", "EXT-4", "EXT-5", "EXT-6", "EXT-7", "GRP-1", "GRP-2", "GRP-3", guardedPrefix, guardedWay(nodeapi.IPVersion4)} {
 		if _, ok := parsed.Proxies[name]; !ok {
 			t.Errorf("%s is not in the core's config", name)
 		}
@@ -586,7 +588,7 @@ func TestLookupPrivate(t *testing.T) {
 	st := routingState(t)
 	st.ProxyGroups[0].TestURL = "https://check.example.com/x"
 	hosts := routingHosts(st)
-	want := []string{"v.example.com", "ss.example.com", "h.example.com", "w.example.com", "g.example.com", "check.example.com"}
+	want := []string{"v.example.com", "ss.example.com", "h.example.com", "w.example.com", "g.example.com", "x.example.com", "check.example.com"}
 	if !slices.Equal(hosts, want) {
 		t.Fatalf("hosts: %v", hosts)
 	}

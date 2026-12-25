@@ -36,7 +36,14 @@ export class Desk {
   }
 
   async goto(path) {
-    await this.page.goto(this.base + path);
+    try {
+      await this.page.goto(this.base + path);
+    } catch (error) {
+      // Firefox now and then aborts a navigation with NS_BINDING_ABORTED, the first one of a suite
+      // among them: it is asked once more.
+      if (!String(error?.message).includes("NS_BINDING_ABORTED")) throw error;
+      await this.page.goto(this.base + path);
+    }
   }
 
   async login(username, password) {

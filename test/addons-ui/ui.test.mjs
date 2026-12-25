@@ -254,13 +254,28 @@ for (const [kind, launch] of Object.entries(BROWSERS)) describe(kind, { timeout:
     return spot;
   }
 
+  /**
+   * Moves the pointer onto spot until the navigator page says it has come onto its field. A press is
+   * then the field's: one that leaves the tab where it is says so of the browser, not of a click that
+   * the frame never got.
+   */
+  async function pointAt(desk, [x, y]) {
+    await until("the pointer on the frame's field", async () => {
+      await desk.page.mouse.move(x + 1, y);
+      await desk.page.mouse.move(x, y);
+      return (await desk.notes("over")).length > 0;
+    });
+  }
+
   const changes = (requests) => requests.filter(({ method, path }) => method !== "GET" && !path.endsWith("/rpc")).map(({ method, path }) => `${method} ${path}`);
 
   // The sandbox of Chromium keeps a frame from the history of the tab; that of Firefox does not.
   if (kind === "chrome") {
     atDesk("a frame does not take the tab back", async (desk) => {
       const spot = await drawerThenAddon(desk, `user=${user.id}`);
+      await pointAt(desk, spot);
       await desk.page.mouse.click(...spot);
+      await desk.noted("asked");
       await sleep(SETTLED_MS);
       assert.equal((await desk.place()).screen, "addons/app/navigator");
       assert.ok(await desk.hasFrame());
@@ -270,9 +285,13 @@ for (const [kind, launch] of Object.entries(BROWSERS)) describe(kind, { timeout:
 
   atDesk("the rest of a double click does nothing in the card a frame has gone back to", async (desk) => {
     const spot = await drawerThenAddon(desk, `user=${user.id}`);
+    await pointAt(desk, spot);
     const requests = await requestsOf(async () => {
       await desk.page.mouse.click(...spot);
-      await until("the card", () => desk.hasDialog());
+      await until("the card", () => desk.hasDialog()).catch(async (error) => {
+        const asked = await desk.notes("asked").catch(() => []);
+        throw new Error(`${error.message}: the page asked ${asked.length} times to go two back, at ${JSON.stringify(asked)} steps of the history`, { cause: error });
+      });
       await desk.page.mouse.click(...spot);
       assert.equal(await desk.isPaused(), true);
       await sleep(PAUSE_OVER_MS);

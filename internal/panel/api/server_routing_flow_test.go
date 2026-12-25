@@ -607,6 +607,55 @@ func TestRoutingProbeOfAnExternalProxy(t *testing.T) {
 	f.refused(http.MethodPost, "/api/v1/nodes/2/routing/probe", map[string]any{"target": target}, http.StatusConflict, "node_too_old")
 }
 
+// An older node takes an external proxy over XHTTP for a value it does not know: the panel
+// does not ask it to check one, and the routing view says why it leaves one out.
+func TestRoutingXHTTPOnAnOlderNode(t *testing.T) {
+	f := newRoutingFixture(t)
+	var o domain.EgressOutbound
+	f.ok(http.MethodPost, outboundsPath, map[string]any{"name": "EU xhttp", "type": "vless", "server": "proxy.example.com", "port": 443,
+		"config": map[string]any{"tls": true, "sni": "proxy.example.com", "network": "xhttp", "path": "/xh", "host": "CDN.example.com", "mode": "stream-up"},
+		"secret": "b1c2d3e4-0000-4000-8000-000000000001", "enabled": true}, http.StatusCreated, &o)
+	if c := o.Config; c.Network != "xhttp" || c.Path != "/xh" || c.Host != "cdn.example.com" || c.Mode != "stream-up" {
+		t.Fatalf("saved %+v", c)
+	}
+	socks := f.newOutbound("EU socks")
+	target, older := nodeapi.ExtName(o.ID), "0.5.4.0-rc.2"
+	f.nodes.health[2] = nodesync.HealthView{OK: true, Health: nodeapi.Health{Version: older}}
+	f.refused(http.MethodPost, "/api/v1/nodes/2/routing/probe", map[string]any{"target": target}, http.StatusConflict, "node_too_old")
+	f.ok(http.MethodPost, "/api/v1/nodes/2/routing/probe", map[string]any{"target": nodeapi.ExtName(socks.ID)}, http.StatusOK, nil)
+	f.nodes.health[2] = nodesync.HealthView{OK: true, Health: nodeapi.Health{Version: nodeapi.ExtXHTTPSince}}
+	f.ok(http.MethodPost, "/api/v1/nodes/2/routing/probe", map[string]any{"target": target}, http.StatusOK, nil)
+	if len(f.nodes.ext) != 2 || f.nodes.ext[1].Network != "xhttp" || f.nodes.ext[1].Mode != "stream-up" {
+		t.Fatalf("the nodes got %+v", f.nodes.ext)
+	}
+
+	codes := func(version string, skipped ...nodeapi.RoutingSkip) []string {
+		f.nodes.health[2] = nodesync.HealthView{OK: true, Health: nodeapi.Health{Version: version, Routing: &nodeapi.RoutingStatus{Skipped: skipped}}}
+		var v NodeRoutingView
+		f.ok(http.MethodGet, nodeRoutingPath(2), nil, http.StatusOK, &v)
+		out := []string{}
+		for _, w := range v.Warnings {
+			out = append(out, w.Code)
+		}
+		return out
+	}
+	left := nodeapi.RoutingSkip{Name: target, Reason: nodeapi.SkipInvalid}
+	if got := codes(older, left); !slices.Equal(got, []string{warnXHTTPOutdated}) {
+		t.Fatalf("an older node: %v", got)
+	}
+	for what, got := range map[string][]string{
+		"a node that knows XHTTP":        codes(nodeapi.ExtXHTTPSince, left),
+		"another proxy left out":         codes(older, nodeapi.RoutingSkip{Name: nodeapi.ExtName(socks.ID), Reason: nodeapi.SkipInvalid}),
+		"left out for another reason":    codes(older, nodeapi.RoutingSkip{Name: target, Reason: nodeapi.SkipExtPrivate}),
+		"a node that left nothing out":   codes(older),
+		"a build with no release number": codes("dev", left),
+	} {
+		if len(got) != 0 {
+			t.Errorf("%s: %v", what, got)
+		}
+	}
+}
+
 // The route test follows a connection through the node's rules as the node orders them.
 func TestRoutingRouteTest(t *testing.T) {
 	f := newRoutingFixture(t)
