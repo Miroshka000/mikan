@@ -108,6 +108,14 @@ func TestExternalProxies(t *testing.T) {
 			ExtSettings: ExtSettings{Flow: "xtls-rprx-vision", RealityPublicKey: strings.Repeat("A", 43), RealityShortID: "AB12", SNI: "www.example.com", Fingerprint: "chrome"}},
 		{Type: ExtVLESS, Server: "v.example.com", Port: 443, Secret: "b1c2d3e4-0000-4000-8000-000000000001",
 			ExtSettings: ExtSettings{Network: "ws", TLS: true, Path: "/ws", Host: "cdn.example.com"}},
+		{Type: ExtVLESS, Server: "v.example.com", Port: 443, Secret: "b1c2d3e4-0000-4000-8000-000000000001",
+			ExtSettings: ExtSettings{Network: "xhttp", RealityPublicKey: strings.Repeat("A", 43), SNI: "www.example.com", Path: "/xh", Host: "www.example.com"}},
+		{Type: ExtVLESS, Server: "v.example.com", Port: 443, Secret: "b1c2d3e4-0000-4000-8000-000000000001",
+			ExtSettings: ExtSettings{Network: "xhttp", TLS: true, ALPN: []string{"h3"}, Mode: "stream-up"}},
+		{Type: ExtVLESS, Server: "v.example.com", Port: 443, Secret: "b1c2d3e4-0000-4000-8000-000000000001",
+			ExtSettings: ExtSettings{Network: "xhttp", TLS: true, ALPN: []string{"http/1.1"}}},
+		{Type: ExtVLESS, Server: "v.example.com", Port: 80, Secret: "b1c2d3e4-0000-4000-8000-000000000001",
+			ExtSettings: ExtSettings{Network: "xhttp", Mode: "stream-one"}},
 	}
 	for i, e := range ok {
 		if f := CheckExt(NormalizeExt(e), false); f != "" {
@@ -135,6 +143,15 @@ func TestExternalProxies(t *testing.T) {
 		{ExtOutbound{Type: ExtVLESS, Server: "v.example.com", Port: 443, Secret: "b1c2d3e4-0000-4000-8000-000000000001", ExtSettings: ExtSettings{RealityPublicKey: "short"}}, "config.reality_public_key"},
 		{ExtOutbound{Type: ExtVLESS, Server: "v.example.com", Port: 443, Secret: "b1c2d3e4-0000-4000-8000-000000000001", ExtSettings: ExtSettings{Flow: "xtls-rprx-vision"}}, "config.flow"},
 		{ExtOutbound{Type: ExtVLESS, Server: "v.example.com", Port: 443, Secret: "b1c2d3e4-0000-4000-8000-000000000001", ExtSettings: ExtSettings{Network: "grpc", TLS: true}}, "config.service_name"},
+		{ExtOutbound{Type: ExtVLESS, Server: "v.example.com", Port: 443, Secret: "b1c2d3e4-0000-4000-8000-000000000001", ExtSettings: ExtSettings{Network: "httpupgrade", TLS: true}}, "config.network"},
+		{ExtOutbound{Type: ExtVLESS, Server: "v.example.com", Port: 443, Secret: "b1c2d3e4-0000-4000-8000-000000000001", ExtSettings: ExtSettings{Network: "xhttp", Mode: "auto"}}, "config.mode"},
+		{ExtOutbound{Type: ExtVLESS, Server: "v.example.com", Port: 443, Secret: "b1c2d3e4-0000-4000-8000-000000000001", ExtSettings: ExtSettings{Network: "xhttp", Path: "xh"}}, "config.path"},
+		{ExtOutbound{Type: ExtVLESS, Server: "v.example.com", Port: 443, Secret: "b1c2d3e4-0000-4000-8000-000000000001", ExtSettings: ExtSettings{Network: "xhttp", Flow: "xtls-rprx-vision", TLS: true}}, "config.flow"},
+		// Over HTTP/1.1 only packet-up carries data both ways; with REALITY the core's choice is stream-one.
+		{ExtOutbound{Type: ExtVLESS, Server: "v.example.com", Port: 443, Secret: "b1c2d3e4-0000-4000-8000-000000000001", ExtSettings: ExtSettings{Network: "xhttp", TLS: true, ALPN: []string{"http/1.1"}, Mode: "stream-one"}}, "config.mode"},
+		{ExtOutbound{Type: ExtVLESS, Server: "v.example.com", Port: 443, Secret: "b1c2d3e4-0000-4000-8000-000000000001", ExtSettings: ExtSettings{Network: "xhttp", RealityPublicKey: strings.Repeat("A", 43), ALPN: []string{"http/1.1"}}}, "config.mode"},
+		// HTTP/3 takes TLS, not REALITY.
+		{ExtOutbound{Type: ExtVLESS, Server: "v.example.com", Port: 443, Secret: "b1c2d3e4-0000-4000-8000-000000000001", ExtSettings: ExtSettings{Network: "xhttp", RealityPublicKey: strings.Repeat("A", 43), ALPN: []string{"h3"}}}, "config.alpn"},
 		{ExtOutbound{Type: "wireguard", Server: "v.example.com", Port: 443}, "type"},
 	}
 	for _, c := range bad {
@@ -151,5 +168,14 @@ func TestExternalProxies(t *testing.T) {
 	n := NormalizeExt(ExtOutbound{Type: ExtSOCKS5, Server: "P.Example.com.", Port: 1, ExtSettings: ExtSettings{Username: "u", Cipher: "aes-256-gcm", Flow: "xtls-rprx-vision", UDP: true}})
 	if n.Server != "p.example.com" || n.Cipher != "" || n.Flow != "" || n.Username != "u" || !n.UDP {
 		t.Errorf("normalized: %+v", n)
+	}
+	// A mode is XHTTP's alone, and the path and the Host go with WebSocket and XHTTP.
+	x := ExtSettings{Network: "xhttp", Path: "/xh", Host: "CDN.example.com", Mode: "packet-up", ServiceName: "svc"}
+	if n := NormalizeExt(ExtOutbound{Type: ExtVLESS, ExtSettings: x}); n.Path != "/xh" || n.Host != "cdn.example.com" || n.Mode != "packet-up" || n.ServiceName != "" {
+		t.Errorf("xhttp normalized: %+v", n.ExtSettings)
+	}
+	x.Network = "ws"
+	if n := NormalizeExt(ExtOutbound{Type: ExtVLESS, ExtSettings: x}); n.Path != "/xh" || n.Mode != "" {
+		t.Errorf("ws normalized: %+v", n.ExtSettings)
 	}
 }

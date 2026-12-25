@@ -832,6 +832,7 @@ type ExtSettings struct {
 	Fingerprint      *string  `json:"fingerprint,omitzero"`
 	Flow             *string  `json:"flow,omitzero"`
 	Host             *string  `json:"host,omitzero"`
+	Mode             *string  `json:"mode,omitzero"`
 	Network          *string  `json:"network,omitzero"`
 	Path             *string  `json:"path,omitzero"`
 	RealityPublicKey *string  `json:"reality_public_key,omitzero"`
@@ -2327,7 +2328,7 @@ type RoutingStatus struct {
 }
 
 type RoutingWarning struct {
-	// Known values: node_outdated, node_offline, geo_pending.
+	// Known values: node_outdated, node_offline, geo_pending, xhttp_outdated.
 	Code string `json:"code"`
 	// Known values: geosite, geoip.
 	Kind *string `json:"kind,omitzero"`

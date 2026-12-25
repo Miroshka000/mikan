@@ -9116,10 +9116,15 @@
       "fingerprint": "TLS fingerprint",
       "fingerprintNone": "The core's own",
       "alpnHint": "Comma separated: h2, http/1.1.",
+      "alpnHintXHTTP": "Comma separated. For XHTTP: h3 is HTTP/3, with TLS only; http/1.1 is HTTP/1.1.",
       "publicKey": "REALITY public key",
       "transport": "Transport",
       "path": "Path",
       "serviceName": "gRPC service name",
+      "xhttpHint": "Needs a node of 0.5.4.0 or later: older ones leave such a proxy out.",
+      "mode": "XHTTP mode",
+      "modeAuto": "The core's choice",
+      "modeHint": "As on the server. The core takes stream-one with REALITY, else packet-up; with ALPN http/1.1 only packet-up works.",
       "flowHint": "xtls-rprx-vision with TLS or REALITY and the TCP transport only.",
       "flowNone": "No flow",
       "udp": "Let UDP through",
@@ -9127,7 +9132,28 @@
       "on": "The proxy is on",
       "onHint": "A rule with a proxy that is off blocks the traffic, it does not let it out directly.",
       "note": "Note",
-      "saved": "The proxy «{name}» is saved"
+      "saved": "The proxy «{name}» is saved",
+      "probeErr": {
+        "timeout": "the proxy did not answer in time: check the address, the port and the proxy's type",
+        "refused": "the connection was refused: check the address and the port",
+        "dns": "the check site's address was not found through the proxy",
+        "proxy_private": "the proxy's address leads to this node's server or a private network: the node does not go there",
+        "proxy_dns": "the proxy server's name does not resolve: check the address",
+        "proxy_auth": "the proxy did not take the login or the password",
+        "proxy_closed": {
+          "vless": "the server closed the connection: check the UUID, Flow and the transport",
+          "shadowsocks": "the server closed the connection: check the password and the cipher",
+          "socks5": "the server closed the connection: check the proxy's type, the port and the encryption",
+          "http": "the server closed the connection: check the proxy's type, the port and the encryption"
+        },
+        "no_tls": "the server has no TLS on this port: check the encryption and the port",
+        "tls_name": "the server's certificate is for another name: check the SNI",
+        "tls_cert": "the server's certificate is not signed by a known authority, or it has expired",
+        "reality_auth": "the REALITY server did not recognise the client: check the public key, Short ID and SNI",
+        "reality_sni": "the REALITY server sent its site's certificate: check the SNI",
+        "transport": "the server did not take the transport's request: check the transport, the path and Host",
+        "not_vless": "the server did not answer in VLESS: check the transport and the encryption"
+      }
     },
     "nodes": {
       "none": "No profiles: no routing rules work on this node.",
@@ -9153,7 +9179,8 @@
       "warning": {
         "node_outdated": "The node's version does not know the server's routing: update the node, or its rules do not work.",
         "node_offline": "The node does not answer: the rules apply when it is back.",
-        "geo_pending": "The {kind} base has not reached the node yet: the rules with it are left out for now."
+        "geo_pending": "The {kind} base has not reached the node yet: the rules with it are left out for now.",
+        "xhttp_outdated": "The node's version does not know external proxies over XHTTP: update the node, or it leaves them out."
       }
     },
     "test": {

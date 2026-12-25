@@ -1978,6 +1978,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"fingerprint":        FieldPublic,
 		"flow":               FieldPublic,
 		"host":               FieldPublic,
+		"mode":               FieldPublic,
 		"network":            FieldPublic,
 		"path":               FieldPublic,
 		"reality_public_key": FieldPublic,

@@ -83,7 +83,87 @@ func vlessFields(p map[string]any, e nodeapi.ExtOutbound) {
 		p["network"], p["ws-opts"] = "ws", ws
 	case "grpc":
 		p["network"], p["grpc-opts"] = "grpc", map[string]any{"grpc-service-name": s.ServiceName}
+	case "xhttp":
+		xh := map[string]any{"path": cmp.Or(s.Path, "/")}
+		if s.Host != "" {
+			xh["host"] = s.Host
+		}
+		if s.Mode != "" {
+			xh["mode"] = s.Mode
+		}
+		p["network"], p["xhttp-opts"] = "xhttp", xh
 	}
+}
+
+// The causes a failed check of an external proxy names (ProbeResult.Error) beyond the codes of
+// every probe, each pointing at the fields to look at; the panel words them.
+const (
+	causeProxyPrivate = "proxy_private" // the server is an address of the node's own or a private one (the egress guard)
+	causeProxyDNS     = "proxy_dns"     // the server's name does not resolve
+	causeProxyAuth    = "proxy_auth"    // socks5, http: the login or the password
+	causeProxyClosed  = "proxy_closed"  // the server closed the connection on the request: a UUID, a flow, a password, a cipher
+	causeNoTLS        = "no_tls"        // TLS or REALITY to a server that speaks no TLS
+	causeTLSName      = "tls_name"      // the server's certificate is for another name than the SNI
+	causeTLSCert      = "tls_cert"      // the server's certificate is one no root vouches for, or out of its time
+	causeRealityAuth  = "reality_auth"  // the REALITY server did not take the public key or the short id
+	causeRealitySNI   = "reality_sni"   // the REALITY server answered with its site's certificate: an SNI it does not serve
+	causeTransport    = "transport"     // the server refused the request of WebSocket or XHTTP: a path, a Host, a transport
+	causeNotVLESS     = "not_vless"     // the server answered, but not in VLESS: a UUID it passed on to its site, a transport
+)
+
+// extCause names what a failed step of external proxy x's check points at; "" leaves the
+// error to the codes of every probe. The core's adapters put "<server> connect error: " before
+// what failed on the way to the proxy and keep only the words of the error: the words matched
+// are the core's and Go's, and the tests hold them to the servers of Xray.
+func extCause(x nodeapi.ExtOutbound, err error) string {
+	msg := err.Error()
+	toProxy := strings.Contains(msg, " connect error: ")
+	overHTTP := x.Network == "ws" || x.Network == "xhttp"
+	switch {
+	case strings.Contains(msg, "egress guard"):
+		return causeProxyPrivate
+	case strings.Contains(msg, "rejected username/password") || strings.Contains(msg, "need auth"):
+		return causeProxyAuth
+	case strings.Contains(msg, "REALITY authentication failed"):
+		return causeRealityAuth
+	case toProxy && strings.Contains(msg, "x509: "):
+		return certCause(x, msg)
+	case toProxy && x.TLS && (strings.HasSuffix(msg, " connect error: EOF") || strings.Contains(msg, "does not look like a TLS handshake")):
+		return causeNoTLS
+	case strings.Contains(msg, "unexpected status: ") || strings.Contains(msg, "bad status: ") ||
+		toProxy && overHTTP && strings.HasSuffix(msg, "unexpected EOF") ||
+		// XHTTP's stream modes send through a request whose answer comes on its own: a status
+		// that ends the request before the first write closes what the write goes into. A
+		// server that does not speak HTTP/2 closes the connection before the first request.
+		x.Network == "xhttp" && (strings.HasSuffix(msg, "read/write on closed pipe") ||
+			strings.HasSuffix(msg, "http2: client conn could not be established")):
+		return causeTransport
+	case strings.Contains(msg, "unexpected response version"):
+		return causeNotVLESS
+	case toProxy && (strings.Contains(msg, "dns resolve failed") || strings.Contains(msg, "no such host")):
+		return causeProxyDNS
+	case strings.HasSuffix(msg, "EOF") || strings.Contains(msg, "connection reset by peer") || strings.Contains(msg, "broken pipe") ||
+		// A WebSocket server closes with a close frame. A gRPC server that refuses the stream
+		// at once, for a service it does not have, ends what a write goes into.
+		x.Network == "ws" && strings.Contains(msg, "ws closed: ") ||
+		x.Network == "grpc" && strings.HasSuffix(msg, "read/write on closed pipe"):
+		return causeProxyClosed
+	}
+	return ""
+}
+
+// certCause: a REALITY server that does not know the client hands it to its site, whose
+// certificate is for the site's names; a TLS server's certificate is for another name, or
+// no root vouches for it.
+func certCause(x nodeapi.ExtOutbound, msg string) string {
+	switch {
+	case x.RealityPublicKey != "":
+		return causeRealitySNI
+	case strings.Contains(msg, "x509: certificate is valid for") || strings.Contains(msg, "x509: certificate is not valid for any names") ||
+		strings.Contains(msg, "x509: cannot validate certificate for"):
+		return causeTLSName
+	}
+	return causeTLSCert
 }
 
 // The groups' intervals, as the panel's API bounds them.
@@ -201,8 +281,9 @@ func (d guardedDirect) ListenPacketContext(ctx context.Context, m *C.Metadata) (
 }
 
 // ProbeExt checks the internet through external proxy x, built for the check alone and closed
-// after it: the panel tries a proxy from any node, whether its rules use it or not. A proxy
-// that does not pass nodeapi.CheckExt is a *nodeapi.Error.
+// after it: the panel tries a proxy from any node, whether its rules use it or not. A failure
+// names its cause by the proxy's fields where it can (extCause). A proxy that does not pass
+// nodeapi.CheckExt is a *nodeapi.Error.
 func (e *Engine) ProbeExt(ctx context.Context, x nodeapi.ExtOutbound) (nodeapi.ProbeResult, error) {
 	x = nodeapi.NormalizeExt(x)
 	x.Name = "mikan~probe"
@@ -215,9 +296,11 @@ func (e *Engine) ProbeExt(ctx context.Context, x nodeapi.ExtOutbound) (nodeapi.P
 		return nodeapi.ProbeResult{}, &nodeapi.Error{Code: nodeapi.CodeInvalidExt, Message: "the core does not take the proxy"}
 	}
 	defer p.Close()
+	t := traceThrough(p, "")
+	t.cause = func(err error) string { return extCause(x, err) }
 	e.probeMu.Lock()
 	defer e.probeMu.Unlock()
-	return probeThrough(ctx, p, ""), nil
+	return runProbe(ctx, t), nil
 }
 
 // extOutbound builds external proxy e on its own, for one check, dialing its server through

@@ -11568,7 +11568,7 @@
         "additionalProperties": false,
         "properties": {
           "alpn": {
-            "description": "vless: ALPN, например h2, http/1.1",
+            "description": "vless: ALPN, например h2, http/1.1; у xhttp только h3 — HTTP/3 (с TLS, не с REALITY), только http/1.1 — HTTP/1.1",
             "items": {
               "type": "string"
             },
@@ -11591,17 +11591,22 @@
             "type": "string"
           },
           "host": {
-            "description": "vless ws: заголовок Host",
+            "description": "vless ws, xhttp: заголовок Host",
             "maxLength": 253,
             "type": "string"
           },
+          "mode": {
+            "description": "vless xhttp: режим stream-one, stream-up или packet-up; пусто — как решит ядро: stream-one с REALITY, иначе packet-up. С alpn только http/1.1 работает один packet-up",
+            "maxLength": 16,
+            "type": "string"
+          },
           "network": {
-            "description": "vless: транспорт tcp, ws или grpc; пусто — tcp",
+            "description": "vless: транспорт tcp, ws, grpc или xhttp; пусто — tcp",
             "maxLength": 8,
             "type": "string"
           },
           "path": {
-            "description": "vless ws: путь",
+            "description": "vless ws, xhttp: путь",
             "maxLength": 256,
             "type": "string"
           },
@@ -20084,6 +20089,7 @@
             "type": "string"
           },
           "error": {
+            "description": "Почему проверка не прошла: timeout, https_timeout, dns, tls, refused, not_loaded, bad_answer, failed. Проверка внешнего прокси называет вместо них вероятную причину по его полям, где может: proxy_private (адрес прокси — свой сервер ноды или частная сеть), proxy_dns (имя сервера прокси не находится), proxy_auth (логин или пароль socks5, http), proxy_closed (сервер закрыл соединение на запросе: UUID, flow, пароль, шифр, транспорт), no_tls (TLS или REALITY к серверу без TLS), tls_name (сертификат сервера на другое имя, чем SNI), tls_cert (сертификату сервера не верит ни один корень или он просрочен), reality_auth (сервер REALITY не узнал клиента: публичный ключ, short id, SNI), reality_sni (сервер REALITY отдал сертификат своего сайта: SNI), transport (сервер не принял запрос WebSocket или XHTTP: путь, Host, транспорт), not_vless (сервер ответил не по VLESS: транспорт, REALITY). Ноды до 0.5.4.0-rc.3 их не называют",
             "type": "string"
           },
           "ip": {
@@ -22541,11 +22547,12 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "description": "node_outdated — версия ноды не знает серверный роутинг; node_offline — нода не отвечает; geo_pending — на ноде ещё нет нужной geo-базы",
+            "description": "node_outdated — версия ноды не знает серверный роутинг; node_offline — нода не отвечает; geo_pending — на ноде ещё нет нужной geo-базы; xhttp_outdated — версия ноды не знает внешние прокси на XHTTP и пропускает их",
             "enum": [
               "node_outdated",
               "node_offline",
-              "geo_pending"
+              "geo_pending",
+              "xhttp_outdated"
             ],
             "type": "string"
           },

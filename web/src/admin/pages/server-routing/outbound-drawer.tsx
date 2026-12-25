@@ -15,7 +15,27 @@ import { Field, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { errorAt, looseErrors, onFormError } from "../../../lib/fields";
 import { openedOf, useDrawerForm } from "./drawer-form";
-import { EXT_TYPES, IP_VERSIONS, outboundBody, outboundForm, outboundReady, secretNeed, SS_CIPHERS, takesLogin, takesUDP, VLESS_FLOW, type ExtType, type IPVersion, type Outbound, type OutboundForm, type Security, type Transport } from "./model";
+import {
+  EXT_TYPES,
+  IP_VERSIONS,
+  outboundBody,
+  outboundForm,
+  outboundReady,
+  secretNeed,
+  SS_CIPHERS,
+  takesLogin,
+  takesUDP,
+  TRANSPORTS,
+  VLESS_FLOW,
+  XHTTP_MODES,
+  type ExtType,
+  type IPVersion,
+  type Outbound,
+  type OutboundForm,
+  type Security,
+  type Transport,
+  type XHTTPMode,
+} from "./model";
 
 type Errors = Record<string, string>;
 type Patch = (p: Partial<OutboundForm>) => void;
@@ -111,7 +131,7 @@ function TLSFields({ id, form, set, errors }: Props) {
               invalid={!!err("fingerprint")}
             />
           </Field>
-          <TextField id={`${id}-alpn`} label="ALPN" hint={t("serverRouting.outbounds.alpnHint")} value={form.alpn} onChange={(v) => set({ alpn: v })} error={err("alpn")} placeholder="h2, http/1.1" max={80} />
+          <TextField id={`${id}-alpn`} label="ALPN" hint={t(form.transport === "xhttp" ? "serverRouting.outbounds.alpnHintXHTTP" : "serverRouting.outbounds.alpnHint")} value={form.alpn} onChange={(v) => set({ alpn: v })} error={err("alpn")} placeholder="h2, http/1.1" max={80} />
         </>
       ) : null}
       {form.security === "reality" ? (
@@ -124,21 +144,32 @@ function TLSFields({ id, form, set, errors }: Props) {
   );
 }
 
-const TRANSPORTS: Transport[] = ["", "ws", "grpc"];
-
-/** vless: the flow, and the transport with what it takes (the path and Host of ws, the service of gRPC). */
+/** vless: the flow, and the transport with what it takes (the path and Host of ws and XHTTP, the mode of XHTTP, the service of gRPC). */
 function VLESSFields({ id, form, set, errors }: Props) {
   const err = (k: string) => errorAt(errors, `config.${k}`);
+  const xhttp = form.transport === "xhttp";
   return (
     <>
-      <Field label={t("serverRouting.outbounds.transport")} error={err("network")}>
+      <Field label={t("serverRouting.outbounds.transport")} hint={xhttp ? t("serverRouting.outbounds.xhttpHint") : undefined} error={err("network")}>
         <Segmented<Transport> label={t("serverRouting.outbounds.transport")} value={form.transport} onChange={(v) => set({ transport: v })} options={TRANSPORTS.map((v) => ({ value: v, label: v ? v.toUpperCase() : "TCP" }))} />
       </Field>
-      {form.transport === "ws" ? (
+      {form.transport === "ws" || xhttp ? (
         <div className="grid grid-cols-2 gap-3">
-          <TextField id={`${id}-path`} label={t("serverRouting.outbounds.path")} value={form.path} onChange={(v) => set({ path: v })} error={err("path")} placeholder="/ws" max={256} />
+          <TextField id={`${id}-path`} label={t("serverRouting.outbounds.path")} value={form.path} onChange={(v) => set({ path: v })} error={err("path")} placeholder={xhttp ? "/xhttp" : "/ws"} max={256} />
           <TextField id={`${id}-host`} label="Host" value={form.host} onChange={(v) => set({ host: v })} error={err("host")} placeholder="cdn.example.com" />
         </div>
+      ) : null}
+      {xhttp ? (
+        <Field label={t("serverRouting.outbounds.mode")} htmlFor={`${id}-mode`} hint={t("serverRouting.outbounds.modeHint")} error={err("mode")}>
+          <Select id={`${id}-mode`} className="input" value={form.mode} onChange={(e) => set({ mode: e.target.value as XHTTPMode })}>
+            <option value="">{t("serverRouting.outbounds.modeAuto")}</option>
+            {XHTTP_MODES.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </Select>
+        </Field>
       ) : null}
       {form.transport === "grpc" ? <TextField id={`${id}-svc`} label={t("serverRouting.outbounds.serviceName")} value={form.serviceName} onChange={(v) => set({ serviceName: v })} error={err("service_name")} max={128} /> : null}
       <Field label="Flow" htmlFor={`${id}-flow`} hint={t("serverRouting.outbounds.flowHint")} error={err("flow")}>

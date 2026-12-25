@@ -2,9 +2,10 @@
 // a rule in short, what still refers to something the admin deletes. Kept apart from model.ts,
 // which stays free of runtime imports so the tests run in node.
 import { ApiError, type Inbound, type Schemas } from "../../../api/client";
-import { t } from "../../../i18n";
+import { t, tMaybe } from "../../../i18n";
 import { nodeLabel } from "../../../lib/node-label";
-import { firstCondition, parseMember, type Chip, type ChipKind, type Group, type Member, type Outbound, type Rule, type RuleMatch, type Target } from "./model";
+import { probeReason } from "../node-cascade-exit";
+import { firstCondition, parseMember, type Chip, type ChipKind, type ExtType, type Group, type Member, type Outbound, type Rule, type RuleMatch, type Target } from "./model";
 
 type Node = Schemas["NodeInfo"];
 
@@ -25,6 +26,16 @@ export const ruleName = (r: Pick<Rule, "name">, place: number): string => r.name
 
 /** Where an external proxy is: «proxy.example.com:1080», an IPv6 address in brackets. */
 export const extAddress = (o: Pick<Outbound, "server" | "port">): string => `${o.server.includes(":") ? `[${o.server}]` : o.server}:${o.port}`;
+
+/**
+ * Why the check of an external proxy found no way out: what to look at among the proxy's
+ * fields where the node names it, the words of every check else. A server that closed the
+ * connection points at other fields by the type.
+ */
+export function extProbeReason(type: ExtType, code: string | undefined): string {
+  if (code === "proxy_closed") return t(`serverRouting.outbounds.probeErr.proxy_closed.${type}`);
+  return (code ? tMaybe(`serverRouting.outbounds.probeErr.${code}`) : undefined) ?? probeReason(code);
+}
 
 /** What a rule's row shows: its own name, else its conditions in short. */
 export const ruleLabel = (r: Pick<Rule, "name" | "match">, n: Names): string => r.name || conditionShort(r.match, n);

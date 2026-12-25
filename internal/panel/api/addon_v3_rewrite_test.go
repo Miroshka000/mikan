@@ -367,6 +367,8 @@ func outboundsOfEveryKind() map[string]jsonObject {
 			"reality_public_key": key, "reality_short_id": "a1b2"}},
 		"ws":   {"type": "vless", "secret": uuid, "config": jsonObject{"network": "ws", "path": "/ws", "host": "h.example.com", "tls": true, "alpn": []string{"http/1.1"}}},
 		"grpc": {"type": "vless", "secret": uuid, "config": jsonObject{"network": "grpc", "service_name": "grpc", "tls": true}},
+		"xhttp": {"type": "vless", "secret": uuid, "config": jsonObject{"network": "xhttp", "path": "/xh", "host": "x.example.com", "mode": "stream-up",
+			"tls": true, "sni": "x.example.com"}},
 	}
 }
 

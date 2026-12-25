@@ -75,7 +75,7 @@ type routingRuleOrderInput struct {
 // RoutingWarning is what the panel sees wrong with a node's routing besides what the node
 // itself reports (NodeRoutingView.Status.Skipped).
 type RoutingWarning struct {
-	Code string `json:"code" enum:"node_outdated,node_offline,geo_pending" doc:"node_outdated — версия ноды не знает серверный роутинг; node_offline — нода не отвечает; geo_pending — на ноде ещё нет нужной geo-базы"`
+	Code string `json:"code" enum:"node_outdated,node_offline,geo_pending,xhttp_outdated" doc:"node_outdated — версия ноды не знает серверный роутинг; node_offline — нода не отвечает; geo_pending — на ноде ещё нет нужной geo-базы; xhttp_outdated — версия ноды не знает внешние прокси на XHTTP и пропускает их"`
 	Kind string `json:"kind,omitempty" enum:"geosite,geoip" doc:"geo_pending: какой базы нет"`
 }
 

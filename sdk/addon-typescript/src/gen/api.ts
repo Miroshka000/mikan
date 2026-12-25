@@ -851,6 +851,7 @@ export interface ExtSettings {
   fingerprint?: string;
   flow?: string;
   host?: string;
+  mode?: string;
   network?: string;
   path?: string;
   reality_public_key?: string;
@@ -2277,7 +2278,7 @@ export interface RoutingStatus {
 }
 
 export interface RoutingWarning {
-  code: "node_outdated" | "node_offline" | "geo_pending" | (string & {});
+  code: "node_outdated" | "node_offline" | "geo_pending" | "xhttp_outdated" | (string & {});
   kind?: "geosite" | "geoip" | (string & {});
 }
 

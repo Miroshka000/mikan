@@ -1725,6 +1725,7 @@ openapi.ExtSettings:
   network: public
   path: public
   host: public
+  mode: public
   service_name: public
   udp: public
 

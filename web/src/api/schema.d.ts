@@ -10865,7 +10865,7 @@ export interface components {
             sniff: boolean;
         };
         ExtSettings: {
-            /** @description vless: ALPN, например h2, http/1.1 */
+            /** @description vless: ALPN, например h2, http/1.1; у xhttp только h3 — HTTP/3 (с TLS, не с REALITY), только http/1.1 — HTTP/1.1 */
             alpn?: string[];
             /** @description shadowsocks: aes-128-gcm, aes-256-gcm, chacha20-ietf-poly1305, 2022-blake3-aes-128-gcm, 2022-blake3-aes-256-gcm, 2022-blake3-chacha20-poly1305 */
             cipher?: string;
@@ -10873,11 +10873,13 @@ export interface components {
             fingerprint?: string;
             /** @description vless: xtls-rprx-vision (с TLS или REALITY и tcp) или пусто */
             flow?: string;
-            /** @description vless ws: заголовок Host */
+            /** @description vless ws, xhttp: заголовок Host */
             host?: string;
-            /** @description vless: транспорт tcp, ws или grpc; пусто — tcp */
+            /** @description vless xhttp: режим stream-one, stream-up или packet-up; пусто — как решит ядро: stream-one с REALITY, иначе packet-up. С alpn только http/1.1 работает один packet-up */
+            mode?: string;
+            /** @description vless: транспорт tcp, ws, grpc или xhttp; пусто — tcp */
             network?: string;
-            /** @description vless ws: путь */
+            /** @description vless ws, xhttp: путь */
             path?: string;
             /** @description vless: публичный ключ REALITY (base64url, 32 байта) */
             reality_public_key?: string;
@@ -14066,6 +14068,7 @@ export interface components {
             /** Format: date-time */
             checked_at: string;
             colo?: string;
+            /** @description Почему проверка не прошла: timeout, https_timeout, dns, tls, refused, not_loaded, bad_answer, failed. Проверка внешнего прокси называет вместо них вероятную причину по его полям, где может: proxy_private (адрес прокси — свой сервер ноды или частная сеть), proxy_dns (имя сервера прокси не находится), proxy_auth (логин или пароль socks5, http), proxy_closed (сервер закрыл соединение на запросе: UUID, flow, пароль, шифр, транспорт), no_tls (TLS или REALITY к серверу без TLS), tls_name (сертификат сервера на другое имя, чем SNI), tls_cert (сертификату сервера не верит ни один корень или он просрочен), reality_auth (сервер REALITY не узнал клиента: публичный ключ, short id, SNI), reality_sni (сервер REALITY отдал сертификат своего сайта: SNI), transport (сервер не принял запрос WebSocket или XHTTP: путь, Host, транспорт), not_vless (сервер ответил не по VLESS: транспорт, REALITY). Ноды до 0.5.4.0-rc.3 их не называют */
             error?: string;
             /** @description Адрес, который видят сайты */
             ip?: string;
@@ -14944,10 +14947,10 @@ export interface components {
         };
         RoutingWarning: {
             /**
-             * @description node_outdated — версия ноды не знает серверный роутинг; node_offline — нода не отвечает; geo_pending — на ноде ещё нет нужной geo-базы
+             * @description node_outdated — версия ноды не знает серверный роутинг; node_offline — нода не отвечает; geo_pending — на ноде ещё нет нужной geo-базы; xhttp_outdated — версия ноды не знает внешние прокси на XHTTP и пропускает их
              * @enum {string}
              */
-            code: "node_outdated" | "node_offline" | "geo_pending";
+            code: "node_outdated" | "node_offline" | "geo_pending" | "xhttp_outdated";
             /**
              * @description geo_pending: какой базы нет
              * @enum {string}

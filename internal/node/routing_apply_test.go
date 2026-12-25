@@ -183,7 +183,8 @@ func TestGuardDialsInPlace(t *testing.T) {
 }
 
 // An external proxy dials its server through the guarded way: an address no host on the
-// internet holds is refused when the proxy connects, though it passed the checks as text.
+// internet holds is refused when the proxy connects, though it passed the checks as text, and
+// the one-off check names it as the cause.
 func TestExternalProxyDialsGuarded(t *testing.T) {
 	e := startNode(t, false)
 	st := groupState(1, 1080, 300)
@@ -197,7 +198,7 @@ func TestExternalProxyDialsGuarded(t *testing.T) {
 		t.Fatalf("%v %+v", known, r)
 	}
 	r, err := e.ProbeExt(ctx, st.ExtOutbounds[0])
-	if err != nil || r.OK || !strings.Contains(r.Detail, "egress guard") {
+	if err != nil || r.OK || !strings.Contains(r.Detail, "egress guard") || r.Error != causeProxyPrivate {
 		t.Fatalf("one-off: %+v %v", r, err)
 	}
 }
