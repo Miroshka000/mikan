@@ -3,6 +3,7 @@ package subsrc
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -109,7 +110,8 @@ type promoFixture struct {
 	t   *testing.T
 	st  *store.Store
 	cfg Config
-	n   int // the subscriptions made
+	n   int              // the subscriptions made
+	bot billing.Telegram // the shop's bot; with one that is on, the shop takes Stars
 }
 
 func newPromoFixture(t *testing.T) *promoFixture {
@@ -184,7 +186,11 @@ func (f *promoFixture) app(pages bool, users ...db.User) *Handler {
 	h.SetTelegram(miniTelegram{users: users})
 	promos := promo.New(f.st, now)
 	h.SetPromo(promos)
-	h.SetShop(billing.New(billing.Deps{Store: f.st, Settings: settings.New(f.st.Q), Promo: promos, Log: slog.New(slog.DiscardHandler), Now: now}))
+	shop := billing.New(billing.Deps{Store: f.st, Settings: settings.New(f.st.Q), Promo: promos, Log: slog.New(slog.DiscardHandler), Now: now})
+	if f.bot != nil {
+		shop.SetTelegram(f.bot)
+	}
+	h.SetShop(shop)
 	if pages {
 		h.SetPages(subpage.NewService(f.st.Q))
 	}
@@ -369,5 +375,68 @@ func TestMiniAppPromoRefusesAnotherAccountsToken(t *testing.T) {
 				t.Errorf("%s with another account's token: %d %q", c.path, status, code)
 			}
 		}
+	}
+}
+
+// botOn is a shop's bot that is on, so the shop takes Stars; it is asked nothing else.
+type botOn struct{ billing.Telegram }
+
+func (botOn) BotURL(context.Context) string { return "https://t.me/shop_bot" }
+
+// A discount code is checked against the price the shop shows and the invoice charges: a
+// renewal of the subscription with the devices bought that stay with it.
+func TestMiniAppPromoPricesTheRenewal(t *testing.T) {
+	f := newPromoFixture(t)
+	f.bot = botOn{}
+	ctx := context.Background()
+	now := time.Unix(1_800_000_000, 0)
+	price := func(n int64) sql.NullInt64 { return sql.NullInt64{Int64: n, Valid: true} }
+	if err := domain.Seed(ctx, f.st, now); err != nil {
+		t.Fatal(err)
+	}
+	ts, err := f.st.Q.ListTariffs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	std := ts[1]
+	sale, err := f.st.Q.UpdateTariff(ctx, db.UpdateTariffParams{Name: std.Name, TrafficLimit: std.TrafficLimit, DurationDays: 30, DeviceLimit: std.DeviceLimit,
+		ResetStrategy: std.ResetStrategy, Sort: std.Sort, PriceStars: price(150), OnSale: 1, ID: std.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.Q.SetTariffExtraDevices(ctx, db.SetTariffExtraDevicesParams{DevicePriceStars: price(40), DeviceExtraMax: 2, ID: sale.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Set(ctx, settings.New(f.st.Q), billing.KeyConfig, billing.Config{Enabled: true, Stars: true, ExtraDevicesKeep: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.Q.CreatePromoCode(ctx, db.CreatePromoCodeParams{Code: "STARS10", Type: "percent", Value: 10, Currency: "XTR",
+		PerUserLimit: 1, TariffIds: "[]", Enabled: 1, CreatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	u := newUser(t, f.st, 1)
+	if _, err := f.st.DB.ExecContext(ctx, "UPDATE users SET tariff_id = $1, extra_devices = 1, device_limit = 4, expires_at = $2 WHERE id = $3",
+		sale.ID, now.Add(30*24*time.Hour).Unix(), u.ID); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(map[string]any{"init_data": "signed", "token": u.SubToken, "code": "STARS10", "validate_only": true, "tariff_id": sale.ID, "provider": "stars"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/tg/promo", bytes.NewReader(raw))
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	f.app(false, u).ServeHTTP(w, r)
+	var got struct {
+		Discount int64  `json:"discount"`
+		Final    int64  `json:"final_amount"`
+		Currency string `json:"currency"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	// 150 ★ for the term and 40 ★ for the device kept: 10% off 190 ★.
+	if got.Discount != 19 || got.Final != 171 || got.Currency != "XTR" {
+		t.Fatalf("the code on the renewal: %+v, want 19 off, 171 ★", got)
 	}
 }

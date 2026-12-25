@@ -146,6 +146,8 @@ The **Price for 30 days** switch in the **Extra devices** block prices a device 
 
 The bot, the Mini App, the web shop and addons show the price worked out, and the invoice is for that price. The price of a device bought changes every day, and [Tribute](/mikan/en/billing/payments/#tribute) takes only prices it has a product for, so such a device cannot be paid through it.
 
+An invoice for a device holds for the days it was priced for. When the subscription is renewed before it is paid, it is out of date: Telegram does not take the Stars, and the bot works out the new price. A payment that still comes through another method gives no device and waits in the **Payments** section with the reason: refund it.
+
 ### How a client buys
 
 The subscription card in the bot has a **📱 Buy one more device** button. The bot shows how many devices there are now and how many there will be, until when the device lasts (or that it stays with renewals), how many more can be bought, and the payment methods. After the payment the subscription's device limit grows by one at once. Promo codes do not apply to buying a device.

@@ -16,7 +16,9 @@ import (
 // App without renewing. The tariff puts the price on a place and caps how many may be
 // bought. Config.ExtraDevicesKeep says how long they last: until the term ends (off), or
 // on with every renewal, which is then priced with them (on). A tariff that prices its
-// devices by the day (model.DevicePrices) has a place cost the days left of the term.
+// devices by the day (model.DevicePrices) has a place cost the days left of the term, and the
+// invoice keeps those days (Payment.TermDays): one that would give the place for longer when it
+// is paid, the term extended since, is refused (deviceOutgrown).
 
 // KindDevice is a payment for one more device.
 const KindDevice = model.KindDevice
@@ -24,6 +26,11 @@ const KindDevice = model.KindDevice
 var (
 	ErrDevicesUnlimited = model.ErrDevicesUnlimited // the subscription has no device limit
 	ErrDevicesMax       = model.ErrDevicesMax       // as many bought as the tariff allows
+
+	// errDeviceTermExtended: the term of the subscription was extended after the invoice
+	// priced its device by the day, so the payment would give the device for longer than it
+	// pays for. It is not applied: the admin sees why and gives the money back.
+	errDeviceTermExtended = errors.New("device_term_extended")
 )
 
 // DeviceOffer is one more device for a subscription, with the prices the available
@@ -62,7 +69,8 @@ func (s *Service) DeviceOfferFor(ctx context.Context, userID int64) (o DeviceOff
 		return o, av, false, err
 	}
 	o = DeviceOffer{Extra: u.ExtraDevices, Max: t.DeviceExtraMax, Keep: s.Config(ctx).ExtraDevicesKeep, Expiry: u.ExpiresAt}
-	o.Stars, o.Rub = av.prices(devicePrices(t, u, s.d.Now()))
+	stars, rub, _ := devicePrices(t, u, s.d.Now())
+	o.Stars, o.Rub = av.prices(stars, rub)
 	switch {
 	case o.Stars == 0 && o.Rub == 0, t.DeviceExtraMax <= 0:
 		return o, av, false, nil
@@ -107,7 +115,7 @@ func (s *Service) DeviceInvoice(ctx context.Context, req DeviceRequest) (db.Paym
 		return db.Payment{}, err
 	}
 	now := s.d.Now()
-	stars, rub := devicePrices(t, u, now)
+	stars, rub, days := devicePrices(t, u, now)
 	amount, currency, ok := av.price(req.Provider, stars, rub)
 	if !ok {
 		return db.Payment{}, ErrProviderOff
@@ -126,10 +134,12 @@ func (s *Service) DeviceInvoice(ctx context.Context, req DeviceRequest) (db.Paym
 			return q.FindOpenPayments(ctx, db.FindOpenPaymentsParams{TgID: req.TgID, TariffID: tariffID, Provider: req.Provider, Kind: KindDevice,
 				UserID: req.UserID, Since: now.Add(-invoiceReuse).Unix(), RepeatSince: now.Add(-balanceRepeat).Unix()})
 		},
-		func(q *db.Queries, existing db.Payment) (bool, error) { return existing.Amount == amount, nil },
+		func(q *db.Queries, existing db.Payment) (bool, error) {
+			return existing.Amount == amount && existing.TermDays == days, nil
+		},
 		func(q *db.Queries) (db.Payment, error) {
 			return q.CreatePayment(ctx, db.CreatePaymentParams{Provider: req.Provider, Payload: secure.Token(32), TgID: req.TgID, Kind: KindDevice,
-				UserID: userID, TariffID: tariffID, TariffName: title, Amount: amount, Currency: currency, CreatedAt: now.Unix()})
+				UserID: userID, TariffID: tariffID, TariffName: title, Amount: amount, Currency: currency, CreatedAt: now.Unix(), TermDays: days})
 		})
 	if err != nil || open {
 		return pay, err
@@ -137,10 +147,16 @@ func (s *Service) DeviceInvoice(ctx context.Context, req DeviceRequest) (db.Paym
 	return s.openPayment(ctx, pay, title, model.DescribeDeviceOffer(o.Model(), lang))
 }
 
-// devicePrices are the prices of one more device of subscription u on its tariff t at now: by
-// the day, for the days left of its term (deviceDays); otherwise the tariff's.
-func devicePrices(t db.Tariff, u db.User, now time.Time) (stars, rub sql.NullInt64) {
-	return model.DevicePrices(model.Tariff(t), deviceDays(u.ExpiresAt, now))
+// devicePrices are the prices of one more device of subscription u on its tariff t at now, and
+// the days they are for: by the day, the days left of its term (deviceDays), which its invoice
+// keeps; otherwise the tariff's prices, for no days (unset), as for a term without an end.
+func devicePrices(t db.Tariff, u db.User, now time.Time) (stars, rub, days sql.NullInt64) {
+	n := deviceDays(u.ExpiresAt, now)
+	stars, rub = model.DevicePrices(model.Tariff(t), n)
+	if t.DevicePriceByDays && n > 0 {
+		days = sql.NullInt64{Int64: n, Valid: true}
+	}
+	return stars, rub, days
 }
 
 // deviceDays are the days of a term ending at expires that a device bought at now pays for:
@@ -155,7 +171,20 @@ func deviceDays(expires sql.NullInt64, now time.Time) int64 {
 	return max((left+day-1)/day, model.DeviceMinDays)
 }
 
-// deviceOnSale: the device of a payment can still be bought (Telegram's pre-checkout).
+// deviceOutgrown says whether the device that pay is for would now be given for more days than
+// its invoice priced: the subscription u was renewed, given days or left without an end since.
+// A day more is let through, as a term that waits for its first connection moves its end on as
+// time goes (domain.SlideWaiting), never by a whole day, and a day begun counts whole. A device
+// priced as one price (no days kept) is never outgrown.
+func deviceOutgrown(pay db.Payment, u db.User, now time.Time) bool {
+	if !pay.TermDays.Valid || pay.TermDays.Int64 <= 0 {
+		return false
+	}
+	return !u.ExpiresAt.Valid || deviceDays(u.ExpiresAt, now) > pay.TermDays.Int64+1
+}
+
+// deviceOnSale: the device of a payment can still be bought, for the days it was priced for
+// (Telegram's pre-checkout).
 func (s *Service) deviceOnSale(ctx context.Context, pay db.Payment) error {
 	if !pay.UserID.Valid {
 		return ErrNotForSale
@@ -163,11 +192,19 @@ func (s *Service) deviceOnSale(ctx context.Context, pay db.Payment) error {
 	if _, _, ok, err := s.DeviceOfferFor(ctx, pay.UserID.Int64); err != nil || !ok {
 		return ErrNotForSale
 	}
+	u, err := s.d.Store.Q.GetUser(ctx, pay.UserID.Int64)
+	if err != nil {
+		return err
+	}
+	if deviceOutgrown(pay, u, s.d.Now()) {
+		return errDeviceTermExtended
+	}
 	return nil
 }
 
 // applyDevice gives the paid device to the payment's subscription on q's transaction. A
-// device bought over the cap (two invoices paid at once) still applies: it is paid for.
+// device bought over the cap (two invoices paid at once) still applies: it is paid for. One the
+// term has outgrown since its invoice (deviceOutgrown) does not: it would be had for less.
 func (s *Service) applyDevice(ctx context.Context, q *db.Queries, pay db.Payment) (db.User, error) {
 	if !pay.UserID.Valid {
 		return db.User{}, errUserGone
@@ -178,6 +215,9 @@ func (s *Service) applyDevice(ctx context.Context, q *db.Queries, pay db.Payment
 	}
 	if err != nil {
 		return u, err
+	}
+	if deviceOutgrown(pay, u, s.d.Now()) {
+		return u, errDeviceTermExtended
 	}
 	until := u.ExpiresAt
 	if cfg, err := s.LoadConfig(ctx); err != nil {

@@ -462,7 +462,9 @@ func (h *Handler) miniAppPromo(w http.ResponseWriter, r *http.Request) {
 }
 
 // miniAppPromoOrder is the order a discount code is checked against: the tariff, and the
-// price of the chosen term (days nil: the first) or of the package, with provider.
+// price of the chosen term (days nil: the first) or of the package, with provider. A term is
+// priced as the shop shows it and its invoice charges it: a renewal of userID with the devices
+// bought that stay with it (OffersFor).
 func (h *Handler) miniAppPromoOrder(ctx context.Context, userID, tariffID int64, days *int64, packageID int64, provider string) (int64, int64, string, error) {
 	if h.shop == nil || provider == "" {
 		return 0, 0, "", promo.ErrUnavailable
@@ -485,7 +487,7 @@ func (h *Handler) miniAppPromoOrder(ctx context.Context, userID, tariffID int64,
 		}
 		return 0, 0, "", promo.ErrUnavailable
 	}
-	offers, _, err := h.shop.Offers(ctx)
+	offers, _, err := h.shop.OffersFor(ctx, userID)
 	if err != nil {
 		return 0, 0, "", err
 	}

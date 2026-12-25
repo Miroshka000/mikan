@@ -97,7 +97,7 @@ type PaymentView struct {
 	UserID     *int64     `json:"user_id,omitempty"`
 	UserName   string     `json:"user_name,omitempty"`
 	TariffName string     `json:"tariff_name"`
-	TermDays   *int64     `json:"term_days,omitempty" doc:"Купленный срок в днях (0 — бессрочно); нет у пакетов и у платежей до сроков в тарифах"`
+	TermDays   *int64     `json:"term_days,omitempty" doc:"Купленный срок в днях (0 — бессрочно); у докупки устройства с ценой по дням — дни, на которые она посчитана; нет у пакетов, у устройств по одной цене и у платежей до сроков в тарифах"`
 	Amount     int64      `json:"amount" doc:"Stars или копейки (сотые) валюты"`
 	Currency   string     `json:"currency" doc:"XTR, RUB или валюта баланса"`
 	ExternalID string     `json:"external_id,omitempty" doc:"Номер платежа у провайдера"`

@@ -48,7 +48,7 @@ func TestExtraDeviceForTheTerm(t *testing.T) {
 		t.Fatalf("someone else's subscription: %v", err)
 	}
 	p := e.buyDevice(u.ID, "ch-d1")
-	if p.Status != "applied" || p.Kind != KindDevice || p.Amount != 40 {
+	if p.Status != "applied" || p.Kind != KindDevice || p.Amount != 40 || p.TermDays.Valid {
 		t.Fatalf("payment: %+v", p)
 	}
 	got, _ := e.st.Q.GetUser(ctx, u.ID)
@@ -160,8 +160,8 @@ func TestExtraDeviceByDays(t *testing.T) {
 	offer(23, 2800) // 16 days and 23 hours left: 17 days, 22.67 ★ and 27.77 ₽ rounded up
 	e.now = time.Unix(u.ExpiresAt.Int64, 0).Add(-2 * time.Hour)
 	offer(10, 1200) // two hours left: 7 days, 9.33 ★ and 11.43 ₽ rounded up
-	if p := e.buyDevice(u.ID, "ch-bd"); p.Amount != 10 || p.Status != "applied" {
-		t.Fatalf("the invoice charges what the offer says: %+v", p)
+	if p := e.buyDevice(u.ID, "ch-bd"); p.Amount != 10 || p.Status != "applied" || p.TermDays != (sql.NullInt64{Int64: 7, Valid: true}) {
+		t.Fatalf("the invoice charges what the offer says, for the days it says: %+v", p)
 	}
 
 	must(t, domain.SetTariffTerms(ctx, e.st.Q, e.sale.ID, []domain.Term{
@@ -199,4 +199,76 @@ func TestExtraDeviceByDays(t *testing.T) {
 	_, err = e.st.DB.ExecContext(ctx, "UPDATE users SET expires_at = NULL WHERE id = $1", u.ID)
 	must(t, err)
 	offer(40, 4900)
+}
+
+// A device priced by the day is bought for the days its invoice counted. A renewal paid before
+// it makes the invoice pay for less than it would give: Telegram is told it is out of date, and
+// a payment that comes all the same gives nothing and waits for the admin to refund it. A new
+// invoice is priced for the renewed term.
+func TestExtraDeviceInvoiceOutgrownByARenewal(t *testing.T) {
+	e, u := deviceEnv(t)
+	ctx := context.Background()
+	must(t, e.st.Q.SetTariffExtraDevices(ctx, db.SetTariffExtraDevicesParams{DevicePriceStars: sql.NullInt64{Int64: 40, Valid: true},
+		DeviceExtraMax: 2, DevicePriceByDays: true, ID: e.sale.ID}))
+	e.now = time.Unix(u.ExpiresAt.Int64, 0).Add(-2 * 24 * time.Hour)
+	stale, err := e.s.DeviceInvoice(ctx, DeviceRequest{TgID: 555, UserID: u.ID, Provider: Stars})
+	must(t, err)
+	if stale.Amount != 10 || stale.TermDays != (sql.NullInt64{Int64: 7, Valid: true}) {
+		t.Fatalf("two days left: %d ★ for %v days, want 10 ★ for 7", stale.Amount, stale.TermDays)
+	}
+	renew := e.invoice(555, u.ID, Stars)
+	must(t, e.s.PreCheckout(ctx, 555, renew.Payload, "XTR", renew.Amount))
+	must(t, e.s.StarsPaid(ctx, 555, renew.Payload, "ch-r", "XTR", renew.Amount))
+
+	if err := e.s.PreCheckout(ctx, 555, stale.Payload, "XTR", stale.Amount); !errors.Is(err, errDeviceTermExtended) {
+		t.Fatalf("Telegram is let take an invoice the renewal has outgrown: %v", err)
+	}
+	if err := e.s.StarsPaid(ctx, 555, stale.Payload, "ch-stale", "XTR", stale.Amount); !errors.Is(err, ErrRecorded) {
+		t.Fatalf("a payment the renewal has outgrown: %v", err)
+	}
+	if p := e.payment(stale.ID); p.Status != PaymentPaid || p.Error != "device_term_extended" {
+		t.Fatalf("it waits for the admin: %s %q", p.Status, p.Error)
+	}
+	if got, _ := e.st.Q.GetUser(ctx, u.ID); got.ExtraDevices != 0 || got.DeviceLimit.Int64 != 3 {
+		t.Fatalf("it gave a device: %d, limit %v", got.ExtraDevices, got.DeviceLimit)
+	}
+	// 32 days left: 42.67 ★ rounded up.
+	if p := e.buyDevice(u.ID, "ch-fresh"); p.Status != "applied" || p.Amount != 43 || p.TermDays != (sql.NullInt64{Int64: 32, Valid: true}) {
+		t.Fatalf("a new invoice: %+v", p)
+	}
+}
+
+// The days a by-day invoice priced hold a day more, as a term that waits for its first
+// connection moves its end on, never by a whole day; past that, or with the end taken away,
+// the device would be had for less. One priced as one price is never outgrown.
+func TestDeviceOutgrown(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	const day = 24 * 3600
+	priced := func(days int64) db.Payment {
+		return db.Payment{TermDays: sql.NullInt64{Int64: days, Valid: days >= 0}}
+	}
+	ends := func(left int64) db.User {
+		return db.User{ExpiresAt: sql.NullInt64{Int64: now.Unix() + left, Valid: true}}
+	}
+	for _, c := range []struct {
+		why  string
+		pay  db.Payment
+		u    db.User
+		want bool
+	}{
+		{"as it was priced", priced(17), ends(17 * day), false},
+		{"the time gone since", priced(17), ends(16*day + 3600), false},
+		{"a day more", priced(17), ends(18 * day), false},
+		{"past a day more", priced(17), ends(18*day + 1), true},
+		{"a renewal", priced(17), ends(47 * day), true},
+		{"no end any more", priced(17), db.User{}, true},
+		{"the 7 days at least", priced(7), ends(8 * day), false},
+		{"a renewal of the last days", priced(7), ends(32 * day), true},
+		{"one price", priced(-1), ends(400 * day), false},
+		{"one price, no end", priced(-1), db.User{}, false},
+	} {
+		if got := deviceOutgrown(c.pay, c.u, now); got != c.want {
+			t.Errorf("%s: %v, want %v", c.why, got, c.want)
+		}
+	}
 }
