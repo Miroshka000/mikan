@@ -221,7 +221,7 @@ func (q *Queries) CreateInbound(ctx context.Context, arg CreateInboundParams) (I
 const createTariff = `-- name: CreateTariff :one
 INSERT INTO tariffs (name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, ip_limit, fup, boost)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-RETURNING id, name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, archived, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, device_mode, device_price_stars, device_price_rub, device_extra_max, chosen_servers, ip_limit, fup, boost
+RETURNING id, name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, archived, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, device_mode, device_price_stars, device_price_rub, device_extra_max, chosen_servers, ip_limit, fup, boost, device_price_by_days
 `
 
 type CreateTariffParams struct {
@@ -290,6 +290,7 @@ func (q *Queries) CreateTariff(ctx context.Context, arg CreateTariffParams) (Tar
 		&i.IpLimit,
 		&i.Fup,
 		&i.Boost,
+		&i.DevicePriceByDays,
 	)
 	return i, err
 }
@@ -485,7 +486,7 @@ func (q *Queries) GetSlot(ctx context.Context, id int64) (Slot, error) {
 }
 
 const getTariff = `-- name: GetTariff :one
-SELECT id, name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, archived, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, device_mode, device_price_stars, device_price_rub, device_extra_max, chosen_servers, ip_limit, fup, boost FROM tariffs WHERE id = $1
+SELECT id, name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, archived, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, device_mode, device_price_stars, device_price_rub, device_extra_max, chosen_servers, ip_limit, fup, boost, device_price_by_days FROM tariffs WHERE id = $1
 `
 
 func (q *Queries) GetTariff(ctx context.Context, id int64) (Tariff, error) {
@@ -516,6 +517,7 @@ func (q *Queries) GetTariff(ctx context.Context, id int64) (Tariff, error) {
 		&i.IpLimit,
 		&i.Fup,
 		&i.Boost,
+		&i.DevicePriceByDays,
 	)
 	return i, err
 }
@@ -929,7 +931,7 @@ func (q *Queries) ListTariffTerms(ctx context.Context, tariffID int64) ([]Tariff
 }
 
 const listTariffs = `-- name: ListTariffs :many
-SELECT id, name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, archived, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, device_mode, device_price_stars, device_price_rub, device_extra_max, chosen_servers, ip_limit, fup, boost FROM tariffs WHERE archived = 0 ORDER BY sort, id
+SELECT id, name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, archived, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, device_mode, device_price_stars, device_price_rub, device_extra_max, chosen_servers, ip_limit, fup, boost, device_price_by_days FROM tariffs WHERE archived = 0 ORDER BY sort, id
 `
 
 func (q *Queries) ListTariffs(ctx context.Context) ([]Tariff, error) {
@@ -966,6 +968,7 @@ func (q *Queries) ListTariffs(ctx context.Context) ([]Tariff, error) {
 			&i.IpLimit,
 			&i.Fup,
 			&i.Boost,
+			&i.DevicePriceByDays,
 		); err != nil {
 			return nil, err
 		}
@@ -1291,7 +1294,7 @@ func (q *Queries) ListUsersToReset(ctx context.Context, now int64) ([]ListUsersT
 }
 
 const lockTariff = `-- name: LockTariff :one
-SELECT id, name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, archived, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, device_mode, device_price_stars, device_price_rub, device_extra_max, chosen_servers, ip_limit, fup, boost FROM tariffs WHERE id = $1 FOR NO KEY UPDATE
+SELECT id, name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, archived, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, device_mode, device_price_stars, device_price_rub, device_extra_max, chosen_servers, ip_limit, fup, boost, device_price_by_days FROM tariffs WHERE id = $1 FOR NO KEY UPDATE
 `
 
 // The tariff row, held FOR NO KEY UPDATE until the transaction ends: an update that leaves
@@ -1325,6 +1328,7 @@ func (q *Queries) LockTariff(ctx context.Context, id int64) (Tariff, error) {
 		&i.IpLimit,
 		&i.Fup,
 		&i.Boost,
+		&i.DevicePriceByDays,
 	)
 	return i, err
 }
@@ -1702,7 +1706,7 @@ UPDATE tariffs
 SET name = $1, traffic_limit = $2, duration_days = $3, device_limit = $4, reset_strategy = $5, price_label = $6, sort = $7, billing_day = $8,
     price_stars = $9, price_rub = $10, on_sale = $11, speed_limit = $13, description = $14, ip_limit = $15, fup = $16, boost = $17
 WHERE id = $12
-RETURNING id, name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, archived, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, device_mode, device_price_stars, device_price_rub, device_extra_max, chosen_servers, ip_limit, fup, boost
+RETURNING id, name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, archived, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, device_mode, device_price_stars, device_price_rub, device_extra_max, chosen_servers, ip_limit, fup, boost, device_price_by_days
 `
 
 type UpdateTariffParams struct {
@@ -1771,6 +1775,7 @@ func (q *Queries) UpdateTariff(ctx context.Context, arg UpdateTariffParams) (Tar
 		&i.IpLimit,
 		&i.Fup,
 		&i.Boost,
+		&i.DevicePriceByDays,
 	)
 	return i, err
 }

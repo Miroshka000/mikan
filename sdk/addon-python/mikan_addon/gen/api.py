@@ -3274,6 +3274,7 @@ class ExtendInputBody:
 
 @dataclass(slots=True, kw_only=True)
 class ExtraDevices:
+    by_days: bool | None = None
     max: int
     price_rub: int | None
     price_stars: int | None
@@ -3282,6 +3283,7 @@ class ExtraDevices:
     def from_json(cls, value: Any) -> ExtraDevices:
         found = codec.members("ExtraDevices", value)
         return cls(
+            by_days=found.get("by_days"),
             max=found.get("max"),
             price_rub=found.get("price_rub"),
             price_stars=found.get("price_stars"),
@@ -3294,7 +3296,9 @@ class ExtraDevices:
                 "price_rub": self.price_rub,
                 "price_stars": self.price_stars,
             },
-            {},
+            {
+                "by_days": self.by_days,
+            },
         )
 
 

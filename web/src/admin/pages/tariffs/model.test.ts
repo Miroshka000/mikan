@@ -33,7 +33,7 @@ const saved = (edit: Partial<Tariff> = {}): Tariff =>
     group_id: 4,
     price_stars: 150,
     price_rub: 19900,
-    extra_devices: { max: 2, price_stars: 40, price_rub: 4950 },
+    extra_devices: { max: 2, price_stars: 40, price_rub: 4950, by_days: true },
     carry_over: "on",
     starts_on_connect: true,
     terms: [
@@ -109,6 +109,7 @@ describe("the form of a tariff", () => {
       devMax: "0",
       devStars: "",
       devRub: "",
+      devByDays: false,
       carry: "inherit",
       waits: false,
       more: [],
@@ -146,6 +147,7 @@ describe("the form of a tariff", () => {
       devMax: "2",
       devStars: "40",
       devRub: "49.5",
+      devByDays: true,
       carry: "on",
       waits: true,
       more: [{ key: expect.any(Number), days: "180", stars: "", rub: "349" }],
@@ -490,5 +492,17 @@ describe("the body of a tariff's form", () => {
     expect(adjBody.fup?.tiers.map((x) => x.threshold_bytes)).toEqual([adj1, adj2]);
     // Omitted cooldown on an existing config also loads as 0 instead of silently adding 5m.
     expect(fupDraftOf({ window_minutes: 30, tiers: [{ threshold_bytes: GiB, speed_mbps: 20 }] }).cooldown).toBe("0");
+  });
+});
+
+describe("the price of a device by the day", () => {
+  it("is sent with the prices, and with devices unlimited too", () => {
+    expect(bodyOf(form({ devMax: "2", devRub: "49", devByDays: true })).extra_devices).toEqual({ max: 2, price_stars: null, price_rub: 4900, by_days: true });
+    expect(bodyOf(form({ devMax: "2", devRub: "49" })).extra_devices).toEqual({ max: 2, price_stars: null, price_rub: 4900, by_days: false });
+    expect(bodyOf(form({ devicesUnlimited: true, devByDays: true })).extra_devices).toEqual({ max: 0, price_stars: null, price_rub: null, by_days: true });
+  });
+
+  it("is off for a tariff saved by a panel that did not know it", () => {
+    expect(formOf(saved({ extra_devices: { max: 1, price_stars: 40, price_rub: null } })).devByDays).toBe(false);
   });
 });

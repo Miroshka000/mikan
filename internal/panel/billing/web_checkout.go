@@ -82,14 +82,7 @@ func (s *Service) WebOffers(ctx context.Context, u db.User) ([]Offer, Available,
 	}
 	av := s.webAvailable(ctx, cfg)
 	offers, err := s.offers(ctx, av)
-	for i := range offers {
-		o := &offers[i]
-		_, extra := model.RenewalExtras(cfg.Model(), model.User(u), model.Tariff(o.Tariff))
-		for j := range o.Terms {
-			o.Terms[j].Rub += extra
-		}
-		o.Rub = o.Terms[0].Rub
-	}
+	renewing(cfg, u, offers)
 	return offers, av, err
 }
 

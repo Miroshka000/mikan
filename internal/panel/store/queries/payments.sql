@@ -109,7 +109,7 @@ WHERE user_id = sqlc.arg(user_id) AND status = 'applied' AND kind IN ('new', 're
   AND (applied_at > CAST(sqlc.arg(applied_at) AS BIGINT) OR (applied_at = CAST(sqlc.arg(applied_at) AS BIGINT) AND id > sqlc.arg(id)));
 
 -- name: SetTariffExtraDevices :exec
-UPDATE tariffs SET device_price_stars = $1, device_price_rub = $2, device_extra_max = $3 WHERE id = $4;
+UPDATE tariffs SET device_price_stars = $1, device_price_rub = $2, device_extra_max = $3, device_price_by_days = $4 WHERE id = $5;
 
 -- name: AddUserExtraDevice :one
 -- One more place bought: the limit grows with it, an unlimited one stays unlimited.
