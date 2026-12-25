@@ -17,7 +17,7 @@
         "ru": "Добавить чужую подписку по ссылке: панель сама подтягивает её серверы, обновляет их и раздаёт клиентам под вашим названием. Для перепродажи. При донате напишите название цели в комментарии (поле «Сообщение» в Tribute).",
         "en": "Add someone else's subscription by link: the panel pulls its servers, keeps them updated and hands them to your clients under your name. For resellers. When you donate, write the goal's name in the comment (the Message field in Tribute)."
       },
-      "target": 300, "raised": 0, "currency": "USD", "status": "open"
+      "target": 700, "raised": 0, "currency": "USD", "status": "open"
     },
     {
       "id": "admin-bot",
