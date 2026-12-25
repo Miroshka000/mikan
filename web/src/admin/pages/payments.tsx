@@ -241,6 +241,9 @@ function useProviders(used: readonly Provider[]) {
   };
 }
 
+/** Errors of paid payments the panel no longer tries to apply: they wait for the admin's refund. */
+const BY_HAND_ERRORS: ReadonlySet<string> = new Set(["trial_refund_manual", "device_term_extended"]);
+
 function PaymentRow({ p, provider, onRefund, onByHand }: { p: Payment; provider: string; onRefund: () => void; onByHand: () => void }) {
   const buyer = p.tg_username ? `@${p.tg_username}` : `tg ${p.tg_id}`;
   return (
@@ -264,7 +267,7 @@ function PaymentRow({ p, provider, onRefund, onByHand }: { p: Payment; provider:
         </div>
         {p.error ? (
           <div className="mt-1 text-xs text-[var(--berry-600)]">
-            {t(p.status === "failed" ? "payments.invoiceFailed" : p.error === "trial_refund_manual" ? "payments.notAppliedByHand" : "payments.notApplied", { error: apiCodeText(p.error) })}
+            {t(p.status === "failed" ? "payments.invoiceFailed" : BY_HAND_ERRORS.has(p.error) ? "payments.notAppliedByHand" : "payments.notApplied", { error: apiCodeText(p.error) })}
           </div>
         ) : null}
       </div>

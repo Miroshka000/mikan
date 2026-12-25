@@ -236,6 +236,19 @@ func TestExtraDeviceInvoiceOutgrownByARenewal(t *testing.T) {
 	if p := e.buyDevice(u.ID, "ch-fresh"); p.Status != "applied" || p.Amount != 43 || p.TermDays != (sql.NullInt64{Int64: 32, Valid: true}) {
 		t.Fatalf("a new invoice: %+v", p)
 	}
+	// The days left fall as time goes, to fewer than the stale invoice priced: refused once, it
+	// stays refused for the admin's refund, through the reconcile pass and a report repeated.
+	e.now = e.now.Add(26 * 24 * time.Hour)
+	e.s.Reconcile(ctx)
+	if err := e.s.StarsPaid(ctx, 555, stale.Payload, "ch-stale", "XTR", stale.Amount); !errors.Is(err, ErrRecorded) {
+		t.Fatalf("the payment reported again: %v", err)
+	}
+	if p := e.payment(stale.ID); p.Status != PaymentPaid || p.Error != "device_term_extended" {
+		t.Fatalf("6 days left, it no longer waits for the admin: %s %q", p.Status, p.Error)
+	}
+	if got, _ := e.st.Q.GetUser(ctx, u.ID); got.ExtraDevices != 1 {
+		t.Fatalf("6 days left, it gave its device: %d bought", got.ExtraDevices)
+	}
 }
 
 // The days a by-day invoice priced hold a day more, as a term that waits for its first

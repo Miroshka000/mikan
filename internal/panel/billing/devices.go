@@ -18,7 +18,7 @@ import (
 // on with every renewal, which is then priced with them (on). A tariff that prices its
 // devices by the day (model.DevicePrices) has a place cost the days left of the term, and the
 // invoice keeps those days (Payment.TermDays): one that would give the place for longer when it
-// is paid, the term extended since, is refused (deviceOutgrown).
+// is paid, the term extended since, is refused (deviceOutgrown), for good.
 
 // KindDevice is a payment for one more device.
 const KindDevice = model.KindDevice
@@ -30,8 +30,14 @@ var (
 	// errDeviceTermExtended: the term of the subscription was extended after the invoice
 	// priced its device by the day, so the payment would give the device for longer than it
 	// pays for. It is not applied: the admin sees why and gives the money back.
-	errDeviceTermExtended = errors.New("device_term_extended")
+	errDeviceTermExtended = errors.New(deviceTermExtended)
 )
+
+// deviceTermExtended is the error a device payment refused so keeps (errDeviceTermExtended).
+// It is refused for good: the days left fall as time goes, and the payment, tried again, would
+// give the device once they fell to those priced, though the admin was told to refund it. The
+// reconcile pass leaves it alone, and a report of it repeated is refused again (applyDevice).
+const deviceTermExtended = "device_term_extended"
 
 // DeviceOffer is one more device for a subscription, with the prices the available
 // providers take.
@@ -204,8 +210,12 @@ func (s *Service) deviceOnSale(ctx context.Context, pay db.Payment) error {
 
 // applyDevice gives the paid device to the payment's subscription on q's transaction. A
 // device bought over the cap (two invoices paid at once) still applies: it is paid for. One the
-// term has outgrown since its invoice (deviceOutgrown) does not: it would be had for less.
+// term has outgrown since its invoice (deviceOutgrown) does not: it would be had for less, and
+// it stays refused (deviceTermExtended).
 func (s *Service) applyDevice(ctx context.Context, q *db.Queries, pay db.Payment) (db.User, error) {
+	if pay.Error == deviceTermExtended {
+		return db.User{}, errDeviceTermExtended // refused already: it waits for its refund
+	}
 	if !pay.UserID.Valid {
 		return db.User{}, errUserGone
 	}
