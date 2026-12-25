@@ -9141,8 +9141,8 @@
         "proxy_dns": "the proxy server's name does not resolve: check the address",
         "proxy_auth": "the proxy did not take the login or the password",
         "proxy_closed": {
-          "vless": "the server closed the connection: check the UUID, Flow and the transport",
-          "shadowsocks": "the server closed the connection: check the password and the cipher",
+          "vless": "the server closed the connection: check the UUID, Flow and the transport, or whether the proxy server reaches the internet",
+          "shadowsocks": "the server closed the connection: check the password and the cipher, or whether the proxy server reaches the internet",
           "socks5": "the server closed the connection: check the proxy's type, the port and the encryption",
           "http": "the server closed the connection: check the proxy's type, the port and the encryption"
         },

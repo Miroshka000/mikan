@@ -101,7 +101,7 @@ const (
 	causeProxyPrivate = "proxy_private" // the server is an address of the node's own or a private one (the egress guard)
 	causeProxyDNS     = "proxy_dns"     // the server's name does not resolve
 	causeProxyAuth    = "proxy_auth"    // socks5, http: the login or the password
-	causeProxyClosed  = "proxy_closed"  // the server closed the connection on the request: a UUID, a flow, a password, a cipher
+	causeProxyClosed  = "proxy_closed"  // the server closed the connection on the request: a UUID, a flow, a password, a cipher, or no way out to the destination
 	causeNoTLS        = "no_tls"        // TLS or REALITY to a server that speaks no TLS
 	causeTLSName      = "tls_name"      // the server's certificate is for another name than the SNI
 	causeTLSCert      = "tls_cert"      // the server's certificate is one no root vouches for, or out of its time

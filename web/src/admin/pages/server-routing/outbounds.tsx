@@ -90,7 +90,8 @@ function OutboundRow({ outbound: o, nodes, onEdit, onRemove }: { outbound: Outbo
           <Trash2 size={16} aria-hidden />
         </button>
       </div>
-      <ProbeFromNode outbound={o} nodes={nodes} />
+      {/* A result is of the settings it was checked with: a save, which moves the time of the last change, drops it. */}
+      <ProbeFromNode key={o.updated_at} outbound={o} nodes={nodes} />
     </div>
   );
 }
