@@ -60,7 +60,7 @@ var (
 var codesByText = []string{
 	// billing.errCode: payments.error of a paid payment the panel could not apply yet,
 	// and billing.refundTrial for a paid trial it may neither give nor refund.
-	"addon_unreachable", "no_slots", "timeout", "user_gone", "package_gone", "trial_refund_failed", "trial_refund_manual",
+	"addon_unreachable", "no_slots", "timeout", "user_gone", "package_gone", "device_term_extended", "trial_refund_failed", "trial_refund_manual",
 	// payments.error of an adapter of protocol v3: the panel's own codes (v3pay) and those the
 	// official adapters give.
 	"checkout_host_denied", "addon_unavailable", "addon_timeout", "adapter_bad_answer", "bad_credentials", "provider_unavailable", "tribute_no_product",

@@ -268,7 +268,7 @@ func termsScreen(w *bottext.WordTable, o model.Offer, lang, prefix string, back 
 // with renewals, as Invoice adds them. A price that is 0 is not for sale, and stays 0.
 func (b *Bot) renewalPrice(ctx context.Context, u model.User, tariff model.Tariff, t model.OfferTerm) (stars, rub int64) {
 	stars, rub = t.Stars, t.Rub
-	moreStars, moreRub := model.RenewalExtras(b.d.Backend.Shop().Config(ctx), u, tariff)
+	moreStars, moreRub := model.RenewalExtras(b.d.Backend.Shop().Config(ctx), u, tariff, t.Days)
 	if stars > 0 {
 		stars += moreStars
 	}

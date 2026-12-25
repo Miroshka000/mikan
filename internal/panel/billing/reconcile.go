@@ -86,8 +86,8 @@ func (s *Service) applyPaid(ctx context.Context) bool {
 		if ctx.Err() != nil {
 			return false
 		}
-		if p.Error == TrialRefundByHand {
-			continue // the admin's now: nothing a pass can do (RefundedByHand closes it)
+		if p.Error == TrialRefundByHand || p.Error == deviceTermExtended {
+			continue // the admin's now: nothing a pass can do (a refund closes it)
 		}
 		if err := s.Apply(ctx, p.ID); errors.Is(err, promo.ErrReservationExpired) && s.d.Promo != nil && p.ExternalID.Valid {
 			if _, refundErr := s.refundLatePromoPayment(ctx, p.ID, p.ExternalID.String); refundErr != nil {

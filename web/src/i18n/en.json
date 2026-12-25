@@ -548,6 +548,7 @@
       "timeout": "The payment system did not answer in time",
       "user_gone": "The subscription was deleted after the invoice",
       "package_gone": "The package's group was deleted after the invoice",
+      "device_term_extended": "The subscription's term was extended after the invoice priced the device by the day. The device was not given: refund the payment",
       "trial_refund_failed": "The trial was paid for but can no longer be given, and the refund did not go through. Refund it by hand",
       "trial_refund_manual": "The trial was paid for, but the buyer has had it already and this payment method cannot refund. The buyer was told in the bot. Refund it in the provider's dashboard and press “Refunded by hand”",
       "yookassa_bad_response": "YooKassa sent an answer the panel does not understand",
@@ -2384,7 +2385,9 @@
       "max": "How many may be bought",
       "stars": "Device price, Stars",
       "rub": "Device price, ₽",
-      "errMax": "From 0 to 50"
+      "errMax": "From 0 to 50",
+      "byDays": "Price for 30 days",
+      "byDaysSub": "A device bought costs the days left of the term, 7 days at least; a renewal with kept devices costs them for its days. The price of a device bought changes every day, so Tribute cannot take it. Off: one price for a device until the term ends."
     },
     "contents": "What is included",
     "contentsSub": "The servers, the server groups and the gifts with a payment.",
@@ -5770,7 +5773,7 @@
     "openAddons": "Open Addons",
     "kindDevice": "Device",
     "extraDevicesKeep": "Bought devices stay with renewals",
-    "extraDevicesKeepSub": "A renewal costs the price of the bought devices more. Off: a device lasts until the paid term ends.",
+    "extraDevicesKeepSub": "A renewal costs the price of the bought devices more, or their price for its days on a plan that prices devices for 30 days. Off: a device lasts until the paid term ends.",
     "balance": {
       "title": "Clients' balance",
       "sub": "A client tops up the balance by a transfer and sends a screenshot to the bot; you check it on the Top-ups tab. The balance pays for a subscription, a renewal, packages and devices at the tariffs' ruble prices.",

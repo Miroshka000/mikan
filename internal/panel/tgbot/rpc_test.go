@@ -24,14 +24,17 @@ var (
 )
 
 // Panel-only columns kept on model.User and model.Tariff solely so store rows convert to them
-// without wrappers; they are tagged json:"-" so the bot's RPC wire stays unchanged.
+// without wrappers; they are tagged json:"-" so the bot's RPC wire stays unchanged. A bot of
+// this RPC prices a renewal's kept devices once per renewal, as it always did: the panel's
+// invoice charges them by the day where the tariff says so (DevicePriceByDays).
 var panelOnlyRPCFields = map[string]bool{
-	"model.User.IpLimit":   true,
-	"model.User.Fup":       true,
-	"model.User.Boost":     true,
-	"model.Tariff.IpLimit": true,
-	"model.Tariff.Fup":     true,
-	"model.Tariff.Boost":   true,
+	"model.User.IpLimit":             true,
+	"model.User.Fup":                 true,
+	"model.User.Boost":               true,
+	"model.Tariff.IpLimit":           true,
+	"model.Tariff.Fup":               true,
+	"model.Tariff.Boost":             true,
+	"model.Tariff.DevicePriceByDays": true,
 }
 
 // Everything the screens get over the Panel API crosses as JSON whole: no field of the

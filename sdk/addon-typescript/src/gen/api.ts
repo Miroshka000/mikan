@@ -868,6 +868,7 @@ export interface ExtendInputBody {
 }
 
 export interface ExtraDevices {
+  by_days?: boolean;
   max: number;
   price_rub: number | null;
   price_stars: number | null;

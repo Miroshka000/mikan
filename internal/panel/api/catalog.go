@@ -108,12 +108,14 @@ func viewServers(s domain.Servers) ServersView {
 	return v
 }
 
-// ExtraDevices is one more device on top of the tariff: its price and how many a
-// subscription may buy (0: none).
+// ExtraDevices is one more device on top of the tariff: its price, whether that is by the day,
+// and how many a subscription may buy (0: none).
 type ExtraDevices struct {
 	PriceStars *int64 `json:"price_stars" minimum:"1" maximum:"10000" doc:"Цена одного устройства в Stars; null — не за Stars"`
 	PriceRub   *int64 `json:"price_rub" minimum:"100" maximum:"100000000" doc:"Цена одного устройства в копейках; null — не за рубли"`
 	Max        int64  `json:"max" minimum:"0" maximum:"50" doc:"Сколько устройств подписка может докупить; 0 — докупки нет"`
+	// ByDays is a pointer for the body alone: a client that does not know it keeps the tariff's.
+	ByDays *bool `json:"by_days,omitempty" doc:"Цена устройства за 30 дней: докупка стоит по оставшимся дням срока подписки (не меньше цены за 7 дней), продление с докупленными устройствами — по дням срока продления; итог округляется вверх до рубля (до копейки, если в цене есть копейки) и до звезды. false — одна цена за место до конца срока. В ответе есть всегда; в запросе не передан — без изменений (у нового тарифа — false)"`
 }
 
 // TermView is one term a tariff is sold for.
@@ -129,7 +131,8 @@ func viewTariff(t db.Tariff, terms []db.TariffTerm) TariffView {
 		SpeedLimit: store.Int64Ptr(t.SpeedLimit), FUP: domain.DecodeFUP(t.Fup), Boost: domain.DecodeTariffBoost(t.Boost),
 		ResetStrategy: t.ResetStrategy, BillingDay: store.Int64Ptr(t.BillingDay), PriceLabel: t.PriceLabel, Description: t.Description, Sort: t.Sort,
 		PriceStars: store.Int64Ptr(t.PriceStars), PriceRub: store.Int64Ptr(t.PriceRub), OnSale: t.OnSale != 0,
-		ExtraDevices: ExtraDevices{PriceStars: store.Int64Ptr(t.DevicePriceStars), PriceRub: store.Int64Ptr(t.DevicePriceRub), Max: t.DeviceExtraMax}}
+		ExtraDevices: ExtraDevices{PriceStars: store.Int64Ptr(t.DevicePriceStars), PriceRub: store.Int64Ptr(t.DevicePriceRub), Max: t.DeviceExtraMax,
+			ByDays: &t.DevicePriceByDays}}
 	for _, term := range domain.TariffTerms(t, terms) {
 		v.Terms = append(v.Terms, TermView{Days: term.Days, PriceStars: store.Int64Ptr(term.PriceStars), PriceRub: store.Int64Ptr(term.PriceRub)})
 	}
@@ -212,8 +215,11 @@ func setExtraDevices(ctx context.Context, q *db.Queries, t *db.Tariff, e *ExtraD
 		return fieldErr("body.extra_devices.price_rub", "extra_devices_price")
 	}
 	t.DevicePriceStars, t.DevicePriceRub, t.DeviceExtraMax = domain.NullInt(e.PriceStars), domain.NullInt(e.PriceRub), e.Max
+	if e.ByDays != nil {
+		t.DevicePriceByDays = *e.ByDays
+	}
 	return q.SetTariffExtraDevices(ctx, db.SetTariffExtraDevicesParams{DevicePriceStars: t.DevicePriceStars, DevicePriceRub: t.DevicePriceRub,
-		DeviceExtraMax: e.Max, ID: t.ID})
+		DeviceExtraMax: e.Max, DevicePriceByDays: t.DevicePriceByDays, ID: t.ID})
 }
 
 type tariffInput struct{ Body tariffBody }

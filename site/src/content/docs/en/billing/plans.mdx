@@ -130,6 +130,24 @@ In **Payments → Sales rules** the switch **Bought devices stay with renewals**
 - **On**: the device stays after a renewal, and a renewal costs more by the price of the bought devices.
 - **Off**: the device lasts to the end of the subscription's paid term and goes with it.
 
+### Price for 30 days
+
+:::note[New in 0.5.4.0]
+Device prices by the day are new in 0.5.4.0.
+:::
+
+Without this switch one price buys a place until the term ends, however many days are left, and a renewal with kept devices adds it once, for any term. When a plan is sold for 30 and for 365 days, that is one price for a month and for a year alike.
+
+The **Price for 30 days** switch in the **Extra devices** block prices a device by the day:
+
+- **A device bought** costs the price × the days left of the term / 30. A day begun counts whole, and a device costs at least its price for 7 days, so that the last days of a term bring no payments of a few rubles. On a subscription without an end a device costs its price.
+- **A renewal** with kept devices (**Bought devices stay with renewals** on) adds the price × the renewal's days / 30 for each. A 30-day renewal costs what it does without the switch, a 90-day one three times as much, and a term without an end adds the price once.
+- The sum is rounded up: to a ruble, or to a kopeck when the price has kopecks, and to a whole star. For example, at 49 ₽ and 40 ⭐ with 17 days left a device costs 28 ₽ (27.77 rounded up) or 23 ⭐.
+
+The bot, the Mini App, the web shop and addons show the price worked out, and the invoice is for that price. The price of a device bought changes every day, and [Tribute](/mikan/en/billing/payments/#tribute) takes only prices it has a product for, so such a device cannot be paid through it.
+
+An invoice for a device holds for the days it was priced for. When the subscription is renewed before it is paid, it is out of date: Telegram does not take the Stars, and the bot works out the new price. A payment that still comes through another method gives no device and waits in the **Payments** section with the reason: refund it.
+
 ### How a client buys
 
 The subscription card in the bot has a **📱 Buy one more device** button. The bot shows how many devices there are now and how many there will be, until when the device lasts (or that it stays with renewals), how many more can be bought, and the payment methods. After the payment the subscription's device limit grows by one at once. Promo codes do not apply to buying a device.

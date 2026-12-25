@@ -849,6 +849,7 @@ type ExtendInputBody struct {
 }
 
 type ExtraDevices struct {
+	ByDays     *bool  `json:"by_days,omitzero"`
 	Max        int64  `json:"max"`
 	PriceRub   *int64 `json:"price_rub"`
 	PriceStars *int64 `json:"price_stars"`

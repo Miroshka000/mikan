@@ -55,10 +55,10 @@ function SaleFields({ ed }: Props) {
   );
 }
 
-/** One more device bought in the bot: how many a subscription may buy, and the price of one. */
+/** One more device bought in the bot: how many a subscription may buy, the price of one, and whether that is for 30 days and goes by the days of the term. */
 function ExtraDevicesFields({ ed }: Props) {
   const { form, set, errors } = ed;
-  const { devMax, devStars, devRub } = form;
+  const { devMax, devStars, devRub, devByDays } = form;
   return (
     <div className="mb-4" role="group" aria-label={t("tariffs.extraDevices.title")}>
       <div className="text-[13px] font-semibold">{t("tariffs.extraDevices.title")}</div>
@@ -80,6 +80,7 @@ function ExtraDevicesFields({ ed }: Props) {
           </div>
         </Field>
       </div>
+      <SwitchRow className="py-0" label={t("tariffs.extraDevices.byDays")} sub={t("tariffs.extraDevices.byDaysSub")} checked={devByDays} onChange={set.devByDays} />
     </div>
   );
 }

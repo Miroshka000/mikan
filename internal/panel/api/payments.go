@@ -32,7 +32,7 @@ type PaymentSettingsView struct {
 	FreeTariffID       *int64          `json:"free_tariff_id" doc:"Тариф бесплатного тарифа: кнопка в боте и Mini App, снова взять можно, когда прошлая бесплатная подписка аккаунта закончилась, и не пока идёт его пробный период; null: бесплатного тарифа нет. Работает и при выключенной продаже"`
 	FreeCondition      string          `json:"free_condition" enum:"none,channel" doc:"Условие бесплатного тарифа: none: без условий, channel: подписка на канал бота (Telegram → Меню и тексты)"`
 	FreePlans          int64           `json:"free_plans" doc:"Сколько бесплатных подписок выдано"`
-	ExtraDevicesKeep   bool            `json:"extra_devices_keep" doc:"Докупленные устройства остаются при продлении, и продление стоит дороже на их цену; иначе они действуют до конца срока"`
+	ExtraDevicesKeep   bool            `json:"extra_devices_keep" doc:"Докупленные устройства остаются при продлении, и продление стоит дороже на их цену (у тарифа с extra_devices.by_days — на их цену за дни продления); иначе они действуют до конца срока"`
 	Balance            BalanceSettings `json:"balance" doc:"Внутренний баланс клиентов с пополнением по скриншоту"`
 	Available          struct {
 		Stars   bool     `json:"stars"`
@@ -97,7 +97,7 @@ type PaymentView struct {
 	UserID     *int64     `json:"user_id,omitempty"`
 	UserName   string     `json:"user_name,omitempty"`
 	TariffName string     `json:"tariff_name"`
-	TermDays   *int64     `json:"term_days,omitempty" doc:"Купленный срок в днях (0 — бессрочно); нет у пакетов и у платежей до сроков в тарифах"`
+	TermDays   *int64     `json:"term_days,omitempty" doc:"Купленный срок в днях (0 — бессрочно); у докупки устройства с ценой по дням — дни, на которые она посчитана; нет у пакетов, у устройств по одной цене и у платежей до сроков в тарифах"`
 	Amount     int64      `json:"amount" doc:"Stars или копейки (сотые) валюты"`
 	Currency   string     `json:"currency" doc:"XTR, RUB или валюта баланса"`
 	ExternalID string     `json:"external_id,omitempty" doc:"Номер платежа у провайдера"`

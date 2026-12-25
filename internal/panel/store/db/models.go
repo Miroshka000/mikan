@@ -1228,30 +1228,31 @@ type SupportGrant struct {
 }
 
 type Tariff struct {
-	ID               int64
-	Name             string
-	TrafficLimit     sql.NullInt64
-	DurationDays     int64
-	DeviceLimit      sql.NullInt64
-	ResetStrategy    string
-	PriceLabel       string
-	Sort             int64
-	Archived         int64
-	CreatedAt        int64
-	BillingDay       sql.NullInt64
-	PriceStars       sql.NullInt64
-	PriceRub         sql.NullInt64
-	OnSale           int64
-	SpeedLimit       sql.NullInt64
-	Description      string
-	DeviceMode       string
-	DevicePriceStars sql.NullInt64
-	DevicePriceRub   sql.NullInt64
-	DeviceExtraMax   int64
-	ChosenServers    int64
-	IpLimit          sql.NullInt64
-	Fup              sql.NullString
-	Boost            sql.NullString
+	ID                int64
+	Name              string
+	TrafficLimit      sql.NullInt64
+	DurationDays      int64
+	DeviceLimit       sql.NullInt64
+	ResetStrategy     string
+	PriceLabel        string
+	Sort              int64
+	Archived          int64
+	CreatedAt         int64
+	BillingDay        sql.NullInt64
+	PriceStars        sql.NullInt64
+	PriceRub          sql.NullInt64
+	OnSale            int64
+	SpeedLimit        sql.NullInt64
+	Description       string
+	DeviceMode        string
+	DevicePriceStars  sql.NullInt64
+	DevicePriceRub    sql.NullInt64
+	DeviceExtraMax    int64
+	ChosenServers     int64
+	IpLimit           sql.NullInt64
+	Fup               sql.NullString
+	Boost             sql.NullString
+	DevicePriceByDays bool
 }
 
 type TariffGift struct {
