@@ -87,7 +87,7 @@ SET external_id = $1, pay_url = $2, status = $3, error = $4
 WHERE p.id = $5
   AND p.status IN ('pending', 'failed') AND p.pay_url = '' AND p.external_id IS NULL
   AND EXISTS (SELECT 1 FROM web_invoice_leases l WHERE l.payment_id = p.id AND l.lease_until = $6)
-RETURNING p.id, p.provider, p.payload, p.external_id, p.tg_id, p.kind, p.user_id, p.tariff_id, p.package_id, p.tariff_name, p.amount, p.currency, p.status, p.error, p.pay_url, p.created_at, p.paid_at, p.applied_at, p.refunded_at, p.term_days, p.revert
+RETURNING p.id, p.provider, p.payload, p.external_id, p.tg_id, p.kind, p.user_id, p.tariff_id, p.package_id, p.tariff_name, p.amount, p.currency, p.status, p.error, p.pay_url, p.created_at, p.paid_at, p.applied_at, p.refunded_at, p.term_days, p.revert, p.kept_devices
 `
 
 type FinishWebInvoiceParams struct {
@@ -131,6 +131,7 @@ func (q *Queries) FinishWebInvoice(ctx context.Context, arg FinishWebInvoicePara
 		&i.RefundedAt,
 		&i.TermDays,
 		&i.Revert,
+		&i.KeptDevices,
 	)
 	return i, err
 }

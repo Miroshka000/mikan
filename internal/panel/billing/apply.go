@@ -119,6 +119,11 @@ func (s *Service) applyPurchase(ctx context.Context, q *db.Queries, cfg Config, 
 	if err != nil {
 		return err
 	}
+	// The bought devices it keeps are those its invoice priced: with more, bought since, it is
+	// refused, and stays so (renewalDevicesAdded).
+	if pay.Error == renewalDevicesAdded || hadPrior && renewalOutgrown(pay, prior, cfg.Model()) {
+		return errRenewalDevicesAdded
+	}
 	var priorBoost *boostSnap
 	if hadPrior {
 		if priorBoost, err = loadBoostSnap(ctx, q, prior.ID); err != nil {

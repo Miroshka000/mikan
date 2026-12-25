@@ -86,7 +86,7 @@ func (s *Service) applyPaid(ctx context.Context) bool {
 		if ctx.Err() != nil {
 			return false
 		}
-		if p.Error == TrialRefundByHand || p.Error == deviceTermExtended {
+		if leftToAdmin(p.Error) {
 			continue // the admin's now: nothing a pass can do (a refund closes it)
 		}
 		if err := s.Apply(ctx, p.ID); errors.Is(err, promo.ErrReservationExpired) && s.d.Promo != nil && p.ExternalID.Valid {
@@ -96,6 +96,13 @@ func (s *Service) applyPaid(ctx context.Context) bool {
 		}
 	}
 	return true
+}
+
+// leftToAdmin says whether a paid payment with error code is no longer tried: a paid trial its
+// method cannot refund (TrialRefundByHand), and an invoice out of date by the time it was paid
+// (deviceTermExtended, renewalDevicesAdded), which waits for the admin's refund.
+func leftToAdmin(code string) bool {
+	return code == TrialRefundByHand || code == deviceTermExtended || code == renewalDevicesAdded
 }
 
 // retryLatePromoRefunds tries again the refunds of late promo payments that failed. false:

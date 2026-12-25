@@ -37,7 +37,7 @@ func (s *Service) Invoice(ctx context.Context, req InvoiceRequest) (db.Payment, 
 	if err := s.promoGuard(ctx, req.Provider, req.PromoCode); err != nil {
 		return db.Payment{}, err
 	}
-	t, term, amount, currency, err := s.tariffOrder(ctx, req.UserID, req.TariffID, req.TermDays, req.Provider, s.Available(ctx))
+	t, term, amount, currency, kept, err := s.tariffOrder(ctx, req.UserID, req.TariffID, req.TermDays, req.Provider, s.Available(ctx))
 	if err != nil {
 		return db.Payment{}, err
 	}
@@ -60,14 +60,14 @@ func (s *Service) Invoice(ctx context.Context, req InvoiceRequest) (db.Payment, 
 				UserID: req.UserID, Since: now.Add(-invoiceReuse).Unix(), RepeatSince: now.Add(-balanceRepeat).Unix()})
 		},
 		func(q *db.Queries, existing db.Payment) (bool, error) {
-			if existing.TermDays != termDays {
+			if existing.TermDays != termDays || existing.KeptDevices != kept {
 				return false, nil
 			}
 			return s.matchesOpenPayment(ctx, q, existing, amount, req.PromoCode)
 		},
 		func(q *db.Queries) (db.Payment, error) {
 			p, err := q.CreatePayment(ctx, db.CreatePaymentParams{Provider: req.Provider, Payload: secure.Token(32), TgID: req.TgID, Kind: kind, UserID: userID,
-				TariffID: tariffID, TariffName: t.Name, Amount: amount, Currency: currency, CreatedAt: now.Unix(), TermDays: termDays})
+				TariffID: tariffID, TariffName: t.Name, Amount: amount, Currency: currency, CreatedAt: now.Unix(), TermDays: termDays, KeptDevices: kept})
 			if err != nil {
 				return db.Payment{}, err
 			}
@@ -111,24 +111,29 @@ func (s *Service) checkBuyer(ctx context.Context, req InvoiceRequest) (string, e
 	return KindNew, nil
 }
 
-func (s *Service) tariffOrder(ctx context.Context, userID, tariffID int64, days *int64, provider string, av Available) (db.Tariff, domain.Term, int64, string, error) {
+// tariffOrder prices tariffID for the term of days (nil: its first) through provider: the tariff,
+// the term, and the sum in the provider's currency. A renewal of subscription userID (0: a new one)
+// adds the bought devices it keeps, and kept says how many those are, as its invoice keeps them
+// (renewalOutgrown); unset for a new subscription.
+func (s *Service) tariffOrder(ctx context.Context, userID, tariffID int64, days *int64, provider string, av Available) (db.Tariff, domain.Term, int64, string, sql.NullInt64, error) {
 	q := s.d.Store.Q
+	var kept sql.NullInt64
 	t, err := q.GetTariff(ctx, tariffID)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (t.Archived != 0 || t.OnSale == 0) {
-		return db.Tariff{}, domain.Term{}, 0, "", ErrNotForSale
+		return db.Tariff{}, domain.Term{}, 0, "", kept, ErrNotForSale
 	}
 	if err != nil {
-		return db.Tariff{}, domain.Term{}, 0, "", err
+		return db.Tariff{}, domain.Term{}, 0, "", kept, err
 	}
 	terms, err := domain.TermsOf(ctx, q, t)
 	if err != nil {
-		return db.Tariff{}, domain.Term{}, 0, "", err
+		return db.Tariff{}, domain.Term{}, 0, "", kept, err
 	}
 	term := terms[0]
 	if days != nil {
 		var found bool
 		if term, found = domain.FindTerm(terms, *days); !found {
-			return db.Tariff{}, domain.Term{}, 0, "", ErrNotForSale
+			return db.Tariff{}, domain.Term{}, 0, "", kept, ErrNotForSale
 		}
 	}
 	stars, rub := term.PriceStars, term.PriceRub
@@ -136,19 +141,21 @@ func (s *Service) tariffOrder(ctx context.Context, userID, tariffID int64, days 
 	if userID != 0 {
 		u, err := q.GetUser(ctx, userID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return db.Tariff{}, domain.Term{}, 0, "", ErrNotYours
+			return db.Tariff{}, domain.Term{}, 0, "", kept, ErrNotYours
 		}
 		if err != nil {
-			return db.Tariff{}, domain.Term{}, 0, "", err
+			return db.Tariff{}, domain.Term{}, 0, "", kept, err
 		}
-		moreStars, moreRub := model.RenewalExtras(s.Config(ctx).Model(), model.User(u), model.Tariff(t), term.Days)
+		cfg := s.Config(ctx).Model()
+		moreStars, moreRub := model.RenewalExtras(cfg, model.User(u), model.Tariff(t), term.Days)
 		stars, rub = plus(stars, moreStars), plus(rub, moreRub)
+		kept = sql.NullInt64{Int64: model.KeptDevices(cfg, model.User(u), t.ID), Valid: true}
 	}
 	amount, currency, ok := av.price(provider, stars, rub)
 	if !ok {
-		return db.Tariff{}, domain.Term{}, 0, "", ErrProviderOff
+		return db.Tariff{}, domain.Term{}, 0, "", kept, ErrProviderOff
 	}
-	return t, term, amount, currency, nil
+	return t, term, amount, currency, kept, nil
 }
 
 // promoGuard refuses a promo code before anything is opened: codes are off, or the

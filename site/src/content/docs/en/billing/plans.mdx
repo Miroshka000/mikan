@@ -130,6 +130,8 @@ In **Payments → Sales rules** the switch **Bought devices stay with renewals**
 - **On**: the device stays after a renewal, and a renewal costs more by the price of the bought devices.
 - **Off**: the device lasts to the end of the subscription's paid term and goes with it.
 
+With the switch on, a renewal's invoice prices the devices the subscription had when it was made. When more are bought before it is paid, it is out of date: Telegram does not take the Stars, and the bot works out the new price. A payment that still comes through another method does not renew the subscription and waits in the **Payments** section with the reason: refund it.
+
 ### Price for 30 days
 
 :::note[New in 0.5.4.0]

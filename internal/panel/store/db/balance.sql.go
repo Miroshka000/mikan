@@ -234,7 +234,7 @@ func (q *Queries) DropDraftTopups(ctx context.Context, arg DropDraftTopupsParams
 }
 
 const findBalancePayment = `-- name: FindBalancePayment :one
-SELECT id, provider, payload, external_id, tg_id, kind, user_id, tariff_id, package_id, tariff_name, amount, currency, status, error, pay_url, created_at, paid_at, applied_at, refunded_at, term_days, revert FROM payments
+SELECT id, provider, payload, external_id, tg_id, kind, user_id, tariff_id, package_id, tariff_name, amount, currency, status, error, pay_url, created_at, paid_at, applied_at, refunded_at, term_days, revert, kept_devices FROM payments
 WHERE tg_id = $1 AND provider = 'balance' AND kind = $2 AND created_at > $3
   AND (kind IN ('new', 'trial') OR user_id IS NOT DISTINCT FROM $4::BIGINT)
   AND tariff_id IS NOT DISTINCT FROM $5::BIGINT AND package_id IS NOT DISTINCT FROM $6::BIGINT
@@ -294,6 +294,7 @@ func (q *Queries) FindBalancePayment(ctx context.Context, arg FindBalancePayment
 		&i.RefundedAt,
 		&i.TermDays,
 		&i.Revert,
+		&i.KeptDevices,
 	)
 	return i, err
 }
