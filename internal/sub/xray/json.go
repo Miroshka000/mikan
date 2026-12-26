@@ -293,7 +293,9 @@ func builtin(p profile.Profile, g model.GroupNames, m routing.Mode, outs []tagge
 		}
 	}
 	pl.final = final
-	pl.picks = gs.List[0].Members
+	if len(outs) > 1 {
+		pl.picks = gs.List[0].Members
+	}
 	return pl
 }
 

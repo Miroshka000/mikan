@@ -187,7 +187,7 @@ func autoMembers(ps []model.Proxy, nodes []model.Node, names []string) []string 
 	return in
 }
 
-// countryGroups pick the fastest proxy of each node when there are several nodes. A node
+// countryGroups pick the fastest proxy of each node when ps spans several nodes. A node
 // whose name would clash with another group or a proxy gets no group.
 func countryGroups(nodes []model.Node, ps []model.Proxy, g model.GroupNames, names []string, b Balance) []model.Group {
 	if len(nodes) < 2 {
@@ -198,6 +198,7 @@ func countryGroups(nodes []model.Node, ps []model.Proxy, g model.GroupNames, nam
 		taken[strings.ToLower(n)] = true
 	}
 	var out []model.Group
+	present := 0
 	for _, n := range nodes {
 		var own []string
 		for _, x := range ps {
@@ -205,12 +206,19 @@ func countryGroups(nodes []model.Node, ps []model.Proxy, g model.GroupNames, nam
 				own = append(own, x.Name)
 			}
 		}
+		if len(own) == 0 {
+			continue
+		}
+		present++
 		key := strings.ToLower(n.Name)
-		if len(own) == 0 || model.ValidName(n.Name) != nil || taken[key] {
+		if model.ValidName(n.Name) != nil || taken[key] {
 			continue
 		}
 		taken[key] = true
 		out = append(out, model.Group{Name: n.Name, Type: model.URLTest, Members: own, URL: b.URL, Interval: b.Interval, Tolerance: b.Tolerance})
+	}
+	if present < 2 {
+		return nil
 	}
 	return out
 }

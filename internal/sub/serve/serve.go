@@ -485,7 +485,7 @@ func (f *profileFetch) inbounds(keys proto.Slot) (proto.Slot, []model.Inbound, e
 				// The renewal profile has one server: what was routed to the others goes by the
 				// mode, which stays the panel's. With ru_direct the Russian checkout and bank
 				// pages go past the tunnel, whose node lets only the listed hosts through.
-				f.cfg.Routes, f.cfg.Rules, f.cfg.Templates = routing.Routes{}, nil, nil
+				f.cfg.Routes, f.cfg.Rules, f.cfg.Templates, f.cfg.Sections = routing.Routes{}, nil, nil, nil
 				return keys, ins, nil
 			}
 		}

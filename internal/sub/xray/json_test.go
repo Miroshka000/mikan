@@ -31,7 +31,8 @@ type xrayConfig struct {
 		Rules          []map[string]any `json:"rules"`
 		Balancers      []Balancer       `json:"balancers"`
 	} `json:"routing"`
-	Observatory *Observatory `json:"observatory"`
+	Observatory      *Observatory      `json:"observatory"`
+	BurstObservatory *BurstObservatory `json:"burstObservatory"`
 }
 
 func profileOf(u subtest.User) profile.Profile {
@@ -671,5 +672,25 @@ func TestRealityPostQuantumFingerprint(t *testing.T) {
 	if !slices.Contains(notes, model.Note{Core: "xray", Subject: "PQ", Code: "fingerprint_mlkem"}) ||
 		slices.Contains(notes, model.Note{Core: "xray", Subject: "Plain", Code: "fingerprint_mlkem"}) {
 		t.Fatalf("notes: %+v", notes)
+	}
+}
+
+// A built-in profile with a single server xray carries emits only that server's config,
+// without an automatic or country balancer or an observatory probe over it.
+func TestJSONSingleProxyNoBalancer(t *testing.T) {
+	u := subtest.TwoNodes()
+	p := profileOf(u)
+	p.Proxies = p.Proxies[:1]
+	cs := render(t, p, routing.RUDirect, model.Template{})
+	if len(cs) != 1 {
+		var names []string
+		for _, c := range cs {
+			names = append(names, c.Remarks)
+		}
+		t.Fatalf("single proxy configs: %q, want 1", names)
+	}
+	c := cs[0]
+	if c.Remarks != p.Proxies[0].Name || c.last() != "proxy-1" || len(c.Routing.Balancers) != 0 || c.Observatory != nil || c.BurstObservatory != nil {
+		t.Fatalf("single proxy config: %+v", c)
 	}
 }

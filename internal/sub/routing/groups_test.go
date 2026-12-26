@@ -51,6 +51,17 @@ func TestBuildGroups(t *testing.T) {
 	if len(one.List) != 2 || one.List[0].Name != "PROXY" {
 		t.Fatalf("a main group named PROXY is its own alias: %+v", one.List)
 	}
+
+	// A subscription whose proxies all sit on one node gets no country group even when the
+	// panel has several nodes.
+	singleNode := BuildGroups(ps[:2], nodes, nil, g, Servers{}, b, nil, nil, "en")
+	var singleNames []string
+	for _, x := range singleNode.List {
+		singleNames = append(singleNames, x.Name)
+	}
+	if !slices.Equal(singleNames, []string{"VPN", "Авто", "PROXY"}) {
+		t.Fatalf("one node of several: %q", singleNames)
+	}
 }
 
 // A node kept out of the automatic choice (a whitelist server, or one that does not answer)

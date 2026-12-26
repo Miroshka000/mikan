@@ -135,6 +135,50 @@ func TestRoutingGoesWithTheServers(t *testing.T) {
 	}
 }
 
+// A renewal profile served as Xray JSON emits a single clean config without automatic or
+// country balancers, without an observatory probe and without the inbound's section prefix.
+func TestRenewalXrayJSON(t *testing.T) {
+	u := subtest.TwoNodes()
+	sub := newSub(t, apps.Policy{NoBuiltin: true})
+	sub.cfg.Lang = "ru"
+	sub.cfg.XrayJSON = true
+	sub.cfg.Mode = routing.RUDirect
+	sub.cfg.Nodes = u.Build.Nodes
+	sub.cfg.Sections = []model.Section{{ID: 5, Name: "Запасные", Prefix: "🌙 "}}
+	sub.cfg.Templates = []model.Template{{ID: 9, Core: model.CoreXray, Default: true, Body: subtest.OwnXrayTemplate}}
+	sub.cfg.Routes = routing.Routes{Services: map[string]string{"youtube": routing.TargetVPN}}
+	sub.inbounds = u.Build.Inbounds
+	sub.inbounds[0].Name, sub.inbounds[0].Named = "Продлить подписку", true
+	sub.hosts = []model.Host{{ID: 10, Name: "Продлить подписку", Section: 5}}
+	sub.user.State = StateExpired
+
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/"+testToken, nil)
+	r.Header.Set("User-Agent", "Happ/3.4.1")
+	r.Header.Set(apps.FeaturesHeader, "sections")
+	New(renewalSource{renewalSub{sub}}, func() time.Time { return testNow }, func(*http.Request) string { return "192.0.2.7" }).Serve(w, r, testToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	if sec := w.Header().Get(SectionsHeader); sec != "" {
+		t.Fatalf("renewal carries sections header: %q", sec)
+	}
+	var cs []struct {
+		Remarks string `json:"remarks"`
+		Routing struct {
+			Balancers []xray.Balancer `json:"balancers"`
+		} `json:"routing"`
+		Observatory      any `json:"observatory"`
+		BurstObservatory any `json:"burstObservatory"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &cs); err != nil {
+		t.Fatalf("unmarshal xray json: %v\n%s", err, w.Body.String())
+	}
+	if len(cs) != 1 || cs[0].Remarks != "Продлить подписку" || len(cs[0].Routing.Balancers) != 0 || cs[0].Observatory != nil || cs[0].BurstObservatory != nil {
+		t.Fatalf("renewal xray configs: %+v", cs)
+	}
+}
+
 // renewalSub is an expired subscription with a renewal profile of the first server.
 type renewalSub struct{ *fakeSub }
 
