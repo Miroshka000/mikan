@@ -46,8 +46,8 @@ importers:
         specifier: ^5.3.2
         version: 5.3.2
       '@fontsource-variable/playfair-display':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.1
+        version: 6.0.1
       '@fontsource-variable/rubik':
         specifier: ^5.3.1
         version: 5.3.1
@@ -323,8 +323,8 @@ packages:
   '@fontsource-variable/onest@5.3.2':
     resolution: {integrity: sha512-rxvxSvCVTwzIX8tg6GCrvhlumgTmLF1ehIVlUXrw+uiX4neFgS5g8eT3zalksoXjlUzY3igg9Rr72h3hKbwc4w==}
 
-  '@fontsource-variable/playfair-display@5.3.1':
-    resolution: {integrity: sha512-mdMgIReoDsChVlJ+HMEVLtSV0TdeMA0mCQxmMuBZhPQvJ2Cz92swOUx7L+f7tgZBj+iJF51auwTsAoItvL+ehw==}
+  '@fontsource-variable/playfair-display@6.0.1':
+    resolution: {integrity: sha512-B4OlQd9TevJ37IcT9n5Bdxh5UCnnALbQ2v+c5GLtAiblL0QptKZ6oMN5LpZQt3qZygaCP2vzSXKiXNd66GtylQ==}
 
   '@fontsource-variable/rubik@5.3.1':
     resolution: {integrity: sha512-PfzyMlMNqx6JblIFiSv8p3YqDWubKu3HlriB5fy9R+GxsOJw7hUkxoDXxvewPhPmHW6DhIEVLvP+tJyk+cvCIA==}
@@ -1994,6 +1994,7 @@ packages:
 
   openapi-typescript@7.13.0:
     resolution: {integrity: sha512-EFP392gcqXS7ntPvbhBzbF8TyBA+baIYEm791Hy5YkjDYKTnk/Tn5OQeKm5BIZvJihpp8Zzr4hzx0Irde1LNGQ==}
+    deprecated: openapi-typescript is in maintenance mode, and will not be getting any new updates or security fixes. please move to an alternative package.
     hasBin: true
     peerDependencies:
       typescript: ^5.x
@@ -2667,7 +2668,7 @@ snapshots:
 
   '@fontsource-variable/onest@5.3.2': {}
 
-  '@fontsource-variable/playfair-display@5.3.1': {}
+  '@fontsource-variable/playfair-display@6.0.1': {}
 
   '@fontsource-variable/rubik@5.3.1': {}
 
